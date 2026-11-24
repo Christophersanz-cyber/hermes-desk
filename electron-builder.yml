@@ -14,13 +14,26 @@ extraResources:
 extraMetadata:
   main: dist/main/index.js
 asar: true
+publish:
+  provider: github
+  owner: Christophersanz-cyber
+  repo: hermes-desk
+  private: true
 win:
   target:
+    - target: nsis
+      arch:
+        - x64
     - target: portable
       arch:
         - x64
-  artifactName: MyBot-${version}-win-x64-portable.exe
   icon: public/icon.ico
   signAndEditExecutable: false
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  shortcutName: My Bot
+  artifactName: MyBot-${version}-win-x64-setup.exe
 portable:
   artifactName: MyBot-${version}-win-x64-portable.exe

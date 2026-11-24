@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { BotSummary, DeskSettings } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../../shared/deadline";
-import { AvatarFace, ColorChoices, avatarForEditor, cropCircle } from "./AvatarFace";
+import { AvatarFace, ColorChoices, avatarForEditor, resizedAvatar } from "./AvatarFace";
 import { CloseIcon } from "../icons";
 
 export function BotEditDialog({
@@ -76,9 +76,15 @@ export function BotEditDialog({
           <label className="text-btn">
             Upload image
             <input className="file-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
-              const file = event.target.files?.[0];
+              const input = event.target;
+              const file = input.files?.[0];
+              input.value = "";
               if (!file) return;
-              void cropCircle(file).then((next) => window.hermesDesk.setAppearance(bot.slug, { avatar: next })).then(onChanged).catch((error: Error) => setNotice(error.message));
+              void resizedAvatar(file)
+                .then((picture) => window.hermesDesk.saveAvatar(bot.slug, picture))
+                .then((relative) => window.hermesDesk.setAppearance(bot.slug, { avatar: relative }))
+                .then(onChanged)
+                .catch((error: Error) => setNotice(error.message || "That picture could not be saved."));
             }} />
           </label>
           <label className="field"><span>Name</span><input aria-label="Name" value={name} onChange={(event) => setName(event.target.value)} /></label>
@@ -107,7 +113,7 @@ export function BotEditDialog({
         <div className="row-actions">
           <button className="text-btn primary" type="button" disabled={bot.protected} onClick={() => void window.hermesDesk.savePersona(bot.slug, persona).then((result) => setPersonaErrors(result.errors))}>Save persona</button>
         </div>
-        {notice && <div className="banner">{notice}</div>}
+        {notice && <div className="banner" role="alert">{notice}</div>}
         <label className="field">
           <span>Folder</span>
           <select

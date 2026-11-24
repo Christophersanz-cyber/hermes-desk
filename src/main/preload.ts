@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { AccountProfile } from "../shared/profile";
 import type { ChatEvent, DeskSettings } from "../shared/types";
 import type { DeskApi } from "../shared/api";
+import type { UpdateView } from "../shared/updates";
 
 const api: DeskApi = {
   boot: () => ipcRenderer.invoke("boot"),
@@ -74,7 +75,17 @@ const api: DeskApi = {
   pickFiles: () => ipcRenderer.invoke("dialog:files"),
   openSettings: () => ipcRenderer.invoke("window:settings"),
   openExternal: (url) => ipcRenderer.invoke("shell:open", url),
+  updateState: () => ipcRenderer.invoke("updates:state"),
+  onUpdate: (listener) => {
+    const wrapped = (_event: unknown, view: UpdateView) => listener(view);
+    ipcRenderer.on("updates:changed", wrapped);
+    return () => ipcRenderer.removeListener("updates:changed", wrapped);
+  },
   checkUpdates: () => ipcRenderer.invoke("updates:check"),
+  installUpdate: () => ipcRenderer.invoke("updates:install"),
+  saveUpdateToken: (secret) => ipcRenderer.invoke("updates:token", secret),
+  saveAvatar: (owner, picture) => ipcRenderer.invoke("avatars:save", owner, picture),
+  readAvatar: (relative) => ipcRenderer.invoke("avatars:read", relative),
   minimize: () => ipcRenderer.invoke("window:minimize"),
   maximize: () => ipcRenderer.invoke("window:maximize"),
   closeWindow: () => ipcRenderer.invoke("window:close"),

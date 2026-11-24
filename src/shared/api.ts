@@ -16,6 +16,7 @@ import type {
 } from "./types";
 import type { AccountProfile } from "./profile";
 import type { ToolDraft, ToolSpec } from "./tools";
+import type { UpdateView } from "./updates";
 
 export type BootInfo = {
   version: string;
@@ -56,14 +57,6 @@ export type ConnectionReport = {
 export type OllamaStatus = {
   installed: boolean;
   models: { name: string; size: number | null }[];
-};
-
-export type UpdateCheck = {
-  available: boolean;
-  current?: string;
-  latest?: string | null;
-  url?: string | null;
-  detail: string | null;
 };
 
 export type DeskApi = {
@@ -125,7 +118,13 @@ export type DeskApi = {
   pickFiles: () => Promise<{ name: string; path: string }[]>;
   openSettings: () => Promise<void>;
   openExternal: (url: string) => Promise<boolean>;
-  checkUpdates: () => Promise<UpdateCheck>;
+  updateState: () => Promise<UpdateView>;
+  onUpdate: (listener: (view: UpdateView) => void) => () => void;
+  checkUpdates: () => Promise<UpdateView>;
+  installUpdate: () => Promise<boolean>;
+  saveUpdateToken: (secret: string) => Promise<UpdateView>;
+  saveAvatar: (owner: string, picture: { mime: "image/png" | "image/webp"; base64: string }) => Promise<string>;
+  readAvatar: (relative: string) => Promise<string>;
   minimize: () => Promise<void>;
   maximize: () => Promise<void>;
   closeWindow: () => Promise<void>;

@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { AccountProfile } from "../../shared/profile";
-import type { BootInfo, ConnectionReport, MobileStatus, UpdateCheck } from "../../shared/api";
+import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api";
+import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
+import { UpdatePanel } from "./UpdatePanel";
 import type { BotSummary, DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
-import { AvatarFace, ColorChoices, cropCircle } from "./AvatarFace";
+import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
 import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ComputerPane } from "./ComputerPane";
 import { MemoryPane } from "./MemoryPane";
@@ -47,7 +49,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [notice, setNotice] = useState("");
   const [mics, setMics] = useState<string[]>([]);
-  const [update, setUpdate] = useState<UpdateCheck | null>(null);
+  const [update, setUpdate] = useState<UpdateView | null>(null);
+  const [profileError, setProfileError] = useState("");
   const [usageSplit, setUsageSplit] = useState<"source" | "bot">("source");
   const [ruleDraft, setRuleDraft] = useState("");
   const [deviceMenu, setDeviceMenu] = useState(false);
@@ -82,6 +85,10 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
         setProfileSlug((current) => current && visible.some((bot) => bot.slug === current) ? current : visible[0]?.slug ?? null);
       }).catch(() => setProfiles([]));
     }
+    if (page === "Updates") {
+      void window.hermesDesk.updateState().then(setUpdate);
+      return window.hermesDesk.onUpdate(setUpdate);
+    }
     if (page === "General") {
       void window.hermesDesk.getAccount().then((next) => { setAccount(next); setProfileName(next.displayName); setProfileAvatar(next.avatar); });
       void window.hermesDesk.connections().then(setConnections);
@@ -104,8 +111,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? "0.6.0";
-  const upToDate = !update?.available || !update.latest || update.latest === version || update.latest === `v${version}`;
+  const version = boot?.version ?? update?.current ?? "0.6.1";
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
@@ -173,19 +179,28 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     <label className="text-btn">
                       Upload image
                       <input className="file-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
-                        const file = event.target.files?.[0];
+                        const input = event.target;
+                        const file = input.files?.[0];
+                        input.value = "";
                         if (!file) return;
-                        void cropCircle(file).then(setProfileAvatar).catch((error: Error) => setNotice(error.message));
+                        void resizedAvatar(file)
+                          .then((picture) => window.hermesDesk.saveAvatar("account", picture))
+                          .then((relative) => window.hermesDesk.saveAccount({ displayName: account?.displayName || profileName, avatar: relative }))
+                          .then((saved) => { setAccount(saved); setProfileAvatar(saved.avatar); setProfileError(""); })
+                          .catch((error: Error) => setProfileError(error.message || "That picture could not be saved."));
                       }} />
                     </label>
+                    {profileError && <div className="banner" role="alert">{profileError}</div>}
                     <div className="row-actions">
-                      <button className="text-btn" onClick={() => setProfileOpen(false)}>Cancel</button>
+                      <button className="text-btn" onClick={() => { setProfileOpen(false); setProfileError(""); }}>Cancel</button>
                       <button className="text-btn primary" onClick={() => {
                         void window.hermesDesk.saveAccount({ displayName: profileName, avatar: profileAvatar }).then((saved) => {
                           setAccount(saved);
+                          setProfileAvatar(saved.avatar);
                           setProfileOpen(false);
+                          setProfileError("");
                           setNotice("");
-                        }).catch((error: Error) => setNotice(error.message));
+                        }).catch((error: Error) => setProfileError(error.message || "That picture could not be saved."));
                       }}>Save</button>
                     </div>
                   </div>
@@ -502,17 +517,12 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             </>
           )}
           {page === "Updates" && (
-            <Group label="My Bot updates">
-              <div className="set-card">
-                <Row title="Automatic updates" sub="My Bot does not install updates by itself. Check GitHub, then replace the app.">
-                  <Toggle on={false} disabled label="Automatic updates" onClick={() => undefined} />
-                </Row>
-                <Row title={`Version ${version}`} sub={update ? (upToDate ? "You're up to date" : `Latest ${update.latest}`) : "Check GitHub for a published release."}>
-                  <button className="text-btn" onClick={() => void window.hermesDesk.checkUpdates().then(setUpdate)}>Check for Updates</button>
-                </Row>
-                {update?.detail && <p className="meta">{update.detail}</p>}
-              </div>
-            </Group>
+            <UpdatePanel
+              view={update ?? { phase: "blocked", current: version, latest: null, percent: null, notes: null, detail: NO_TOKEN_DETAIL, tokenSaved: false, packaged: false, portable: false }}
+              onCheck={() => void window.hermesDesk.checkUpdates().then(setUpdate).catch((error: Error) => setNotice(error.message))}
+              onInstall={() => void window.hermesDesk.installUpdate()}
+              onSaveToken={(secret) => void window.hermesDesk.saveUpdateToken(secret).then(setUpdate).catch((error: Error) => setNotice(error.message))}
+            />
           )}
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "./atomic";
-import { avatarAllowed, cleanDisplayName, type AccountProfile } from "../shared/profile";
+import { avatarAllowed, avatarRejection, cleanDisplayName, type AccountProfile } from "../shared/profile";
 
 type StoredProfile = {
   schema: 1;
@@ -39,7 +39,7 @@ export class AccountStore {
     const displayName = input.displayName === undefined ? current.displayName : cleanDisplayName(input.displayName);
     if (!displayName) throw new Error("Use a short display name.");
     const avatar = input.avatar === undefined ? current.avatar : input.avatar;
-    if (avatar && !avatarAllowed(avatar)) throw new Error("That avatar cannot be saved.");
+    if (avatar && !avatarAllowed(avatar)) throw new Error(avatarRejection(avatar) ?? "That avatar cannot be saved.");
     const next: StoredProfile = { schema: 1, displayName, avatar: avatar || "" };
     atomicWrite(this.file(), `${JSON.stringify(next, null, 2)}\n`);
     return this.publicProfile(fallbackName);

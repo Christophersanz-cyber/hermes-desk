@@ -38,7 +38,7 @@ import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./pars
 import { listProfileLocations, profileDirectory } from "./paths";
 import { isProtectedProfile, assertWritableProfile, ProtectedProfileError } from "./protected";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
-import { OLLAMA_BASE_URL, avatarAllowed, cleanDisplayName, cleanTitle } from "../shared/profile";
+import { OLLAMA_BASE_URL, avatarAllowed, avatarRejection, cleanDisplayName, cleanTitle } from "../shared/profile";
 import { redact } from "./redact";
 import { createProcessRunner, type Runner } from "./runner";
 import { loadSettings, patchSettings, saveSettings } from "./settings";
@@ -169,7 +169,7 @@ export function createDesk(options: {
       persist(patchSettings(settings, {
         bots: {
           ...settings.bots,
-          [slug]: { displayName: input.displayName.trim(), title: input.title.trim(), avatar: input.avatar },
+          [slug]: { displayName: input.displayName.trim(), title: input.title.trim(), avatar: input.avatar && avatarAllowed(input.avatar) ? input.avatar : input.displayName.trim().slice(0, 1).toUpperCase() },
         },
         lastProfile: slug,
       }));
@@ -189,7 +189,7 @@ export function createDesk(options: {
         current.title = title;
       }
       if (appearance.avatar !== undefined) {
-        if (!avatarAllowed(appearance.avatar)) throw new Error("That avatar cannot be saved.");
+        if (!avatarAllowed(appearance.avatar)) throw new Error(avatarRejection(appearance.avatar) ?? "That avatar cannot be saved.");
         current.avatar = appearance.avatar;
       }
       if (typeof appearance.notifications === "boolean") current.notifications = appearance.notifications;

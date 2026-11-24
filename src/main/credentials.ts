@@ -1,0 +1,120 @@
+import { spawn } from "node:child_process";
+import { CREDENTIAL_TARGET } from "../shared/updates";
+
+const SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  "$action = $args[0]",
+  "$target = $args[1]",
+  "$secret = [Console]::In.ReadToEnd()",
+  "Add-Type -TypeDefinition @'",
+  "using System;",
+  "using System.Runtime.InteropServices;",
+  "public class MyBotCred {",
+  "  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]",
+  "  public class CREDENTIAL {",
+  "    public uint Flags;",
+  "    public uint Type;",
+  "    public string TargetName;",
+  "    public string Comment;",
+  "    public long LastWritten;",
+  "    public uint CredentialBlobSize;",
+  "    public IntPtr CredentialBlob;",
+  "    public uint Persist;",
+  "    public uint AttributeCount;",
+  "    public IntPtr Attributes;",
+  "    public string TargetAlias;",
+  "    public string UserName;",
+  "  }",
+  "  [DllImport(\"advapi32\", CharSet=CharSet.Unicode, SetLastError=true)]",
+  "  public static extern bool CredWrite(CREDENTIAL credential, uint flags);",
+  "  [DllImport(\"advapi32\", CharSet=CharSet.Unicode, SetLastError=true)]",
+  "  public static extern bool CredRead(string target, uint type, uint flags, out IntPtr credential);",
+  "  [DllImport(\"advapi32\", SetLastError=true)]",
+  "  public static extern bool CredFree(IntPtr credential);",
+  "}",
+  "'@",
+  "if ($action -eq 'write') {",
+  "  $bytes = [Text.Encoding]::UTF8.GetBytes($secret)",
+  "  $blob = [Runtime.InteropServices.Marshal]::AllocHGlobal($bytes.Length)",
+  "  [Runtime.InteropServices.Marshal]::Copy($bytes, 0, $blob, $bytes.Length)",
+  "  $cred = New-Object MyBotCred+CREDENTIAL",
+  "  $cred.Type = 1",
+  "  $cred.TargetName = $target",
+  "  $cred.CredentialBlobSize = [uint32]$bytes.Length",
+  "  $cred.CredentialBlob = $blob",
+  "  $cred.Persist = 2",
+  "  $cred.UserName = 'My Bot'",
+  "  $ok = [MyBotCred]::CredWrite($cred, 0)",
+  "  [Runtime.InteropServices.Marshal]::FreeHGlobal($blob)",
+  "  if (-not $ok) { throw 'Could not store the token.' }",
+  "  exit 0",
+  "}",
+  "$ptr = [IntPtr]::Zero",
+  "$ok = [MyBotCred]::CredRead($target, 1, 0, [ref]$ptr)",
+  "if (-not $ok -or $ptr -eq [IntPtr]::Zero) { exit 0 }",
+  "$cred = [Runtime.InteropServices.Marshal]::PtrToStructure($ptr, [type][MyBotCred+CREDENTIAL])",
+  "$size = [int]$cred.CredentialBlobSize",
+  "if ($size -gt 0) {",
+  "  $bytes = New-Object byte[] $size",
+  "  [Runtime.InteropServices.Marshal]::Copy($cred.CredentialBlob, $bytes, 0, $size)",
+  "  [Console]::Out.Write([Text.Encoding]::UTF8.GetString($bytes))",
+  "}",
+  "[MyBotCred]::CredFree($ptr) | Out-Null",
+  "exit 0",
+].join("\n");
+
+export function powershellArgs(action: "read" | "write", target: string): string[] {
+  const script = SCRIPT
+    .replace("$action = $args[0]", `$action = '${action}'`)
+    .replace("$target = $args[1]", `$target = '${target.replace(/'/g, "''")}'`);
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded];
+}
+
+type Launch = (command: string, args: string[], stdin: string) => Promise<{ code: number; stdout: string; stderr: string }>;
+
+export async function exchangeCredential(action: "read" | "write", target: string, secret: string, launch: Launch): Promise<string | null> {
+  const args = powershellArgs(action, target);
+  if (secret && args.some((arg) => arg.includes(secret))) throw new Error("The token must stay off the command line.");
+  const result = await launch("powershell.exe", args, action === "write" ? secret : "");
+  if (secret && (result.stderr.includes(secret) || result.stdout.includes(secret) && action === "write")) {
+    throw new Error(action === "write" ? "My Bot could not store the GitHub token." : "My Bot could not read the GitHub token.");
+  }
+  if (result.code !== 0) throw new Error(action === "write" ? "My Bot could not store the GitHub token." : "My Bot could not read the GitHub token.");
+  const value = result.stdout.trim();
+  return value || null;
+}
+
+export function launchPowerShell(command: string, args: string[], stdin: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { shell: false, windowsHide: true });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
+    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
+    child.on("error", () => reject(new Error("My Bot could not open Credential Manager.")));
+    child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    child.stdin.write(stdin);
+    child.stdin.end();
+  });
+}
+
+export async function readUpdateToken(envToken: string | undefined): Promise<string | null> {
+  if (process.platform === "win32") {
+    try {
+      const saved = await exchangeCredential("read", CREDENTIAL_TARGET, "", launchPowerShell);
+      if (saved) return saved;
+    } catch {
+      // A missing Credential Manager entry falls through to the environment.
+    }
+  }
+  const fromEnv = envToken?.trim();
+  return fromEnv || null;
+}
+
+export async function writeUpdateToken(secret: string): Promise<void> {
+  if (process.platform !== "win32") throw new Error("GitHub tokens are stored in Windows Credential Manager.");
+  await exchangeCredential("write", CREDENTIAL_TARGET, secret, launchPowerShell);
+}

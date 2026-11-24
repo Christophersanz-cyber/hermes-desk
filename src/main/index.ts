@@ -5,7 +5,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
+import { handoverDecision, incomingVersion, retryLock } from "../shared/instance";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
+import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
+import { readUpdateToken, writeUpdateToken } from "./credentials";
+import { createUpdateController } from "./update-controller";
+import { attachFeed } from "./updates";
 import { type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
@@ -27,6 +32,8 @@ if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
 let companion: Companion | null = null;
+let activeToken: string | null = null;
+let updates: ReturnType<typeof createUpdateController> | null = null;
 
 function fallbackAccountName(): string {
   return process.env.HERMES_DESK_ACCOUNT || os.userInfo().username || "Account";
@@ -64,8 +71,7 @@ let tray: Tray | null = null;
 const previewPaths = new Set<string>();
 const capture = process.env.HERMES_DESK_CAPTURE === "1";
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) app.quit();
+let holdingLock = app.requestSingleInstanceLock({ version: APP_VERSION });
 
 function rendererIndex(): string {
   return path.join(__dirname, "../renderer/index.html");
@@ -445,23 +451,23 @@ function wireIpc(): void {
       return false;
     }
   });
-  ipcMain.handle("updates:check", async () => {
-    try {
-      const response = await fetch("https://api.github.com/repos/Christophersanz-cyber/hermes-desk/releases/latest", {
-        headers: { accept: "application/vnd.github+json", "user-agent": "my-bot" },
-      });
-      if (!response.ok) return { available: false, detail: "No GitHub release is available for this app." };
-      const body = await response.json() as { tag_name?: string; html_url?: string };
-      return {
-        available: true,
-        current: APP_VERSION,
-        latest: body.tag_name ?? null,
-        url: typeof body.html_url === "string" ? body.html_url : null,
-        detail: null,
-      };
-    } catch {
-      return { available: false, detail: "Update check is not available." };
+  ipcMain.handle("avatars:save", wrap((owner, picture) => {
+    const body = picture && typeof picture === "object" ? picture as Partial<AvatarPicture> : null;
+    if (!body || (body.mime !== "image/png" && body.mime !== "image/webp") || typeof body.base64 !== "string") {
+      throw new Error("That picture could not be saved.");
     }
+    return saveAvatarFile(dataDir, String(owner ?? ""), { mime: body.mime, base64: body.base64 });
+  }));
+  ipcMain.handle("avatars:read", wrap((relative) => readAvatarDataUrl(dataDir, String(relative ?? ""))));
+  ipcMain.handle("updates:state", () => updates?.view() ?? null);
+  ipcMain.handle("updates:check", () => {
+    if (!updates) throw new Error("The check did not finish.");
+    return updates.check();
+  });
+  ipcMain.handle("updates:install", () => updates?.install() ?? false);
+  ipcMain.handle("updates:token", (_event, secret: unknown) => {
+    if (!updates) throw new Error("My Bot could not store the GitHub token.");
+    return updates.saveToken(typeof secret === "string" ? secret : "");
   });
   ipcMain.handle("dialog:files", async () => {
     const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
@@ -521,13 +527,27 @@ function wireIpc(): void {
   });
 }
 
-app.on("second-instance", () => {
+app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
+  if (handoverDecision(APP_VERSION, incomingVersion(additionalData)) === "yield") {
+    holdingLock = false;
+    app.releaseSingleInstanceLock();
+    app.quit();
+    return;
+  }
   if (!mainWindow) return;
   mainWindow.show();
   mainWindow.focus();
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (!holdingLock) {
+    holdingLock = await retryLock(() => app.requestSingleInstanceLock({ version: APP_VERSION }), (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    if (!holdingLock) {
+      dialog.showErrorBox("My Bot is already open", "Close the other My Bot window once, then open this version again.");
+      app.quit();
+      return;
+    }
+  }
   desk = createDesk({ dataDir, env: process.env });
   companion = new Companion({
     dataDir,
@@ -545,8 +565,33 @@ app.whenReady().then(() => {
   });
   seedPreviews();
   Menu.setApplicationMenu(null);
+  const packaged = app.isPackaged;
+  const portable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
+  updates = createUpdateController({
+    version: APP_VERSION,
+    packaged,
+    portable,
+    readToken: async () => {
+      const value = await readUpdateToken(process.env.GH_TOKEN);
+      activeToken = value;
+      return value;
+    },
+    writeToken: async (secret) => {
+      await writeUpdateToken(secret);
+      activeToken = secret;
+    },
+    feed: attachFeed((event) => updates?.apply(event), () => activeToken),
+    log: (line) => { if (line) console.info(line); },
+  });
+  updates.subscribe((view) => { appContents?.send("updates:changed", view); });
   wireIpc();
   mainWindow = createMainWindow();
+  if (packaged && updates) {
+    const checker = updates;
+    void checker.check();
+    const timer = setInterval(() => { void checker.check(); }, checker.intervalMs);
+    app.once("before-quit", () => clearInterval(timer));
+  }
   void companion?.boot();
   fillToolIcons();
   const iconPath = [

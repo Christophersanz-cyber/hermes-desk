@@ -1,0 +1,85 @@
+export const UPDATE_OWNER = "Christophersanz-cyber";
+export const UPDATE_REPO = "hermes-desk";
+export const CREDENTIAL_TARGET = "My Bot GitHub updates";
+export const NO_TOKEN_DETAIL = "Updates need GitHub access: add a read-only token.";
+export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+export type UpdatePhase = "idle" | "checking" | "current" | "downloading" | "ready" | "blocked" | "error";
+
+export type UpdateView = {
+  phase: UpdatePhase;
+  current: string;
+  latest: string | null;
+  percent: number | null;
+  notes: string | null;
+  detail: string;
+  tokenSaved: boolean;
+  packaged: boolean;
+  portable: boolean;
+};
+
+export function blankUpdate(current: string, tokenSaved: boolean, packaged = true, portable = false): UpdateView {
+  return {
+    phase: tokenSaved ? "idle" : "blocked",
+    current,
+    latest: null,
+    percent: null,
+    notes: null,
+    detail: tokenSaved ? "" : NO_TOKEN_DETAIL,
+    tokenSaved,
+    packaged,
+    portable,
+  };
+}
+
+export type FeedEvent =
+  | { type: "checking" }
+  | { type: "available"; latest: string; notes: string | null }
+  | { type: "current" }
+  | { type: "progress"; percent: number }
+  | { type: "ready"; latest: string; notes: string | null }
+  | { type: "failed"; detail: string };
+
+export function notesLine(value: unknown): string | null {
+  if (typeof value === "string") {
+    const line = value.split("\n").map((item) => item.trim()).filter(Boolean)[0];
+    return line ? line.slice(0, 240) : null;
+  }
+  if (Array.isArray(value)) {
+    const text = value.map((item) => {
+      if (typeof item === "string") return item;
+      if (item && typeof item === "object" && typeof (item as { note?: unknown }).note === "string") return (item as { note: string }).note;
+      return "";
+    }).join(" ");
+    return notesLine(text);
+  }
+  return null;
+}
+
+export function redactSecret(detail: string, secret: string | null): string {
+  if (!secret) return detail;
+  return detail.split(secret).join("a saved token");
+}
+
+export function reduceUpdate(state: UpdateView, event: FeedEvent, secret: string | null): UpdateView {
+  if (event.type === "checking") {
+    return { ...state, phase: "checking", detail: "Checking for a newer My Bot.", percent: null };
+  }
+  if (event.type === "available") {
+    return { ...state, phase: "downloading", latest: event.latest, notes: event.notes, detail: "Downloading.", percent: 0 };
+  }
+  if (event.type === "progress") {
+    return { ...state, phase: "downloading", percent: Math.max(0, Math.min(100, Math.round(event.percent))), detail: `Downloading ${Math.round(event.percent)}%.` };
+  }
+  if (event.type === "ready") {
+    return { ...state, phase: "ready", latest: event.latest || state.latest, notes: event.notes ?? state.notes, percent: 100, detail: "Ready. Restart when you want the new version." };
+  }
+  if (event.type === "current") {
+    return { ...state, phase: "current", latest: state.current, percent: null, detail: "You're up to date." };
+  }
+  return { ...state, phase: "error", detail: redactSecret(event.detail, secret) || "The check did not finish." };
+}
+
+export function canInstall(state: UpdateView): boolean {
+  return state.phase === "ready" && state.packaged && !state.portable;
+}

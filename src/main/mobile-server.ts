@@ -337,7 +337,7 @@ export class Companion {
           slug: bot.slug,
           displayName: bot.displayName,
           title: bot.title,
-          avatar: bot.avatar,
+          avatar: bot.avatar.startsWith("avatars/") ? "" : bot.avatar,
           pinned: bot.pinned,
           preview: bot.preview,
           protected: bot.protected,
