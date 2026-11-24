@@ -434,6 +434,36 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
+.voice-live, .voice-alert {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #121212;
+  color: #f5f5f5;
+  border: 2px solid #f5f5f5;
+  font-weight: 700;
+}
+.voice-live .meter {
+  flex: 1;
+  height: 14px;
+  background: #f5f5f5;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.voice-live .meter > i { display: block; height: 100%; background: #116dd2; }
+.voice-live button {
+  background: #f5f5f5;
+  color: #121212;
+  border: 0;
+  border-radius: 999px;
+  min-height: 32px;
+  padding: 0 12px;
+  font-weight: 700;
+}
+.composer .icon-btn[aria-pressed="true"] { background: #f5f5f5; color: #121212; }
 .composer-wrap { padding: 0 15px 16px; }
 .composer {
   display: flex;

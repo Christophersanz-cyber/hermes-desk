@@ -126,10 +126,21 @@ export function InfoPane({
             <h3 className="pane-label">Voice chat</h3>
             <section className="card">
               <label className="field">
-                <span>Voice</span>
-                <select aria-label="Voice" value={settings.microphone} onChange={(event) => void window.hermesDesk.updateSettings({ microphone: event.target.value })}>
-                  <option value="system">System default</option>
-                  {settings.microphone !== "system" && <option value={settings.microphone}>{settings.microphone}</option>}
+                <span>Speak replies</span>
+                <select
+                  aria-label="Speak replies"
+                  value={settings.bots[bot.slug]?.speakReplies === true ? "on" : settings.bots[bot.slug]?.speakReplies === false ? "off" : "global"}
+                  onChange={(event) => {
+                    const choice = event.target.value;
+                    const speakReplies = choice === "global" ? null : choice === "on";
+                    void window.hermesDesk.updateSettings({
+                      bots: { [bot.slug]: { ...settings.bots[bot.slug], speakReplies } },
+                    });
+                  }}
+                >
+                  <option value="global">Use the global setting</option>
+                  <option value="on">On for this bot</option>
+                  <option value="off">Off for this bot</option>
                 </select>
               </label>
               <label className="field">
@@ -138,7 +149,7 @@ export function InfoPane({
                   <option value="en">English</option>
                 </select>
               </label>
-              <p className="meta">Voice here is dictation into the composer. It is not a live call.</p>
+              <p className="meta">Tap the microphone to dictate, then tap it again to stop. The wave button keeps a voice conversation going. Speech stays on this computer and is not sent to xAI.</p>
             </section>
             {notice && <div className="banner">{notice}</div>}
           </>

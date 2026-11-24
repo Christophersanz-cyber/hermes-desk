@@ -1,6 +1,6 @@
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.6.3";
+export const APP_VERSION = "0.6.4";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -9,6 +9,7 @@ export type BotAppearance = {
   title?: string;
   avatar?: string;
   notifications?: boolean;
+  speakReplies?: boolean | null;
 };
 
 export type DeskSection = {
@@ -37,6 +38,11 @@ export type DeskSettings = {
   openAtLogin: boolean;
   spellCheck: boolean;
   microphone: string;
+  speakReplies: boolean;
+  speechEngine: "windows" | "piper" | "edge";
+  speechVoice: string;
+  speechRate: number;
+  whisperDevice: "cpu" | "gpu";
   timezone: string;
   sendWithCtrlEnter: boolean;
   autoReview: string;

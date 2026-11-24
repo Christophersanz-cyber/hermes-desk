@@ -102,6 +102,14 @@ const api: DeskApi = {
   fetchToolIcon: (url) => ipcRenderer.invoke("tools:favicon", url),
   pickToolIcon: () => ipcRenderer.invoke("tools:pickIcon"),
   previewFile: (filePath) => ipcRenderer.invoke("files:preview", filePath),
+  voicePrivacy: () => ipcRenderer.invoke("voice:privacy"),
+  transcribe: (wav) => ipcRenderer.invoke("voice:transcribe", wav),
+  onVoiceProgress: (listener) => {
+    const wrapped = (_event: unknown, progress: { label: string; ratio: number }) => listener(progress);
+    ipcRenderer.on("voice:progress", wrapped);
+    return () => ipcRenderer.removeListener("voice:progress", wrapped);
+  },
+  speak: (text) => ipcRenderer.invoke("voice:speak", text),
   mobileStatus: () => ipcRenderer.invoke("mobile:status"),
   setMobileEnabled: (enabled) => ipcRenderer.invoke("mobile:set", enabled),
   refreshMobilePairing: () => ipcRenderer.invoke("mobile:refresh"),

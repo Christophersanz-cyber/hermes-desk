@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import type { DeskSettings } from "../shared/types";
+import type { BotAppearance, DeskSettings } from "../shared/types";
+import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { BUILTIN_TOOLS, normalizeToolList } from "../shared/tools";
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
@@ -20,6 +21,11 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     updateChannel: "stable",
     spellCheck: true,
     microphone: "system",
+    speakReplies: false,
+    speechEngine: "windows",
+    speechVoice: "",
+    speechRate: 1,
+    whisperDevice: "cpu",
     timezone: "system",
     sendWithCtrlEnter: false,
     autoReview: "",
@@ -63,6 +69,11 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
         : base.pinnedTools,
       tools: normalizeToolList(parsed.tools),
       hidden: Array.isArray(parsed.hidden) ? parsed.hidden.map(String) : [],
+      speakReplies: parsed.speakReplies === true,
+      speechEngine: parsed.speechEngine === "piper" || parsed.speechEngine === "edge" ? parsed.speechEngine : "windows",
+      speechVoice: typeof parsed.speechVoice === "string" && voiceNameAllowed(parsed.speechVoice) ? parsed.speechVoice : "",
+      speechRate: typeof parsed.speechRate === "number" && speechRateAllowed(parsed.speechRate) ? parsed.speechRate : 1,
+      whisperDevice: parsed.whisperDevice === "gpu" ? "gpu" : "cpu",
     };
   } catch {
     return base;
@@ -128,6 +139,22 @@ export function hermesHomeAllowed(dir: string): boolean {
   }
 }
 
+function mergeBots(current: Record<string, BotAppearance>, patch: Record<string, BotAppearance>): Record<string, BotAppearance> {
+  const next = { ...current };
+  for (const [slug, value] of Object.entries(patch)) {
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(slug) || !value || typeof value !== "object") continue;
+    const merged: BotAppearance = { ...next[slug] };
+    if (typeof value.displayName === "string") merged.displayName = value.displayName.slice(0, 80);
+    if (typeof value.title === "string") merged.title = value.title.slice(0, 80);
+    if (typeof value.avatar === "string") merged.avatar = value.avatar;
+    if (typeof value.notifications === "boolean") merged.notifications = value.notifications;
+    if (value.speakReplies === null) delete merged.speakReplies;
+    else if (typeof value.speakReplies === "boolean") merged.speakReplies = value.speakReplies;
+    next[slug] = merged;
+  }
+  return next;
+}
+
 export function patchSettings(
   current: DeskSettings,
   patch: Partial<DeskSettings>,
@@ -142,6 +169,11 @@ export function patchSettings(
   if (typeof patch.openAtLogin === "boolean") next.openAtLogin = patch.openAtLogin;
   if (typeof patch.spellCheck === "boolean") next.spellCheck = patch.spellCheck;
   if (typeof patch.microphone === "string" && patch.microphone.length <= 200) next.microphone = patch.microphone;
+  if (typeof patch.speakReplies === "boolean") next.speakReplies = patch.speakReplies;
+  if (patch.speechEngine === "windows" || patch.speechEngine === "piper" || patch.speechEngine === "edge") next.speechEngine = patch.speechEngine;
+  if (typeof patch.speechVoice === "string" && voiceNameAllowed(patch.speechVoice)) next.speechVoice = patch.speechVoice;
+  if (typeof patch.speechRate === "number" && speechRateAllowed(patch.speechRate)) next.speechRate = patch.speechRate;
+  if (patch.whisperDevice === "cpu" || patch.whisperDevice === "gpu") next.whisperDevice = patch.whisperDevice;
   if (typeof patch.timezone === "string" && /^(system|[A-Za-z0-9_+-]{1,64}(?:\/[A-Za-z0-9_+-]{1,64}){0,2})$/.test(patch.timezone)) {
     next.timezone = patch.timezone;
   }
@@ -157,7 +189,7 @@ export function patchSettings(
   const hidden = stringList(patch.hidden);
   if (hidden) next.hidden = hidden;
   if (Array.isArray(patch.sections)) next.sections = patch.sections;
-  if (patch.bots && typeof patch.bots === "object") next.bots = { ...current.bots, ...patch.bots };
+  if (patch.bots && typeof patch.bots === "object") next.bots = mergeBots(current.bots, patch.bots);
   if (patch.drafts && typeof patch.drafts === "object") next.drafts = { ...current.drafts, ...patch.drafts };
   if (patch.readAt && typeof patch.readAt === "object") next.readAt = { ...current.readAt, ...patch.readAt };
   if (patch.window && typeof patch.window === "object") next.window = { ...current.window, ...patch.window };

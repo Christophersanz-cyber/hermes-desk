@@ -17,6 +17,7 @@ import type {
 import type { AccountProfile } from "./profile";
 import type { ToolDraft, ToolSpec } from "./tools";
 import type { UpdateView } from "./updates";
+import type { MicPrivacy } from "./voice";
 
 export type BootInfo = {
   version: string;
@@ -141,6 +142,10 @@ export type DeskApi = {
   fetchToolIcon: (url: string) => Promise<string | null>;
   pickToolIcon: () => Promise<string | null>;
   previewFile: (filePath: string) => Promise<string | null>;
+  voicePrivacy: () => Promise<MicPrivacy>;
+  transcribe: (wav: Uint8Array) => Promise<string>;
+  onVoiceProgress: (listener: (progress: { label: string; ratio: number }) => void) => () => void;
+  speak: (text: string) => Promise<{ mime: string; audio: Uint8Array }>;
   mobileStatus: () => Promise<MobileStatus>;
   setMobileEnabled: (enabled: boolean) => Promise<MobileStatus>;
   refreshMobilePairing: () => Promise<MobileStatus>;

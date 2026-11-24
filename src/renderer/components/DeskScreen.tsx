@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
+import { repliesSpoken } from "../../shared/voice";
 import { AVATAR_CHOICES } from "../../shared/types";
 import type { ToolSpec } from "../../shared/tools";
 import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
@@ -10,6 +11,7 @@ import { InfoPane } from "./InfoPane";
 import { OllamaPane } from "./OllamaPane";
 import { MarkdownView } from "./MarkdownView";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
+import { useVoice } from "../use-voice";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
 
@@ -53,7 +55,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [parentId, setParentId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<{ name: string; path: string }[]>([]);
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [voiceNote, setVoiceNote] = useState("");
+  const [reply, setReply] = useState({ token: 0, text: "", final: false });
+  const replyToken = useRef(0);
+  const sendRef = useRef<(text?: string) => Promise<void>>(async () => undefined);
   const [loadError, setLoadError] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const requestRef = useRef("");
@@ -192,7 +196,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   function applyEvent(event: ChatEvent) {
     if (event.type === "status") setStatusLine(event.text);
-    if (event.type === "delta") setStreaming(event.text);
+    if (event.type === "delta") {
+      setStreaming(event.text);
+      setReply((current) => ({ ...current, text: event.text, final: false }));
+    }
     if (event.type === "tool") {
       setMessages((current) => [...current, {
         id: crypto.randomUUID(),
@@ -227,6 +234,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         reactions: [],
       }]);
     }
+    if (event.type === "done") setReply((current) => ({ ...current, text: event.text || current.text, final: true }));
     if (event.type === "done" || event.type === "error") {
       setWorking(false);
       setStreaming("");
@@ -261,14 +269,21 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     setToolMenu({ tool, x, y });
   }
 
-  async function send() {
-    if (!bot || working) return;
-    const text = draft;
-    const files = attachments;
+  async function send(textOverride?: string) {
+    if (!bot) return;
+    const text = (textOverride ?? draft).trim();
+    const files = textOverride ? [] : attachments;
+    if (!text && files.length === 0) return;
+    if (working) {
+      if (!textOverride) return;
+      await window.hermesDesk.stopChat(bot.slug);
+    }
     const parent = parentId;
     setDraft("");
     setAttachments([]);
     setParentId(null);
+    replyToken.current += 1;
+    setReply({ token: replyToken.current, text: "", final: false });
     void window.hermesDesk.setDraft(bot.slug, "");
     setWorking(true);
     setStreaming("");
@@ -291,22 +306,30 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     }
   }
 
-  function startVoice() {
-    const speech = (window as Window & { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition
-      ?? (window as Window & { SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition;
-    if (!speech) {
-      setVoiceNote("Voice input is not available on this system.");
-      return;
-    }
-    const recognition = new speech();
-    recognition.lang = "en-US";
-    recognition.onresult = (event) => {
-      const said = event.results?.[0]?.[0]?.transcript ?? "";
-      setDraft((current) => `${current} ${said}`.trim());
-    };
-    recognition.onerror = () => setVoiceNote("Voice input stopped before it heard anything.");
-    recognition.start();
-  }
+  sendRef.current = send;
+  const voice = useVoice({
+    microphone: settings.microphone,
+    engine: settings.speechEngine,
+    voice: settings.speechVoice,
+    rate: settings.speechRate,
+    onText: (text, mode) => {
+      if (mode === "conversation") {
+        void sendRef.current(text);
+        return;
+      }
+      setDraft((current) => {
+        const next = `${current} ${text}`.trim();
+        const slug = selectedRef.current;
+        if (slug) void window.hermesDesk.setDraft(slug, next);
+        return next;
+      });
+    },
+  });
+  const feedReply = voice.feedReply;
+  const voiceConversation = voice.conversation;
+  useEffect(() => {
+    feedReply(reply.text, reply.final, repliesSpoken(settings, selected ?? "", voiceConversation), reply.token);
+  }, [reply, settings, selected, voiceConversation, feedReply]);
 
   function togglePin(item: BotSummary) {
     void window.hermesDesk.updateSettings({
@@ -519,7 +542,27 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <div className="composer-wrap">
               {parentId && <div className="thread-chip">Replying in thread <button className="text-btn" onClick={() => setParentId(null)}>Clear</button></div>}
               {attachments.map((file) => <span key={file.path} className="file-chip">{file.name}</span>)}
-              {voiceNote && <div className="meta">{voiceNote}</div>}
+              {voice.note && <div className="voice-alert" role="alert">{voice.note}</div>}
+              {voice.progress && <div className="voice-live" role="status">{voice.progress}</div>}
+              {(voice.phase === "listening" || voice.phase === "transcribing") && (
+                <div className="voice-live" role="status">
+                  <span>{voice.phase === "listening" ? "Listening" : "Transcribing"}</span>
+                  <span className="meter" aria-label="Microphone level"><i style={{ width: `${Math.round(voice.level * 100)}%` }} /></span>
+                  <button type="button" onClick={voice.toggleMic}>Stop</button>
+                </div>
+              )}
+              {voice.speaking && voice.phase === "idle" && (
+                <div className="voice-live" role="status">
+                  <span>Speaking</span>
+                  <button type="button" onClick={voice.stopSpeaking}>Stop speaking</button>
+                </div>
+              )}
+              {voice.conversation && voice.phase === "idle" && !voice.speaking && (
+                <div className="voice-live" role="status">
+                  <span>Voice conversation</span>
+                  <button type="button" onClick={voice.toggleConversation}>Stop</button>
+                </div>
+              )}
               <div className="composer">
                 <button className="icon-btn" aria-label="Attach a file" onClick={() => void window.hermesDesk.pickFiles().then(async (files) => {
                   setAttachments((current) => [...current, ...files]);
@@ -545,15 +588,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                       event.preventDefault();
                       void send();
                     }
-                    if (command && event.key.toLowerCase() === "d") { event.preventDefault(); startVoice(); }
+                    if (command && event.key.toLowerCase() === "d") { event.preventDefault(); voice.toggleMic(); }
                   }}
                 />
-                <button className="icon-btn" aria-label="Microphone" title="Dictate into the composer" onClick={startVoice}><MicIcon /></button>
+                <button className="icon-btn" aria-label="Microphone" aria-pressed={voice.phase === "listening"} title="Tap to talk, tap again to stop" onClick={voice.toggleMic}><MicIcon /></button>
+                <button className="icon-btn" aria-label="Voice conversation" aria-pressed={voice.conversation} title="Listen, send, and speak the reply" onClick={voice.toggleConversation}><WaveIcon /></button>
                 {working
                   ? <button className="send-btn" aria-label="Stop" onClick={() => void window.hermesDesk.stopChat(bot.slug)}><StopIcon /></button>
-                  : (draft.trim() || attachments.length > 0)
-                    ? <button className="send-btn" aria-label="Send" onClick={() => void send()}><SendIcon /></button>
-                    : <button className="send-btn" aria-label="Voice" title="Dictate into the composer" onClick={startVoice}><WaveIcon /></button>}
+                  : <button className="send-btn" aria-label="Send" disabled={!draft.trim() && attachments.length === 0} onClick={() => void send()}><SendIcon /></button>}
               </div>
             </div>
           </>
@@ -746,13 +788,6 @@ function NewBot({ onClose, onCreated }: { onClose: () => void; onCreated: (slug:
     </div>
   );
 }
-
-type SpeechRecognitionLike = {
-  lang: string;
-  start: () => void;
-  onresult: (event: { results?: { 0?: { 0?: { transcript?: string } } } }) => void;
-  onerror: () => void;
-};
 
 function beep() {
   const audio = new AudioContext();

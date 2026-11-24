@@ -5,6 +5,7 @@ import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import type { BotSummary, DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
+import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
 import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ComputerPane } from "./ComputerPane";
@@ -49,6 +50,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [notice, setNotice] = useState("");
   const [mics, setMics] = useState<string[]>([]);
+  const [voices, setVoices] = useState<string[]>([]);
   const [update, setUpdate] = useState<UpdateView | null>(null);
   const [profileError, setProfileError] = useState("");
   const [usageSplit, setUsageSplit] = useState<"source" | "bot">("source");
@@ -68,6 +70,14 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [profileSlug, setProfileSlug] = useState<string | null>(null);
 
   useEffect(() => { void window.hermesDesk.boot().then(setBoot); }, []);
+  useEffect(() => {
+    const synth = window.speechSynthesis;
+    if (!synth?.getVoices) return undefined;
+    const load = () => setVoices(synth.getVoices().map((voice) => voice.name).filter(Boolean));
+    load();
+    synth.addEventListener?.("voiceschanged", load);
+    return () => synth.removeEventListener?.("voiceschanged", load);
+  }, []);
   useEffect(() => {
     const media = navigator.mediaDevices;
     if (!media?.enumerateDevices) return;
@@ -111,7 +121,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? update?.current ?? "0.6.3";
+  const version = boot?.version ?? update?.current ?? "0.6.4";
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
@@ -241,6 +251,37 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   </Row>
                   <Row title="Use hardware acceleration" sub={boot && boot.hardwareAcceleration !== settings.hardwareAcceleration ? "Restart My Bot to apply this." : undefined}>
                     <Toggle on={settings.hardwareAcceleration} label="Use hardware acceleration" onClick={() => void save({ hardwareAcceleration: !settings.hardwareAcceleration })} />
+                  </Row>
+                </div>
+              </Group>
+              <Group label="Voice">
+                <div className="set-card">
+                  <Row title="Speak replies" sub="Read each reply aloud as it arrives. Code and links are skipped.">
+                    <Toggle on={settings.speakReplies} label="Speak replies" onClick={() => void save({ speakReplies: !settings.speakReplies })} />
+                  </Row>
+                  <Row title="Speaking voice" sub="Windows voices work offline. Piper and Edge download or fetch a voice the first time.">
+                    <select aria-label="Speaking engine" value={settings.speechEngine} onChange={(event) => void save({ speechEngine: event.target.value as DeskSettings["speechEngine"] })}>
+                      <option value="windows">Windows voice</option>
+                      <option value="piper">Piper, offline</option>
+                      <option value="edge">Edge voice</option>
+                    </select>
+                  </Row>
+                  <Row title="Voice">
+                    <select aria-label="Speaking voice" value={settings.speechVoice} onChange={(event) => void save({ speechVoice: event.target.value })}>
+                      <option value="">Default</option>
+                      {settings.speechEngine === "edge"
+                        ? EDGE_VOICES.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}</option>)
+                        : voices.map((voice) => <option key={voice} value={voice}>{voice}</option>)}
+                    </select>
+                  </Row>
+                  <Row title="Speed" sub={`${settings.speechRate.toFixed(1)} times`}>
+                    <input aria-label="Speaking speed" type="range" min={0.6} max={1.6} step={0.1} value={settings.speechRate} onChange={(event) => void save({ speechRate: Number(event.target.value) })} />
+                  </Row>
+                  <Row title="Speech recognition" sub="A small English model downloads the first time you talk. CPU is the default. GPU is a larger NVIDIA download.">
+                    <select aria-label="Speech recognition" value={settings.whisperDevice} onChange={(event) => void save({ whisperDevice: event.target.value as DeskSettings["whisperDevice"] })}>
+                      <option value="cpu">CPU</option>
+                      <option value="gpu">GPU</option>
+                    </select>
                   </Row>
                 </div>
               </Group>

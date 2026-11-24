@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray, WebContentsView, type WebContents } from "electron";
+import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +18,7 @@ import { AccountStore } from "../hermes/account-store";
 import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
 import { ToolCatalog } from "../hermes/tool-store";
 import { Companion } from "./mobile-server";
+import { synthesizeEdge, synthesizePiper, transcribeLocal, windowsMicPrivacy } from "./voice-engine";
 import { createDesk, type Desk } from "../hermes/service";
 import { loadSettings } from "../hermes/settings";
 
@@ -94,6 +95,29 @@ function isAppUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+function audioRequest(details: object): boolean {
+  const kinds = "mediaTypes" in details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
+  return !kinds.includes("video") && (kinds.length === 0 || kinds.includes("audio"));
+}
+
+function grantMicrophone(): void {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    callback(permission === "media" && audioRequest(details));
+  });
+  ses.setPermissionCheckHandler((_contents, permission, _origin, details) => {
+    if (permission !== "media") return true;
+    const kind = details.mediaType ?? "unknown";
+    return kind === "audio" || kind === "unknown";
+  });
+}
+
+function audioBuffer(value: unknown): Buffer {
+  if (Buffer.isBuffer(value)) return value;
+  if (value instanceof Uint8Array) return Buffer.from(value);
+  throw new Error("The recording could not be read.");
 }
 
 function harden(contents: WebContents): void {
@@ -488,6 +512,27 @@ function wireIpc(): void {
     if (!companion || typeof id !== "string") return idleMobile();
     return companion.revoke(id);
   });
+  ipcMain.handle("voice:privacy", () => windowsMicPrivacy());
+  ipcMain.handle("voice:transcribe", async (event, wav: unknown) => {
+    const device = desk.getSettings().whisperDevice === "gpu" ? "gpu" : "cpu";
+    const text = await transcribeLocal(dataDir, audioBuffer(wav), device, (label, ratio) => {
+      if (!event.sender.isDestroyed()) event.sender.send("voice:progress", { label, ratio });
+    });
+    return text;
+  });
+  ipcMain.handle("voice:speak", async (event, text: unknown) => {
+    const settings = desk.getSettings();
+    const spoken = String(text ?? "");
+    const progress = (label: string, ratio: number) => {
+      if (!event.sender.isDestroyed()) event.sender.send("voice:progress", { label, ratio });
+    };
+    if (settings.speechEngine === "edge") {
+      const audio = await synthesizeEdge(spoken, settings.speechVoice, settings.speechRate);
+      return { mime: "audio/mpeg", audio };
+    }
+    const audio = await synthesizePiper(dataDir, spoken, progress);
+    return { mime: "audio/wav", audio };
+  });
   ipcMain.handle("files:preview", (_event, filePath: string) => {
     if (typeof filePath !== "string" || !previewPaths.has(path.resolve(filePath)) || !existsSync(filePath)) return null;
     const ext = path.extname(filePath).toLowerCase();
@@ -540,6 +585,7 @@ app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
 });
 
 app.whenReady().then(async () => {
+  grantMicrophone();
   if (!holdingLock) {
     holdingLock = await retryLock(() => app.requestSingleInstanceLock({ version: APP_VERSION }), (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     if (!holdingLock) {
