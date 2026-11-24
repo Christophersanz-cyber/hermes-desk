@@ -4,7 +4,9 @@ import { isParameterError } from "../../shared/hermes-request";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
 import { AVATAR_CHOICES } from "../../shared/types";
+import type { ConnectorView } from "../../shared/connectors";
 import type { ToolSpec } from "../../shared/tools";
+import { ConnectorPane } from "./ConnectorPane";
 import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
 import { ChatHeader } from "./ChatHeader";
@@ -33,7 +35,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(settings.window.rightOpen);
   const [tab, setTab] = useState<"activity" | "library" | "skills" | "memory">("activity");
-  const [mode, setMode] = useState<"hermes" | "tool">("hermes");
+  const [mode, setMode] = useState<"hermes" | "tool" | "connector">("hermes");
+  const [connectors, setConnectors] = useState<ConnectorView[]>([]);
+  const [connectorId, setConnectorId] = useState<string | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<{ id: string; title: string; detail: string } | null>(null);
   const [toolId, setToolId] = useState<string | null>(null);
   const [statusLine, setStatusLine] = useState("");
   const [addMenu, setAddMenu] = useState(false);
@@ -76,7 +81,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     }
   }, []);
 
-  useEffect(() => { void refreshBots(); void window.hermesDesk.gateway().then(setGateway); }, [refreshBots, settings.hermesHome, settings.hermesBin]);
+  const refreshConnectors = useCallback(() => {
+    void window.hermesDesk.connectors().then(setConnectors).catch(() => setConnectors([]));
+  }, []);
+  useEffect(() => { void refreshBots(); void window.hermesDesk.gateway().then(setGateway); refreshConnectors(); }, [refreshBots, refreshConnectors, settings.hermesHome, settings.hermesBin]);
+  useEffect(() => window.hermesDesk.onApproval(setPendingApproval), []);
   useEffect(() => {
     if (filterOpen) document.querySelector<HTMLInputElement>(".filter-field")?.focus();
   }, [filterOpen]);
@@ -201,6 +210,18 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       setStreaming(event.text);
       setReply((current) => ({ ...current, text: event.text, final: false }));
     }
+    if (event.type === "step") {
+      setMessages((current) => [...current, {
+        id: crypto.randomUUID(),
+        role: "tool",
+        text: `${event.tool}: ${event.result}`,
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+        step: event,
+      }]);
+    }
     if (event.type === "tool") {
       setMessages((current) => [...current, {
         id: crypto.randomUUID(),
@@ -259,9 +280,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     const query = filter.trim().toLowerCase();
     return bots.filter((item) => !query || `${item.displayName} ${item.title} ${item.preview}`.toLowerCase().includes(query));
   }, [bots, filter]);
-  const pinned = visible.filter((item) => item.pinned && !item.hidden);
+  const rail = visible.filter((item) => item.slug !== "my-bot");
+  const orchestrator = bots.find((item) => item.slug === "my-bot") ?? null;
+  const pinned = rail.filter((item) => item.pinned && !item.hidden);
   const pinnedSlugs = new Set(pinned.map((item) => item.slug));
-  const loose = visible.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug));
+  const loose = rail.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug));
   const toolQuery = filter.trim().toLowerCase();
   const toolMatches = (tool: ToolSpec) => !toolQuery || tool.name.toLowerCase().includes(toolQuery);
   const pinnedToolItems = tools.filter((tool) => tool.pinned && toolMatches(tool));
@@ -373,7 +396,23 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         )}
         <div className="sidebar-scroll">
           {loadError && <div className="error-list">{loadError}</div>}
-          {!bots.length && !loadError && (
+          {orchestrator && (
+            <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected("my-bot"); }}>
+              <AvatarFace value={orchestrator.avatar} name={orchestrator.displayName} />
+              <span>My Bot</span>
+            </button>
+          )}
+          {connectors.length > 0 && <div className="connector-label">Services</div>}
+          {connectors.map((item) => (
+            <button key={item.id} className={mode === "connector" && connectorId === item.id ? "bot-row active" : "bot-row"} onClick={() => { setMode("connector"); setConnectorId(item.id); }}>
+              <span className="avatar" aria-hidden="true">{item.name.slice(0, 1)}</span>
+              <span className="bot-copy">
+                <span className="bot-name">{item.label ? `${item.name} (${item.label})` : item.name}</span>
+                <span className="bot-preview connector-status">{item.status === "connected" ? "Connected" : "Not connected"}</span>
+              </span>
+            </button>
+          ))}
+          {!rail.length && !loadError && (
             <div className="empty">No Hermes profiles were found in {settings.hermesHome}. My Bot did not invent any bots.</div>
           )}
           {(pinned.length > 0 || pinnedToolItems.length > 0) && (
@@ -450,7 +489,19 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         </div>
       </aside>
       <main className="chat">
-        {mode === "tool" && activeTool?.id === "ollama" ? (
+        {pendingApproval && (
+          <div className="error-card approve-banner" role="alert">
+            <strong>Approve {pendingApproval.title}</strong>
+            <p>{pendingApproval.detail}</p>
+            <div className="row-actions">
+              <button className="text-btn primary" onClick={() => void window.hermesDesk.answerApproval(pendingApproval.id, "once").then(() => setPendingApproval(null))}>Approve</button>
+              <button className="text-btn danger" onClick={() => void window.hermesDesk.answerApproval(pendingApproval.id, "deny").then(() => setPendingApproval(null))}>Deny</button>
+            </div>
+          </div>
+        )}
+        {mode === "connector" && connectors.find((item) => item.id === connectorId) ? (
+          <ConnectorPane item={connectors.find((item) => item.id === connectorId)!} onChanged={refreshConnectors} />
+        ) : mode === "tool" && activeTool?.id === "ollama" ? (
           <OllamaPane />
         ) : mode === "tool" && activeTool ? (
           <>
@@ -490,12 +541,19 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               onOpenSettings={() => { window.location.hash = "#/settings"; }}
               onShare={shareLatest}
             />
-            {gateway && !gateway.reachable && <div className="banner">{gateway.detail}</div>}
+            {gateway && !gateway.reachable && bot.slug !== "my-bot" && <div className="banner">{gateway.detail}</div>}
             <div className="messages" ref={scroller}>
-              {!messages.length && !streaming && <div className="empty">No messages in this desk yet. A reply appears here after Hermes sends one.</div>}
+              {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
               {messages.map((message, index) => (
                 <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
-                  {message.role === "tool" && <div className="banner">Tool · {message.text}</div>}
+                  {message.role === "tool" && message.step && (
+                    <div className="timeline-card">
+                      <strong>{message.step.tool}</strong>
+                      <p>{message.step.input}</p>
+                      <p>{message.step.result}</p>
+                    </div>
+                  )}
+                  {message.role === "tool" && !message.step && <div className="banner">Tool · {message.text}</div>}
                   {message.role === "approval" && (
                     <div className="banner">
                       <strong>Approval</strong>

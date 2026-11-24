@@ -1,5 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { brainAllowed, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
+import type { RegistryTool } from "../shared/registry";
+import { commandAllowed, endpointAllowed } from "../shared/registry";
 import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { BUILTIN_TOOLS, normalizeToolList } from "../shared/tools";
@@ -39,7 +42,32 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     readAt: {},
     window: { width: 1280, height: 840, maximized: false, rightOpen: true },
     lastProfile: null,
+    brain: "claude",
+    claudeModel: DEFAULT_CLAUDE_MODEL,
+    disabledTools: [],
+    customCapabilities: [],
   };
+}
+
+function cleanCapabilities(value: unknown): RegistryTool[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as RegistryTool;
+    const invoke = row.invoke === "cli" || row.invoke === "http" || row.invoke === "mcp" ? row.invoke : "";
+    if (!invoke || typeof row.id !== "string" || typeof row.name !== "string") return [];
+    if (invoke === "cli" && !commandAllowed(row.command || "")) return [];
+    if (invoke !== "cli" && !endpointAllowed(row.endpoint || "")) return [];
+    return [{
+      ...row,
+      command: invoke === "cli" ? row.command : "",
+      endpoint: invoke === "cli" ? "" : row.endpoint,
+      custom: true,
+      runnable: true,
+      enabled: row.enabled !== false,
+      risks: Array.isArray(row.risks) ? row.risks.filter((risk) => risk === "spend" || risk === "send" || risk === "delete" || risk === "deploy" || risk === "push") : [],
+    }];
+  }).slice(0, 24);
 }
 
 function settingsPath(dataDir: string): string {
@@ -74,6 +102,10 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       speechVoice: typeof parsed.speechVoice === "string" && voiceNameAllowed(parsed.speechVoice) ? parsed.speechVoice : "",
       speechRate: typeof parsed.speechRate === "number" && speechRateAllowed(parsed.speechRate) ? parsed.speechRate : 1,
       whisperDevice: parsed.whisperDevice === "gpu" ? "gpu" : "cpu",
+      brain: brainAllowed(String(parsed.brain ?? "")) ? parsed.brain : "claude",
+      claudeModel: typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL,
+      disabledTools: Array.isArray(parsed.disabledTools) ? parsed.disabledTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) : [],
+      customCapabilities: cleanCapabilities(parsed.customCapabilities),
     };
   } catch {
     return base;
@@ -193,6 +225,12 @@ export function patchSettings(
   if (patch.drafts && typeof patch.drafts === "object") next.drafts = { ...current.drafts, ...patch.drafts };
   if (patch.readAt && typeof patch.readAt === "object") next.readAt = { ...current.readAt, ...patch.readAt };
   if (patch.window && typeof patch.window === "object") next.window = { ...current.window, ...patch.window };
+  if (typeof patch.brain === "string" && brainAllowed(patch.brain)) next.brain = patch.brain;
+  if (typeof patch.claudeModel === "string" && claudeModelAllowed(patch.claudeModel)) next.claudeModel = patch.claudeModel.trim();
+  if (Array.isArray(patch.disabledTools)) {
+    next.disabledTools = patch.disabledTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id));
+  }
+  if (Array.isArray(patch.customCapabilities)) next.customCapabilities = cleanCapabilities(patch.customCapabilities);
   if (options.allowPaths) {
     if (typeof patch.hermesBin === "string") {
       if (!hermesBinAllowed(patch.hermesBin)) throw new Error("hermes.exe was not found at that path.");

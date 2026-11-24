@@ -165,6 +165,8 @@ describe("chat header", () => {
       boot: async () => ({ version: "0.6.2", platform: "win32", hardwareAcceleration: true, capture: false, accountName: "Christopher", hostname: "desk" }),
       getAccount: async () => ({ schema: 1, displayName: "Christopher", avatar: "" }),
       onAccount: () => () => undefined,
+      connectors: async () => [],
+      onApproval: () => () => undefined,
       messages: async () => messages,
       markRead: async () => undefined,
       onChat: () => () => undefined,

@@ -17,6 +17,8 @@ import type {
 import type { AccountProfile } from "./profile";
 import type { ToolDraft, ToolSpec } from "./tools";
 import type { UpdateView } from "./updates";
+import type { ConnectorView } from "./connectors";
+import type { Connection, RegistryTool, Risk, ToolKind } from "./registry";
 import type { MicPrivacy } from "./voice";
 
 export type BootInfo = {
@@ -60,6 +62,36 @@ export type OllamaStatus = {
   models: { name: string; size: number | null }[];
 };
 
+export type OrchestratorTool = RegistryTool & { connection: Connection };
+
+export type OrchestratorStatus = {
+  brain: string;
+  model: string;
+  label: string;
+  substituted: boolean;
+  preferred: string;
+  keySaved: boolean;
+  tools: OrchestratorTool[];
+};
+
+export type TaskView = {
+  id: string;
+  title: string;
+  tool: string;
+  status: "running" | "done" | "failed" | "cancelled";
+  logs: string[];
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+export type CapabilityDraft = {
+  name: string;
+  kind: ToolKind;
+  invoke: "cli" | "http" | "mcp";
+  target: string;
+  risks: Risk[];
+};
+
 export type DeskApi = {
   boot: () => Promise<BootInfo>;
   getSettings: () => Promise<DeskSettings>;
@@ -77,6 +109,21 @@ export type DeskApi = {
   ollamaStatus: () => Promise<OllamaStatus>;
   ollamaPull: (name: string) => Promise<{ ok: boolean; detail: string }>;
   ollamaChat: (model: string, text: string) => Promise<{ ok: boolean; text: string }>;
+  orchestratorStatus: () => Promise<OrchestratorStatus>;
+  saveAnthropicKey: (secret: string) => Promise<boolean>;
+  clearAnthropicKey: () => Promise<boolean>;
+  addCapability: (input: CapabilityDraft) => Promise<RegistryTool>;
+  removeCapability: (id: string) => Promise<void>;
+  tasks: () => Promise<TaskView[]>;
+  cancelTask: (id: string) => Promise<TaskView[]>;
+  connectors: () => Promise<ConnectorView[]>;
+  saveConnectorKey: (id: string, secret: string) => Promise<boolean>;
+  disconnectConnector: (id: string) => Promise<boolean>;
+  addConnectorAccount: (connectorId: string, label: string) => Promise<{ id: string; label: string }>;
+  saveConnectorTenant: (id: string, tenant: string) => Promise<boolean>;
+  connectConnector: (id: string) => Promise<boolean>;
+  connectClaudeDesktop: () => Promise<{ ok: boolean; backup: string }>;
+  onApproval: (listener: (pending: { id: string; title: string; detail: string }) => void) => () => void;
   persona: (slug: string) => Promise<string>;
   savePersona: (slug: string, content: string) => Promise<SaveResult>;
   computer: (slug: string) => Promise<ComputerConfig>;

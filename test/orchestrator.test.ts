@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { BRAIN_ORDER, DEFAULT_CLAUDE_MODEL, fallbackOrder, pickClaudeModel } from "../src/shared/brain";
+import { mayRun, parsePlan, routeRequest, summarizeInput } from "../src/shared/planner";
+import { BUILTIN_CAPABILITIES, assembleRegistry, connectionFor, customCapability, emptyProbe } from "../src/shared/registry";
+import { claudeMessages } from "../src/hermes/claude";
+import { orchestrate } from "../src/hermes/orchestrator";
+
+const tools = assembleRegistry({});
+
+describe("tool registry", () => {
+  it("lists each side-rail tool with a kind and a runner", () => {
+    const ids = BUILTIN_CAPABILITIES.map((tool) => tool.id);
+    expect(ids).toEqual(expect.arrayContaining(["cursor", "claude", "codex", "chatgpt", "grok", "supabase", "vercel", "resend", "tailscale", "nous", "ollama", "hermes", "front-desk", "mail", "search"]));
+    expect(BUILTIN_CAPABILITIES.find((tool) => tool.id === "claude")?.command).toBe("claude");
+    expect(BUILTIN_CAPABILITIES.find((tool) => tool.id === "codex")?.command).toBe("codex");
+    expect(BUILTIN_CAPABILITIES.find((tool) => tool.id === "chatgpt")?.invoke).toBe("webview");
+    expect(BUILTIN_CAPABILITIES.find((tool) => tool.id === "chatgpt")?.endpoint).toBe("https://chatgpt.com");
+    expect(BUILTIN_CAPABILITIES.find((tool) => tool.id === "grok")?.invoke).toBe("webview");
+    expect(BUILTIN_CAPABILITIES.every((tool) => !tool.endpoint.includes("x.ai"))).toBe(true);
+    expect(BRAIN_ORDER.join(" ")).not.toMatch(/xai/i);
+  });
+
+  it("marks installed programs connected and web views as their own sign-in", () => {
+    const probe = { ...emptyProbe(), claudeCli: false, anthropicKey: true, ollama: true, hermes: true, dockerCli: true };
+    const listed = assembleRegistry({}).map((tool) => ({ ...tool, connection: connectionFor(tool, probe) }));
+    expect(listed.find((tool) => tool.id === "claude")?.connection).toBe("connected");
+    expect(listed.find((tool) => tool.id === "ollama")?.connection).toBe("connected");
+    expect(listed.find((tool) => tool.id === "docker")?.connection).toBe("connected");
+    expect(listed.find((tool) => tool.id === "grok")?.connection).toBe("opens-in-view");
+    expect(listed.find((tool) => tool.id === "codex")?.connection).toBe("not-connected");
+    expect(listed.find((tool) => tool.id === "chatgpt")?.connection).toBe("opens-in-view");
+  });
+
+  it("rejects a custom tool pointed at xAI or a shell command", () => {
+    const taken = new Set(tools.map((tool) => tool.id));
+    expect(customCapability({ name: "Notes", kind: "task", invoke: "http", target: "https://api.x.ai/v1" }, taken)).toBeNull();
+    expect(customCapability({ name: "Notes", kind: "task", invoke: "cli", target: "notes & rm -rf" }, taken)).toBeNull();
+    expect(customCapability({ name: "Notes", kind: "task", invoke: "http", target: "https://notes.example/run" }, taken)?.invoke).toBe("http");
+  });
+});
+
+describe("orchestrator brain", () => {
+  it("defaults to Claude Opus 5.5 and falls through Nous, ChatGPT, then Ollama", () => {
+    expect(fallbackOrder("claude")).toEqual(["claude", "nous", "chatgpt", "ollama"]);
+    expect(fallbackOrder("nous")).toEqual(["nous", "chatgpt", "ollama"]);
+    expect(pickClaudeModel(DEFAULT_CLAUDE_MODEL, [])).toMatchObject({ id: "claude-opus-5-5", substituted: false });
+    expect(pickClaudeModel("claude-opus-5-5", ["claude-opus-5", "claude-sonnet-5-5"])).toMatchObject({
+      id: "claude-opus-5",
+      substituted: true,
+    });
+    expect(pickClaudeModel("claude-opus-5-5", ["claude-opus-5-5", "claude-opus-5"])).toMatchObject({
+      id: "claude-opus-5-5",
+      substituted: false,
+    });
+  });
+
+  it("sends Opus 5.5 without sampling parameters", async () => {
+    const seen: { model?: string; temperature?: unknown }[] = [];
+    const reply = await claudeMessages({
+      key: "test-key",
+      model: "claude-opus-5-5",
+      prompt: "Plan the steps.",
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { model?: string; temperature?: unknown };
+        seen.push(body);
+        return new Response(JSON.stringify({ model: "claude-opus-5-5", content: [{ type: "text", text: "{\"steps\":[],\"direct\":\"Ready.\"}" }] }), { status: 200 });
+      },
+    });
+    expect(reply.ok).toBe(true);
+    expect(seen[0]?.model).toBe("claude-opus-5-5");
+    expect(seen[0]).not.toHaveProperty("temperature");
+    expect(JSON.stringify(seen[0])).not.toMatch(/xai/i);
+  });
+});
+
+describe("planner routing", () => {
+  it("chains web search into a Claude edit", () => {
+    const plan = routeRequest("search the web for the release notes, summarize them, and ask Claude to edit the repo", tools);
+    expect(plan.steps.map((step) => step.toolId)).toEqual(["search", "claude"]);
+    expect(plan.steps[1]?.background).toBe(true);
+    expect(plan.steps.every((step) => !step.risky)).toBe(true);
+  });
+
+  it("sends coding to Codex and chat to the ChatGPT view", () => {
+    expect(routeRequest("ask codex to edit the tests", tools).steps.map((step) => step.toolId)).toEqual(["codex"]);
+    expect(routeRequest("ask chatgpt what this file does", tools).steps.map((step) => step.toolId)).toEqual(["chatgpt"]);
+    expect(tools.find((tool) => tool.id === "chatgpt")?.invoke).toBe("webview");
+  });
+
+  it("does not run a delete, deploy, send, or push until it is approved", async () => {
+    const called: string[] = [];
+    const plan = parsePlan(JSON.stringify({
+      steps: [
+        { tool: "supabase", action: "delete", input: "delete the old project" },
+        { tool: "vercel", action: "deploy", input: "deploy the site" },
+        { tool: "mail", action: "send", input: "send the customer an email" },
+        { tool: "claude", action: "push", input: "git push the branch" },
+      ],
+      direct: "",
+    }), tools);
+    expect(plan?.steps.every((step) => step.risky && !mayRun(step, false))).toBe(true);
+    await orchestrate({
+      text: "delete, deploy, send, and git push",
+      memory: "",
+      tools,
+      order: ["claude"],
+      ask: async () => ({ ok: true, text: JSON.stringify({ steps: plan?.steps.map((step) => ({ tool: step.toolId, action: step.action, input: step.input })), direct: "" }), model: "claude-opus-5-5" }),
+      invoke: async (step) => {
+        called.push(step.toolId);
+        return "ran";
+      },
+      approve: async () => false,
+      onStep: () => undefined,
+      onBackground: () => undefined,
+    });
+    expect(called).toEqual([]);
+  });
+
+  it("keeps secrets out of the timeline summary", () => {
+    expect(summarizeInput("token sk-ant-api03-supersecretvalue")).not.toContain("supersecretvalue");
+    expect(summarizeInput("token sk-ant-api03-supersecretvalue")).toContain("[redacted]");
+  });
+});

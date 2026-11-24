@@ -60,8 +60,8 @@ export function MemoryPane({ slug, locked }: { slug: string; locked: boolean }) 
       <label className="field">
         <span>File</span>
         <select aria-label="Memory file" disabled={locked} value={kind} onChange={(event) => setKind(event.target.value === "user" ? "user" : "memory")}>
-          <option value="memory">Memory</option>
-          <option value="user">User</option>
+          <option value="memory">{slug === "my-bot" ? "Tool note" : "Memory"}</option>
+          <option value="user">{slug === "my-bot" ? "Preference" : "User"}</option>
         </select>
       </label>
       <textarea className="editor" aria-label="New memory" disabled={locked} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="One thing this bot should remember" />

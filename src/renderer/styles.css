@@ -518,6 +518,37 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .error-card strong { display: block; margin-bottom: 6px; color: #f5f5f5; }
 .error-card p { margin: 0 0 10px; color: #f5f5f5; }
+.orch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 16px);
+  margin: 8px;
+  padding: 8px 10px;
+  border: 2px solid #f5f5f5;
+  border-radius: 14px;
+  background: #121212;
+  color: #f5f5f5;
+  text-align: left;
+}
+.orch-row.on { background: #f5f5f5; color: #121212; }
+.connector-label { margin: 14px 8px 4px; color: #f5f5f5; font-size: 12px; }
+.connector-status { color: #f5f5f5; }
+.connector-pane { padding: 28px 24px; color: #f5f5f5; display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
+.connector-pane h1 { margin: 0; font-size: 22px; color: #f5f5f5; }
+.connector-pane p { margin: 0; color: #f5f5f5; }
+.status-pill { align-self: flex-start; border: 1px solid #f5f5f5; border-radius: 999px; padding: 2px 10px; color: #f5f5f5; }
+.status-pill.on { background: #f5f5f5; color: #121212; }
+.approve-banner { margin: 12px 16px 0; }
+.timeline-card, .task-card {
+  background: #121212;
+  color: #f5f5f5;
+  border: 2px solid #f5f5f5;
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 0 0 8px;
+}
+.timeline-card p, .task-card p, .timeline-card strong, .task-card strong { color: #f5f5f5; margin: 0 0 6px; }
 .lock { color: var(--text); }
 .empty { color: var(--text-soft); padding: var(--space-4); }
 .attach { max-width: 240px; border-radius: 8px; display: block; margin-top: 6px; }
@@ -680,6 +711,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   flex: none;
 }
 .pill:disabled { opacity: 0.45; }
+.pill.on { background: #f5f5f5; color: #121212; }
 .info-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -800,7 +832,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   margin: 0 0 8px;
   font-size: 13px;
   font-weight: 500;
-  color: #a7a7a7;
+  color: #f5f5f5;
 }
 .set-card {
   background: #1f1f1f;
@@ -818,7 +850,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .set-row + .set-row { border-top: 1px solid #2b2b2b; }
 .set-row .grow { flex: 1; min-width: 0; }
 .set-row strong { display: block; font-size: 14px; font-weight: 500; }
-.set-row p, .set-card > p { margin: 2px 0 0; color: #acacac; font-size: 12.5px; }
+.set-row p, .set-card > p { margin: 2px 0 0; color: #f5f5f5; font-size: 12.5px; }
 .chevron-select { position: relative; display: flex; align-items: center; }
 .chevron-select::after { content: "▾"; color: #acacac; font-size: 11px; margin-left: 4px; }
 .set-row select, .set-row input, .set-value {

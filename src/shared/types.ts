@@ -1,6 +1,8 @@
+import type { BrainId } from "./brain";
+import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.6.5";
+export const APP_VERSION = "0.7.0";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -59,6 +61,10 @@ export type DeskSettings = {
   readAt: Record<string, string>;
   window: WindowState;
   lastProfile: string | null;
+  brain?: BrainId;
+  claudeModel?: string;
+  disabledTools?: string[];
+  customCapabilities?: RegistryTool[];
 };
 
 export type BotSummary = {
@@ -93,6 +99,7 @@ export type DeskMessage = {
   attachments: AttachmentRef[];
   reactions: string[];
   approvalState?: "pending" | "once" | "deny";
+  step?: { tool: string; input: string; result: string; state: "running" | "done" | "denied" };
 };
 
 export type SkillFile = {
@@ -211,6 +218,7 @@ export type ChatEvent =
   | { type: "delta"; text: string }
   | { type: "approval"; id: string; text: string }
   | { type: "tool"; name: string }
+  | { type: "step"; tool: string; input: string; result: string; state: "running" | "done" | "denied" }
   | { type: "done"; text: string }
   | { type: "error"; text: string };
 

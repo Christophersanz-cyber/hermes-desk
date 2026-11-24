@@ -99,7 +99,7 @@ describe("profiles, cron, and settings", () => {
       }),
     });
     const bots = desk.listBots();
-    expect(bots.map((bot) => bot.slug).sort()).toEqual(["default", "front-desk", "mail"]);
+    expect(bots.map((bot) => bot.slug).sort()).toEqual(["default", "front-desk", "mail", "my-bot"]);
     expect(bots.find((bot) => bot.slug === "mail")?.protected).toBe(true);
     expect(bots.find((bot) => bot.slug === "front-desk")?.description).toBe("Drafts replies");
     expect(bots.find((bot) => bot.slug === "default")?.provider).toBe("nous");

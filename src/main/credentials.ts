@@ -31,6 +31,8 @@ const SCRIPT = [
   "  public static extern bool CredRead(string target, uint type, uint flags, out IntPtr credential);",
   "  [DllImport(\"advapi32\", SetLastError=true)]",
   "  public static extern bool CredFree(IntPtr credential);",
+  "  [DllImport(\"advapi32\", CharSet=CharSet.Unicode, SetLastError=true)]",
+  "  public static extern bool CredDelete(string target, uint type, uint flags);",
   "}",
   "'@",
   "if ($action -eq 'write') {",
@@ -49,6 +51,10 @@ const SCRIPT = [
   "  if (-not $ok) { throw 'Could not store the token.' }",
   "  exit 0",
   "}",
+  "if ($action -eq 'delete') {",
+  "  [MyBotCred]::CredDelete($target, 1, 0) | Out-Null",
+  "  exit 0",
+  "}",
   "$ptr = [IntPtr]::Zero",
   "$ok = [MyBotCred]::CredRead($target, 1, 0, [ref]$ptr)",
   "if (-not $ok -or $ptr -eq [IntPtr]::Zero) { exit 0 }",
@@ -63,7 +69,7 @@ const SCRIPT = [
   "exit 0",
 ].join("\n");
 
-export function powershellArgs(action: "read" | "write", target: string): string[] {
+export function powershellArgs(action: "read" | "write" | "delete", target: string): string[] {
   const script = SCRIPT
     .replace("$action = $args[0]", `$action = '${action}'`)
     .replace("$target = $args[1]", `$target = '${target.replace(/'/g, "''")}'`);
@@ -73,7 +79,7 @@ export function powershellArgs(action: "read" | "write", target: string): string
 
 type Launch = (command: string, args: string[], stdin: string) => Promise<{ code: number; stdout: string; stderr: string }>;
 
-export async function exchangeCredential(action: "read" | "write", target: string, secret: string, launch: Launch): Promise<string | null> {
+export async function exchangeCredential(action: "read" | "write" | "delete", target: string, secret: string, launch: Launch): Promise<string | null> {
   const args = powershellArgs(action, target);
   if (secret && args.some((arg) => arg.includes(secret))) throw new Error("The token must stay off the command line.");
   const result = await launch("powershell.exe", args, action === "write" ? secret : "");
@@ -117,4 +123,25 @@ export async function readUpdateToken(envToken: string | undefined): Promise<str
 export async function writeUpdateToken(secret: string): Promise<void> {
   if (process.platform !== "win32") throw new Error("GitHub tokens are stored in Windows Credential Manager.");
   await exchangeCredential("write", CREDENTIAL_TARGET, secret, launchPowerShell);
+}
+
+export const ANTHROPIC_TARGET = "My Bot Anthropic";
+
+export async function readAnthropicKey(): Promise<string | null> {
+  if (process.platform !== "win32") return null;
+  try {
+    return await exchangeCredential("read", ANTHROPIC_TARGET, "", launchPowerShell);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeAnthropicKey(secret: string): Promise<void> {
+  if (process.platform !== "win32") throw new Error("The Anthropic key is stored in Windows Credential Manager.");
+  await exchangeCredential("write", ANTHROPIC_TARGET, secret, launchPowerShell);
+}
+
+export async function clearAnthropicKey(): Promise<void> {
+  if (process.platform !== "win32") return;
+  await exchangeCredential("delete", ANTHROPIC_TARGET, "", launchPowerShell);
 }

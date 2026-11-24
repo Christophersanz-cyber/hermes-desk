@@ -7,6 +7,7 @@ import type { BotSummary, DeskSettings, GatewaySnapshot, UsageReport } from "../
 import { ACCENT_PRESETS } from "../../shared/types";
 import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
+import { OrchestratorSettings } from "./OrchestratorSettings";
 import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ComputerPane } from "./ComputerPane";
 import { MemoryPane } from "./MemoryPane";
@@ -121,7 +122,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? update?.current ?? "0.6.5";
+  const version = boot?.version ?? update?.current ?? "0.7.0";
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
@@ -424,6 +425,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
           )}
           {page === "Tools" && (
             <>
+              <OrchestratorSettings settings={settings} save={save} />
               <Group label="Tool bots" action={<button className="pill" onClick={() => setToolEditor("new")}>Add tool</button>}>
                 <div className="set-card">
                   {settings.tools.map((tool) => (

@@ -1,4 +1,5 @@
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
+import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
+import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,19 +9,33 @@ import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadlin
 import { handoverDecision, incomingVersion, retryLock } from "../shared/instance";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
-import { readUpdateToken, writeUpdateToken } from "./credentials";
+import { clearAnthropicKey, readAnthropicKey, readUpdateToken, writeAnthropicKey, writeUpdateToken } from "./credentials";
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
 import { type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
 import { AccountStore } from "../hermes/account-store";
+import { pickClaudeModel } from "../shared/brain";
+import { listClaudeModels } from "../hermes/claude";
+import { spawnCommand } from "../hermes/computer";
 import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
+import { probeHost } from "../hermes/probe";
 import { ToolCatalog } from "../hermes/tool-store";
 import { Companion } from "./mobile-server";
 import { synthesizeEdge, synthesizePiper, transcribeLocal, windowsMicPrivacy } from "./voice-engine";
 import { createDesk, type Desk } from "../hermes/service";
 import { loadSettings } from "../hermes/settings";
+import { connectorById, connectorEndpoint } from "../shared/connectors";
+import { endpointAllowed } from "../shared/registry";
+import { claudeDesktopConfigPath, claudeDesktopLaunch, writeClaudeDesktopConfig } from "../hermes/claude-desktop";
+import { ConnectorVault } from "../hermes/connector-store";
+import { handleMcp, mcpToolName } from "../hermes/mcp-server";
+import { startMcpHttp } from "../hermes/mcp-host";
+import { tokenFromResponse } from "../hermes/oauth-flow";
+import { redact } from "../hermes/redact";
+import { electronCipher } from "../hermes/secret-box";
+import { signInConnector } from "./oauth-session";
 
 const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "My Bot");
 app.setPath("userData", dataDir);
@@ -32,6 +47,7 @@ const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
+let vault: ConnectorVault;
 let companion: Companion | null = null;
 let activeToken: string | null = null;
 let updates: ReturnType<typeof createUpdateController> | null = null;
@@ -72,7 +88,8 @@ let tray: Tray | null = null;
 const previewPaths = new Set<string>();
 const capture = process.env.HERMES_DESK_CAPTURE === "1";
 
-let holdingLock = app.requestSingleInstanceLock({ version: APP_VERSION });
+const mcpStdio = process.argv.includes("--mcp-stdio");
+let holdingLock = mcpStdio ? true : app.requestSingleInstanceLock({ version: APP_VERSION });
 
 function rendererIndex(): string {
   return path.join(__dirname, "../renderer/index.html");
@@ -276,8 +293,8 @@ function wireIpc(): void {
     try {
       return await fn(...args);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "My Bot could not do that.";
-      throw new Error(message, { cause: error });
+      const message = redact(error instanceof Error ? error.message : "My Bot could not do that.");
+      throw new Error(message.slice(0, 300), { cause: error });
     }
   };
   ipcMain.handle("boot", () => ({
@@ -315,6 +332,68 @@ function wireIpc(): void {
   ipcMain.handle("ollama:status", wrap(() => ollamaModels()));
   ipcMain.handle("ollama:pull", wrap((name) => ollamaPull(String(name ?? ""))));
   ipcMain.handle("ollama:chat", wrap((model, text) => ollamaChat(String(model ?? ""), String(text ?? ""))));
+  ipcMain.handle("orchestrator:status", wrap(async () => {
+    const settings = desk.getSettings();
+    const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
+    const key = await readAnthropicKey();
+    const models = key ? await listClaudeModels(key).catch(() => []) : [];
+    const view = await desk.registry({ ...probe, anthropicKey: Boolean(key) });
+    const active = pickClaudeModel(view.preferred, models);
+    return { ...view, model: active.id, label: active.label, substituted: active.substituted, keySaved: Boolean(key) };
+  }));
+  ipcMain.handle("orchestrator:key", wrap(async (secret: unknown) => {
+    const value = typeof secret === "string" ? secret.trim() : "";
+    if (!value) throw new Error("Paste the Anthropic key first.");
+    await writeAnthropicKey(value);
+    return true;
+  }));
+  ipcMain.handle("orchestrator:key-clear", wrap(async () => {
+    await clearAnthropicKey();
+    return true;
+  }));
+  ipcMain.handle("orchestrator:add", wrap((input) => desk.addCapability(input as never)));
+  ipcMain.handle("orchestrator:remove", wrap((id) => desk.removeCapability(String(id ?? ""))));
+  ipcMain.handle("connectors:list", wrap(async () => {
+    const settings = desk.getSettings();
+    const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
+    return vault.views(probe);
+  }));
+  ipcMain.handle("connectors:save-key", wrap((id: unknown, secret: unknown) => {
+    vault.savePlain(String(id ?? ""), typeof secret === "string" ? secret : "");
+    return true;
+  }));
+  ipcMain.handle("connectors:disconnect", wrap((id: unknown) => {
+    vault.disconnect(String(id ?? ""));
+    return true;
+  }));
+  ipcMain.handle("connectors:add", wrap((connectorId: unknown, label: unknown) => vault.addAccount(String(connectorId ?? ""), String(label ?? ""))));
+  ipcMain.handle("connectors:tenant", wrap((id: unknown, tenant: unknown) => {
+    vault.setTenant(String(id ?? ""), String(tenant ?? ""));
+    return true;
+  }));
+  ipcMain.handle("connectors:oauth", wrap(async (id: unknown) => {
+    const accountId = String(id ?? "");
+    const account = vault.accounts().find((item) => item.id === accountId);
+    const def = account ? connectorById(account.connectorId) : undefined;
+    if (!account || !def || def.auth === "local") throw new Error("That service is detected on this computer.");
+    const endpoint = connectorEndpoint(def, account.tenant);
+    if (!endpoint) throw new Error(def.needsTenant ? "Paste the Microsoft tenant id first." : "That service has no sign-in page.");
+    const token = await signInConnector({ accountId, endpoint, parent: null });
+    vault.saveToken(accountId, token);
+    return true;
+  }));
+  ipcMain.handle("claude-desktop:connect", wrap(() => {
+    const launch = claudeDesktopLaunch(process.execPath, app.getAppPath(), app.isPackaged);
+    const result = writeClaudeDesktopConfig({
+      configPath: claudeDesktopConfigPath(app.getPath("appData")),
+      command: launch.command,
+      args: launch.args,
+      now: new Date().toISOString(),
+    });
+    return { ok: true, backup: result.backup ? path.basename(result.backup) : "" };
+  }));
+  ipcMain.handle("tasks:list", () => desk.tasks());
+  ipcMain.handle("tasks:cancel", wrap((id) => desk.cancelTask(String(id ?? ""))));
   ipcMain.handle("persona:get", wrap((slug) => withTimeout(desk.persona(slug as string), PERSONA_READ_MS, PERSONA_TIMEOUT)));
   ipcMain.handle("persona:save", wrap((slug, content) => desk.savePersona(slug as string, content as string)));
   ipcMain.handle("computer:get", wrap((slug) => desk.computer(slug as string)));
@@ -584,7 +663,44 @@ app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
   mainWindow.focus();
 });
 
+async function connectorSecret(id: string): Promise<string> {
+  const saved = vault.readToken(id);
+  if (!saved?.token) return "";
+  if (saved.expiresAt && saved.expiresAt < Date.now() + 60_000 && saved.refresh && endpointAllowed(saved.tokenEndpoint)) {
+    try {
+      const response = await fetch(saved.tokenEndpoint, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: saved.refresh,
+          client_id: saved.clientId,
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      const next = tokenFromResponse(body, { tokenEndpoint: saved.tokenEndpoint, clientId: saved.clientId }, Date.now());
+      if (!response.ok || !next) return "";
+      if (!next.refresh) next.refresh = saved.refresh;
+      vault.saveToken(id, next);
+      return next.token;
+    } catch {
+      return "";
+    }
+  }
+  return saved.token;
+}
+
 app.whenReady().then(async () => {
+  if (mcpStdio) {
+    const { runStdioBridge } = await import("../hermes/stdio-bridge");
+    await runStdioBridge({
+      sessionPath: path.join(dataDir, "mcp-session.json"),
+      stdin: process.stdin,
+      stdout: process.stdout,
+    });
+    app.exit(0);
+    return;
+  }
   grantMicrophone();
   if (!holdingLock) {
     holdingLock = await retryLock(() => app.requestSingleInstanceLock({ version: APP_VERSION }), (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -594,7 +710,34 @@ app.whenReady().then(async () => {
       return;
     }
   }
-  desk = createDesk({ dataDir, env: process.env });
+  vault = new ConnectorVault(dataDir, electronCipher(safeStorage));
+  desk = createDesk({
+    dataDir,
+    env: process.env,
+    readKey: () => readAnthropicKey(),
+    listConnectors: () => vault.tools(),
+    readConnectorSecret: connectorSecret,
+    onExternalApproval: (pending) => { appContents?.send("approval:pending", pending); },
+    onTaskDone: (text) => {
+      if (!Notification.isSupported()) return;
+      const note = new Notification({ title: "My Bot", body: text });
+      note.show();
+    },
+  });
+  const sessionToken = randomBytes(32).toString("hex");
+  const mcpHost = await startMcpHttp({
+    token: sessionToken,
+    handle: (message) => handleMcp(message, {
+      tools: () => desk.capabilities().filter((tool) => tool.enabled && tool.runnable).map((tool) => ({
+        name: mcpToolName(tool.id),
+        description: `${tool.name}. ${tool.kind}.`,
+        toolId: tool.id,
+      })),
+      call: (toolId, task) => desk.externalCall(toolId, task),
+    }),
+  });
+  writeFileSync(path.join(dataDir, "mcp-session.json"), JSON.stringify({ port: mcpHost.port, token: sessionToken }), { mode: 0o600 });
+  app.once("before-quit", () => { void mcpHost.close(); });
   companion = new Companion({
     dataDir,
     staticDir: mobileDir(),

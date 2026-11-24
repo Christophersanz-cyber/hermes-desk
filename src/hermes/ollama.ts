@@ -49,8 +49,9 @@ export async function ollamaPull(name: string): Promise<{ ok: boolean; detail: s
   }
 }
 
-export async function ollamaChat(model: string, text: string): Promise<{ ok: boolean; text: string }> {
-  const prompt = text.trim().slice(0, 2000);
+export async function ollamaChat(model: string, text: string, limit = 2000): Promise<{ ok: boolean; text: string }> {
+  const cap = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 12_000) : 2000;
+  const prompt = text.trim().slice(0, cap);
   if (!ollamaModelName(model) || !prompt) return { ok: false, text: "Choose a model and write a short test." };
   try {
     const response = await local("/api/chat", {

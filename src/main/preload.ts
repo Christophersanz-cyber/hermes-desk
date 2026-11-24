@@ -29,6 +29,25 @@ const api: DeskApi = {
   ollamaStatus: () => ipcRenderer.invoke("ollama:status"),
   ollamaPull: (name) => ipcRenderer.invoke("ollama:pull", name),
   ollamaChat: (model, text) => ipcRenderer.invoke("ollama:chat", model, text),
+  orchestratorStatus: () => ipcRenderer.invoke("orchestrator:status"),
+  saveAnthropicKey: (secret) => ipcRenderer.invoke("orchestrator:key", secret),
+  clearAnthropicKey: () => ipcRenderer.invoke("orchestrator:key-clear"),
+  addCapability: (input) => ipcRenderer.invoke("orchestrator:add", input),
+  removeCapability: (id) => ipcRenderer.invoke("orchestrator:remove", id),
+  tasks: () => ipcRenderer.invoke("tasks:list"),
+  cancelTask: (id) => ipcRenderer.invoke("tasks:cancel", id),
+  connectors: () => ipcRenderer.invoke("connectors:list"),
+  saveConnectorKey: (id, secret) => ipcRenderer.invoke("connectors:save-key", id, secret),
+  disconnectConnector: (id) => ipcRenderer.invoke("connectors:disconnect", id),
+  addConnectorAccount: (connectorId, label) => ipcRenderer.invoke("connectors:add", connectorId, label),
+  saveConnectorTenant: (id, tenant) => ipcRenderer.invoke("connectors:tenant", id, tenant),
+  connectConnector: (id) => ipcRenderer.invoke("connectors:oauth", id),
+  connectClaudeDesktop: () => ipcRenderer.invoke("claude-desktop:connect"),
+  onApproval: (listener) => {
+    const wrapped = (_event: unknown, pending: { id: string; title: string; detail: string }) => listener(pending);
+    ipcRenderer.on("approval:pending", wrapped);
+    return () => ipcRenderer.removeListener("approval:pending", wrapped);
+  },
   persona: (slug) => ipcRenderer.invoke("persona:get", slug),
   savePersona: (slug, content) => ipcRenderer.invoke("persona:save", slug, content),
   computer: (slug) => ipcRenderer.invoke("computer:get", slug),

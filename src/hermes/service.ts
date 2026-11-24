@@ -16,7 +16,16 @@ import type {
   SkillSummary,
   UsageReport,
 } from "../shared/types";
+import { DEFAULT_CLAUDE_MODEL, fallbackOrder, pickClaudeModel, type BrainId } from "../shared/brain";
 import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
+import { mayRun, riskIn, summarizeInput, type PlanStep } from "../shared/planner";
+import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyProbe, type HostProbe, type RegistryTool } from "../shared/registry";
+import { claudeWithFallbackModel } from "./claude";
+import { ollamaChat, ollamaModels } from "./ollama";
+import { orchestrate } from "./orchestrator";
+import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
+import { callRemoteMcp, callX } from "./mcp-client";
+import { postTool, runCommand } from "./tool-run";
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
 import { runGatewayTurn, type Connector } from "./gateway";
@@ -68,11 +77,17 @@ export function createDesk(options: {
   runner?: Runner;
   commands?: CommandRunner;
   connect?: Connector;
+  readKey?: () => Promise<string | null>;
+  onTaskDone?: (text: string) => void;
+  listConnectors?: () => RegistryTool[];
+  readConnectorSecret?: (id: string) => Promise<string>;
+  onExternalApproval?: (pending: { id: string; title: string; detail: string }) => void;
 }) {
   const env = options.env ?? process.env;
   let settings = loadSettings(options.dataDir, env);
   const approvals = new Map<string, (choice: "once" | "deny") => void>();
   const stops = new Map<string, AbortController>();
+  const taskStops = new Map<string, AbortController>();
 
   const commands = (): CommandRunner => options.commands ?? spawnCommand;
 
@@ -96,7 +111,109 @@ export function createDesk(options: {
     const custom = settings.bots[slug]?.displayName?.trim();
     if (custom) return custom;
     if (slug === "default") return "Hermes";
+    if (slug === ORCHESTRATOR_ID) return "My Bot";
     return slug.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  };
+
+  const capabilityList = () => {
+    const base = assembleRegistry({
+      disabled: settings.disabledTools,
+      custom: settings.customCapabilities,
+      profiles: existsSync(settings.hermesHome) ? listProfileLocations(settings.hermesHome).map((profile) => ({
+        slug: profile.slug,
+        name: displayName(profile.slug),
+      })) : [],
+    });
+    const extras = (options.listConnectors?.() ?? []).filter((tool) => tool.runnable && tool.enabled);
+    const override = new Set(extras.map((tool) => tool.id));
+    return [...base.filter((tool) => !override.has(tool.id)), ...extras];
+  };
+
+  const orchestratorSummary = (): BotSummary => {
+    const messages = loadMessages(options.dataDir, ORCHESTRATOR_ID);
+    const preview = lastPreview(messages);
+    const cursor = settings.readAt[ORCHESTRATOR_ID] ?? "";
+    const chosen = pickClaudeModel(settings.claudeModel || DEFAULT_CLAUDE_MODEL, []);
+    return {
+      slug: ORCHESTRATOR_ID,
+      displayName: "My Bot",
+      title: "Orchestrator",
+      description: "Routes work across the tools on this computer.",
+      avatar: "M",
+      protected: false,
+      pinned: true,
+      hidden: false,
+      sectionId: null,
+      preview: preview.text,
+      previewAt: preview.at,
+      unread: messages.filter((message) => message.role === "assistant" && message.createdAt > cursor).length,
+      model: chosen.id,
+      provider: settings.brain || "claude",
+      directory: options.dataDir,
+    };
+  };
+
+  const profileFor = (preferred: string): string | null => {
+    const home = settings.hermesHome;
+    if (!existsSync(home)) return null;
+    const profiles = listProfileLocations(home).map((profile) => profile.slug);
+    if (preferred && preferred !== ORCHESTRATOR_ID && profiles.includes(preferred)) return preferred;
+    if (settings.lastProfile && profiles.includes(settings.lastProfile)) return settings.lastProfile;
+    return profiles[0] ?? null;
+  };
+
+  const isXEndpoint = (endpoint: string) => {
+    try {
+      return new URL(endpoint).hostname === "api.x.com";
+    } catch {
+      return false;
+    }
+  };
+
+  const runTool = async (step: PlanStep, signal: AbortSignal): Promise<string> => {
+    const tool = capabilityList().find((item) => item.id === step.toolId);
+    if (!tool || !tool.enabled || !tool.runnable) return "That tool is turned off.";
+    if (tool.invoke === "webview") return `${tool.name} opens in the side rail. Sign in there. My Bot does not call an API for it.`;
+    if (tool.invoke === "ollama") {
+      const listed = await ollamaModels();
+      const name = listed.models[0]?.name;
+      if (!name) return "Ollama is not running on this computer.";
+      const reply = await ollamaChat(name, step.input, 4000);
+      return reply.text;
+    }
+    if (tool.invoke === "hermes") {
+      const profile = profileFor(tool.profile);
+      if (!profile) return "Hermes is not available for that step.";
+      const result = await runGatewayTurn({
+        profile,
+        text: step.input,
+        provider: tool.id === "nous" ? "nous" : null,
+        runner: runner(),
+        connect: options.connect,
+        signal,
+        timeoutMs: 90_000,
+        onEvent: () => undefined,
+        onApproval: async () => "deny",
+      });
+      return result.text;
+    }
+    if (tool.invoke === "cli") {
+      return runCommand(tool.command, tool.command.toLowerCase().includes("claude") ? (settings.claudeModel || DEFAULT_CLAUDE_MODEL) : "", step.input, signal);
+    }
+    if (tool.invoke === "http" || tool.invoke === "mcp") {
+      const secret = options.readConnectorSecret ? await options.readConnectorSecret(tool.id) : "";
+      if (tool.invoke === "mcp") {
+        if (secret) return callRemoteMcp({ endpoint: tool.endpoint, token: secret, input: step.input, signal });
+        if (tool.custom) return postTool(tool.endpoint, "mcp", step.input, signal);
+        return "Connect that service in the side rail first.";
+      }
+      if (isXEndpoint(tool.endpoint)) {
+        if (!secret) return "Connect X in the side rail first. My Bot does not use an xAI key.";
+        return callX({ token: secret, input: step.input, signal });
+      }
+      return postTool(tool.endpoint, "http", step.input, signal);
+    }
+    return "That tool has no runner.";
   };
 
   return {
@@ -106,8 +223,9 @@ export function createDesk(options: {
     },
     listBots(): BotSummary[] {
       const home = settings.hermesHome;
-      if (!existsSync(home)) return [];
-      return listProfileLocations(home).map((profile) => {
+      const profiles = existsSync(home) ? listProfileLocations(home) : [];
+      const mine = orchestratorSummary();
+      return [mine, ...profiles.map((profile) => {
         const meta = readProfileMeta(profile.directory);
         const model = readModelConfig(profile.directory);
         const messages = loadMessages(options.dataDir, profile.slug);
@@ -132,7 +250,7 @@ export function createDesk(options: {
           provider: model.provider,
           directory: profile.directory,
         };
-      });
+      })];
     },
     async createBot(input: NewBotInput) {
       const slug = input.slug.trim().toLowerCase();
@@ -225,6 +343,7 @@ export function createDesk(options: {
       }
     },
     persona(slug: string) {
+      if (slug === ORCHESTRATOR_ID) return Promise.resolve("");
       return withTimeout(readPersona(requireProfile(slug)), PERSONA_READ_MS, PERSONA_TIMEOUT);
     },
     savePersona(slug: string, content: string): SaveResult {
@@ -238,6 +357,9 @@ export function createDesk(options: {
       }
     },
     computer(slug: string): ComputerConfig {
+      if (slug === ORCHESTRATOR_ID) {
+        return { mode: "laptop", backend: "", image: "", cpus: 0, memoryMb: 0, volume: "", sharedFolder: "", protected: true };
+      }
       return { ...readComputer(requireProfile(slug), slug), protected: isProtectedProfile(slug) };
     },
     saveComputer(slug: string, draft: ComputerDraft): ComputerConfig {
@@ -264,18 +386,71 @@ export function createDesk(options: {
       return terminalPlans(slug);
     },
     memories(slug: string): MemorySnapshot {
+      if (slug === ORCHESTRATOR_ID) return readOrchestratorMemory(options.dataDir);
       return { ...listMemories(requireProfile(slug)), protected: isProtectedProfile(slug) };
     },
     addMemory(slug: string, kind: "memory" | "user", text: string) {
+      if (slug === ORCHESTRATOR_ID) {
+        addOrchestratorMemory(options.dataDir, kind === "user" ? "user" : "memory", text);
+        return;
+      }
       addMemory(requireProfile(slug), slug, kind === "user" ? "user" : "memory", text);
     },
     editMemory(slug: string, id: string, text: string) {
+      if (slug === ORCHESTRATOR_ID) {
+        changeOrchestratorMemory(options.dataDir, id, text);
+        return;
+      }
       changeMemory(requireProfile(slug), slug, id, text);
     },
     removeMemory(slug: string, id: string) {
+      if (slug === ORCHESTRATOR_ID) {
+        changeOrchestratorMemory(options.dataDir, id, null);
+        return;
+      }
       changeMemory(requireProfile(slug), slug, id, null);
     },
+    tasks(): TaskRecord[] {
+      return readTasks(options.dataDir);
+    },
+    cancelTask(id: string) {
+      taskStops.get(id)?.abort();
+      const tasks = readTasks(options.dataDir).map((task) => (
+        task.id === id && task.status === "running"
+          ? { ...task, status: "cancelled" as const, finishedAt: new Date().toISOString(), logs: [...task.logs, "Cancelled."] }
+          : task
+      ));
+      writeTasks(options.dataDir, tasks);
+      return tasks;
+    },
+    capabilities() {
+      return capabilityList();
+    },
+    async registry(probe: HostProbe = emptyProbe()) {
+      const active = pickClaudeModel(settings.claudeModel || DEFAULT_CLAUDE_MODEL, []);
+      return {
+        brain: settings.brain || "claude",
+        model: active.id,
+        label: active.label,
+        substituted: active.substituted,
+        preferred: settings.claudeModel || DEFAULT_CLAUDE_MODEL,
+        tools: capabilityList().map((tool) => ({ ...tool, connection: connectionFor(tool, probe) })),
+      };
+    },
+    addCapability(input: { name?: string; kind?: string; invoke?: string; target?: string; risks?: string[] }) {
+      const taken = new Set(capabilityList().map((tool) => tool.id));
+      const next = customCapability(input, taken);
+      if (!next) throw new Error("Check the name, how it runs, and the address. Local HTTP stays on this computer.");
+      persist(patchSettings(settings, { customCapabilities: [...(settings.customCapabilities ?? []), next] }));
+      return next;
+    },
+    removeCapability(id: string) {
+      persist(patchSettings(settings, {
+        customCapabilities: (settings.customCapabilities ?? []).filter((tool) => tool.id !== id),
+      }));
+    },
     skills(slug: string): { skills: SkillSummary[]; configError: string | null; protected: boolean } {
+      if (slug === ORCHESTRATOR_ID) return { skills: [], configError: null, protected: false };
       const directory = requireProfile(slug);
       const listed = listSkills(directory);
       return { ...listed, protected: isProtectedProfile(slug) };
@@ -339,6 +514,7 @@ export function createDesk(options: {
       return removeHelperFile(requireProfile(slug), slug, folder, relativePath);
     },
     async cron(slug: string): Promise<CronSnapshot> {
+      if (slug === ORCHESTRATOR_ID) return { ok: true, error: null, jobs: [], runs: [] };
       requireProfile(slug);
       const listed = await runner().run(["-p", slug, "cron", "list", "--json"], 20000);
       let jobs = parseCronJobs(`${listed.stdout}\n${listed.stderr}`);
@@ -416,7 +592,7 @@ export function createDesk(options: {
       parentId: string | null = null,
       requestId: string = randomUUID(),
     ): AsyncGenerator<ChatEvent> {
-      requireProfile(slug);
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       const body = text.trim();
       if (!body && attachments.length === 0) throw new Error("Write a message before sending.");
       const prior = parentId ? loadMessages(options.dataDir, slug).find((message) => message.id === parentId) : null;
@@ -461,10 +637,152 @@ export function createDesk(options: {
         stored.push(message);
         saveMessages(options.dataDir, slug, stored);
       };
-      const primary = readModelConfig(requireProfile(slug)).provider;
+      const primary = slug === ORCHESTRATOR_ID ? null : readModelConfig(requireProfile(slug)).provider;
       const providers: Array<string | null> = [null];
       if (primary !== "openai-codex") providers.push("openai-codex");
+      const executeTool = (step: PlanStep, signal: AbortSignal) => runTool(step, signal);
       void (async () => {
+        if (slug === ORCHESTRATOR_ID) {
+          try {
+            const memory = readOrchestratorMemory(options.dataDir).entries.map((entry) => `${entry.label}: ${entry.text}`).join("\n");
+            const order = fallbackOrder((settings.brain || "claude") as BrainId);
+            const result = await orchestrate({
+              text: note,
+              memory,
+              tools: capabilityList(),
+              order,
+              ask: async (brain, prompt) => {
+                if (controller.signal.aborted) return { ok: false, error: "Stopped." };
+                if (brain === "claude") {
+                  const key = (await options.readKey?.())?.trim() || "";
+                  const preferred = settings.claudeModel || DEFAULT_CLAUDE_MODEL;
+                  if (key) {
+                    const reply = await claudeWithFallbackModel({ key, preferred, prompt });
+                    return reply.ok ? { ok: true, text: reply.text, model: reply.model } : { ok: false, error: reply.error };
+                  }
+                  try {
+                    const textOut = await runCommand("claude", preferred, prompt, controller.signal);
+                    return { ok: true, text: textOut, model: preferred };
+                  } catch (error) {
+                    return { ok: false, error: error instanceof Error ? error.message : "Claude is not signed in." };
+                  }
+                }
+                if (brain === "nous" || brain === "chatgpt") {
+                  const profile = profileFor("");
+                  if (!profile) return { ok: false, error: "Hermes has no profile on this computer." };
+                  try {
+                    const reply = await runGatewayTurn({
+                      profile,
+                      text: prompt,
+                      provider: brain === "chatgpt" ? "openai-codex" : "nous",
+                      runner: runner(),
+                      connect: options.connect,
+                      signal: controller.signal,
+                      timeoutMs: 90_000,
+                      onEvent: () => undefined,
+                      onApproval: async () => "deny",
+                    });
+                    return { ok: true, text: reply.text, model: brain === "chatgpt" ? "ChatGPT" : "Nous" };
+                  } catch (error) {
+                    return { ok: false, error: error instanceof Error ? error.message : "Hermes did not answer." };
+                  }
+                }
+                const listed = await ollamaModels();
+                const name = listed.models[0]?.name;
+                if (!name) return { ok: false, error: "Ollama is not running on this computer." };
+                const reply = await ollamaChat(name, prompt, 8000);
+                return reply.ok ? { ok: true, text: reply.text, model: name } : { ok: false, error: reply.text };
+              },
+              invoke: (step) => executeTool(step, controller.signal),
+              approve: (step) => new Promise((resolve) => {
+                const key = `${slug}:${requestId}:${step.id}`;
+                remember({
+                  id: key,
+                  role: "approval",
+                  text: `${step.name} wants to ${step.action}. ${summarizeInput(step.input)}`,
+                  createdAt: new Date().toISOString(),
+                  parentId: userMessage.id,
+                  attachments: [],
+                  reactions: [],
+                  approvalState: "pending",
+                });
+                push({ type: "approval", id: key, text: `${step.name} wants to ${step.action}. ${summarizeInput(step.input)}` });
+                approvals.set(key, (choice) => resolve(choice === "once"));
+                controller.signal.addEventListener("abort", () => resolve(false));
+              }),
+              onStep: (step) => {
+                remember({
+                  id: randomUUID(),
+                  role: "tool",
+                  text: `${step.tool}: ${step.result}`,
+                  createdAt: new Date().toISOString(),
+                  parentId: userMessage.id,
+                  attachments: [],
+                  reactions: [],
+                  step,
+                });
+                push({ type: "step", ...step });
+              },
+              onBackground: (step) => {
+                const id = randomUUID();
+                const task: TaskRecord = {
+                  id,
+                  title: summarizeInput(step.input) || step.name,
+                  tool: step.name,
+                  status: "running",
+                  logs: ["Started."],
+                  createdAt: new Date().toISOString(),
+                  finishedAt: null,
+                };
+                writeTasks(options.dataDir, [task, ...readTasks(options.dataDir)]);
+                const abort = new AbortController();
+                taskStops.set(id, abort);
+                void executeTool(step, abort.signal).then((output) => {
+                  const logs = [redact(output)];
+                  const tasks = readTasks(options.dataDir).map((item) => item.id === id ? { ...item, status: "done" as const, logs, finishedAt: new Date().toISOString() } : item);
+                  writeTasks(options.dataDir, tasks);
+                  remember({
+                    id: randomUUID(),
+                    role: "status",
+                    text: `${step.name} finished. ${summarizeInput(output)}`,
+                    createdAt: new Date().toISOString(),
+                    parentId: userMessage.id,
+                    attachments: [],
+                    reactions: [],
+                  });
+                  options.onTaskDone?.(`${step.name} finished.`);
+                }).catch((error: Error) => {
+                  const tasks = readTasks(options.dataDir).map((item) => item.id === id ? { ...item, status: abort.signal.aborted ? "cancelled" as const : "failed" as const, logs: [error.message], finishedAt: new Date().toISOString() } : item);
+                  writeTasks(options.dataDir, tasks);
+                }).finally(() => taskStops.delete(id));
+              },
+            });
+            remember({
+              id: assistantId,
+              role: "assistant",
+              text: result.text,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+            });
+            push({ type: "done", text: result.text });
+          } catch (error) {
+            const message = error instanceof Error ? readableHermesError(redact(error.message)) : "My Bot could not answer. Try again.";
+            remember({
+              id: randomUUID(),
+              role: "error",
+              text: message,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+            });
+            push({ type: "error", text: message });
+          }
+          finishQueue();
+          return;
+        }
         let last: Error = new Error("Hermes could not answer. Try again.");
         for (let attempt = 0; attempt < providers.length; attempt += 1) {
           assistant = "";
@@ -672,6 +990,49 @@ export function createDesk(options: {
           protected: bot.protected,
         })),
       };
+    },
+    async externalCall(toolId: string, task: string): Promise<string> {
+      const tool = capabilityList().find((item) => item.id === toolId && item.enabled && item.runnable);
+      if (!tool) return "That tool is not connected.";
+      const input = task.trim().slice(0, 2000);
+      if (!input) return "The request was empty.";
+      const risk = riskIn(input, tool);
+      const step: PlanStep = {
+        id: randomUUID(),
+        toolId: tool.id,
+        name: tool.name,
+        action: risk ?? "ask",
+        input,
+        risky: risk !== null,
+        risk,
+        background: false,
+      };
+      if (!mayRun(step, false)) {
+        const key = `${ORCHESTRATOR_ID}:${randomUUID()}:${step.id}`;
+        const text = `${step.name} wants to ${step.action}. ${summarizeInput(step.input)}`;
+        const stored = loadMessages(options.dataDir, ORCHESTRATOR_ID);
+        stored.push({
+          id: key,
+          role: "approval",
+          text,
+          createdAt: new Date().toISOString(),
+          parentId: null,
+          attachments: [],
+          reactions: [],
+          approvalState: "pending",
+        });
+        saveMessages(options.dataDir, ORCHESTRATOR_ID, stored);
+        options.onExternalApproval?.({ id: key, title: step.name, detail: summarizeInput(step.input) });
+        const approved = await new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => resolve(false), 180_000);
+          approvals.set(key, (choice) => {
+            clearTimeout(timer);
+            resolve(choice === "once");
+          });
+        });
+        if (!mayRun(step, approved)) return "Denied. This step did not run.";
+      }
+      return redact(await runTool(step, AbortSignal.timeout(120_000)));
     },
     async usage(): Promise<UsageReport> {
       const result = await runner().run(["usage", "--json"], 20000);

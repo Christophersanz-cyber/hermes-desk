@@ -4,6 +4,7 @@ import { AvatarFace } from "./AvatarFace";
 import { CloseIcon, GearIcon } from "../icons";
 import { BotEditDialog } from "./BotEditDialog";
 import { ComputerPane } from "./ComputerPane";
+import { TasksPane } from "./TasksPane";
 import { MemoryPane } from "./MemoryPane";
 import { SkillEditor } from "./SkillEditor";
 
@@ -67,7 +68,7 @@ export function InfoPane({
     <aside className={className ? `info ${className}` : "info"} aria-label="Bot details" aria-hidden={className.includes("closed")}>
       <div className="info-top">
         <button className="icon-btn" aria-label="Close details" onClick={onClose}><CloseIcon /></button>
-        <button className="icon-btn" aria-label="Bot settings" aria-haspopup="dialog" aria-expanded={editorOpen} onClick={() => setEditorOpen(true)}><GearIcon /></button>
+        {bot.slug !== "my-bot" && <button className="icon-btn" aria-label="Bot settings" aria-haspopup="dialog" aria-expanded={editorOpen} onClick={() => setEditorOpen(true)}><GearIcon /></button>}
       </div>
       <div className="info-identity">
         <AvatarFace value={bot.avatar} name={bot.displayName} large />
@@ -123,7 +124,7 @@ export function InfoPane({
               </>
             )}
             <div className="info-section">
-              <ComputerPane slug={bot.slug} locked={bot.protected} />
+              {bot.slug === "my-bot" ? <TasksPane /> : <ComputerPane slug={bot.slug} locked={bot.protected} />}
             </div>
             <div className="info-section">
             <h3 className="pane-label">Voice chat</h3>
@@ -178,7 +179,8 @@ export function InfoPane({
           </>
         )}
         {tab === "memory" && <MemoryPane slug={bot.slug} locked={bot.protected} />}
-        {tab === "skills" && <SkillEditor slug={bot.slug} locked={bot.protected} />}
+        {tab === "skills" && bot.slug === "my-bot" && <p className="meta">Skills stay on each Hermes bot.</p>}
+        {tab === "skills" && bot.slug !== "my-bot" && <SkillEditor slug={bot.slug} locked={bot.protected} />}
       </div>
       {editorOpen && (
         <BotEditDialog
