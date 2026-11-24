@@ -217,10 +217,15 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .profile-modal { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.6); z-index: 6; }
 .profile-card { width: min(420px, calc(100% - 32px)); background: #121212; border: 1px solid #1d1d1d; border-radius: 12px; padding: 20px; display: grid; gap: 12px; }
 .profile-card h2 { margin: 0; font-size: 18px; }
-.ollama-page { padding: 24px 28px 40px; overflow: auto; }
+.ollama-page, .cursor-page { padding: 24px 28px 40px; overflow: auto; color: #f5f5f5; background: #121212; }
 .ollama-page h2 { margin: 0 0 8px; }
 .ollama-models { margin: 0 0 12px; padding-left: 18px; }
 .ollama-reply { white-space: pre-wrap; background: #1f1f1f; border-radius: 12px; padding: 12px; }
+.cursor-agents { list-style: none; margin: 8px 0 16px; padding: 0; display: grid; gap: 8px; }
+.cursor-agent { width: 100%; text-align: left; background: #1f1f1f; color: #f5f5f5; border: 1px solid #2a2a2a; border-radius: 12px; padding: 10px 12px; display: flex; justify-content: space-between; gap: 12px; }
+.cursor-agent.on { border-color: #f5f5f5; }
+.cursor-log { display: grid; gap: 8px; margin: 8px 0; }
+.cursor-log pre { white-space: pre-wrap; background: #1f1f1f; color: #f5f5f5; border-radius: 12px; padding: 12px; margin: 0; }
 .memory-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 14px; }
 .memory-item { background: #1f1f1f; color: #f5f5f5; border-radius: 12px; padding: 10px 12px; }
 .memory-item p { margin: 4px 0 8px; white-space: pre-wrap; }

@@ -12,6 +12,8 @@ import { AvatarFace } from "./AvatarFace";
 import { ChatHeader } from "./ChatHeader";
 import { InfoPane } from "./InfoPane";
 import { OllamaPane } from "./OllamaPane";
+import { CursorPane } from "./CursorPane";
+import type { CursorWatch } from "../../shared/cursor";
 import { MarkdownView } from "./MarkdownView";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { useVoice } from "../use-voice";
@@ -39,6 +41,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [connectors, setConnectors] = useState<ConnectorView[]>([]);
   const [connectorId, setConnectorId] = useState<string | null>(null);
   const [pendingApproval, setPendingApproval] = useState<{ id: string; title: string; detail: string } | null>(null);
+  const [cursorLive, setCursorLive] = useState<CursorWatch | null>(null);
   const [toolId, setToolId] = useState<string | null>(null);
   const [statusLine, setStatusLine] = useState("");
   const [addMenu, setAddMenu] = useState(false);
@@ -86,6 +89,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }, []);
   useEffect(() => { void refreshBots(); void window.hermesDesk.gateway().then(setGateway); refreshConnectors(); }, [refreshBots, refreshConnectors, settings.hermesHome, settings.hermesBin]);
   useEffect(() => window.hermesDesk.onApproval(setPendingApproval), []);
+  useEffect(() => window.hermesDesk.onCursor((watch) => {
+    setCursorLive(watch);
+    if (selectedRef.current === "my-bot") void window.hermesDesk.messages("my-bot").then(setMessages);
+    void refreshBots();
+  }), [refreshBots]);
   useEffect(() => {
     if (filterOpen) document.querySelector<HTMLInputElement>(".filter-field")?.focus();
   }, [filterOpen]);
@@ -163,7 +171,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }, [bots]);
 
   useEffect(() => {
-    if (mode !== "tool" || !toolId || toolId === "ollama" || window.location.hash.startsWith("#/settings")) {
+    if (mode !== "tool" || !toolId || toolId === "ollama" || toolId === "cursor" || window.location.hash.startsWith("#/settings")) {
       void window.hermesDesk.hideTool();
       return;
     }
@@ -503,6 +511,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           <ConnectorPane item={connectors.find((item) => item.id === connectorId)!} onChanged={refreshConnectors} />
         ) : mode === "tool" && activeTool?.id === "ollama" ? (
           <OllamaPane />
+        ) : mode === "tool" && activeTool?.id === "cursor" ? (
+          <CursorPane />
         ) : mode === "tool" && activeTool ? (
           <>
             <div className="chat-top">
@@ -610,6 +620,19 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             </div>
             <div className="composer-wrap">
               {parentId && <div className="thread-chip">Replying in thread <button className="text-btn" onClick={() => setParentId(null)}>Clear</button></div>}
+              {bot.slug === "my-bot" && cursorLive && (
+                <div className="thread-chip">
+                  Cursor · {cursorLive.agent.name} · {cursorLive.agent.status}
+                  {cursorLive.prUrl && <button className="text-btn" onClick={() => void window.hermesDesk.openExternal(cursorLive.prUrl)}>Pull request</button>}
+                  <button className="text-btn" disabled={!draft.trim()} onClick={() => {
+                    const text = draft.trim();
+                    if (!text) return;
+                    setDraft("");
+                    void window.hermesDesk.setDraft(bot.slug, "");
+                    void window.hermesDesk.cursorFollow(cursorLive.agent.id, text).catch((error: Error) => setLoadError(error.message));
+                  }}>Send to Cursor</button>
+                </div>
+              )}
               {attachments.map((file) => <span key={file.path} className="file-chip">{file.name}</span>)}
               {voice.note && <div className="voice-alert" role="alert">{voice.note}</div>}
               {voice.progress && <div className="voice-live" role="status">{voice.progress}</div>}

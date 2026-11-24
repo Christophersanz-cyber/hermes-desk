@@ -18,6 +18,7 @@ import type { AccountProfile } from "./profile";
 import type { ToolDraft, ToolSpec } from "./tools";
 import type { UpdateView } from "./updates";
 import type { ConnectorView } from "./connectors";
+import type { CursorAgentView, CursorWatch } from "./cursor";
 import type { Connection, RegistryTool, Risk, ToolKind } from "./registry";
 import type { MicPrivacy } from "./voice";
 
@@ -84,6 +85,22 @@ export type TaskView = {
   finishedAt: string | null;
 };
 
+export type CursorStatus = {
+  keySaved: boolean;
+  localCli: boolean;
+};
+
+export type CursorList = {
+  agents: CursorAgentView[];
+  note: string;
+};
+
+export type CursorResult = {
+  ok: boolean;
+  message: string;
+  agent?: CursorAgentView;
+};
+
 export type CapabilityDraft = {
   name: string;
   kind: ToolKind;
@@ -112,6 +129,16 @@ export type DeskApi = {
   orchestratorStatus: () => Promise<OrchestratorStatus>;
   saveAnthropicKey: (secret: string) => Promise<boolean>;
   clearAnthropicKey: () => Promise<boolean>;
+  cursorStatus: () => Promise<CursorStatus>;
+  saveCursorKey: (secret: string) => Promise<boolean>;
+  clearCursorKey: () => Promise<boolean>;
+  cursorList: () => Promise<CursorList>;
+  cursorLaunch: (repo: string, prompt: string, ref?: string) => Promise<CursorResult>;
+  cursorFollow: (id: string, prompt: string) => Promise<CursorResult>;
+  cursorWatch: (id: string) => Promise<CursorWatch>;
+  cursorLocal: (prompt: string) => Promise<string>;
+  cursorMerge: (prUrl: string) => Promise<CursorResult>;
+  onCursor: (listener: (watch: CursorWatch) => void) => () => void;
   addCapability: (input: CapabilityDraft) => Promise<RegistryTool>;
   removeCapability: (id: string) => Promise<void>;
   tasks: () => Promise<TaskView[]>;

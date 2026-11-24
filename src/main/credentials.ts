@@ -145,3 +145,24 @@ export async function clearAnthropicKey(): Promise<void> {
   if (process.platform !== "win32") return;
   await exchangeCredential("delete", ANTHROPIC_TARGET, "", launchPowerShell);
 }
+
+export const CURSOR_TARGET = "My Bot Cursor";
+
+export async function readCursorKey(): Promise<string | null> {
+  if (process.platform !== "win32") return null;
+  try {
+    return await exchangeCredential("read", CURSOR_TARGET, "", launchPowerShell);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeCursorKey(secret: string): Promise<void> {
+  if (process.platform !== "win32") throw new Error("The Cursor key is stored in Windows Credential Manager.");
+  await exchangeCredential("write", CURSOR_TARGET, secret, launchPowerShell);
+}
+
+export async function clearCursorKey(): Promise<void> {
+  if (process.platform !== "win32") return;
+  await exchangeCredential("delete", CURSOR_TARGET, "", launchPowerShell);
+}

@@ -21,5 +21,5 @@ export async function probeHost(run: CommandRunner, hermes: boolean): Promise<Ho
     exists(run, "tailscale"),
     ollamaModels().then((item) => item.installed).catch(() => false),
   ]);
-  return { claudeCli, codexCli, cursorAgentCli, dockerCli, tailscaleCli, ollama, hermes, anthropicKey: false };
+  return { claudeCli, codexCli, cursorAgentCli, dockerCli, tailscaleCli, ollama, hermes, anthropicKey: false, cursorKey: false };
 }

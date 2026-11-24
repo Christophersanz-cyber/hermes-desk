@@ -9,7 +9,7 @@ import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadlin
 import { handoverDecision, incomingVersion, retryLock } from "../shared/instance";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
-import { clearAnthropicKey, readAnthropicKey, readUpdateToken, writeAnthropicKey, writeUpdateToken } from "./credentials";
+import { clearAnthropicKey, clearCursorKey, readAnthropicKey, readCursorKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeUpdateToken } from "./credentials";
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
 import { type ToolDraft } from "../shared/tools";
@@ -34,6 +34,10 @@ import { handleMcp, mcpToolName } from "../hermes/mcp-server";
 import { startMcpHttp } from "../hermes/mcp-host";
 import { tokenFromResponse } from "../hermes/oauth-flow";
 import { redact } from "../hermes/redact";
+import { createCursorAgent, cursorConversation, followCursorAgent, listCursorAgents, mergePullRequest, watchCursorAgent } from "../hermes/cursor-cloud";
+import { readCursorSession, writeCursorSession } from "../hermes/cursor-session";
+import { runCommand } from "../hermes/tool-run";
+import { agentIdOk, asksToMerge, githubPull, progressNote, repoUrlAllowed, safeHttps } from "../shared/cursor";
 import { electronCipher } from "../hermes/secret-box";
 import { signInConnector } from "./oauth-session";
 
@@ -47,6 +51,7 @@ const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
+let beginCursorWatch: (id: string) => void = () => undefined;
 let vault: ConnectorVault;
 let companion: Companion | null = null;
 let activeToken: string | null = null;
@@ -336,8 +341,9 @@ function wireIpc(): void {
     const settings = desk.getSettings();
     const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
     const key = await readAnthropicKey();
+    const cursorKey = await readCursorKey();
     const models = key ? await listClaudeModels(key).catch(() => []) : [];
-    const view = await desk.registry({ ...probe, anthropicKey: Boolean(key) });
+    const view = await desk.registry({ ...probe, anthropicKey: Boolean(key), cursorKey: Boolean(cursorKey) });
     const active = pickClaudeModel(view.preferred, models);
     return { ...view, model: active.id, label: active.label, substituted: active.substituted, keySaved: Boolean(key) };
   }));
@@ -350,6 +356,83 @@ function wireIpc(): void {
   ipcMain.handle("orchestrator:key-clear", wrap(async () => {
     await clearAnthropicKey();
     return true;
+  }));
+  ipcMain.handle("cursor:status", wrap(async () => {
+    const settings = desk.getSettings();
+    const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
+    const key = await readCursorKey();
+    return { keySaved: Boolean(key), localCli: probe.cursorAgentCli };
+  }));
+  ipcMain.handle("cursor:key", wrap(async (secret: unknown) => {
+    const value = typeof secret === "string" ? secret.trim() : "";
+    if (!value) throw new Error("Paste the Cursor key first.");
+    await writeCursorKey(value);
+    return true;
+  }));
+  ipcMain.handle("cursor:key-clear", wrap(async () => {
+    await clearCursorKey();
+    return true;
+  }));
+  ipcMain.handle("cursor:list", wrap(async () => {
+    const key = await readCursorKey();
+    if (!key) return { agents: [], note: "Add a Cursor API key in Settings to see cloud agents." };
+    const agents = await listCursorAgents(key);
+    return { agents, note: "" };
+  }));
+  ipcMain.handle("cursor:launch", wrap(async (repo: unknown, prompt: unknown, ref: unknown) => {
+    const key = await readCursorKey();
+    if (!key) throw new Error("Add a Cursor API key in Settings first.");
+    const url = typeof repo === "string" ? repo.trim() : "";
+    const text = typeof prompt === "string" ? prompt.trim() : "";
+    if (!repoUrlAllowed(url)) throw new Error("The repository address must be an https URL.");
+    if (!text) throw new Error("Write what the agent should do.");
+    if (asksToMerge(text)) throw new Error("Merging a pull request uses the Merge button, after Approve.");
+    const watch = await createCursorAgent({ key, prompt: text, repo: url, ref: typeof ref === "string" ? ref : "" });
+    writeCursorSession(dataDir, { id: watch.agent.id, name: watch.agent.name, prUrl: watch.prUrl });
+    beginCursorWatch(watch.agent.id);
+    return { ok: true, message: `Started ${watch.agent.name}.`, agent: watch.agent };
+  }));
+  ipcMain.handle("cursor:follow", wrap(async (id: unknown, prompt: unknown) => {
+    const key = await readCursorKey();
+    if (!key) throw new Error("Add a Cursor API key in Settings first.");
+    const agentId = typeof id === "string" ? id : "";
+    if (!agentIdOk(agentId)) throw new Error("That Cursor agent id is not valid.");
+    const text = typeof prompt === "string" ? prompt.trim() : "";
+    if (!text) throw new Error("Write the follow-up first.");
+    if (asksToMerge(text)) {
+      const session = readCursorSession(dataDir);
+      if (!session?.prUrl || !githubPull(session.prUrl)) return { ok: false, message: "There is no pull request to merge yet." };
+      const approved = await desk.requestApproval("Merge pull request", session.prUrl);
+      if (!approved) return { ok: false, message: "Denied. The pull request was not merged." };
+      return mergePullRequest({ prUrl: session.prUrl, token: await connectorSecret("github"), approved: true });
+    }
+    await followCursorAgent({ key, id: agentId, prompt: text });
+    beginCursorWatch(agentId);
+    return { ok: true, message: "Sent that to Cursor." };
+  }));
+  ipcMain.handle("cursor:watch", wrap(async (id: unknown) => {
+    const key = await readCursorKey();
+    if (!key) throw new Error("Add a Cursor API key in Settings first.");
+    const agentId = typeof id === "string" ? id : "";
+    if (!agentIdOk(agentId)) throw new Error("That Cursor agent id is not valid.");
+    const watch = await cursorConversation(key, agentId);
+    writeCursorSession(dataDir, { id: watch.agent.id, name: watch.agent.name, prUrl: watch.prUrl });
+    beginCursorWatch(agentId);
+    return watch;
+  }));
+  ipcMain.handle("cursor:local", wrap(async (prompt: unknown) => {
+    const text = typeof prompt === "string" ? prompt.trim().slice(0, 8000) : "";
+    if (!text) throw new Error("Write what the local agent should do.");
+    const output = await runCommand("cursor-agent", "", text);
+    desk.note(`Local cursor-agent\n\n${output}`);
+    return output;
+  }));
+  ipcMain.handle("cursor:merge", wrap(async (prUrl: unknown) => {
+    const link = safeHttps(prUrl);
+    if (!githubPull(link)) return { ok: false, message: "That pull request link is not a GitHub pull request." };
+    const approved = await desk.requestApproval("Merge pull request", link);
+    if (!approved) return { ok: false, message: "Denied. The pull request was not merged." };
+    return mergePullRequest({ prUrl: link, token: await connectorSecret("github"), approved: true });
   }));
   ipcMain.handle("orchestrator:add", wrap((input) => desk.addCapability(input as never)));
   ipcMain.handle("orchestrator:remove", wrap((id) => desk.removeCapability(String(id ?? ""))));
@@ -715,6 +798,9 @@ app.whenReady().then(async () => {
     dataDir,
     env: process.env,
     readKey: () => readAnthropicKey(),
+    readCursorKey: () => readCursorKey(),
+    readGithubToken: () => connectorSecret("github"),
+    onCursorStarted: (watch) => beginCursorWatch(watch.agent.id),
     listConnectors: () => vault.tools(),
     readConnectorSecret: connectorSecret,
     onExternalApproval: (pending) => { appContents?.send("approval:pending", pending); },
@@ -738,6 +824,52 @@ app.whenReady().then(async () => {
   });
   writeFileSync(path.join(dataDir, "mcp-session.json"), JSON.stringify({ port: mcpHost.port, token: sessionToken }), { mode: 0o600 });
   app.once("before-quit", () => { void mcpHost.close(); });
+  const cursorStops = new Map<string, AbortController>();
+  beginCursorWatch = (id: string) => {
+    if (!agentIdOk(id)) return;
+    cursorStops.get(id)?.abort();
+    const controller = new AbortController();
+    cursorStops.set(id, controller);
+    void (async () => {
+      const key = await readCursorKey();
+      if (!key || controller.signal.aborted) return;
+      let lastNote = "";
+      let lastAt = 0;
+      try {
+        await watchCursorAgent({
+          key,
+          id,
+          signal: controller.signal,
+          onUpdate: (watch) => {
+            writeCursorSession(dataDir, { id: watch.agent.id, name: watch.agent.name, prUrl: watch.prUrl });
+            appContents?.send("cursor:progress", watch);
+            const note = progressNote(watch);
+            const now = Date.now();
+            if (note !== lastNote && (watch.finished || now - lastAt > 2500)) {
+              lastNote = note;
+              lastAt = now;
+              desk.note(note);
+            }
+          },
+          onFinished: (watch) => {
+            if (!Notification.isSupported()) return;
+            const body = watch.prUrl ? `Pull request: ${watch.prUrl}` : `${watch.agent.name || "Cursor"} finished.`;
+            const note = new Notification({ title: "My Bot", body: body.slice(0, 180) });
+            note.on("click", () => {
+              mainWindow?.show();
+              mainWindow?.focus();
+            });
+            note.show();
+          },
+        });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        desk.note(redact(error instanceof Error ? error.message : "Cursor could not be watched.").slice(0, 300));
+      } finally {
+        if (cursorStops.get(id) === controller) cursorStops.delete(id);
+      }
+    })();
+  };
   companion = new Companion({
     dataDir,
     staticDir: mobileDir(),

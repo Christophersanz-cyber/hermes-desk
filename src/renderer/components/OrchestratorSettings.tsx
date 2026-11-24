@@ -6,6 +6,8 @@ import { TOOL_KINDS, type Risk, type ToolKind } from "../../shared/registry";
 export function OrchestratorSettings({ settings, save }: { settings: DeskSettings; save: (patch: Partial<DeskSettings>) => void }) {
   const [status, setStatus] = useState<OrchestratorStatus | null>(null);
   const [key, setKey] = useState("");
+  const [cursorKey, setCursorKey] = useState("");
+  const [cursorSaved, setCursorSaved] = useState(false);
   const [notice, setNotice] = useState("");
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ToolKind>("task");
@@ -16,6 +18,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
 
   function reload() {
     void window.hermesDesk.orchestratorStatus().then(setStatus).catch((error: Error) => setNotice(error.message));
+    void window.hermesDesk.cursorStatus().then((next) => setCursorSaved(next.keySaved)).catch(() => setCursorSaved(false));
   }
 
   useEffect(() => { reload(); }, []);
@@ -72,6 +75,19 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             }}>Connect to Claude Desktop</button>
           </div>
           <p className="meta">Claude Desktop can call My Bot’s tools. The button merges one entry and leaves every other entry in place.</p>
+          <label className="field">
+            <span>Cursor key</span>
+            <input aria-label="Cursor key" type="password" value={cursorKey} autoComplete="off" onChange={(event) => setCursorKey(event.target.value)} />
+          </label>
+          <p className="meta">{cursorSaved ? "A Cursor key is saved in Windows Credential Manager." : "No Cursor key saved. Cloud agents stay off until a key is saved. A local cursor-agent install still runs."}</p>
+          <div className="row-actions">
+            <button className="text-btn primary" onClick={() => {
+              void window.hermesDesk.saveCursorKey(cursorKey).then(() => { setCursorKey(""); setNotice("Saved the Cursor key."); reload(); }).catch((error: Error) => setNotice(error.message));
+            }}>Save Cursor key</button>
+            <button className="text-btn" onClick={() => {
+              void window.hermesDesk.clearCursorKey().then(() => { setNotice("Removed the Cursor key."); reload(); }).catch((error: Error) => setNotice(error.message));
+            }}>Remove Cursor key</button>
+          </div>
         </div>
       </section>
       <section className="set-group">

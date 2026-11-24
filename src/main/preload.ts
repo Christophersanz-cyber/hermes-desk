@@ -3,6 +3,7 @@ import type { AccountProfile } from "../shared/profile";
 import type { ChatEvent, DeskSettings } from "../shared/types";
 import type { DeskApi } from "../shared/api";
 import type { UpdateView } from "../shared/updates";
+import type { CursorWatch } from "../shared/cursor";
 
 const api: DeskApi = {
   boot: () => ipcRenderer.invoke("boot"),
@@ -32,6 +33,20 @@ const api: DeskApi = {
   orchestratorStatus: () => ipcRenderer.invoke("orchestrator:status"),
   saveAnthropicKey: (secret) => ipcRenderer.invoke("orchestrator:key", secret),
   clearAnthropicKey: () => ipcRenderer.invoke("orchestrator:key-clear"),
+  cursorStatus: () => ipcRenderer.invoke("cursor:status"),
+  saveCursorKey: (secret) => ipcRenderer.invoke("cursor:key", secret),
+  clearCursorKey: () => ipcRenderer.invoke("cursor:key-clear"),
+  cursorList: () => ipcRenderer.invoke("cursor:list"),
+  cursorLaunch: (repo, prompt, ref) => ipcRenderer.invoke("cursor:launch", repo, prompt, ref),
+  cursorFollow: (id, prompt) => ipcRenderer.invoke("cursor:follow", id, prompt),
+  cursorWatch: (id) => ipcRenderer.invoke("cursor:watch", id),
+  cursorLocal: (prompt) => ipcRenderer.invoke("cursor:local", prompt),
+  cursorMerge: (prUrl) => ipcRenderer.invoke("cursor:merge", prUrl),
+  onCursor: (listener) => {
+    const wrapped = (_event: unknown, watch: CursorWatch) => listener(watch);
+    ipcRenderer.on("cursor:progress", wrapped);
+    return () => ipcRenderer.removeListener("cursor:progress", wrapped);
+  },
   addCapability: (input) => ipcRenderer.invoke("orchestrator:add", input),
   removeCapability: (id) => ipcRenderer.invoke("orchestrator:remove", id),
   tasks: () => ipcRenderer.invoke("tasks:list"),

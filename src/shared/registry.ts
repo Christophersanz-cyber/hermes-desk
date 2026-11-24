@@ -42,6 +42,7 @@ export type HostProbe = {
   ollama: boolean;
   hermes: boolean;
   anthropicKey: boolean;
+  cursorKey: boolean;
 };
 
 const ID = /^[a-z][a-z0-9-]{0,40}$/;
@@ -86,6 +87,7 @@ export function emptyProbe(): HostProbe {
     ollama: false,
     hermes: false,
     anthropicKey: false,
+    cursorKey: false,
   };
 }
 
@@ -95,7 +97,7 @@ export function connectionFor(entry: RegistryTool, probe: HostProbe): Connection
   if (entry.invoke === "hermes") return probe.hermes ? "connected" : "not-connected";
   if (entry.command === "claude") return probe.claudeCli || probe.anthropicKey ? "connected" : "not-connected";
   if (entry.command === "codex") return probe.codexCli ? "connected" : "not-connected";
-  if (entry.command === "cursor-agent") return probe.cursorAgentCli ? "connected" : "not-connected";
+  if (entry.command === "cursor-agent") return probe.cursorAgentCli || probe.cursorKey ? "connected" : "not-connected";
   if (entry.command === "docker") return probe.dockerCli ? "connected" : "not-connected";
   if (entry.invoke === "cli") return "not-connected";
   if (entry.invoke === "http" || entry.invoke === "mcp") return entry.endpoint ? "connected" : "not-connected";

@@ -26,6 +26,9 @@ import { orchestrate } from "./orchestrator";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
 import { callRemoteMcp, callX } from "./mcp-client";
 import { postTool, runCommand } from "./tool-run";
+import { runCursorTurn } from "./cursor-cloud";
+import { readCursorSession, writeCursorSession } from "./cursor-session";
+import type { CursorWatch } from "../shared/cursor";
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
 import { runGatewayTurn, type Connector } from "./gateway";
@@ -78,6 +81,10 @@ export function createDesk(options: {
   commands?: CommandRunner;
   connect?: Connector;
   readKey?: () => Promise<string | null>;
+  readCursorKey?: () => Promise<string | null>;
+  readGithubToken?: () => Promise<string>;
+  cursorFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  onCursorStarted?: (watch: CursorWatch) => void;
   onTaskDone?: (text: string) => void;
   listConnectors?: () => RegistryTool[];
   readConnectorSecret?: (id: string) => Promise<string>;
@@ -170,6 +177,30 @@ export function createDesk(options: {
     }
   };
 
+  const askApproval = async (title: string, detail: string): Promise<boolean> => {
+    const key = `${ORCHESTRATOR_ID}:${randomUUID()}:approve`;
+    const stored = loadMessages(options.dataDir, ORCHESTRATOR_ID);
+    stored.push({
+      id: key,
+      role: "approval",
+      text: `${title}. ${summarizeInput(detail)}`,
+      createdAt: new Date().toISOString(),
+      parentId: null,
+      attachments: [],
+      reactions: [],
+      approvalState: "pending",
+    });
+    saveMessages(options.dataDir, ORCHESTRATOR_ID, stored);
+    options.onExternalApproval?.({ id: key, title, detail: summarizeInput(detail) });
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 180_000);
+      approvals.set(key, (choice) => {
+        clearTimeout(timer);
+        resolve(choice === "once");
+      });
+    });
+  };
+
   const runTool = async (step: PlanStep, signal: AbortSignal): Promise<string> => {
     const tool = capabilityList().find((item) => item.id === step.toolId);
     if (!tool || !tool.enabled || !tool.runnable) return "That tool is turned off.";
@@ -198,6 +229,24 @@ export function createDesk(options: {
       return result.text;
     }
     if (tool.invoke === "cli") {
+      const base = tool.command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+      if (base === "cursor-agent") {
+        const key = (await options.readCursorKey?.())?.trim() || "";
+        if (key) {
+          return runCursorTurn({
+            key,
+            text: step.input,
+            active: readCursorSession(options.dataDir),
+            fetchImpl: options.cursorFetch,
+            approveMerge: (prUrl) => askApproval("Merge pull request", prUrl),
+            githubToken: () => options.readGithubToken?.() ?? Promise.resolve(""),
+            onStarted: (watch) => {
+              writeCursorSession(options.dataDir, { id: watch.agent.id, name: watch.agent.name, prUrl: watch.prUrl });
+              options.onCursorStarted?.(watch);
+            },
+          });
+        }
+      }
       return runCommand(tool.command, tool.command.toLowerCase().includes("claude") ? (settings.claudeModel || DEFAULT_CLAUDE_MODEL) : "", step.input, signal);
     }
     if (tool.invoke === "http" || tool.invoke === "mcp") {
@@ -990,6 +1039,24 @@ export function createDesk(options: {
           protected: bot.protected,
         })),
       };
+    },
+    async requestApproval(title: string, detail: string): Promise<boolean> {
+      return askApproval(title.slice(0, 80), detail.slice(0, 500));
+    },
+    note(text: string): void {
+      const clean = redact(text).trim().slice(0, 4000);
+      if (!clean) return;
+      const stored = loadMessages(options.dataDir, ORCHESTRATOR_ID);
+      stored.push({
+        id: randomUUID(),
+        role: "assistant",
+        text: clean,
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+      });
+      saveMessages(options.dataDir, ORCHESTRATOR_ID, stored);
     },
     async externalCall(toolId: string, task: string): Promise<string> {
       const tool = capabilityList().find((item) => item.id === toolId && item.enabled && item.runnable);

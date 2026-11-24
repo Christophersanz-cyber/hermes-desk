@@ -167,6 +167,7 @@ describe("chat header", () => {
       onAccount: () => () => undefined,
       connectors: async () => [],
       onApproval: () => () => undefined,
+      onCursor: () => () => undefined,
       messages: async () => messages,
       markRead: async () => undefined,
       onChat: () => () => undefined,
