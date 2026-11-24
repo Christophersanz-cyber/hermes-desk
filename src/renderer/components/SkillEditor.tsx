@@ -22,8 +22,13 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
   const [renameTo, setRenameTo] = useState("");
   const [helperPath, setHelperPath] = useState("references/notes.md");
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [query, setQuery] = useState("");
 
   const selected = skills.find((skill) => skill.folder === folder) ?? null;
+  const needle = query.trim().toLowerCase();
+  const visible = needle
+    ? skills.filter((skill) => `${skill.name} ${skill.description} ${skill.category} ${skill.folder}`.toLowerCase().includes(needle))
+    : skills;
   const relative = file === "SKILL.md" ? "SKILL.md" : file;
   const backupKey = selected ? `skills/${selected.folder}/${relative}` : "";
 
@@ -98,16 +103,18 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
     <div>
       {locked && <div className="lock">The mail profile is read-only. You can read its skills. My Bot will not edit, rename, disable, or remove them.</div>}
       {configError && <div className="banner">{configError}</div>}
-      {!skills.length && <div className="empty">This profile has no skills under skills/.</div>}
+      <label className="field"><span>Search</span><input aria-label="Search skills" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, description, or category" /></label>
+      {!skills.length && <div className="empty">No skills yet</div>}
+      {!!skills.length && !visible.length && <div className="empty">No skills match that search.</div>}
       <div className="skill-list">
-        {skills.map((skill) => (
+        {visible.map((skill) => (
           <button
             key={skill.folder}
             className={skill.folder === folder ? "on" : ""}
             onClick={() => void openFile(skill, "SKILL.md").then(() => setFolder(skill.folder))}
           >
             <strong>{skill.name}</strong>
-            <div className="meta">{skill.enabled ? "Enabled" : "Disabled"} · {skill.description || "No description yet"}</div>
+            <div className="meta">{skill.category || "Uncategorized"} · {skill.enabled ? "Enabled" : "Disabled"} · {skill.description || "No description yet"}</div>
           </button>
         ))}
       </div>
@@ -174,7 +181,7 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Remove skill">
           <div className="modal">
             <h2>Move {selected.name} to trash?</h2>
-            <p>The skill folder moves into this profile’s trash. My Bot does not delete it.</p>
+            <p>The skill folder moves into .trash in the Hermes home. My Bot keeps it there.</p>
             <div className="row-actions">
               <button className="text-btn danger" onClick={() => void window.hermesDesk.removeSkill(slug, selected.folder).then(async () => { setConfirmRemove(false); setNotice("Moved to the profile trash."); await reload(null); })}>Move to trash</button>
               <button className="text-btn" onClick={() => setConfirmRemove(false)}>Cancel</button>

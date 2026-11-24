@@ -191,7 +191,7 @@ describe("skills", () => {
     expect(existsSync(path.join(dir, "skills", "desk-notes", "SKILL.md"))).toBe(true);
     expect(existsSync(skillFile)).toBe(false);
     const trashed = desk.removeSkill("front-desk", "desk-notes");
-    expect(trashed).toContain(".hermes-desk-trash");
+    expect(trashed.startsWith(path.join(home, ".trash"))).toBe(true);
     expect(existsSync(path.join(trashed, "SKILL.md"))).toBe(true);
     expect(existsSync(path.join(dir, "skills", "desk-notes"))).toBe(false);
     const persona = desk.savePersona("front-desk", "A clear persona.\n");

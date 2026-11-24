@@ -8,6 +8,7 @@ import type {
   GatewaySnapshot,
   NewBotInput,
   SaveResult,
+  MemorySnapshot,
   SkillSummary,
   UsageReport,
 } from "./types";
@@ -82,6 +83,10 @@ export type DeskApi = {
   ollamaChat: (model: string, text: string) => Promise<{ ok: boolean; text: string }>;
   persona: (slug: string) => Promise<string>;
   savePersona: (slug: string, content: string) => Promise<SaveResult>;
+  memories: (slug: string) => Promise<MemorySnapshot>;
+  addMemory: (slug: string, kind: "memory" | "user", text: string) => Promise<void>;
+  editMemory: (slug: string, id: string, text: string) => Promise<void>;
+  removeMemory: (slug: string, id: string) => Promise<void>;
   skills: (slug: string) => Promise<{ skills: SkillSummary[]; configError: string | null; protected: boolean }>;
   readSkill: (slug: string, folder: string, relativePath: string) => Promise<{ text: string; binary: boolean }>;
   saveSkill: (slug: string, folder: string, content: string) => Promise<SaveResult>;

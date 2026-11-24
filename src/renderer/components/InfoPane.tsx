@@ -4,9 +4,10 @@ import { AVATAR_CHOICES } from "../../shared/types";
 import { AvatarFace, ColorChoices, cropCircle } from "./AvatarFace";
 import { CloseIcon, GearIcon } from "../icons";
 import { MarkdownView } from "./MarkdownView";
+import { MemoryPane } from "./MemoryPane";
 import { SkillEditor } from "./SkillEditor";
 
-type Tab = "activity" | "library" | "skills";
+type Tab = "activity" | "library" | "skills" | "memory";
 
 export function InfoPane({
   bot,
@@ -93,7 +94,9 @@ export function InfoPane({
       </div>
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "on" : ""} onClick={() => onTab("activity")}>Activity</button>
-        <button role="tab" aria-selected={tab === "library" || tab === "skills"} className={tab === "library" || tab === "skills" ? "on" : ""} onClick={() => onTab("library")}>Library</button>
+        <button role="tab" aria-selected={tab === "library"} className={tab === "library" ? "on" : ""} onClick={() => onTab("library")}>Library</button>
+        <button role="tab" aria-selected={tab === "memory"} className={tab === "memory" ? "on" : ""} onClick={() => onTab("memory")}>Memory</button>
+        <button role="tab" aria-selected={tab === "skills"} className={tab === "skills" ? "on" : ""} onClick={() => onTab("skills")}>Skills</button>
       </div>
       <div className="info-scroll">
         {!editing && tab === "activity" && (
@@ -259,6 +262,7 @@ export function InfoPane({
             />}
           </>
         )}
+        {tab === "memory" && <MemoryPane slug={bot.slug} locked={bot.protected} />}
         {tab === "skills" && <SkillEditor slug={bot.slug} locked={bot.protected} />}
       </div>
     </aside>

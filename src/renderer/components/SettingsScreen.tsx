@@ -1,14 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import type { BootInfo, ConnectionReport, MobileStatus, UpdateCheck } from "../../shared/api";
-import type { DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
+import type { BotSummary, DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
 import { AvatarFace, ColorChoices, cropCircle } from "./AvatarFace";
-import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MonitorIcon, PhoneIcon, ShieldIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
+import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
+import { MemoryPane } from "./MemoryPane";
+import { SkillEditor } from "./SkillEditor";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
 
-const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Mobile", "Usage", "Updates"] as const;
+const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Memory", "Skills", "Mobile", "Usage", "Updates"] as const;
 type Page = (typeof PAGES)[number];
 
 const ICONS = {
@@ -17,6 +19,8 @@ const ICONS = {
   Permissions: ShieldIcon,
   Vault: VaultIcon,
   Tools: ToolsIcon,
+  Memory: MemoryIcon,
+  Skills: SkillIcon,
   Mobile: PhoneIcon,
   Usage: ChartIcon,
   Updates: UpdateIcon,
@@ -56,6 +60,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [profileName, setProfileName] = useState("");
   const [profileAvatar, setProfileAvatar] = useState("");
   const [connections, setConnections] = useState<ConnectionReport | null>(null);
+  const [profiles, setProfiles] = useState<BotSummary[]>([]);
+  const [profileSlug, setProfileSlug] = useState<string | null>(null);
 
   useEffect(() => { void window.hermesDesk.boot().then(setBoot); }, []);
   useEffect(() => {
@@ -68,6 +74,13 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   useEffect(() => {
     if (page === "Computer") void window.hermesDesk.gateway().then(setGateway);
     if (page === "Usage") void window.hermesDesk.usage().then(setUsage);
+    if (page === "Memory" || page === "Skills") {
+      void window.hermesDesk.listBots().then((bots) => {
+        const visible = bots.filter((bot) => !bot.hidden);
+        setProfiles(visible);
+        setProfileSlug((current) => current && visible.some((bot) => bot.slug === current) ? current : visible[0]?.slug ?? null);
+      }).catch(() => setProfiles([]));
+    }
     if (page === "General") {
       void window.hermesDesk.getAccount().then((next) => { setAccount(next); setProfileName(next.displayName); setProfileAvatar(next.avatar); });
       void window.hermesDesk.connections().then(setConnections);
@@ -90,7 +103,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? "0.4.1";
+  const version = boot?.version ?? "0.5.0";
   const upToDate = !update?.available || !update.latest || update.latest === version || update.latest === `v${version}`;
 
   return (
@@ -464,6 +477,19 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                 </div>
                 <p>You, Routines, and Bot-to-Bot were not reported separately.</p>
               </div>
+            </>
+          )}
+          {(page === "Memory" || page === "Skills") && (
+            <>
+              <label className="field">
+                <span>Bot</span>
+                <select aria-label="Bot" value={profileSlug ?? ""} onChange={(event) => setProfileSlug(event.target.value)}>
+                  {profiles.map((bot) => <option key={bot.slug} value={bot.slug}>{bot.displayName}</option>)}
+                </select>
+              </label>
+              {!profiles.length && <div className="empty">No Hermes profiles were found on this computer.</div>}
+              {profileSlug && page === "Memory" && <MemoryPane slug={profileSlug} locked={profiles.find((bot) => bot.slug === profileSlug)?.protected === true} />}
+              {profileSlug && page === "Skills" && <SkillEditor slug={profileSlug} locked={profiles.find((bot) => bot.slug === profileSlug)?.protected === true} />}
             </>
           )}
           {page === "Updates" && (

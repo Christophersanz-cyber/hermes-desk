@@ -285,6 +285,10 @@ function wireIpc(): void {
   ipcMain.handle("ollama:chat", wrap((model, text) => ollamaChat(String(model ?? ""), String(text ?? ""))));
   ipcMain.handle("persona:get", wrap((slug) => desk.persona(slug as string)));
   ipcMain.handle("persona:save", wrap((slug, content) => desk.savePersona(slug as string, content as string)));
+  ipcMain.handle("memories:list", wrap((slug) => desk.memories(slug as string)));
+  ipcMain.handle("memories:add", wrap((slug, kind, text) => desk.addMemory(slug as string, kind === "user" ? "user" : "memory", text as string)));
+  ipcMain.handle("memories:edit", wrap((slug, id, text) => desk.editMemory(slug as string, id as string, text as string)));
+  ipcMain.handle("memories:remove", wrap((slug, id) => desk.removeMemory(slug as string, id as string)));
   ipcMain.handle("skills:list", wrap((slug) => desk.skills(slug as string)));
   ipcMain.handle("skills:read", wrap((slug, folder, relativePath) => desk.readSkill(slug as string, folder as string, relativePath as string)));
   ipcMain.handle("skills:save", wrap((slug, folder, content) => desk.saveSkill(slug as string, folder as string, content as string)));

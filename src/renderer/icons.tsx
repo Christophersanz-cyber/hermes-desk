@@ -214,6 +214,24 @@ export function WaveIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function MemoryIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M7 4.5h10v15l-5-2.5-5 2.5v-15Z" />
+      <path d="M7 4.5a2.5 2.5 0 0 0-2.5 2.5V18" />
+    </svg>
+  );
+}
+
+export function SkillIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M8 7h11M8 12h11M8 17h11" />
+      <path d="M4.5 7h.5M4.5 12h.5M4.5 17h.5" />
+    </svg>
+  );
+}
+
 export function CloseIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>

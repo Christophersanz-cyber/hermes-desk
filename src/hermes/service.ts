@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type {
   BotSummary,
+  MemorySnapshot,
   ChatEvent,
   CronSnapshot,
   DeskMessage,
@@ -16,6 +17,7 @@ import type {
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
 import { runGatewayTurn, type Connector } from "./gateway";
+import { addMemory, changeMemory, listMemories } from "./memory";
 import { loadMessages, lastPreview, saveMessages } from "./messages";
 import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
 import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
@@ -215,6 +217,18 @@ export function createDesk(options: {
         const errors = (error as { errors?: string[] }).errors ?? [error instanceof Error ? error.message : "Could not save."];
         return { ok: false, errors, backups: listBackups(directory, personaPath()) };
       }
+    },
+    memories(slug: string): MemorySnapshot {
+      return { ...listMemories(requireProfile(slug)), protected: isProtectedProfile(slug) };
+    },
+    addMemory(slug: string, kind: "memory" | "user", text: string) {
+      addMemory(requireProfile(slug), slug, kind === "user" ? "user" : "memory", text);
+    },
+    editMemory(slug: string, id: string, text: string) {
+      changeMemory(requireProfile(slug), slug, id, text);
+    },
+    removeMemory(slug: string, id: string) {
+      changeMemory(requireProfile(slug), slug, id, null);
     },
     skills(slug: string): { skills: SkillSummary[]; configError: string | null; protected: boolean } {
       const directory = requireProfile(slug);

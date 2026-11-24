@@ -1,6 +1,6 @@
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.4.1";
+export const APP_VERSION = "0.5.0";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -99,10 +99,24 @@ export type SkillSummary = {
   directory: string;
   name: string;
   description: string;
+  category: string;
   enabled: boolean;
   essential: boolean;
   files: SkillFile[];
   frontmatterErrors: string[];
+};
+
+export type MemoryEntry = {
+  id: string;
+  file: string;
+  label: string;
+  text: string;
+};
+
+export type MemorySnapshot = {
+  entries: MemoryEntry[];
+  untouched: string[];
+  protected: boolean;
 };
 
 export type BackupEntry = {

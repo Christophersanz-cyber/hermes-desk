@@ -28,7 +28,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [filter, setFilter] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(settings.window.rightOpen);
-  const [tab, setTab] = useState<"activity" | "library" | "skills">("activity");
+  const [tab, setTab] = useState<"activity" | "library" | "skills" | "memory">("activity");
   const [mode, setMode] = useState<"hermes" | "tool">("hermes");
   const [toolId, setToolId] = useState<string | null>(null);
   const [statusLine, setStatusLine] = useState("");

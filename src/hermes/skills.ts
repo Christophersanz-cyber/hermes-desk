@@ -49,8 +49,15 @@ export function skillsRoot(profileDir: string): string {
   return path.join(profileDir, "skills");
 }
 
-function trashRoot(profileDir: string): string {
-  return path.join(profileDir, ".hermes-desk-trash");
+export function hermesHomeOf(profileDir: string): string {
+  const resolved = path.resolve(profileDir);
+  const parent = path.dirname(resolved);
+  if (path.basename(parent).toLowerCase() === "profiles") return path.dirname(parent);
+  return resolved;
+}
+
+function trashRoot(profileDir: string, slug: string): string {
+  return path.join(hermesHomeOf(profileDir), ".trash", slug);
 }
 
 function walkSkillFiles(dir: string, root: string, into: SkillFile[], depth: number): void {
@@ -119,11 +126,13 @@ export function listSkills(profileDir: string): { skills: SkillSummary[]; config
     const files: SkillFile[] = [];
     walkSkillFiles(directory, directory, files, 0);
     const name = check.name || folder.name;
+    const category = typeof check.data.category === "string" ? check.data.category.trim().slice(0, 40) : "";
     skills.push({
       folder: folder.name,
       directory,
       name,
       description: check.description,
+      category,
       enabled: !disabled.names.has(name) && !disabled.names.has(folder.name),
       essential: ESSENTIAL.has(name) || ESSENTIAL.has(folder.name),
       files,
@@ -267,7 +276,7 @@ export function removeSkill(profileDir: string, slug: string, folder: string): s
   const from = assertSkillFolder(profileDir, folder);
   if (!existsSync(from)) throw new Error("That skill is not on this profile.");
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const dest = path.join(trashRoot(profileDir), "skills", `${stamp}-${folder}`);
+  const dest = path.join(trashRoot(profileDir, slug), "skills", `${stamp}-${folder}`);
   mkdirSync(path.dirname(dest), { recursive: true });
   renameSync(from, dest);
   return dest;
@@ -295,7 +304,7 @@ export function removeHelperFile(profileDir: string, slug: string, folder: strin
   const from = resolveSkillFile(profileDir, folder, relativePath);
   if (path.basename(from) === "SKILL.md") throw new Error("Remove the whole skill to retire SKILL.md. The file is not deleted.");
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const dest = path.join(trashRoot(profileDir), "files", folder, `${stamp}-${path.basename(from)}`);
+  const dest = path.join(trashRoot(profileDir, slug), "files", folder, `${stamp}-${path.basename(from)}`);
   mkdirSync(path.dirname(dest), { recursive: true });
   renameSync(from, dest);
   return dest;
