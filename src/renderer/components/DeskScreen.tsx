@@ -8,7 +8,7 @@ import { AvatarFace } from "./AvatarFace";
 import { InfoPane } from "./InfoPane";
 import { OllamaPane } from "./OllamaPane";
 import { MarkdownView } from "./MarkdownView";
-import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
+import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
 
@@ -561,15 +561,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         />
       )}
       {mode === "tool" && activeTool && (
-        <aside className={rightOpen ? "info" : "info closed"} aria-label="Tool details">
-          <div className="info-top"><button className="icon-btn" aria-label="Close details" onClick={() => setRightOpen(false)}><CloseIcon /></button></div>
-          <div className="info-identity"><ToolFace tool={activeTool} large /><h2>{activeTool.name}</h2></div>
-          <div className="tabs"><button className="on" type="button">Activity</button><button type="button">Library</button></div>
-          <div className="info-scroll">
-            <section className="card"><h3>Upcoming</h3><p className="meta">This tool has no Hermes routines. Files and skills stay on Hermes profiles.</p></section>
-            <p className="meta">Right-click the tool, or use the gear, to edit it, move it, or clear its login.</p>
-          </div>
-        </aside>
+        <ToolInfoPane
+          className={rightOpen ? "" : "closed"}
+          tool={activeTool}
+          onClose={() => setRightOpen(false)}
+          onSaved={(tool) => { setMode("tool"); setToolId(tool.id); }}
+        />
       )}
       {switcher && <Switcher bots={bots} onClose={() => setSwitcher(false)} onPick={(slug) => { setMode("hermes"); setSelected(slug); setSwitcher(false); }} />}
       {creating && <NewBot onClose={() => setCreating(false)} onCreated={async (slug) => { setCreating(false); await refreshBots(); setMode("hermes"); setSelected(slug); }} />}

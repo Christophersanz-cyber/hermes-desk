@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { load as parseYaml } from "js-yaml";
+import { PERSONA_BYTE_LIMIT } from "../shared/deadline";
 import { redactSecretsInLine } from "./redact";
 
 export function readModelConfig(profileDir: string): { provider: string | null; model: string | null } {
@@ -46,8 +48,14 @@ export function readProfileMeta(profileDir: string): { description: string; titl
   }
 }
 
-export function readPersona(profileDir: string): string {
+export async function readPersona(profileDir: string): Promise<string> {
   const file = path.join(profileDir, "SOUL.md");
-  if (!existsSync(file)) return "";
-  return readFileSync(file, "utf8");
+  try {
+    const info = await stat(file);
+    if (info.size > PERSONA_BYTE_LIMIT) throw new Error("SOUL.md is too large to open in the editor.");
+    return await readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw error;
+  }
 }

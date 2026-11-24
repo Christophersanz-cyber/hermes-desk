@@ -4,6 +4,7 @@ import os from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
@@ -284,7 +285,7 @@ function wireIpc(): void {
   ipcMain.handle("ollama:status", wrap(() => ollamaModels()));
   ipcMain.handle("ollama:pull", wrap((name) => ollamaPull(String(name ?? ""))));
   ipcMain.handle("ollama:chat", wrap((model, text) => ollamaChat(String(model ?? ""), String(text ?? ""))));
-  ipcMain.handle("persona:get", wrap((slug) => desk.persona(slug as string)));
+  ipcMain.handle("persona:get", wrap((slug) => withTimeout(desk.persona(slug as string), PERSONA_READ_MS, PERSONA_TIMEOUT)));
   ipcMain.handle("persona:save", wrap((slug, content) => desk.savePersona(slug as string, content as string)));
   ipcMain.handle("computer:get", wrap((slug) => desk.computer(slug as string)));
   ipcMain.handle("computer:save", wrap((slug, draft) => desk.saveComputer(slug as string, draft as never)));

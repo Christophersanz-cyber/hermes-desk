@@ -26,6 +26,11 @@ export function AvatarFace({
   );
 }
 
+export function avatarForEditor(value: string): string {
+  if (value.startsWith("data:image/") && value.length > 80_000) return "";
+  return value;
+}
+
 export function ColorChoices({ value, onPick }: { value: string; onPick: (color: string) => void }) {
   return (
     <div className="avatar-pick" role="listbox" aria-label="Avatar color">

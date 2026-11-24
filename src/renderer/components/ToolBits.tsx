@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ToolDraft, ToolSpec } from "../../shared/tools";
+import { CloseIcon, GearIcon } from "../icons";
 
 export function ToolFace({ tool, large = false, small = false }: { tool: Pick<ToolSpec, "name" | "icon" | "iconData">; large?: boolean; small?: boolean }) {
   const className = large ? "avatar lg" : small ? "avatar sm" : "avatar";
@@ -27,6 +28,21 @@ export function ToolForm({
   const [pinned, setPinned] = useState(initial?.pinned ?? true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   async function submit() {
     const draft: ToolDraft = { id: initial?.id, name, url, icon, iconData, openAllHttps, pinned };
@@ -42,9 +58,18 @@ export function ToolForm({
   }
 
   return (
-    <div className="modal-back" role="dialog" aria-modal="true" aria-label={initial ? "Edit tool" : "Add tool"}>
+    <div
+      className="modal-back"
+      role="dialog"
+      aria-modal="true"
+      aria-label={initial ? "Edit tool" : "Add tool"}
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
       <form className="modal tool-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <h2>{initial ? "Edit tool" : "Add tool"}</h2>
+        <div className="modal-head">
+          <h2>{initial ? "Edit tool" : "Add tool"}</h2>
+          <button ref={closeRef} className="text-btn" type="button" aria-label="Close" onClick={onClose}><CloseIcon /> Close</button>
+        </div>
         <p className="meta">The address has to be https. The tool keeps its own login on this computer.</p>
         {error && <div className="banner">{error}</div>}
         <label className="field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
@@ -78,6 +103,35 @@ export function ToolForm({
         </div>
       </form>
     </div>
+  );
+}
+
+export function ToolInfoPane({
+  tool,
+  className = "",
+  onClose,
+  onSaved,
+}: {
+  tool: ToolSpec;
+  className?: string;
+  onClose: () => void;
+  onSaved: (tool: ToolSpec) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <aside className={className ? `info ${className}` : "info"} aria-label="Tool details" aria-hidden={className.includes("closed")}>
+      <div className="info-top">
+        <button className="icon-btn" aria-label="Close details" onClick={onClose}><CloseIcon /></button>
+        <button className="icon-btn" aria-label="Tool settings" aria-haspopup="dialog" aria-expanded={editing} onClick={() => setEditing(true)}><GearIcon /></button>
+      </div>
+      <div className="info-identity"><ToolFace tool={tool} large /><h2>{tool.name}</h2></div>
+      <div className="tabs"><button className="on" type="button">Activity</button><button type="button">Library</button></div>
+      <div className="info-scroll">
+        <section className="card"><h3>Upcoming</h3><p className="meta">This tool has no Hermes routines. Files and skills stay on Hermes profiles.</p></section>
+        <p className="meta">Use the gear to edit this tool, or the sidebar gear to move it or clear its login.</p>
+      </div>
+      {editing && <ToolForm initial={tool} onClose={() => setEditing(false)} onSaved={onSaved} />}
+    </aside>
   );
 }
 

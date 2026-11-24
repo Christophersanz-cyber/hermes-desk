@@ -37,6 +37,7 @@ import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
 import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
 import { listProfileLocations, profileDirectory } from "./paths";
 import { isProtectedProfile, assertWritableProfile, ProtectedProfileError } from "./protected";
+import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
 import { OLLAMA_BASE_URL, avatarAllowed, cleanDisplayName, cleanTitle } from "../shared/profile";
 import { redact } from "./redact";
 import { createProcessRunner, type Runner } from "./runner";
@@ -223,7 +224,7 @@ export function createDesk(options: {
       }
     },
     persona(slug: string) {
-      return readPersona(requireProfile(slug));
+      return withTimeout(readPersona(requireProfile(slug)), PERSONA_READ_MS, PERSONA_TIMEOUT);
     },
     savePersona(slug: string, content: string): SaveResult {
       const directory = requireProfile(slug);
