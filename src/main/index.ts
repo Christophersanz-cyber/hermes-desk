@@ -1,4 +1,5 @@
 import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray, WebContentsView, type WebContents } from "electron";
+import { spawn } from "node:child_process";
 import os from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -285,6 +286,33 @@ function wireIpc(): void {
   ipcMain.handle("ollama:chat", wrap((model, text) => ollamaChat(String(model ?? ""), String(text ?? ""))));
   ipcMain.handle("persona:get", wrap((slug) => desk.persona(slug as string)));
   ipcMain.handle("persona:save", wrap((slug, content) => desk.savePersona(slug as string, content as string)));
+  ipcMain.handle("computer:get", wrap((slug) => desk.computer(slug as string)));
+  ipcMain.handle("computer:save", wrap((slug, draft) => desk.saveComputer(slug as string, draft as never)));
+  ipcMain.handle("computer:status", wrap((slug) => desk.computerStatus(slug as string)));
+  ipcMain.handle("computer:start", wrap((slug) => desk.startComputer(slug as string)));
+  ipcMain.handle("computer:stop", wrap((slug) => desk.stopComputer(slug as string)));
+  ipcMain.handle("computer:reset", wrap((slug, confirmation) => desk.resetComputer(slug as string, confirmation as string)));
+  ipcMain.handle("computer:terminal", wrap(async (slug) => {
+    const plans = desk.computerTerminal(slug as string);
+    const status = await desk.computerStatus(slug as string);
+    if (status.state !== "running") throw new Error("Start the container before opening a terminal.");
+    for (const plan of plans) {
+      const opened = await new Promise<boolean>((resolve) => {
+        const child = spawn(plan.file, plan.args, { shell: false, detached: true, stdio: "ignore", windowsHide: false });
+        child.once("error", () => resolve(false));
+        child.once("spawn", () => { child.unref(); resolve(true); });
+      });
+      if (opened) return true;
+    }
+    throw new Error("Windows Terminal and the console could not open.");
+  }));
+  ipcMain.handle("dialog:folder", async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, { properties: ["openDirectory"] })
+      : await dialog.showOpenDialog({ properties: ["openDirectory"] });
+    return picked.filePaths[0] ?? null;
+  });
   ipcMain.handle("memories:list", wrap((slug) => desk.memories(slug as string)));
   ipcMain.handle("memories:add", wrap((slug, kind, text) => desk.addMemory(slug as string, kind === "user" ? "user" : "memory", text as string)));
   ipcMain.handle("memories:edit", wrap((slug, id, text) => desk.editMemory(slug as string, id as string, text as string)));

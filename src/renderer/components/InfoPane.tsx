@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import type { BotSummary, CronSnapshot, DeskMessage, DeskSettings, GatewaySnapshot, SkillSummary } from "../../shared/types";
+import type { BotSummary, CronSnapshot, DeskMessage, DeskSettings, SkillSummary } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { AvatarFace, ColorChoices, cropCircle } from "./AvatarFace";
 import { CloseIcon, GearIcon } from "../icons";
 import { MarkdownView } from "./MarkdownView";
+import { ComputerPane } from "./ComputerPane";
 import { MemoryPane } from "./MemoryPane";
 import { SkillEditor } from "./SkillEditor";
 
@@ -40,7 +41,6 @@ export function InfoPane({
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [suggestHidden, setSuggestHidden] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [gateway, setGateway] = useState<GatewaySnapshot | null>(null);
   const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
   const [showMore, setShowMore] = useState(false);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
@@ -58,7 +58,6 @@ export function InfoPane({
   useEffect(() => {
     if (tab === "activity") {
       void window.hermesDesk.cron(bot.slug).then(setCron);
-      void window.hermesDesk.gateway().then(setGateway);
     }
     if (tab === "library") {
       void window.hermesDesk.skills(bot.slug).then((result) => setSkills(result.skills)).catch(() => setSkills([]));
@@ -141,17 +140,7 @@ export function InfoPane({
                 </section>
               </>
             )}
-            <h3 className="pane-label">Computer</h3>
-            <section className="card">
-              <div className="computer-thumb" aria-hidden="true" />
-              <div className="card-row">
-                <span className="grow">
-                  <strong>My Bot's computer</strong>
-                  <span>{gateway ? (gateway.reachable ? "Awake" : "Asleep") : "Checking the gateway…"}</span>
-                </span>
-              </div>
-              {gateway?.detail && <p className="meta">{gateway.detail}</p>}
-            </section>
+            <ComputerPane slug={bot.slug} locked={bot.protected} />
             <h3 className="pane-label">Voice chat</h3>
             <section className="card">
               <label className="field">

@@ -1,6 +1,6 @@
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.5.0";
+export const APP_VERSION = "0.6.0";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -104,6 +104,26 @@ export type SkillSummary = {
   essential: boolean;
   files: SkillFile[];
   frontmatterErrors: string[];
+};
+
+export type ComputerConfig = {
+  mode: "laptop" | "container";
+  backend: string;
+  image: string;
+  cpus: number;
+  memoryMb: number;
+  volume: string;
+  sharedFolder: string;
+  protected: boolean;
+};
+
+export type ComputerStatus = {
+  installed: boolean;
+  detail: string;
+  installUrl: string | null;
+  state: "missing" | "running" | "stopped";
+  disk: string | null;
+  volume: string;
 };
 
 export type MemoryEntry = {

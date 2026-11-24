@@ -5,6 +5,7 @@ import type { BotSummary, DeskSettings, GatewaySnapshot, UsageReport } from "../
 import { ACCENT_PRESETS } from "../../shared/types";
 import { AvatarFace, ColorChoices, cropCircle } from "./AvatarFace";
 import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
+import { ComputerPane } from "./ComputerPane";
 import { MemoryPane } from "./MemoryPane";
 import { SkillEditor } from "./SkillEditor";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
@@ -74,7 +75,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   useEffect(() => {
     if (page === "Computer") void window.hermesDesk.gateway().then(setGateway);
     if (page === "Usage") void window.hermesDesk.usage().then(setUsage);
-    if (page === "Memory" || page === "Skills") {
+    if (page === "Computer" || page === "Memory" || page === "Skills") {
       void window.hermesDesk.listBots().then((bots) => {
         const visible = bots.filter((bot) => !bot.hidden);
         setProfiles(visible);
@@ -103,7 +104,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? "0.5.0";
+  const version = boot?.version ?? "0.6.0";
   const upToDate = !update?.available || !update.latest || update.latest === version || update.latest === `v${version}`;
 
   return (
@@ -289,7 +290,15 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               </Group>
               <Group label="Bot's computer">
                 <div className="set-card">
-                  <Row title="My Bot's computer" sub={gateway?.detail || "Checking the Hermes gateway…"}>
+                  <label className="field">
+                    <span>Bot</span>
+                    <select aria-label="Bot computer" value={profileSlug ?? ""} onChange={(event) => setProfileSlug(event.target.value)}>
+                      {profiles.map((bot) => <option key={bot.slug} value={bot.slug}>{bot.displayName}</option>)}
+                    </select>
+                  </label>
+                  {!profiles.length && <div className="empty">No Hermes profiles were found on this computer.</div>}
+                  {profileSlug && <ComputerPane slug={profileSlug} locked={profiles.find((bot) => bot.slug === profileSlug)?.protected === true} />}
+                  <Row title="Hermes on this laptop" sub={gateway?.detail || "Checking the Hermes gateway…"}>
                     <span className={gateway?.reachable ? "status-pill on" : "status-pill"}>{gateway?.reachable ? "Awake" : "Asleep"}</span>
                   </Row>
                   {gateway && (

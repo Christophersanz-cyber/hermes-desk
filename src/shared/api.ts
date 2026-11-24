@@ -8,6 +8,8 @@ import type {
   GatewaySnapshot,
   NewBotInput,
   SaveResult,
+  ComputerConfig,
+  ComputerStatus,
   MemorySnapshot,
   SkillSummary,
   UsageReport,
@@ -83,6 +85,14 @@ export type DeskApi = {
   ollamaChat: (model: string, text: string) => Promise<{ ok: boolean; text: string }>;
   persona: (slug: string) => Promise<string>;
   savePersona: (slug: string, content: string) => Promise<SaveResult>;
+  computer: (slug: string) => Promise<ComputerConfig>;
+  saveComputer: (slug: string, draft: { mode: "laptop" | "container"; image: string; cpus: number; memoryMb: number; sharedFolder: string }) => Promise<ComputerConfig>;
+  computerStatus: (slug: string) => Promise<ComputerStatus>;
+  startComputer: (slug: string) => Promise<ComputerStatus>;
+  stopComputer: (slug: string) => Promise<ComputerStatus>;
+  resetComputer: (slug: string, confirmation: string) => Promise<ComputerStatus>;
+  openComputerTerminal: (slug: string) => Promise<boolean>;
+  pickFolder: () => Promise<string | null>;
   memories: (slug: string) => Promise<MemorySnapshot>;
   addMemory: (slug: string, kind: "memory" | "user", text: string) => Promise<void>;
   editMemory: (slug: string, id: string, text: string) => Promise<void>;

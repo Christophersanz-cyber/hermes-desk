@@ -3,6 +3,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type {
   BotSummary,
+  ComputerConfig,
+  ComputerStatus,
   MemorySnapshot,
   ChatEvent,
   CronSnapshot,
@@ -17,6 +19,18 @@ import type {
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
 import { runGatewayTurn, type Connector } from "./gateway";
+import {
+  type CommandRunner,
+  type ComputerDraft,
+  computerStatus as readComputerStatus,
+  readComputer,
+  resetContainer,
+  saveComputer,
+  spawnCommand,
+  startContainer,
+  stopContainer,
+  terminalPlans,
+} from "./computer";
 import { addMemory, changeMemory, listMemories } from "./memory";
 import { loadMessages, lastPreview, saveMessages } from "./messages";
 import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
@@ -50,12 +64,15 @@ export function createDesk(options: {
   dataDir: string;
   env?: NodeJS.ProcessEnv;
   runner?: Runner;
+  commands?: CommandRunner;
   connect?: Connector;
 }) {
   const env = options.env ?? process.env;
   let settings = loadSettings(options.dataDir, env);
   const approvals = new Map<string, (choice: "once" | "deny") => void>();
   const stops = new Map<string, AbortController>();
+
+  const commands = (): CommandRunner => options.commands ?? spawnCommand;
 
   const runner = (): Runner => {
     if (options.runner) return options.runner;
@@ -217,6 +234,32 @@ export function createDesk(options: {
         const errors = (error as { errors?: string[] }).errors ?? [error instanceof Error ? error.message : "Could not save."];
         return { ok: false, errors, backups: listBackups(directory, personaPath()) };
       }
+    },
+    computer(slug: string): ComputerConfig {
+      return { ...readComputer(requireProfile(slug), slug), protected: isProtectedProfile(slug) };
+    },
+    saveComputer(slug: string, draft: ComputerDraft): ComputerConfig {
+      return { ...saveComputer(requireProfile(slug), slug, draft), protected: isProtectedProfile(slug) };
+    },
+    computerStatus(slug: string): Promise<ComputerStatus> {
+      requireProfile(slug);
+      return readComputerStatus(slug, commands());
+    },
+    startComputer(slug: string): Promise<ComputerStatus> {
+      return startContainer(slug, requireProfile(slug), commands());
+    },
+    stopComputer(slug: string): Promise<ComputerStatus> {
+      requireProfile(slug);
+      return stopContainer(slug, commands());
+    },
+    resetComputer(slug: string, confirmation: string): Promise<ComputerStatus> {
+      requireProfile(slug);
+      return resetContainer(slug, confirmation, commands());
+    },
+    computerTerminal(slug: string) {
+      assertWritableProfile(slug);
+      requireProfile(slug);
+      return terminalPlans(slug);
     },
     memories(slug: string): MemorySnapshot {
       return { ...listMemories(requireProfile(slug)), protected: isProtectedProfile(slug) };
