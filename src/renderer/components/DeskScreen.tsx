@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { BUILTIN_TOOLS, type ToolSpec } from "../../shared/tools";
-import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GridIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, ShareIcon, StopIcon, WaveIcon } from "../icons";
+import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GridIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { InfoPane } from "./InfoPane";
 import { MarkdownView } from "./MarkdownView";
 
@@ -399,13 +399,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 <span className="avatar sm" aria-hidden="true">{bot.avatar}</span>
                 <strong>{bot.displayName}</strong>
               </button>
-              <button className="icon-btn share" aria-label="Share" onClick={shareLatest}><ShareIcon /></button>
+              <button className="share-pill" aria-label="Share" onClick={shareLatest}>Share</button>
             </div>
             {gateway && !gateway.reachable && <div className="banner">{gateway.detail}</div>}
             <div className="messages" ref={scroller}>
               {!messages.length && !streaming && <div className="empty">No messages in this desk yet. A reply appears here after Hermes sends one.</div>}
-              {messages.map((message) => (
-                <article key={message.id} className={`msg ${message.role}`}>
+              {messages.map((message, index) => (
+                <article key={message.id} className={`msg ${message.role}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
                   {message.role === "tool" && <div className="banner">Tool · {message.text}</div>}
                   {message.role === "approval" && (
                     <div className="banner">
@@ -464,7 +464,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 })}><PlusIcon /></button>
                 <textarea
                   aria-label="Message"
-                  placeholder="Got an idea"
+                  placeholder={`Message ${bot.displayName}`}
                   value={draft}
                   rows={1}
                   onChange={(event) => {
@@ -480,11 +480,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     if (command && event.key.toLowerCase() === "d") { event.preventDefault(); startVoice(); }
                   }}
                 />
-                <button className="icon-btn" aria-label="Start voice input" title="Dictate into the composer" onClick={startVoice}><MicIcon /></button>
-                <button className="icon-btn" aria-label="Voice" title="Dictate into the composer" onClick={startVoice}><WaveIcon /></button>
+                <button className="icon-btn" aria-label="Microphone" title="Dictate into the composer" onClick={startVoice}><MicIcon /></button>
                 {working
                   ? <button className="send-btn" aria-label="Stop" onClick={() => void window.hermesDesk.stopChat(bot.slug)}><StopIcon /></button>
-                  : <button className="send-btn" aria-label="Send" disabled={!draft.trim() && attachments.length === 0} onClick={() => void send()}><SendIcon /></button>}
+                  : (draft.trim() || attachments.length > 0)
+                    ? <button className="send-btn" aria-label="Send" onClick={() => void send()}><SendIcon /></button>
+                    : <button className="send-btn" aria-label="Voice" title="Dictate into the composer" onClick={startVoice}><WaveIcon /></button>}
               </div>
             </div>
           </>

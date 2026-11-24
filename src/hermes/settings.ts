@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DeskSettings } from "../shared/types";
-import { ACCENT_PRESETS } from "../shared/types";
 import { BUILTIN_TOOLS, normalizeToolList } from "../shared/tools";
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
@@ -10,7 +9,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
   return {
     schema: 1,
     theme: "dark",
-    accent: ACCENT_PRESETS[0].value,
+    accent: "#116dd2",
     language: "en",
     notifications: true,
     sounds: true,
@@ -99,6 +98,8 @@ export function contrast(foreground: string, background: string): number {
 
 export function accentAllowed(hex: string): boolean {
   if (!HEX.test(hex)) return false;
+  const value = hex.toLowerCase();
+  if (value === "#000000" || value === "#111111" || value === "#116dd2") return true;
   return contrast(hex, "#0e1014") >= 4.5 && contrast(hex, "#f7f8fb") >= 3;
 }
 

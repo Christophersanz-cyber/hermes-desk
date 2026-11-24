@@ -103,8 +103,10 @@ function createMainWindow(): BaseWindow {
     minHeight: 640,
     show: false,
     title: "My Bot",
-    backgroundColor: "#1b1c1f",
+    backgroundColor: "#121212",
     frame: false,
+    titleBarStyle: "hidden",
+    titleBarOverlay: { color: "#121212", symbolColor: "#f5f5f5", height: 40 },
     autoHideMenuBar: true,
   });
   const appView = new WebContentsView({
@@ -116,7 +118,7 @@ function createMainWindow(): BaseWindow {
       spellcheck: bootSettings.spellCheck,
     },
   });
-  appView.setBackgroundColor("#1b1c1f");
+  appView.setBackgroundColor("#121212");
   win.contentView.addChildView(appView);
   const fit = () => {
     if (win.isDestroyed()) return;
@@ -418,8 +420,24 @@ async function captureShots(contents: WebContents): Promise<void> {
     }));
   }
   await contents.executeJavaScript("location.hash = '#/settings'");
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  await new Promise((resolve) => setTimeout(resolve, 600));
   await save("settings.png");
+  const openPage = async (label: string, file: string) => {
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("button")].find((node) => (node.textContent || "").trim() === ${JSON.stringify(label)});
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await save(file);
+  };
+  await openPage("Computer", "settings-computer.png");
+  await openPage("Permissions", "settings-permissions.png");
+  await openPage("Usage & Billing", "settings-usage.png");
+  await openPage("Updates", "settings-updates.png");
+  await contents.executeJavaScript("location.hash = ''");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('main')");
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await openPage("Library", "library.png");
   quitting = true;
   app.quit();
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BotSummary, CronSnapshot, DeskMessage, DeskSettings, GatewaySnapshot, SkillSummary } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
-import { CloseIcon } from "../icons";
+import { CloseIcon, GearIcon } from "../icons";
 import { MarkdownView } from "./MarkdownView";
 import { SkillEditor } from "./SkillEditor";
 
@@ -36,8 +36,8 @@ export function InfoPane({
   const [provider, setProvider] = useState<"nous" | "openai-codex">(bot.provider === "openai-codex" ? "openai-codex" : "nous");
   const [model, setModel] = useState(bot.model ?? "");
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [botSettings, setBotSettings] = useState(false);
   const [suggestHidden, setSuggestHidden] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [gateway, setGateway] = useState<GatewaySnapshot | null>(null);
   const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
   const [showMore, setShowMore] = useState(false);
@@ -84,6 +84,7 @@ export function InfoPane({
     <aside className={className ? `info ${className}` : "info"} aria-label="Bot details" aria-hidden={className.includes("closed")}>
       <div className="info-top">
         <button className="icon-btn" aria-label="Close details" onClick={onClose}><CloseIcon /></button>
+        <button className="icon-btn" aria-label="Bot settings" onClick={() => setEditing((open) => !open)}><GearIcon /></button>
       </div>
       <div className="info-identity">
         <span className="avatar lg" aria-hidden="true">{bot.avatar}</span>
@@ -94,20 +95,18 @@ export function InfoPane({
         <button role="tab" aria-selected={tab === "library" || tab === "skills"} className={tab === "library" || tab === "skills" ? "on" : ""} onClick={() => onTab("library")}>Library</button>
       </div>
       <div className="info-scroll">
-        {tab === "activity" && (
+        {!editing && tab === "activity" && (
           <>
-            {messages.some((message) => message.role === "tool") && (
-              <section className="card">
-                <h3>Coding</h3>
-                {messages.filter((message) => message.role === "tool").slice(-6).map((message) => (
-                  <div key={message.id} className="card-row">
-                    <span className="grow"><strong>{message.text}</strong><span>Tool</span></span>
-                  </div>
-                ))}
-              </section>
-            )}
+            <h3 className="pane-label">Coding</h3>
             <section className="card">
-              <h3>Upcoming</h3>
+              {messages.some((message) => message.role === "tool") ? messages.filter((message) => message.role === "tool").slice(-6).map((message) => (
+                <div key={message.id} className="card-row">
+                  <span className="grow"><strong>{message.text}</strong><span>Tool</span></span>
+                </div>
+              )) : <p className="meta">No coding sessions from Hermes.</p>}
+            </section>
+            <h3 className="pane-label">Upcoming</h3>
+            <section className="card">
               {bot.protected && <div className="lock">Jobs on the mail profile are shown as Hermes reports them. My Bot will not create, pause, or resume them.</div>}
               {!cron && <div className="empty">Reading jobs from Hermes…</div>}
               {cron && !cron.ok && <div className="error-list">{cron.error}</div>}
@@ -128,16 +127,19 @@ export function InfoPane({
               ))}
             </section>
             {!suggestHidden && (
-              <section className="card">
+              <>
                 <div className="card-head">
-                  <h3>Suggested</h3>
+                  <h3 className="pane-label">Suggested</h3>
                   <button className="text-btn" onClick={() => setSuggestHidden(true)}>Hide</button>
                 </div>
-                <p className="meta">Nothing to suggest for this bot. My Bot does not add meetings.</p>
-              </section>
+                <section className="card">
+                  <p className="meta">Nothing to suggest. My Bot does not add meetings.</p>
+                </section>
+              </>
             )}
+            <h3 className="pane-label">Computer</h3>
             <section className="card">
-              <h3>Computer</h3>
+              <div className="computer-thumb" aria-hidden="true" />
               <div className="card-row">
                 <span className="grow">
                   <strong>My Bot's computer</strong>
@@ -146,8 +148,8 @@ export function InfoPane({
               </div>
               {gateway?.detail && <p className="meta">{gateway.detail}</p>}
             </section>
+            <h3 className="pane-label">Voice chat</h3>
             <section className="card">
-              <h3>Voice chat</h3>
               <label className="field">
                 <span>Voice</span>
                 <select aria-label="Voice" value={settings.microphone} onChange={(event) => void window.hermesDesk.updateSettings({ microphone: event.target.value })}>
@@ -165,10 +167,9 @@ export function InfoPane({
             </section>
           </>
         )}
-        {tab === "library" && (
+        {(editing || tab === "library") && (
           <>
-            <button className="text-btn" onClick={() => setBotSettings((open) => !open)}>{botSettings ? "Hide profile" : "Profile"}</button>
-            {botSettings && (
+            {editing && (
               <section className="section-card">
                 <h3>This bot</h3>
                 <div className="avatar-pick">
@@ -184,6 +185,7 @@ export function InfoPane({
                 <label className="choice"><input type="checkbox" checked={notesOn} onChange={(event) => void window.hermesDesk.setAppearance(bot.slug, { notifications: event.target.checked }).then(onChanged)} /> Notifications for this bot</label>
               </section>
             )}
+            {editing && (<>
             {bot.protected && <div className="lock">Mail is read-only here. The desk name stays on this computer and does not change the Hermes profile.</div>}
             <label className="field">
               <span>Provider</span>
@@ -226,21 +228,23 @@ export function InfoPane({
             </label>
             <FolderCreate onCreated={onChanged} settings={settings} />
             {notice && <div className="banner">{notice}</div>}
-            <div className="filter-pills" role="tablist" aria-label="Library">
+            <button className="pill" onClick={() => onTab("skills")}>Open skills</button>
+            </>)}
+            {!editing && <div className="filter-pills" role="tablist" aria-label="Library">
               {(["all", "pages", "media", "files"] as const).map((item) => (
                 <button key={item} className={libraryFilter === item ? "on" : ""} onClick={() => { setLibraryFilter(item); setShowMore(false); }}>
                   {item === "all" ? "All" : item === "pages" ? "Pages" : item === "media" ? "Media" : "Files"}
                 </button>
               ))}
-            </div>
-            <LibraryList
+            </div>}
+            {!editing && <LibraryList
               filter={libraryFilter}
               showMore={showMore}
               onShowMore={() => setShowMore(true)}
               items={libraryItems(files, skills)}
               previews={previews}
               onOpenSkills={() => onTab("skills")}
-            />
+            />}
           </>
         )}
         {tab === "skills" && <SkillEditor slug={bot.slug} locked={bot.protected} />}

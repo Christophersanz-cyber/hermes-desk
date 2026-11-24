@@ -1,30 +1,31 @@
-/* My Bot visual tokens, matched to the Grok Bot reference.
-   Change layout, type, and color here. Components only use these variables. */
+/* My Bot visual tokens. Neutral gray, matched to the Grok Bot crops. */
 
 :root {
   color-scheme: dark;
-  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  /* Google Sans is not installed here, and the Grok Bot app resources are not on this machine.
+     Inter is the closest geometric face that is installed. */
+  --font: "Google Sans", "Google Sans Text", "Product Sans", Inter, "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
 
-  --fs-section: 12px;
+  --fs-section: 13px;
   --fs-meta: 13px;
   --fs-body: 15px;
-  --fs-name: 14.5px;
-  --fs-chat: 15.5px;
+  --fs-name: 14px;
+  --fs-chat: 15px;
   --fs-title: 16px;
   --fs-pane-title: 18px;
-  --lh: 1.45;
+  --lh: 23px;
 
-  --sidebar-width: 300px;
+  --sidebar-width: 280px;
   --sidebar-compact: 84px;
-  --info-width: 332px;
-  --settings-nav: 216px;
-  --chat-pad: 28px;
-  --row-h: 62px;
-  --avatar: 40px;
-  --avatar-lg: 72px;
-  --avatar-pin: 58px;
-  --composer-min: 52px;
+  --info-width: 336px;
+  --settings-nav: 200px;
+  --chat-pad: 16px;
+  --row-h: 58px;
+  --avatar: 32px;
+  --avatar-lg: 64px;
+  --avatar-pin: 60px;
+  --composer-min: 47px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -33,53 +34,62 @@
   --space-5: 20px;
   --space-6: 24px;
 
-  --r-row: 10px;
-  --r-bubble: 22px;
-  --r-composer: 28px;
-  --r-control: 10px;
+  --r-row: 12px;
+  --r-bubble: 16px;
+  --r-composer: 999px;
+  --r-control: 8px;
   --r-window: 12px;
 
   --dur: 160ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  --bg: #1b1c1f;
-  --sidebar: #1b1c1f;
-  --chat: #1b1c1f;
-  --elevated: #2a2c31;
-  --hover: #2e3136;
-  --selected: #34363c;
-  --line: #3a3d44;
-  --text: #f5f6f8;
-  --text-soft: #c5cad3;
-  --text-faint: #a8aeb8;
-  --accent: #9ebfff;
-  --accent-ink: #0d1524;
-  --danger: #ffb4b4;
-  --ok: #b6f3d4;
-  --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
-  --bubble-user: #2c2e33;
-  --bubble-user-ink: #f4f5f7;
-  --bubble-bot: #3a3d44;
-  --toggle: #3d8bfd;
-  --code-bg: #0c0e13;
+  --bg: #121212;
+  --sidebar: #0e0e0e;
+  --chat: #121212;
+  --elevated: #1f1f1f;
+  --hover: #282828;
+  --selected: #202020;
+  --nav-selected: #242424;
+  --line: #2b2b2b;
+  --text: #f5f5f5;
+  --text-soft: #acacac;
+  --text-faint: #6e6e6e;
+  --preview: #9e9e9e;
+  --label: #a7a7a7;
+  --accent: #116dd2;
+  --accent-ink: #f5f5f5;
+  --danger: #ff6463;
+  --ok: #00ba69;
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --bubble-user: #3c3c3c;
+  --bubble-user-ink: #f5f5f5;
+  --bubble-bot: #1f1f1f;
+  --toggle: #116dd2;
+  --code-bg: #0e0e0e;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f6fa;
-  --sidebar: #e8edf5;
-  --chat: #f7f8fb;
+  --bg: #f4f4f4;
+  --sidebar: #ececec;
+  --chat: #f7f7f7;
   --elevated: #ffffff;
-  --hover: #dde4f0;
-  --selected: #d3dced;
-  --line: #8b97ad;
-  --text: #12151c;
-  --text-soft: #243044;
-  --text-faint: #3d4a60;
-  --accent: #1d4ed8;
-  --accent-ink: #f8fbff;
+  --hover: #e4e4e4;
+  --selected: #dedede;
+  --nav-selected: #e8e8e8;
+  --line: #cfcfcf;
+  --text: #161616;
+  --text-soft: #3a3a3a;
+  --text-faint: #5c5c5c;
+  --preview: #5c5c5c;
+  --label: #5c5c5c;
+  --accent: #116dd2;
+  --accent-ink: #f5f5f5;
   --danger: #9f1239;
   --ok: #166534;
-  --shadow: 0 16px 40px rgba(18, 24, 38, 0.12);
-  --code-bg: #eef2f8;
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.12);
+  --bubble-user: #d7d7d7;
+  --bubble-user-ink: #161616;
+  --bubble-bot: #ffffff;
+  --code-bg: #efefef;
 }

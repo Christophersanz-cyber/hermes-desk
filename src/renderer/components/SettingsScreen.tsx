@@ -51,7 +51,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? "0.2.0";
+  const version = boot?.version ?? "0.2.1";
   const upToDate = !update?.available || !update.latest || update.latest === version || update.latest === `v${version}`;
 
   return (
@@ -80,8 +80,10 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     <span className="avatar" aria-hidden="true">{(boot?.accountName || "M").slice(0, 1).toUpperCase()}</span>
                     <div className="grow">
                       <strong>{boot?.accountName || "This computer"}</strong>
-                      <p>Local account on this computer. My Bot does not sign in to xAI.</p>
+                      <p>This computer. My Bot does not sign in to xAI.</p>
                     </div>
+                    <button className="pill" disabled title="My Bot has one local account">Add account</button>
+                    <button className="pill" disabled title="There is no separate sign-out">Sign out</button>
                   </div>
                 </div>
               </Group>
@@ -121,18 +123,29 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   <Row title="Use hardware acceleration" sub={boot && boot.hardwareAcceleration !== settings.hardwareAcceleration ? "Restart My Bot to apply this." : undefined}>
                     <Toggle on={settings.hardwareAcceleration} label="Use hardware acceleration" onClick={() => void save({ hardwareAcceleration: !settings.hardwareAcceleration })} />
                   </Row>
-                  <Row title="Notify when a bot replies" sub="Only when this window is in the background.">
-                    <Toggle on={settings.notifications} label="Notifications" onClick={() => void save({ notifications: !settings.notifications })} />
-                  </Row>
-                  <Row title="Play a sound with that reply">
-                    <Toggle on={settings.sounds} label="Sounds" onClick={() => void save({ sounds: !settings.sounds })} />
-                  </Row>
                 </div>
               </Group>
               <Group label="Bot" icon={<LinkIcon />}>
                 <div className="set-card">
                   <Row title="Timezone" sub="Routines keep the schedule text you enter.">
                     <input aria-label="Timezone" value={settings.timezone} onChange={(event) => void save({ timezone: event.target.value })} placeholder="system" />
+                  </Row>
+                </div>
+              </Group>
+              <Group label="Import">
+                <div className="set-card">
+                  <Row title="Import memory" sub="My Bot does not import another assistant's memory.">
+                    <button className="pill" disabled>Start import</button>
+                  </Row>
+                </div>
+              </Group>
+              <Group label="Notifications">
+                <div className="set-card">
+                  <Row title="Notify when a bot replies" sub="Only when this window is in the background.">
+                    <Toggle on={settings.notifications} label="Notifications" onClick={() => void save({ notifications: !settings.notifications })} />
+                  </Row>
+                  <Row title="Play a sound with that reply">
+                    <Toggle on={settings.sounds} label="Sounds" onClick={() => void save({ sounds: !settings.sounds })} />
                   </Row>
                 </div>
               </Group>
@@ -160,7 +173,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       <MonitorIcon />
                       <div className="grow">
                         <strong>{boot?.hostname || "This computer"}</strong>
-                        <p>{gateway.reachable ? "Computer · Gateway running" : "Computer · Gateway not running"}</p>
+                        <p>{gateway.reachable ? <><i className="device-dot" />Computer · Online now</> : "Computer · Gateway not running"}</p>
                       </div>
                       <select aria-label="Device approval" value="ask" onChange={() => undefined}>
                         <option value="ask">Ask every time</option>
@@ -201,7 +214,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   </Row>
                 </div>
               </Group>
-              <Group label="Always Ask">
+              <Group label="Always Ask" action={<button className="pill" onClick={() => document.getElementById("new-rule")?.focus()}>Add Rule</button>}>
                 <div className="set-card">
                   <p className="meta">Stop and ask when an action matches these rules.</p>
                   {rules.map((rule) => (
@@ -212,7 +225,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   ))}
                   {!rules.length && <p className="meta">No always-ask rules yet. Hermes approvals still wait for you.</p>}
                   <div className="set-row">
-                    <input aria-label="New approval rule" value={ruleDraft} placeholder="Add a rule" onChange={(event) => setRuleDraft(event.target.value)} />
+                    <input id="new-rule" aria-label="New approval rule" value={ruleDraft} placeholder="Add a rule" onChange={(event) => setRuleDraft(event.target.value)} />
                     <button className="text-btn" onClick={() => {
                       const next = ruleDraft.trim();
                       if (!next || rules.includes(next)) return;
@@ -222,12 +235,16 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   </div>
                 </div>
               </Group>
-              <Group label="Allow without Asking">
+              <Group label="Allow without Asking" action={<button className="pill" disabled title="My Bot waits for Once or Deny">Add Rule</button>}>
                 <div className="set-card">
                   <p className="meta">My Bot does not allow an action without asking. There is nothing in this list.</p>
-                  <button className="text-btn" disabled title="My Bot waits for Once or Deny">Add rule</button>
                 </div>
               </Group>
+              <div className="set-card">
+                <Row title="App permissions" sub="Tool sites keep their own permissions. My Bot does not grant them.">
+                  <button className="pill" disabled>Open apps</button>
+                </Row>
+              </div>
             </>
           )}
           {page === "Vault" && (
@@ -239,47 +256,31 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
           )}
           {page === "Usage" && (
             <>
-              {!usage && <p>Asking Hermes for usage…</p>}
-              {usage && !usage.available && (
-                <Group label="Usage limits">
-                  <div className="set-card">
-                    <p>Hermes did not report token usage, so My Bot is not showing a limit, a percent, or a chart.</p>
-                    {usage.error && <p className="meta">{usage.error}</p>}
+              <Group label="Usage limits">
+                <div className="set-card">
+                  <strong>Weekly usage</strong>
+                  <p className="usage-figure">{usage?.available && usage.totalTokens != null ? <>{formatCount(usage.totalTokens)} <span>tokens</span></> : <>Not reported</>}</p>
+                  <div className="usage-bar" aria-hidden="true"><i /></div>
+                  <p>{!usage ? "Asking Hermes for usage…" : usage.available ? `Input ${formatCount(usage.inputTokens)} · Output ${formatCount(usage.outputTokens)} · API calls ${formatCount(usage.apiCalls)}. No weekly limit was reported.` : (usage.error || "Hermes did not report token usage.")}</p>
+                </div>
+              </Group>
+              <Group label="Additional usage">
+                <div className="set-card">
+                  <Row title="On-demand monthly limit" sub="Hermes did not report a dollar limit.">
+                    <span className="set-value">Not reported</span>
+                  </Row>
+                </div>
+              </Group>
+              <div className="set-card">
+                <div className="set-row">
+                  <strong>My Bot usage</strong>
+                  <div className="segmented" role="group" aria-label="Usage breakdown">
+                    <button className={usageSplit === "source" ? "on" : ""} onClick={() => setUsageSplit("source")}>By source</button>
+                    <button className={usageSplit === "bot" ? "on" : ""} onClick={() => setUsageSplit("bot")}>By bot</button>
                   </div>
-                </Group>
-              )}
-              {usage && usage.available && (
-                <>
-                  <Group label="Usage limits">
-                    <div className="set-card">
-                      <Row title="Tokens Hermes reported" sub={[usage.provider, usage.model].filter(Boolean).join(" · ") || "No weekly limit was reported, so this is a count and not a percent."}>
-                        <span className="set-value">{formatCount(usage.totalTokens)}</span>
-                      </Row>
-                      <p className="meta">Input {formatCount(usage.inputTokens)} · Output {formatCount(usage.outputTokens)} · API calls {formatCount(usage.apiCalls)}</p>
-                    </div>
-                  </Group>
-                  <Group label="Additional usage">
-                    <div className="set-card">
-                      <p className="meta">Hermes did not report an on-demand dollar limit. My Bot will not invent one.</p>
-                    </div>
-                  </Group>
-                  <div className="set-card">
-                    <div className="set-row">
-                      <strong>Hermes usage</strong>
-                      <div className="segmented" role="group" aria-label="Usage breakdown">
-                        <button className={usageSplit === "source" ? "on" : ""} onClick={() => setUsageSplit("source")}>By source</button>
-                        <button className={usageSplit === "bot" ? "on" : ""} onClick={() => setUsageSplit("bot")}>By bot</button>
-                      </div>
-                    </div>
-                    <p className="meta">
-                      {usageSplit === "source"
-                        ? "Hermes did not split these tokens by source."
-                        : "Hermes did not split these tokens by bot."}
-                      {" "}The only figure it reported is {formatCount(usage.totalTokens)} total tokens.
-                    </p>
-                  </div>
-                </>
-              )}
+                </div>
+                <p>You, Routines, and Bot-to-Bot were not reported separately.</p>
+              </div>
             </>
           )}
           {page === "Updates" && (
@@ -305,10 +306,10 @@ function formatCount(value: number | null): string {
   return value == null ? "not reported" : value.toLocaleString("en-US");
 }
 
-function Group({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
+function Group({ label, icon, action, children }: { label: string; icon?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="set-group">
-      <h2>{icon}{label}</h2>
+      <h2><span>{icon}{label}</span>{action}</h2>
       {children}
     </section>
   );

@@ -31,6 +31,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    void window.hermesDesk.boot().then((boot) => { document.documentElement.dataset.platform = boot.platform; });
     void window.hermesDesk.getSettings().then(setSettings);
     return window.hermesDesk.onSettings(setSettings);
   }, []);

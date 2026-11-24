@@ -1,10 +1,10 @@
 # My Bot
 
-Version 0.2.0. The product is My Bot. The git repository stays `hermes-desk`. It is a Windows desktop app for Christopher's Hermes profiles, plus tool bots that open Cursor, Claude, ChatGPT, and Grok in their own signed-in views. Hermes Agent is the only model brain for Hermes profiles. The app does not call xAI and does not store an API key.
+Version 0.2.1. The product is My Bot. The git repository stays `hermes-desk`. It is a Windows desktop app for Christopher's Hermes profiles, plus tool bots that open Cursor, Claude, ChatGPT, and Grok in their own signed-in views. Hermes Agent is the only model brain for Hermes profiles. The app does not call xAI and does not store an API key.
 
 ## Install on Windows
 
-1. Download `MyBot-0.2.0-win-x64-portable.exe` from this repo's release assets, or from the pull request's Windows artifact.
+1. Download `MyBot-0.2.1-win-x64-portable.exe` from this repo's release assets, or from the pull request's Windows artifact.
 2. Put it anywhere, such as `C:\Users\chris\Apps\`.
 3. Double-click it. There is no installer step. The first launch creates `%APPDATA%\My Bot\` for window state, drafts, and this desk's chat history.
 4. Leave the existing Hermes gateway running. My Bot will not start a second one.
@@ -53,7 +53,7 @@ npm run build
 npm run dist:win
 ```
 
-`dist:win` writes `release/MyBot-0.2.0-win-x64-portable.exe`.
+`dist:win` writes `release/MyBot-0.2.1-win-x64-portable.exe`.
 
 ## What this version does not do
 

@@ -1,4 +1,4 @@
-export const APP_VERSION = "0.2.0";
+export const APP_VERSION = "0.2.1";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -179,7 +179,8 @@ export type NewBotInput = {
 };
 
 export const ACCENT_PRESETS = [
-  { id: "blue", label: "Blue", value: "#9ebfff" },
+  { id: "blue", label: "Blue", value: "#116dd2" },
+  { id: "black", label: "Black", value: "#111111" },
   { id: "teal", label: "Teal", value: "#7ddec4" },
   { id: "amber", label: "Amber", value: "#ffd27a" },
   { id: "rose", label: "Rose", value: "#ffb0c2" },

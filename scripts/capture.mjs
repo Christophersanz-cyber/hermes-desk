@@ -43,7 +43,7 @@ profile("mail", {
 writeFileSync(path.join(data, "settings.json"), JSON.stringify({
   schema: 1,
   theme: "dark",
-  accent: "#9ebfff",
+  accent: "#116dd2",
   hermesBin: mock,
   hermesHome: home,
   pinned: ["front-desk"],
@@ -53,7 +53,7 @@ writeFileSync(path.join(data, "settings.json"), JSON.stringify({
     mail: { displayName: "Mail", title: "Outlook filing", avatar: "✎" },
     default: { displayName: "Hermes", title: "Primary", avatar: "✦" },
   },
-  window: { width: 1440, height: 900, x: 40, y: 40, maximized: false, rightOpen: true },
+  window: { width: 1536, height: 960, x: 40, y: 40, maximized: false, rightOpen: true },
   drafts: {},
 }, null, 2));
 
