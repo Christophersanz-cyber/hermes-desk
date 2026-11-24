@@ -100,6 +100,7 @@ function isAuthHost(host: string): boolean {
     "github.com",
     "auth0.com",
     "workos.com",
+    "privy.io",
     "okta.com",
     "oktacdn.com",
     "duosecurity.com",
@@ -132,6 +133,8 @@ export function hostAllowed(hostname: string, toolHosts: readonly string[]): boo
   return isAuthHost(host);
 }
 
+export const SIGN_IN_REDIRECT_MESSAGE = "This sign-in step cannot leave this view. Use the email code, or enable “Open links from other domains in this view”.";
+
 export function navigationAllowed(url: string, toolHosts: readonly string[], openAllHttps = false): boolean {
   let parsed: URL;
   try {
@@ -143,6 +146,10 @@ export function navigationAllowed(url: string, toolHosts: readonly string[], ope
   if (isPrivateHost(parsed.hostname)) return false;
   if (openAllHttps) return true;
   return hostAllowed(parsed.hostname, toolHosts);
+}
+
+export function oauthRedirectPolicy(url: string, toolHosts: readonly string[], openAllHttps = false): "allow" | "hold" {
+  return navigationAllowed(url, toolHosts, openAllHttps) ? "allow" : "hold";
 }
 
 export function iconDataAllowed(value: string): boolean {

@@ -8,6 +8,8 @@ import {
   defaultToolsDocument,
   hideOrRemoveTool,
   navigationAllowed,
+  oauthRedirectPolicy,
+  SIGN_IN_REDIRECT_MESSAGE,
   normalizeCustomTool,
   resolveTools,
   restoreDefaultTools,
@@ -44,6 +46,13 @@ describe("tool navigation", () => {
     expect(navigationAllowed("http://cursor.com/agents", cursor.hosts)).toBe(false);
     expect(navigationAllowed("file:///etc/passwd", cursor.hosts)).toBe(false);
     expect(navigationAllowed("https://user:pass@cursor.com", cursor.hosts)).toBe(false);
+    expect(navigationAllowed("https://auth.privy.io/api/v1/oauth/callback?code=x&state=y", ["nousresearch.com"])).toBe(true);
+    expect(navigationAllowed("https://privy.nousresearch.com/", ["nousresearch.com"])).toBe(true);
+    expect(navigationAllowed("https://privy.io.evil.com/callback", ["nousresearch.com"])).toBe(false);
+    expect(oauthRedirectPolicy("https://auth.privy.io/api/v1/oauth/callback?code=x&state=y", ["nousresearch.com"])).toBe("allow");
+    expect(oauthRedirectPolicy("https://evil.example/oauth/callback?code=x&state=y", ["nousresearch.com"])).toBe("hold");
+    expect(SIGN_IN_REDIRECT_MESSAGE).toContain("email code");
+    expect(SIGN_IN_REDIRECT_MESSAGE).toContain("Open links from other domains in this view");
   });
 
   it("rejects a custom tool that is not https", () => {

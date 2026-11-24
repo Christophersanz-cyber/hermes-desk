@@ -1,6 +1,6 @@
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.6.2";
+export const APP_VERSION = "0.6.3";
 
 export type ThemeChoice = "light" | "dark" | "system";
 

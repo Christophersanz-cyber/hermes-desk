@@ -1,10 +1,10 @@
 # My Bot
 
-Version 0.6.2. The product is My Bot. The git repository stays `hermes-desk`. It is a Windows desktop app for Christopher's Hermes profiles, plus tool bots that open Cursor, Claude, ChatGPT, Grok, Supabase, Vercel, Resend, Tailscale, and Nous in their own signed-in views. A phone can reach the same Hermes connection through Tailscale while this computer is on. Hermes Agent is the only model brain for Hermes profiles. The app does not call xAI and does not store an API key.
+Version 0.6.3. The product is My Bot. The git repository stays `hermes-desk`. It is a Windows desktop app for Christopher's Hermes profiles, plus tool bots that open Cursor, Claude, ChatGPT, Grok, Supabase, Vercel, Resend, Tailscale, and Nous in their own signed-in views. A phone can reach the same Hermes connection through Tailscale while this computer is on. Hermes Agent is the only model brain for Hermes profiles. The app does not call xAI and does not store an API key.
 
 ## Install on Windows
 
-1. Download `MyBot-0.6.2-win-x64-setup.exe` from a GitHub release, or `MyBot-0.6.2-win-x64-portable.exe` from the pull request's Windows artifact.
+1. Download `MyBot-0.6.3-win-x64-setup.exe` from a GitHub release, or `MyBot-0.6.3-win-x64-portable.exe` from the pull request's Windows artifact.
 2. The setup file installs for the current user in `%LOCALAPPDATA%\Programs\My Bot` and adds Start Menu and Desktop shortcuts named My Bot. The portable exe can sit anywhere, such as `C:\Users\chris\Apps\`.
 3. Double-click it. The first launch creates `%APPDATA%\My Bot\` for window state, drafts, pictures, and this desk's chat history. Portable and installed builds share that folder.
 4. Leave the existing Hermes gateway running. My Bot will not start a second one.
@@ -53,7 +53,7 @@ npm run build
 npm run dist:win
 ```
 
-`dist:win` writes `release/MyBot-0.6.2-win-x64-setup.exe` and `release/MyBot-0.6.2-win-x64-portable.exe`. The setup build is the one that can install a newer release. A read-only GitHub token, stored in Windows Credential Manager as "My Bot GitHub updates", is what a private release needs.
+`dist:win` writes `release/MyBot-0.6.3-win-x64-setup.exe` and `release/MyBot-0.6.3-win-x64-portable.exe`. The setup build is the one that can install a newer release. A read-only GitHub token, stored in Windows Credential Manager as "My Bot GitHub updates", is what a private release needs.
 
 Each Hermes bot has Memory and Skills in the right pane and in Settings. Memory reads that profile’s `memories/MEMORY.md` and `USER.md`. A change saves a timestamped copy beside the file and edits one entry. Skills lists `skills/`, with search, a markdown preview, and enable or disable. Remove moves the skill folder to `.trash` in the Hermes home. The mail profile stays read-only. Tool bots do not have these pages.
 

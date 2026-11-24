@@ -1,9 +1,26 @@
 import { BaseWindow, session, WebContentsView, shell, type WebContents } from "electron";
-import { navigationAllowed, type ToolSpec } from "../shared/tools";
+import { navigationAllowed, oauthRedirectPolicy, SIGN_IN_REDIRECT_MESSAGE, type ToolSpec } from "../shared/tools";
 
 const views = new Map<string, WebContentsView>();
 const specs = new Map<string, ToolSpec>();
 const guarded = new WeakSet<WebContents>();
+
+function showSignInHold(contents: WebContents): void {
+  const script = `(() => {
+    const id = "mybot-signin-hold";
+    const text = ${JSON.stringify(SIGN_IN_REDIRECT_MESSAGE)};
+    let node = document.getElementById(id);
+    if (!node) {
+      node = document.createElement("div");
+      node.id = id;
+      node.setAttribute("role", "alert");
+      node.style.cssText = "position:fixed;z-index:2147483647;left:16px;right:16px;top:16px;padding:12px 14px;border-radius:12px;background:#1f1f1f;color:#f5f5f5;font:600 14px/1.4 Segoe UI,sans-serif";
+      (document.body || document.documentElement).appendChild(node);
+    }
+    node.textContent = text;
+  })()`;
+  void contents.executeJavaScript(script, true).catch(() => undefined);
+}
 
 function partitionFor(id: string): string {
   return `persist:mybot-${id}`;
@@ -52,7 +69,11 @@ function attachGuards(contents: WebContents, id: string): void {
     if (block(url)) event.preventDefault();
   });
   contents.on("will-redirect", (event, url) => {
-    if (block(url)) event.preventDefault();
+    const tool = specs.get(id);
+    const decision = tool ? oauthRedirectPolicy(url, tool.hosts, tool.openAllHttps) : "hold";
+    if (decision === "allow") return;
+    event.preventDefault();
+    showSignInHold(contents);
   });
   contents.on("did-create-window", (popup) => {
     attachGuards(popup.webContents, id);
