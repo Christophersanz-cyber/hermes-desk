@@ -80,8 +80,38 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   min-width: 0;
   min-height: 88px;
 }
+.pin-cell { position: relative; }
 .pin-cell:hover { background: var(--hover); }
 .pin-cell.active { background: #202020; }
+.pin-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+.row-gear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: #1f1f1f;
+  color: #f5f5f5;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  opacity: 0;
+}
+.pin-cell:hover .row-gear,
+.bot-row:hover .row-gear,
+.row-gear:focus-visible { opacity: 1; }
 .pin-cell .avatar { width: 60px; height: 60px; font-size: 22px; border: 0; background: #1f1f1f; }
 .pin-cell span {
   width: 100%;
@@ -130,8 +160,24 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   color: var(--text);
   transition: background var(--dur) var(--ease);
 }
+.bot-row { position: relative; }
 .bot-row:hover { background: var(--hover); }
 .bot-row.active { background: var(--selected); }
+.bot-row:has(.bot-open) { display: flex; align-items: center; gap: 4px; padding-right: 8px; }
+.bot-open {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+}
 .shell.compact .bot-row { grid-template-columns: var(--avatar); justify-content: center; }
 .bot-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .bot-line { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
@@ -162,6 +208,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .avatar.lg { width: var(--avatar-lg); height: var(--avatar-lg); font-size: 28px; }
 .avatar.sm { width: 28px; height: 28px; font-size: 14px; }
+.avatar img { width: 68%; height: 68%; object-fit: contain; pointer-events: none; }
 .unread {
   position: absolute;
   right: -1px;
@@ -675,4 +722,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   animation: rise var(--dur) var(--ease);
 }
 .modal h2 { margin: 0 0 8px; }
+.tool-form { width: min(460px, 100%); display: flex; flex-direction: column; gap: 12px; }
+.tool-icon-row { display: flex; align-items: center; gap: 12px; }
+.tool-set-row { cursor: grab; }
+.menu.tool-menu { z-index: 40; }
 .kbd { border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; font-size: 12px; }

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
-import { BUILTIN_TOOLS, type ToolSpec } from "../../shared/tools";
-import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GridIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
+import type { ToolSpec } from "../../shared/tools";
+import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { InfoPane } from "./InfoPane";
 import { MarkdownView } from "./MarkdownView";
+import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
 
@@ -29,8 +30,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [toolId, setToolId] = useState<string | null>(null);
   const [statusLine, setStatusLine] = useState("");
   const [addMenu, setAddMenu] = useState(false);
-  const [toolForm, setToolForm] = useState(false);
-  const [toolDraft, setToolDraft] = useState({ name: "", url: "https://", icon: "" });
+  const [toolEditor, setToolEditor] = useState<ToolSpec | "new" | null>(null);
+  const [toolMenu, setToolMenu] = useState<{ tool: ToolSpec; x: number; y: number } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [switcher, setSwitcher] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -38,6 +39,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [accountName, setAccountName] = useState("Account");
   const [accountOpen, setAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [dragTool, setDragTool] = useState<string | null>(null);
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [deleteSlug, setDeleteSlug] = useState<string | null>(null);
   const botsRef = useRef(bots);
@@ -229,11 +231,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   botsRef.current = bots;
   const bot = bots.find((item) => item.slug === selected) ?? null;
-  const tools = useMemo(() => {
-    const custom = (settings.tools ?? []).filter((tool) => !BUILTIN_TOOLS.some((builtin) => builtin.id === tool.id));
-    return [...BUILTIN_TOOLS, ...custom];
-  }, [settings.tools]);
+  const tools = useMemo(() => settings.tools.filter((tool) => !tool.hidden), [settings.tools]);
   const activeTool = tools.find((tool) => tool.id === toolId) ?? null;
+  useEffect(() => {
+    if (mode === "tool" && toolId && !tools.some((tool) => tool.id === toolId)) {
+      setMode("hermes");
+      setToolId(null);
+    }
+  }, [mode, toolId, tools]);
   const visible = useMemo(() => {
     const query = filter.trim().toLowerCase();
     return bots.filter((item) => !query || `${item.displayName} ${item.title} ${item.preview}`.toLowerCase().includes(query));
@@ -241,8 +246,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const pinned = visible.filter((item) => item.pinned && !item.hidden);
   const pinnedSlugs = new Set(pinned.map((item) => item.slug));
   const loose = visible.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug));
-  const pinnedToolItems = tools.filter((tool) => settings.pinnedTools.includes(tool.id) && (!filter.trim() || tool.name.toLowerCase().includes(filter.trim().toLowerCase())));
-  const looseTools = tools.filter((tool) => !settings.pinnedTools.includes(tool.id) && (!filter.trim() || tool.name.toLowerCase().includes(filter.trim().toLowerCase())));
+  const toolQuery = filter.trim().toLowerCase();
+  const toolMatches = (tool: ToolSpec) => !toolQuery || tool.name.toLowerCase().includes(toolQuery);
+  const pinnedToolItems = tools.filter((tool) => tool.pinned && toolMatches(tool));
+  const looseTools = tools.filter((tool) => !tool.pinned && toolMatches(tool));
+  function openToolMenu(tool: ToolSpec, x: number, y: number) {
+    setToolMenu({ tool, x, y });
+  }
 
   async function send() {
     if (!bot || working) return;
@@ -296,11 +306,16 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       pinned: item.pinned ? settings.pinned.filter((slug) => slug !== item.slug) : [...settings.pinned, item.slug],
     }).then(refreshBots);
   }
-  function toggleToolPin(tool: ToolSpec) {
-    const pinnedTools = settings.pinnedTools.includes(tool.id)
-      ? settings.pinnedTools.filter((id) => id !== tool.id)
-      : [...settings.pinnedTools, tool.id];
-    void window.hermesDesk.updateSettings({ pinnedTools });
+  function dropTool(targetId: string) {
+    if (!dragTool || dragTool === targetId) return;
+    const ids = settings.tools.map((tool) => tool.id);
+    const from = ids.indexOf(dragTool);
+    const to = ids.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    ids.splice(from, 1);
+    ids.splice(to, 0, dragTool);
+    setDragTool(null);
+    void window.hermesDesk.reorderTools(ids);
   }
   function shareLatest() {
     const text = [...messages].reverse().find((message) => message.role === "assistant")?.text ?? "";
@@ -316,7 +331,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           {addMenu && (
             <div className="menu" style={{ top: 52, bottom: "auto" }} role="menu">
               <button onClick={() => { setAddMenu(false); setCreating(true); }}>New Hermes bot</button>
-              <button onClick={() => { setAddMenu(false); setToolForm(true); }}>New tool</button>
+              <button onClick={() => { setAddMenu(false); setToolEditor("new"); }}>Add tool</button>
             </div>
           )}
         </div>
@@ -333,10 +348,21 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           {(pinned.length > 0 || pinnedToolItems.length > 0) && (
             <div className="pin-grid">
               {pinnedToolItems.map((tool) => (
-                <button key={tool.id} className={mode === "tool" && tool.id === toolId ? "pin-cell active" : "pin-cell"} onClick={() => { setMode("tool"); setToolId(tool.id); }} onContextMenu={(event) => { event.preventDefault(); toggleToolPin(tool); }}>
-                  <span className="avatar" aria-hidden="true">{tool.icon}</span>
-                  <span>{tool.name}</span>
-                </button>
+                <div
+                  key={tool.id}
+                  className={mode === "tool" && tool.id === toolId ? "pin-cell active" : "pin-cell"}
+                  draggable
+                  onDragStart={() => setDragTool(tool.id)}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => dropTool(tool.id)}
+                  onContextMenu={(event) => { event.preventDefault(); openToolMenu(tool, event.clientX, event.clientY); }}
+                >
+                  <button className="pin-open" onClick={() => { setMode("tool"); setToolId(tool.id); }}>
+                    <ToolFace tool={tool} />
+                    <span>{tool.name}</span>
+                  </button>
+                  <button className="row-gear" aria-label={`Tool actions for ${tool.name}`} onClick={(event) => { event.stopPropagation(); openToolMenu(tool, event.clientX, event.clientY); }}><GearIcon size={14} /></button>
+                </div>
               ))}
               {pinned.map((item) => (
                 <button key={item.slug} className={mode === "hermes" && item.slug === selected ? "pin-cell active" : "pin-cell"} onClick={() => { setMode("hermes"); setSelected(item.slug); }}>
@@ -347,14 +373,31 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             </div>
           )}
           {looseTools.map((tool) => (
-            <button key={tool.id} className={mode === "tool" && tool.id === toolId ? "bot-row active" : "bot-row"} onClick={() => { setMode("tool"); setToolId(tool.id); }} onContextMenu={(event) => { event.preventDefault(); toggleToolPin(tool); }}>
-              <span className="avatar" aria-hidden="true">{tool.icon}</span>
-              <span className="bot-copy">
-                <span className="bot-name">{tool.name}</span>
-                <span className="bot-preview">{tool.url.replace(/^https:\/\//, "")}</span>
-              </span>
-            </button>
+            <div
+              key={tool.id}
+              className={mode === "tool" && tool.id === toolId ? "bot-row active" : "bot-row"}
+              draggable
+              onDragStart={() => setDragTool(tool.id)}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={() => dropTool(tool.id)}
+              onContextMenu={(event) => { event.preventDefault(); openToolMenu(tool, event.clientX, event.clientY); }}
+            >
+              <button className="bot-open" onClick={() => { setMode("tool"); setToolId(tool.id); }}>
+                <ToolFace tool={tool} />
+                <span className="bot-copy">
+                  <span className="bot-name">{tool.name}</span>
+                  <span className="bot-preview">{tool.url.replace(/^https:\/\//, "")}</span>
+                </span>
+              </button>
+              <button className="row-gear" aria-label={`Tool actions for ${tool.name}`} onClick={(event) => { event.stopPropagation(); openToolMenu(tool, event.clientX, event.clientY); }}><GearIcon size={14} /></button>
+            </div>
           ))}
+          {!toolQuery && (
+            <button className="bot-row add-tool" onClick={() => setToolEditor("new")}>
+              <span className="avatar" aria-hidden="true">+</span>
+              <span className="bot-copy"><span className="bot-name">Add tool</span></span>
+            </button>
+          )}
           {loose.map((item) => (
             <BotRow key={item.slug} bot={item} active={mode === "hermes" && item.slug === selected} menu={rowMenu === item.slug} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onMenu={setRowMenu} onPin={() => togglePin(item)} onDelete={() => { setRowMenu(null); setDeleteSlug(item.slug); }} />
           ))}
@@ -384,7 +427,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 <button className="icon-btn" aria-label="Back" onClick={() => void window.hermesDesk.commandTool(activeTool.id, "back")}><BackIcon /></button>
                 <button className="icon-btn" aria-label="Forward" onClick={() => void window.hermesDesk.commandTool(activeTool.id, "forward")}><ForwardIcon /></button>
                 <button className="icon-btn" aria-label="Reload" onClick={() => void window.hermesDesk.commandTool(activeTool.id, "reload")}><ReloadIcon /></button>
-                <span className="avatar sm" aria-hidden="true">{activeTool.icon}</span>
+                <button className="icon-btn" aria-label="Home" onClick={() => void window.hermesDesk.commandTool(activeTool.id, "home")}><HomeIcon /></button>
+                <ToolFace tool={activeTool} small />
                 <strong>{activeTool.name}</strong>
                 <button className="icon-btn" aria-label="Open in browser" onClick={() => void window.hermesDesk.commandTool(activeTool.id, "external")}><ExternalIcon /></button>
               </div>
@@ -508,37 +552,31 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       {mode === "tool" && activeTool && (
         <aside className={rightOpen ? "info" : "info closed"} aria-label="Tool details">
           <div className="info-top"><button className="icon-btn" aria-label="Close details" onClick={() => setRightOpen(false)}><CloseIcon /></button></div>
-          <div className="info-identity"><span className="avatar lg">{activeTool.icon}</span><h2>{activeTool.name}</h2></div>
+          <div className="info-identity"><ToolFace tool={activeTool} large /><h2>{activeTool.name}</h2></div>
           <div className="tabs"><button className="on" type="button">Activity</button><button type="button">Library</button></div>
           <div className="info-scroll">
             <section className="card"><h3>Upcoming</h3><p className="meta">This tool has no Hermes routines. Files and skills stay on Hermes profiles.</p></section>
-            {!activeTool.builtin && <button className="text-btn danger" onClick={() => void window.hermesDesk.removeTool(activeTool.id).then(() => { setMode("hermes"); setToolId(null); })}>Remove tool</button>}
+            <p className="meta">Right-click the tool, or use the gear, to edit it, move it, or clear its login.</p>
           </div>
         </aside>
       )}
       {switcher && <Switcher bots={bots} onClose={() => setSwitcher(false)} onPick={(slug) => { setMode("hermes"); setSelected(slug); setSwitcher(false); }} />}
       {creating && <NewBot onClose={() => setCreating(false)} onCreated={async (slug) => { setCreating(false); await refreshBots(); setMode("hermes"); setSelected(slug); }} />}
-      {toolForm && (
-        <div className="modal-back" role="dialog" aria-modal="true" aria-label="New tool">
-          <form className="modal" onSubmit={(event) => {
-            event.preventDefault();
-            void window.hermesDesk.addTool(toolDraft).then((tool) => {
-              setToolForm(false);
-              setToolDraft({ name: "", url: "https://", icon: "" });
-              setMode("tool");
-              setToolId(tool.id);
-            }).catch((error: Error) => setLoadError(error.message));
-          }}>
-            <h2>New tool</h2>
-            <label className="field"><span>Name</span><input value={toolDraft.name} onChange={(event) => setToolDraft({ ...toolDraft, name: event.target.value })} required /></label>
-            <label className="field"><span>Address</span><input value={toolDraft.url} onChange={(event) => setToolDraft({ ...toolDraft, url: event.target.value })} required /></label>
-            <label className="field"><span>Icon</span><input value={toolDraft.icon} onChange={(event) => setToolDraft({ ...toolDraft, icon: event.target.value })} placeholder="Emoji or a letter" /></label>
-            <div className="row-actions">
-              <button className="text-btn primary" type="submit">Add</button>
-              <button className="text-btn" type="button" onClick={() => setToolForm(false)}>Cancel</button>
-            </div>
-          </form>
-        </div>
+      {toolEditor && (
+        <ToolForm
+          initial={toolEditor === "new" ? null : toolEditor}
+          onClose={() => setToolEditor(null)}
+          onSaved={(tool) => { setMode("tool"); setToolId(tool.id); }}
+        />
+      )}
+      {toolMenu && (
+        <ToolMenu
+          tool={toolMenu.tool}
+          x={toolMenu.x}
+          y={toolMenu.y}
+          onClose={() => setToolMenu(null)}
+          onEdit={() => setToolEditor(toolMenu.tool)}
+        />
       )}
       {shortcutsOpen && <Shortcuts sendWithCtrlEnter={settings.sendWithCtrlEnter} onClose={() => setShortcutsOpen(false)} />}
       {deleteSlug && (

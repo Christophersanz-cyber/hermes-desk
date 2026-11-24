@@ -1,4 +1,6 @@
-export const APP_VERSION = "0.2.1";
+import type { ToolSpec } from "./tools";
+
+export const APP_VERSION = "0.3.0";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -43,7 +45,7 @@ export type DeskSettings = {
   updateChannel: "stable";
   pinned: string[];
   pinnedTools: string[];
-  tools: { id: string; name: string; url: string; icon: string; hosts: string[]; builtin: boolean }[];
+  tools: ToolSpec[];
   hidden: string[];
   sections: DeskSection[];
   bots: Record<string, BotAppearance>;

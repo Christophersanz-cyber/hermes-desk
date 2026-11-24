@@ -1,7 +1,9 @@
-import { BaseWindow, WebContentsView, shell, type WebContents } from "electron";
+import { BaseWindow, session, WebContentsView, shell, type WebContents } from "electron";
 import { navigationAllowed, type ToolSpec } from "../shared/tools";
 
 const views = new Map<string, WebContentsView>();
+const specs = new Map<string, ToolSpec>();
+const guarded = new WeakSet<WebContents>();
 
 function partitionFor(id: string): string {
   return `persist:mybot-${id}`;
@@ -18,9 +20,16 @@ function preferences(id: string) {
   };
 }
 
-function attachGuards(contents: WebContents, tool: ToolSpec): void {
-  const allow = (url: string) => navigationAllowed(url, tool.hosts);
+function attachGuards(contents: WebContents, id: string): void {
+  if (guarded.has(contents)) return;
+  guarded.add(contents);
+  const allow = (url: string) => {
+    const tool = specs.get(id);
+    if (!tool) return false;
+    return navigationAllowed(url, tool.hosts, tool.openAllHttps);
+  };
   contents.setWindowOpenHandler(({ url }) => {
+    const tool = specs.get(id);
     if (!allow(url)) {
       if (url.startsWith("https:")) void shell.openExternal(url);
       return { action: "deny" };
@@ -29,8 +38,8 @@ function attachGuards(contents: WebContents, tool: ToolSpec): void {
       action: "allow",
       overrideBrowserWindowOptions: {
         autoHideMenuBar: true,
-        title: tool.name,
-        webPreferences: preferences(tool.id),
+        title: tool?.name ?? "My Bot",
+        webPreferences: preferences(id),
       },
     };
   });
@@ -46,7 +55,7 @@ function attachGuards(contents: WebContents, tool: ToolSpec): void {
     if (block(url)) event.preventDefault();
   });
   contents.on("did-create-window", (popup) => {
-    attachGuards(popup.webContents, tool);
+    attachGuards(popup.webContents, id);
   });
 }
 
@@ -61,12 +70,17 @@ export function shownTool(): { view: WebContentsView; bounds: ToolBounds } | nul
   return { view, bounds: shown.bounds };
 }
 
+export function rememberTool(tool: ToolSpec): void {
+  specs.set(tool.id, tool);
+}
+
 export function showToolView(win: BaseWindow, tool: ToolSpec, bounds: ToolBounds): void {
+  specs.set(tool.id, tool);
   let view = views.get(tool.id);
   if (!view || view.webContents.isDestroyed()) {
     view = new WebContentsView({ webPreferences: preferences(tool.id) });
-    view.setBackgroundColor("#1b1c1f");
-    attachGuards(view.webContents, tool);
+    view.setBackgroundColor("#121212");
+    attachGuards(view.webContents, tool.id);
     views.set(tool.id, view);
     void view.webContents.loadURL(tool.url);
   }
@@ -96,15 +110,36 @@ export function hideToolViews(win: BaseWindow): void {
   }
 }
 
-export function commandTool(id: string, command: "back" | "forward" | "reload" | "external"): void {
+export function commandTool(id: string, command: "back" | "forward" | "reload" | "external" | "home"): void {
   const view = views.get(id);
-  if (!view || view.webContents.isDestroyed()) return;
+  const tool = specs.get(id);
+  if (!view || view.webContents.isDestroyed() || !tool) return;
   const contents = view.webContents;
   if (command === "back" && contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
   if (command === "forward" && contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward();
   if (command === "reload") contents.reload();
+  if (command === "home") void contents.loadURL(tool.url);
   if (command === "external") {
-    const url = contents.getURL();
+    const url = contents.getURL() || tool.url;
     if (url.startsWith("https:")) void shell.openExternal(url);
   }
+}
+
+export async function resetToolSession(id: string): Promise<void> {
+  const tool = specs.get(id);
+  const ses = session.fromPartition(partitionFor(id));
+  await ses.clearStorageData();
+  await ses.clearCache();
+  const view = views.get(id);
+  if (tool && view && !view.webContents.isDestroyed()) void view.webContents.loadURL(tool.url);
+}
+
+export function dropToolView(win: BaseWindow, id: string): void {
+  const view = views.get(id);
+  views.delete(id);
+  specs.delete(id);
+  if (!view) return;
+  try { win.contentView.removeChildView(view); } catch { /* already detached */ }
+  if (!view.webContents.isDestroyed()) view.webContents.close();
+  if (shown?.id === id) shown = null;
 }

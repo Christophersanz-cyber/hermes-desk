@@ -2,9 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { BootInfo, UpdateCheck } from "../../shared/api";
 import type { DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
-import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MonitorIcon, ShieldIcon, UpdateIcon, VaultIcon } from "../icons";
+import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MonitorIcon, ShieldIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
+import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
+import type { ToolSpec } from "../../shared/tools";
 
-const PAGES = ["General", "Computer", "Permissions", "Vault", "Usage", "Updates"] as const;
+const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Usage", "Updates"] as const;
 type Page = (typeof PAGES)[number];
 
 const ICONS = {
@@ -12,6 +14,7 @@ const ICONS = {
   Computer: MonitorIcon,
   Permissions: ShieldIcon,
   Vault: VaultIcon,
+  Tools: ToolsIcon,
   Usage: ChartIcon,
   Updates: UpdateIcon,
 } as const;
@@ -27,6 +30,10 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [usageSplit, setUsageSplit] = useState<"source" | "bot">("source");
   const [ruleDraft, setRuleDraft] = useState("");
   const [deviceMenu, setDeviceMenu] = useState(false);
+  const [toolEditor, setToolEditor] = useState<ToolSpec | "new" | null>(null);
+  const [toolMenu, setToolMenu] = useState<{ tool: ToolSpec; x: number; y: number } | null>(null);
+  const [dragTool, setDragTool] = useState<string | null>(null);
+  const [restoreTools, setRestoreTools] = useState(false);
 
   useEffect(() => { void window.hermesDesk.boot().then(setBoot); }, []);
   useEffect(() => {
@@ -51,7 +58,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? "0.2.1";
+  const version = boot?.version ?? "0.3.0";
   const upToDate = !update?.available || !update.latest || update.latest === version || update.latest === `v${version}`;
 
   return (
@@ -253,6 +260,64 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                 <p>My Bot does not store passwords. Logins stay in Hermes on this computer, and each tool bot keeps its own browser session.</p>
               </div>
             </Group>
+          )}
+          {page === "Tools" && (
+            <>
+              <Group label="Tool bots" action={<button className="pill" onClick={() => setToolEditor("new")}>Add tool</button>}>
+                <div className="set-card">
+                  {settings.tools.map((tool) => (
+                    <div
+                      key={tool.id}
+                      className="set-row tool-set-row"
+                      draggable
+                      onDragStart={() => setDragTool(tool.id)}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={() => {
+                        if (!dragTool || dragTool === tool.id) return;
+                        const ids = settings.tools.map((item) => item.id);
+                        const from = ids.indexOf(dragTool);
+                        const to = ids.indexOf(tool.id);
+                        if (from < 0 || to < 0) return;
+                        ids.splice(from, 1);
+                        ids.splice(to, 0, dragTool);
+                        setDragTool(null);
+                        void window.hermesDesk.reorderTools(ids);
+                      }}
+                    >
+                      <ToolFace tool={tool} />
+                      <div className="grow">
+                        <strong>{tool.name}{tool.hidden ? " · Hidden" : ""}</strong>
+                        <p>{tool.url}</p>
+                      </div>
+                      <button className="pill" onClick={(event) => setToolMenu({ tool, x: event.clientX, y: event.clientY })}>Edit</button>
+                    </div>
+                  ))}
+                </div>
+              </Group>
+              <div className="set-card">
+                <Row title="Restore defaults" sub="Shows the built-in tools again and puts their original names and addresses back. Tools you added stay.">
+                  <button className="pill" onClick={() => setRestoreTools(true)}>Restore defaults</button>
+                </Row>
+              </div>
+              {toolEditor && (
+                <ToolForm initial={toolEditor === "new" ? null : toolEditor} onClose={() => setToolEditor(null)} onSaved={() => undefined} />
+              )}
+              {toolMenu && (
+                <ToolMenu tool={toolMenu.tool} x={toolMenu.x} y={toolMenu.y} onClose={() => setToolMenu(null)} onEdit={() => setToolEditor(toolMenu.tool)} />
+              )}
+              {restoreTools && (
+                <div className="modal-back" role="dialog" aria-modal="true" aria-label="Restore default tools">
+                  <div className="modal">
+                    <h2>Restore defaults</h2>
+                    <p>Built-in tools go back to their original names, addresses, and icons, and hidden ones are shown again. Tools you added stay in the list.</p>
+                    <div className="row-actions">
+                      <button className="text-btn primary" onClick={() => { void window.hermesDesk.restoreDefaultTools().then(() => setRestoreTools(false)); }}>Restore</button>
+                      <button className="text-btn" onClick={() => setRestoreTools(false)}>Cancel</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           )}
           {page === "Usage" && (
             <>

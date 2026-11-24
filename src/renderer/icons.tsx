@@ -103,6 +103,26 @@ export function ReloadIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function HomeIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M4.5 11 12 4.5 19.5 11" />
+      <path d="M7 10.5V19h10v-8.5" />
+    </svg>
+  );
+}
+
+export function ToolsIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <rect x="4" y="4" width="6.5" height="6.5" rx="1.4" />
+      <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4" />
+      <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4" />
+      <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4" />
+    </svg>
+  );
+}
+
 export function ExternalIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>

@@ -11,7 +11,7 @@ import type {
   SkillSummary,
   UsageReport,
 } from "./types";
-import type { ToolSpec } from "./tools";
+import type { ToolDraft, ToolSpec } from "./tools";
 
 export type BootInfo = {
   version: string;
@@ -76,8 +76,15 @@ export type DeskApi = {
   closeWindow: () => Promise<void>;
   showTool: (id: string, bounds: { x: number; y: number; width: number; height: number }) => Promise<boolean>;
   hideTool: () => Promise<void>;
-  commandTool: (id: string, command: "back" | "forward" | "reload" | "external") => Promise<boolean>;
-  addTool: (input: { name: string; url: string; icon: string }) => Promise<ToolSpec>;
+  commandTool: (id: string, command: "back" | "forward" | "reload" | "external" | "home") => Promise<boolean>;
+  saveTool: (input: ToolDraft) => Promise<ToolSpec>;
   removeTool: (id: string) => Promise<boolean>;
+  restoreTool: (id: string) => Promise<boolean>;
+  moveTool: (id: string, direction: "up" | "down") => Promise<ToolSpec[]>;
+  reorderTools: (ids: string[]) => Promise<ToolSpec[]>;
+  resetToolSession: (id: string) => Promise<boolean>;
+  restoreDefaultTools: () => Promise<ToolSpec[]>;
+  fetchToolIcon: (url: string) => Promise<string | null>;
+  pickToolIcon: () => Promise<string | null>;
   previewFile: (filePath: string) => Promise<string | null>;
 };

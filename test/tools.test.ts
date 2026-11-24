@@ -1,5 +1,18 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BUILTIN_TOOLS, navigationAllowed, normalizeCustomTool } from "../src/shared/tools";
+import { ToolCatalog } from "../src/hermes/tool-store";
+import {
+  BUILTIN_TOOLS,
+  defaultToolsDocument,
+  hideOrRemoveTool,
+  navigationAllowed,
+  normalizeCustomTool,
+  resolveTools,
+  restoreDefaultTools,
+  saveToolDraft,
+} from "../src/shared/tools";
 
 describe("tool navigation", () => {
   const cursor = BUILTIN_TOOLS.find((tool) => tool.id === "cursor");
@@ -11,6 +24,11 @@ describe("tool navigation", () => {
       ["claude", "https://claude.ai"],
       ["chatgpt", "https://chatgpt.com"],
       ["grok", "https://grok.com"],
+      ["supabase", "https://supabase.com/dashboard"],
+      ["vercel", "https://vercel.com/dashboard"],
+      ["resend", "https://resend.com/emails"],
+      ["tailscale", "https://login.tailscale.com/admin"],
+      ["nous", "https://portal.nousresearch.com"],
     ]);
   });
 
@@ -29,10 +47,46 @@ describe("tool navigation", () => {
 
   it("rejects a custom tool that is not https", () => {
     expect(normalizeCustomTool({ name: "Local", url: "http://127.0.0.1:3000", icon: "L" })).toBeNull();
+    expect(normalizeCustomTool({ name: "Lan", url: "https://10.0.0.5/admin", icon: "L" })).toBeNull();
     expect(normalizeCustomTool({ name: "Script", url: "javascript:alert(1)", icon: "S" })).toBeNull();
     const tool = normalizeCustomTool({ name: "Notes", url: "https://notes.example.com/app", icon: "N" });
     expect(tool?.hosts).toEqual(["notes.example.com"]);
     expect(tool && navigationAllowed("https://accounts.google.com/", tool.hosts)).toBe(true);
     expect(tool && navigationAllowed("https://elsewhere.test", tool.hosts)).toBe(false);
+    expect(navigationAllowed("https://elsewhere.test", tool?.hosts ?? [], true)).toBe(true);
+    expect(navigationAllowed("http://elsewhere.test", tool?.hosts ?? [], true)).toBe(false);
+    expect(navigationAllowed("https://127.0.0.1/secret", tool?.hosts ?? [], true)).toBe(false);
+  });
+
+  it("hides a built-in tool and keeps one you added", () => {
+    let doc = defaultToolsDocument();
+    const added = saveToolDraft(doc, { name: "Notes", url: "https://notes.example.com", pinned: true });
+    if ("error" in added) throw new Error(added.error);
+    doc = added.doc;
+    const edited = saveToolDraft(doc, { id: "cursor", name: "Cursor desk", url: "https://cursor.com/agents" });
+    if ("error" in edited) throw new Error(edited.error);
+    doc = hideOrRemoveTool(edited.doc, "cursor");
+    expect(resolveTools(doc).find((tool) => tool.id === "cursor")).toMatchObject({ name: "Cursor desk", hidden: true });
+    doc = restoreDefaultTools(doc);
+    const tools = resolveTools(doc);
+    expect(tools.find((tool) => tool.id === "cursor")).toMatchObject({ name: "Cursor", hidden: false });
+    expect(tools.some((tool) => tool.name === "Notes")).toBe(true);
+  });
+
+  it("stores the tool list in tools.json", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-tools-"));
+    const catalog = new ToolCatalog(dir, {
+      tools: [],
+      pinnedTools: ["cursor", "claude", "chatgpt", "grok"],
+    });
+    expect(catalog.list().map((tool) => tool.id)).toContain("supabase");
+    const notes = catalog.save({ name: "Notes", url: "https://notes.example.com/app", pinned: true });
+    catalog.remove("supabase");
+    const again = new ToolCatalog(dir);
+    expect(again.find("supabase")?.hidden).toBe(true);
+    expect(again.find(notes.id)?.url).toBe("https://notes.example.com/app");
+    again.restoreDefaults();
+    expect(again.find("supabase")?.hidden).toBe(false);
+    expect(again.find(notes.id)?.name).toBe("Notes");
   });
 });

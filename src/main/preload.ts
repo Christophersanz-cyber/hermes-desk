@@ -57,8 +57,15 @@ const api: DeskApi = {
   showTool: (id, bounds) => ipcRenderer.invoke("tools:show", id, bounds),
   hideTool: () => ipcRenderer.invoke("tools:hide"),
   commandTool: (id, command) => ipcRenderer.invoke("tools:command", id, command),
-  addTool: (input) => ipcRenderer.invoke("tools:add", input),
+  saveTool: (input) => ipcRenderer.invoke("tools:save", input),
   removeTool: (id) => ipcRenderer.invoke("tools:remove", id),
+  restoreTool: (id) => ipcRenderer.invoke("tools:restore", id),
+  moveTool: (id, direction) => ipcRenderer.invoke("tools:move", id, direction),
+  reorderTools: (ids) => ipcRenderer.invoke("tools:reorder", ids),
+  resetToolSession: (id) => ipcRenderer.invoke("tools:reset", id),
+  restoreDefaultTools: () => ipcRenderer.invoke("tools:restoreDefaults"),
+  fetchToolIcon: (url) => ipcRenderer.invoke("tools:favicon", url),
+  pickToolIcon: () => ipcRenderer.invoke("tools:pickIcon"),
   previewFile: (filePath) => ipcRenderer.invoke("files:preview", filePath),
 };
 

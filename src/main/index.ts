@@ -3,9 +3,11 @@ import os from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { APP_VERSION } from "../shared/types";
-import { builtinTool, normalizeCustomTool, type ToolSpec } from "../shared/tools";
-import { commandTool, hideToolViews, shownTool, showToolView, type ToolBounds } from "./tool-views";
+import { APP_VERSION, type DeskSettings } from "../shared/types";
+import { type ToolDraft } from "../shared/tools";
+import { faviconDataUrl, imageFileDataUrl } from "./favicons";
+import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
+import { ToolCatalog } from "../hermes/tool-store";
 import { createDesk, type Desk } from "../hermes/service";
 import { loadSettings } from "../hermes/settings";
 
@@ -13,6 +15,7 @@ const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData")
 app.setPath("userData", dataDir);
 
 const bootSettings = loadSettings(dataDir);
+const toolCatalog = new ToolCatalog(dataDir, bootSettings);
 const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
@@ -172,8 +175,32 @@ function showSettings(): void {
 
 let quitting = false;
 
+function publicSettings() {
+  const settings = desk.getSettings();
+  const tools = toolCatalog.list();
+  return {
+    ...settings,
+    tools,
+    pinnedTools: tools.filter((tool) => tool.pinned && !tool.hidden).map((tool) => tool.id),
+  };
+}
+
 function broadcastSettings(): void {
-  appContents?.send("settings:changed", desk.getSettings());
+  appContents?.send("settings:changed", publicSettings());
+}
+
+function fillToolIcons(): void {
+  void (async () => {
+    for (const tool of toolCatalog.list()) {
+      if (tool.iconData || tool.hidden) continue;
+      const icon = await faviconDataUrl(tool.url);
+      if (!icon) continue;
+      const current = toolCatalog.find(tool.id);
+      if (!current || current.iconData) continue;
+      toolCatalog.setIcon(tool.id, icon);
+      broadcastSettings();
+    }
+  })();
 }
 
 function wireIpc(): void {
@@ -193,12 +220,16 @@ function wireIpc(): void {
     accountName: process.env.HERMES_DESK_ACCOUNT || os.userInfo().username || "Account",
     hostname: os.hostname(),
   }));
-  ipcMain.handle("settings:get", () => desk.getSettings());
-  ipcMain.handle("settings:update", (event, patch) => {
-    const next = desk.updateSettings(patch, { allowPaths: settingsOpen(event.sender.getURL()) });
+  ipcMain.handle("settings:get", () => publicSettings());
+  ipcMain.handle("settings:update", (event, patch: Partial<DeskSettings>) => {
+    const nextPatch = { ...(patch ?? {}) };
+    if (Array.isArray(nextPatch.pinnedTools)) toolCatalog.setPins(nextPatch.pinnedTools.map(String));
+    delete nextPatch.tools;
+    delete nextPatch.pinnedTools;
+    const next = desk.updateSettings(nextPatch, { allowPaths: settingsOpen(event.sender.getURL()) });
     if (process.platform === "win32") app.setLoginItemSettings({ openAtLogin: next.openAtLogin });
     broadcastSettings();
-    return next;
+    return publicSettings();
   });
   ipcMain.handle("bots:list", () => desk.listBots());
   ipcMain.handle("bots:create", wrap((input) => desk.createBot(input as never)));
@@ -238,44 +269,90 @@ function wireIpc(): void {
     else mainWindow.maximize();
   });
   ipcMain.handle("window:close", () => mainWindow?.close());
-  const resolveTool = (id: string): ToolSpec | null => {
-    if (typeof id !== "string") return null;
-    return builtinTool(id) ?? desk.getSettings().tools.find((tool) => tool.id === id) ?? null;
-  };
+  const liveTool = (id: unknown) => (typeof id === "string" ? toolCatalog.find(id) : null);
   ipcMain.handle("tools:show", (_event, id: string, bounds: ToolBounds) => {
-    const tool = resolveTool(id);
-    if (!tool || !mainWindow) return false;
+    const tool = liveTool(id);
+    if (!tool || tool.hidden || !mainWindow) return false;
     showToolView(mainWindow, tool, bounds);
     return true;
   });
   ipcMain.handle("tools:hide", () => {
     if (mainWindow) hideToolViews(mainWindow);
   });
-  ipcMain.handle("tools:command", (_event, id: string, command: "back" | "forward" | "reload" | "external") => {
-    if (!resolveTool(id)) return false;
-    if (!["back", "forward", "reload", "external"].includes(command)) return false;
+  ipcMain.handle("tools:command", (_event, id: string, command: "back" | "forward" | "reload" | "external" | "home") => {
+    const tool = liveTool(id);
+    if (!tool || tool.hidden) return false;
+    if (!["back", "forward", "reload", "external", "home"].includes(command)) return false;
+    rememberTool(tool);
     commandTool(id, command);
     return true;
   });
-  ipcMain.handle("tools:add", (_event, input: { name?: string; url?: string; icon?: string }) => {
-    const tool = normalizeCustomTool(input ?? {});
-    if (!tool) throw new Error("A tool needs a name and an https address.");
-    const current = desk.getSettings();
-    if (current.tools.some((item) => item.id === tool.id)) throw new Error("That tool is already in the list.");
-    desk.updateSettings({ tools: [...current.tools, tool], pinnedTools: [...current.pinnedTools, tool.id] });
+  ipcMain.handle("tools:save", (_event, input: ToolDraft) => {
+    const tool = toolCatalog.save(input ?? {});
     broadcastSettings();
+    if (!tool.iconData) {
+      void faviconDataUrl(tool.url).then((icon) => {
+        if (!icon || toolCatalog.find(tool.id)?.iconData) return;
+        toolCatalog.setIcon(tool.id, icon);
+        broadcastSettings();
+      });
+    }
     return tool;
   });
-  ipcMain.handle("tools:remove", (_event, id: string) => {
-    if (builtinTool(id)) throw new Error("Built-in tools stay in the list.");
-    const current = desk.getSettings();
-    desk.updateSettings({
-      tools: current.tools.filter((tool) => tool.id !== id),
-      pinnedTools: current.pinnedTools.filter((toolId) => toolId !== id),
-    });
+  ipcMain.handle("tools:remove", async (_event, id: string) => {
+    const tool = liveTool(id);
+    if (!tool) return false;
+    const builtin = tool.builtin;
+    toolCatalog.remove(id);
+    if (!builtin) {
+      await resetToolSession(id);
+      if (mainWindow) dropToolView(mainWindow, id);
+    } else if (mainWindow) {
+      hideToolViews(mainWindow);
+    }
     broadcastSettings();
-    if (mainWindow) hideToolViews(mainWindow);
     return true;
+  });
+  ipcMain.handle("tools:restore", (_event, id: string) => {
+    toolCatalog.restore(id);
+    broadcastSettings();
+    return true;
+  });
+  ipcMain.handle("tools:move", (_event, id: string, direction: "up" | "down") => {
+    toolCatalog.move(id, direction === "up" ? -1 : 1);
+    broadcastSettings();
+    return toolCatalog.list();
+  });
+  ipcMain.handle("tools:reorder", (_event, ids: string[]) => {
+    if (!Array.isArray(ids)) return toolCatalog.list();
+    toolCatalog.reorder(ids.map(String));
+    broadcastSettings();
+    return toolCatalog.list();
+  });
+  ipcMain.handle("tools:reset", async (_event, id: string) => {
+    const tool = liveTool(id);
+    if (!tool) return false;
+    rememberTool(tool);
+    await resetToolSession(id);
+    return true;
+  });
+  ipcMain.handle("tools:restoreDefaults", () => {
+    toolCatalog.restoreDefaults();
+    broadcastSettings();
+    fillToolIcons();
+    return toolCatalog.list();
+  });
+  ipcMain.handle("tools:favicon", (_event, url: string) => faviconDataUrl(String(url ?? "")));
+  ipcMain.handle("tools:pickIcon", async () => {
+    const picked = await dialog.showOpenDialog({
+      title: "Tool icon",
+      properties: ["openFile"],
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "ico"] }],
+    });
+    const file = picked.filePaths[0];
+    if (!file || !existsSync(file)) return null;
+    const bytes = readFileSync(file);
+    return imageFileDataUrl(bytes);
   });
   ipcMain.handle("shell:open", (_event, url: string) => {
     try {
@@ -368,6 +445,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   wireIpc();
   mainWindow = createMainWindow();
+  fillToolIcons();
   const iconPath = [
     path.join(process.resourcesPath, "icon.png"),
     path.join(app.getAppPath(), "public", "icon.png"),
