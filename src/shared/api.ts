@@ -15,10 +15,17 @@ import type {
 export type BootInfo = {
   version: string;
   platform: string;
-  healthPort: number;
   hardwareAcceleration: boolean;
   capture: boolean;
   accountName: string;
+};
+
+export type UpdateCheck = {
+  available: boolean;
+  current?: string;
+  latest?: string | null;
+  url?: string | null;
+  detail: string | null;
 };
 
 export type DeskApi = {
@@ -28,7 +35,7 @@ export type DeskApi = {
   onSettings: (listener: (settings: DeskSettings) => void) => () => void;
   listBots: () => Promise<BotSummary[]>;
   createBot: (input: NewBotInput) => Promise<string>;
-  setAppearance: (slug: string, appearance: { displayName?: string; title?: string; avatar?: string }) => Promise<void>;
+  setAppearance: (slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean }) => Promise<void>;
   setDescription: (slug: string, description: string) => Promise<void>;
   setModel: (slug: string, provider: "nous" | "openai-codex", model: string | null) => Promise<void>;
   persona: (slug: string) => Promise<string>;
@@ -60,5 +67,7 @@ export type DeskApi = {
   usage: () => Promise<UsageReport>;
   pickFiles: () => Promise<{ name: string; path: string }[]>;
   openSettings: () => Promise<void>;
+  openExternal: (url: string) => Promise<boolean>;
+  checkUpdates: () => Promise<UpdateCheck>;
   previewFile: (filePath: string) => Promise<string | null>;
 };

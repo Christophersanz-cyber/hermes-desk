@@ -49,6 +49,8 @@ const api: DeskApi = {
   usage: () => ipcRenderer.invoke("usage:get"),
   pickFiles: () => ipcRenderer.invoke("dialog:files"),
   openSettings: () => ipcRenderer.invoke("window:settings"),
+  openExternal: (url) => ipcRenderer.invoke("shell:open", url),
+  checkUpdates: () => ipcRenderer.invoke("updates:check"),
   previewFile: (filePath) => ipcRenderer.invoke("files:preview", filePath),
 };
 

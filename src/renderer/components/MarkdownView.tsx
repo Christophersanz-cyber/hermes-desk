@@ -8,7 +8,15 @@ export function MarkdownView({ text }: { text: string }) {
         remarkPlugins={[remarkGfm]}
         components={{
           a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noreferrer">{children}</a>
+            <a
+              href={href}
+              onClick={(event) => {
+                event.preventDefault();
+                if (href) void window.hermesDesk.openExternal(href);
+              }}
+            >
+              {children}
+            </a>
           ),
           code: ({ className, children }) => {
             const block = Boolean(className);

@@ -78,8 +78,8 @@ export function createDesk(options: {
 
   return {
     getSettings: () => settings,
-    updateSettings(patch: Partial<DeskSettings>) {
-      return persist(patchSettings(settings, patch));
+    updateSettings(patch: Partial<DeskSettings>, options: { allowPaths?: boolean } = {}) {
+      return persist(patchSettings(settings, patch, options));
     },
     listBots(): BotSummary[] {
       const home = settings.hermesHome;
@@ -163,7 +163,7 @@ export function createDesk(options: {
       assertWritableProfile(slug);
       requireProfile(slug);
       const text = description.trim().slice(0, 240);
-      const result = await runner().run(["profile", "describe", slug, "--text", text], 20000);
+      const result = await runner().run(["-p", slug, "profile", "describe", slug, "--text", text], 20000);
       if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not save the description.");
     },
     async setModel(slug: string, provider: "nous" | "openai-codex", model: string | null) {
@@ -282,11 +282,11 @@ export function createDesk(options: {
       const name = input.name.trim().slice(0, 80);
       const schedule = input.schedule.trim();
       const prompt = input.prompt.trim().slice(0, 2000);
-      if (!name || !schedule || !prompt || /[\r\n]/.test(schedule)) {
+      if (!name || !schedule || !prompt || /[\r\n]/.test(schedule) || schedule.startsWith("-") || prompt.startsWith("-") || name.startsWith("-")) {
         throw new Error("A job needs a name, a schedule, and a prompt.");
       }
       const result = await runner().run(
-        ["-p", slug, "cron", "create", schedule, prompt, "--name", name, "--deliver", "origin"],
+        ["-p", slug, "cron", "create", "--name", name, "--deliver", "origin", "--", schedule, prompt],
         30000,
       );
       if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not create the job.");
@@ -332,6 +332,7 @@ export function createDesk(options: {
       text: string,
       attachments: { name: string; path: string }[],
       parentId: string | null = null,
+      requestId: string = randomUUID(),
     ): AsyncGenerator<ChatEvent> {
       requireProfile(slug);
       const body = text.trim();
@@ -365,6 +366,11 @@ export function createDesk(options: {
       stops.set(slug, controller);
       const assistantId = randomUUID();
       let assistant = "";
+      const remember = (message: DeskMessage) => {
+        const stored = loadMessages(options.dataDir, slug);
+        stored.push(message);
+        saveMessages(options.dataDir, slug, stored);
+      };
       void runGatewayTurn({
         profile: slug,
         text: note,
@@ -373,14 +379,50 @@ export function createDesk(options: {
         signal: controller.signal,
         onEvent: (event) => {
           if (event.type === "delta") assistant = event.text;
+          if (event.type === "tool") {
+            remember({
+              id: randomUUID(),
+              role: "tool",
+              text: event.name,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+            });
+          }
           push(event);
         },
         onApproval: (card) => {
-          push({ type: "approval", id: card.id, text: card.text });
+          const key = `${slug}:${requestId}:${card.id}`;
+          if (slug === "mail") {
+            remember({
+              id: key,
+              role: "approval",
+              text: card.text,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+              approvalState: "deny",
+            });
+            push({ type: "status", text: "Denied. The mail profile cannot approve an action." });
+            return Promise.resolve("deny" as const);
+          }
+          remember({
+            id: key,
+            role: "approval",
+            text: card.text,
+            createdAt: new Date().toISOString(),
+            parentId: userMessage.id,
+            attachments: [],
+            reactions: [],
+            approvalState: "pending",
+          });
+          push({ type: "approval", id: key, text: card.text });
           return new Promise((resolve) => {
-            approvals.set(card.id, resolve);
+            approvals.set(key, resolve);
             controller.signal.addEventListener("abort", () => {
-              approvals.delete(card.id);
+              approvals.delete(key);
               resolve("deny");
             });
           });
@@ -449,7 +491,15 @@ export function createDesk(options: {
       const resolve = approvals.get(id);
       if (!resolve) return false;
       approvals.delete(id);
-      resolve(choice === "once" ? "once" : "deny");
+      const decided: "once" | "deny" = choice === "once" ? "once" : "deny";
+      const slug = id.split(":")[0];
+      if (slug) {
+        const stored = loadMessages(options.dataDir, slug).map((message) => (
+          message.id === id ? { ...message, approvalState: decided } : message
+        ));
+        saveMessages(options.dataDir, slug, stored);
+      }
+      resolve(decided);
       return true;
     },
     async gateway(): Promise<GatewaySnapshot> {
@@ -467,12 +517,12 @@ export function createDesk(options: {
         const parsed = parseModelLine(`${status.stdout}\n${status.stderr}`);
         provider = parsed.provider;
         model = parsed.model;
-        const attached = await runner().run(["gateway", "attach", "--json"], 20000);
-        const infoText = `${attached.stdout}\n${attached.stderr}`;
-        reachable = /"url"\s*:\s*"wss?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(infoText);
+        const gatewayStatus = await runner().run(["gateway", "status"], 20000);
+        const infoText = `${gatewayStatus.stdout}\n${gatewayStatus.stderr}`;
+        reachable = gatewayStatus.code === 0 && !/not running|not_running|stopped|unreachable/i.test(infoText);
         detail = reachable
-          ? "The existing Hermes gateway answered. Hermes Desk did not start one."
-          : redact(attached.stderr || attached.stdout).slice(0, 400) || "The Hermes gateway is not running. Hermes Desk will not start one.";
+          ? "The existing Hermes gateway is running. Hermes Desk did not start one and did not request a ticket."
+          : redact(infoText).slice(0, 400) || "The Hermes gateway is not running. Hermes Desk will not start one.";
       } else {
         detail = "Hermes was not found at the path in Settings.";
       }

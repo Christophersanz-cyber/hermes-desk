@@ -79,14 +79,13 @@ writeFileSync(path.join(data, "messages", "front-desk.json"), JSON.stringify([
 ], null, 2));
 
 mkdirSync(shots, { recursive: true });
-const child = spawn(path.join(root, "node_modules", ".bin", "electron"), ["."], {
+const child = spawn(path.join(root, "node_modules", ".bin", "electron"), ["--no-sandbox", "."], {
   cwd: root,
   env: {
     ...process.env,
     HERMES_DESK_CAPTURE: "1",
     HERMES_DESK_DATA: data,
     HERMES_DESK_SHOTS: shots,
-    HERMES_DESK_NO_SANDBOX: "1",
     HERMES_DESK_ACCOUNT: "Christopher",
     HERMES_HOME: home,
     HERMES_BIN: mock,

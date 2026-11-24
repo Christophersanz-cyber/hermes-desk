@@ -45,6 +45,14 @@ export function App() {
   }, [settings]);
 
   if (!settings) return <div className="empty">Opening Hermes Desk…</div>;
-  if (hash.startsWith("#/settings")) return <SettingsScreen settings={settings} />;
-  return <DeskScreen settings={settings} />;
+  return (
+    <>
+      <DeskScreen settings={settings} />
+      {hash.startsWith("#/settings") && (
+        <div className="settings-overlay">
+          <SettingsScreen settings={settings} onClose={() => { window.location.hash = ""; }} />
+        </div>
+      )}
+    </>
+  );
 }

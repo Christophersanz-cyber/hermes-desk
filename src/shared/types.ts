@@ -1,5 +1,4 @@
-export const APP_VERSION = "0.1.0";
-export const HEALTH_PORT = 8807;
+export const APP_VERSION = "0.1.1";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -7,6 +6,7 @@ export type BotAppearance = {
   displayName?: string;
   title?: string;
   avatar?: string;
+  notifications?: boolean;
 };
 
 export type DeskSection = {
@@ -33,6 +33,10 @@ export type DeskSettings = {
   sounds: boolean;
   hardwareAcceleration: boolean;
   openAtLogin: boolean;
+  spellCheck: boolean;
+  microphone: string;
+  timezone: string;
+  autoReview: string;
   hermesBin: string;
   hermesHome: string;
   updateChannel: "stable";
@@ -71,12 +75,13 @@ export type AttachmentRef = {
 
 export type DeskMessage = {
   id: string;
-  role: "user" | "assistant" | "status";
+  role: "user" | "assistant" | "status" | "tool" | "approval";
   text: string;
   createdAt: string;
   parentId: string | null;
   attachments: AttachmentRef[];
   reactions: string[];
+  approvalState?: "pending" | "once" | "deny";
 };
 
 export type SkillFile = {

@@ -64,6 +64,15 @@ export function StopIcon({ size = 14 }: IconProps) {
   );
 }
 
+export function GearIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3.5v2.2M12 18.3V20.5M4.8 6.6l1.6 1.6M17.6 15.8l1.6 1.6M3.5 12h2.2M18.3 12H20.5M4.8 17.4l1.6-1.6M17.6 8.2l1.6-1.6" />
+    </svg>
+  );
+}
+
 export function CloseIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>

@@ -1,12 +1,48 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import path from "node:path";
-import { load as parseYaml, dump as dumpYaml } from "js-yaml";
+import { load as parseYaml } from "js-yaml";
+import { parseDocument } from "yaml";
 import type { BackupEntry, SkillFile, SkillSummary } from "../shared/types";
-import { assertInside, atomicWrite, backupFile, readBackup } from "./atomic";
+import { assertInside, atomicWrite, backupFile } from "./atomic";
 import { replaceFrontmatterName, skillDocument, validateSkillMarkdown } from "./frontmatter";
 import { assertWritableProfile } from "./protected";
 
 const ESSENTIAL = new Set(["hermes-agent"]);
+const SKILL_FOLDER = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+function assertSkillFolder(profileDir: string, folder: string): string {
+  if (typeof folder !== "string" || !SKILL_FOLDER.test(folder)) {
+    throw new Error("Use a short skill folder, such as filing-notes.");
+  }
+  const root = skillsRoot(profileDir);
+  const resolved = assertInside(root, path.join(root, folder));
+  const rel = path.relative(root, resolved);
+  if (rel === "" || rel === "." || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error("That skill folder is not inside this profile.");
+  }
+  return resolved;
+}
+
+function backupKey(relativePath: string): string {
+  return relativePath.replace(/\\/g, "/").split("/").join("__");
+}
+
+function assertProfileTarget(profileDir: string, relativePath: string): string {
+  const normalized = relativePath.replace(/\\/g, "/");
+  if (
+    normalized === ""
+    || normalized.includes("..")
+    || normalized.split("/").some((part) => part === ".env" || part.startsWith(".env"))
+  ) {
+    throw new Error("That file is not part of a skill or the persona.");
+  }
+  const allowed = normalized === "SOUL.md" || normalized === "config.yaml" || normalized.startsWith("skills/");
+  if (!allowed) throw new Error("That file is not part of a skill or the persona.");
+  const dest = assertInside(profileDir, path.join(profileDir, normalized));
+  const rel = path.relative(profileDir, dest).replace(/\\/g, "/");
+  if (rel === "" || rel.startsWith("..")) throw new Error("That file is not part of a skill or the persona.");
+  return dest;
+}
 const TEXT_EXT = new Set([".md", ".txt", ".py", ".js", ".mjs", ".ts", ".json", ".yaml", ".yml", ".sh", ".ps1", ".toml"]);
 
 export function skillsRoot(profileDir: string): string {
@@ -142,11 +178,7 @@ export function saveProfileFile(profileDir: string, slug: string, relativePath: 
       throw error;
     }
   }
-  const dest = assertInside(profileDir, path.join(profileDir, relativePath));
-  if (relativePath !== "SOUL.md" && !relativePath.replace(/\\/g, "/").startsWith("skills/")) {
-    throw new Error("That file is not part of a skill or the persona.");
-  }
-  if (path.basename(dest).startsWith(".env")) throw new Error("Hermes Desk does not edit env files.");
+  const dest = assertProfileTarget(profileDir, relativePath);
   backupFile(profileDir, relativePath, dest);
   atomicWrite(dest, content.endsWith("\n") ? content : `${content}\n`);
   return { backups: listBackups(profileDir, relativePath) };
@@ -154,23 +186,28 @@ export function saveProfileFile(profileDir: string, slug: string, relativePath: 
 
 export function restoreProfileFile(profileDir: string, slug: string, relativePath: string, backupId: string): { backups: BackupEntry[] } {
   assertWritableProfile(slug);
-  const content = readBackup(profileDir, backupId);
-  if (relativePath.replace(/\\/g, "/").endsWith("SKILL.md") || path.basename(relativePath) === "SKILL.md") {
+  const normalized = relativePath.replace(/\\/g, "/");
+  const dest = assertProfileTarget(profileDir, normalized);
+  const backupRoot = path.join(profileDir, ".hermes-desk-backups", backupKey(normalized));
+  const source = assertInside(backupRoot, backupId);
+  const rel = path.relative(backupRoot, source);
+  if (rel === "" || rel.startsWith("..") || path.dirname(rel) !== "." || !source.endsWith(".bak")) {
+    throw new Error("That backup is not for this file.");
+  }
+  const content = readFileSync(source, "utf8");
+  if (normalized.endsWith("SKILL.md") || path.basename(normalized) === "SKILL.md") {
     const check = validateSkillMarkdown(content);
     if (!check.ok) throw new Error(check.errors.join(" "));
   }
-  const dest = assertInside(profileDir, path.join(profileDir, relativePath));
-  backupFile(profileDir, relativePath, dest);
+  backupFile(profileDir, normalized, dest);
   atomicWrite(dest, content);
-  return { backups: listBackups(profileDir, relativePath) };
+  return { backups: listBackups(profileDir, normalized) };
 }
 
 export function createSkill(profileDir: string, slug: string, folder: string, description: string): void {
   assertWritableProfile(slug);
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(folder)) {
-    throw new Error("Use a short lowercase skill folder, such as filing-notes.");
-  }
-  const directory = assertInside(skillsRoot(profileDir), path.join(skillsRoot(profileDir), folder));
+  mkdirSync(skillsRoot(profileDir), { recursive: true });
+  const directory = assertSkillFolder(profileDir, folder);
   if (existsSync(directory)) throw new Error("A skill with that folder already exists.");
   const title = folder.replace(/[-_]/g, " ");
   const document = skillDocument(folder, description.trim(), title);
@@ -180,9 +217,8 @@ export function createSkill(profileDir: string, slug: string, folder: string, de
 
 export function renameSkill(profileDir: string, slug: string, folder: string, nextFolder: string): void {
   assertWritableProfile(slug);
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(nextFolder)) throw new Error("Use a short lowercase folder name.");
-  const from = assertInside(skillsRoot(profileDir), path.join(skillsRoot(profileDir), folder));
-  const to = assertInside(skillsRoot(profileDir), path.join(skillsRoot(profileDir), nextFolder));
+  const from = assertSkillFolder(profileDir, folder);
+  const to = assertSkillFolder(profileDir, nextFolder);
   if (!existsSync(from)) throw new Error("That skill is not on this profile.");
   if (existsSync(to)) throw new Error("A skill with that folder already exists.");
   const skillMd = path.join(from, "SKILL.md");
@@ -212,29 +248,23 @@ export function setSkillEnabled(profileDir: string, slug: string, skillName: str
   assertWritableProfile(slug);
   if (ESSENTIAL.has(skillName)) throw new Error("Hermes keeps the hermes-agent skill enabled.");
   const configPath = path.join(profileDir, "config.yaml");
-  let doc: Record<string, unknown> = {};
-  if (existsSync(configPath)) {
-    const parsed = parseYaml(readFileSync(configPath, "utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("config.yaml could not be read, so the skill was left unchanged.");
-    }
-    doc = parsed as Record<string, unknown>;
-  }
-  const skills = doc.skills && typeof doc.skills === "object" && !Array.isArray(doc.skills)
-    ? { ...(doc.skills as Record<string, unknown>) }
-    : {};
-  const current = new Set(readDisabled(configPath).names);
+  const disabled = readDisabled(configPath);
+  if (disabled.broken) throw new Error("config.yaml could not be read, so the skill was left unchanged.");
+  const current = new Set(disabled.names);
   if (enabled) current.delete(skillName);
   else current.add(skillName);
-  skills.disabled = [...current].sort((a, b) => a.localeCompare(b));
-  doc.skills = skills;
+  const raw = existsSync(configPath) ? readFileSync(configPath, "utf8") : "";
+  const doc = parseDocument(raw);
+  if (doc.errors.length > 0) throw new Error("config.yaml could not be read, so the skill was left unchanged.");
+  doc.setIn(["skills", "disabled"], [...current].sort((a, b) => a.localeCompare(b)));
   if (existsSync(configPath)) backupFile(profileDir, "config.yaml", configPath);
-  atomicWrite(configPath, dumpYaml(doc, { lineWidth: 100, noRefs: true }));
+  const next = doc.toString();
+  atomicWrite(configPath, next.endsWith("\n") ? next : `${next}\n`);
 }
 
 export function removeSkill(profileDir: string, slug: string, folder: string): string {
   assertWritableProfile(slug);
-  const from = assertInside(skillsRoot(profileDir), path.join(skillsRoot(profileDir), folder));
+  const from = assertSkillFolder(profileDir, folder);
   if (!existsSync(from)) throw new Error("That skill is not on this profile.");
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const dest = path.join(trashRoot(profileDir), "skills", `${stamp}-${folder}`);

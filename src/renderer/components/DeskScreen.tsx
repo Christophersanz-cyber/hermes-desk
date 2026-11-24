@@ -23,7 +23,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [filter, setFilter] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(settings.window.rightOpen);
-  const [tab, setTab] = useState<"overview" | "routines" | "files" | "skills" | "computer">("overview");
+  const [tab, setTab] = useState<"overview" | "files" | "skills">("overview");
   const [switcher, setSwitcher] = useState(false);
   const [creating, setCreating] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -31,10 +31,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState<string | null>(null);
+  const [deleteSlug, setDeleteSlug] = useState<string | null>(null);
   const botsRef = useRef(bots);
   const [streaming, setStreaming] = useState("");
   const [working, setWorking] = useState(false);
-  const [approval, setApproval] = useState<{ id: string; text: string } | null>(null);
   const [parentId, setParentId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<{ name: string; path: string }[]>([]);
   const [previews, setPreviews] = useState<Record<string, string>>({});
@@ -88,10 +88,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       const key = event.key.toLowerCase();
       if (meta && key === "k") { event.preventDefault(); setSwitcher(true); }
       if (meta && key === "n" && !event.shiftKey) { event.preventDefault(); setCreating(true); }
-      if (meta && event.key === ",") { event.preventDefault(); void window.hermesDesk.openSettings(); }
+      if (meta && event.key === ",") { event.preventDefault(); window.location.hash = "#/settings"; }
+      if (meta && event.shiftKey && key === "i") { event.preventDefault(); setRightOpen((open) => !open); }
       if (meta && (event.key === "\\" || (event.altKey && key === "b"))) { event.preventDefault(); setRightOpen((open) => !open); }
       if (meta && key === "b" && !event.altKey && !event.shiftKey) { event.preventDefault(); setCompact((value) => !value); }
-      if (meta && key === "i") { event.preventDefault(); document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus(); }
+      if (meta && key === "i" && !event.shiftKey) { event.preventDefault(); document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus(); }
       if (meta && key === "/") { event.preventDefault(); setShortcutsOpen(true); }
       if (meta && event.shiftKey && key === "f") { event.preventDefault(); setFilterOpen(true); }
       if (meta && /^[1-9]$/.test(event.key)) {
@@ -106,7 +107,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         const next = list[(index + step + list.length) % Math.max(list.length, 1)];
         if (next) setSelected(next.slug);
       }
-      if (event.key === "Escape") { setSwitcher(false); setCreating(false); setAccountOpen(false); setShortcutsOpen(false); setRowMenu(null); }
+      if (event.key === "Escape") { setSwitcher(false); setCreating(false); setAccountOpen(false); setShortcutsOpen(false); setRowMenu(null); setDeleteSlug(null); if (window.location.hash.startsWith("#/settings")) window.location.hash = ""; }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -140,11 +141,43 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   function applyEvent(event: ChatEvent) {
     if (event.type === "delta") setStreaming(event.text);
-    if (event.type === "approval") setApproval({ id: event.id, text: event.text });
+    if (event.type === "tool") {
+      setMessages((current) => [...current, {
+        id: crypto.randomUUID(),
+        role: "tool",
+        text: event.name,
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+      }]);
+    }
+    if (event.type === "approval") {
+      setMessages((current) => [...current, {
+        id: event.id,
+        role: "approval",
+        text: event.text,
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+        approvalState: "pending",
+      }]);
+    }
+    if (event.type === "status") {
+      setMessages((current) => [...current, {
+        id: crypto.randomUUID(),
+        role: "status",
+        text: event.text,
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+      }]);
+    }
     if (event.type === "done" || event.type === "error") {
       setWorking(false);
       setStreaming("");
-      setApproval(null);
       const slug = selectedRef.current;
       if (slug) void window.hermesDesk.messages(slug).then(setMessages).then(refreshBots);
       if (event.type === "done" && settings.sounds && !document.hasFocus()) void beep();
@@ -158,12 +191,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     return bots.filter((item) => !query || `${item.displayName} ${item.title} ${item.preview}`.toLowerCase().includes(query));
   }, [bots, filter]);
   const pinned = visible.filter((item) => item.pinned && !item.hidden);
+  const pinnedSlugs = new Set(pinned.map((item) => item.slug));
   const hidden = visible.filter((item) => item.hidden);
   const sections = settings.sections.map((section) => ({
     ...section,
-    bots: visible.filter((item) => !item.hidden && section.profiles.includes(item.slug)),
+    bots: visible.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug) && section.profiles.includes(item.slug)),
   }));
-  const loose = visible.filter((item) => !item.hidden && !settings.sections.some((section) => section.profiles.includes(item.slug)));
+  const loose = visible.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug) && !settings.sections.some((section) => section.profiles.includes(item.slug)));
 
   async function send() {
     if (!bot || working) return;
@@ -217,14 +251,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       pinned: item.pinned ? settings.pinned.filter((slug) => slug !== item.slug) : [...settings.pinned, item.slug],
     }).then(refreshBots);
   }
-  function toggleHide(item: BotSummary) {
-    void window.hermesDesk.updateSettings({
-      hidden: item.hidden ? settings.hidden.filter((slug) => slug !== item.slug) : [...settings.hidden, item.slug],
-    }).then(refreshBots);
-  }
-
   return (
-    <div className={compact ? "shell compact" : "shell"}>
+    <div className={`${compact ? "shell compact" : "shell"}${tab === "skills" && rightOpen ? " skills-wide" : ""}`}>
       <aside className="sidebar" aria-label="Bots">
         <div className="sidebar-top">
           <button className="search-launch" aria-label="Search" onClick={() => setSwitcher(true)}>
@@ -246,23 +274,23 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           )}
           {!!pinned.length && <div className="section-label">Pinned</div>}
           {pinned.map((item) => (
-            <BotRow key={`pin-${item.slug}`} bot={item} active={item.slug === selected} menu={rowMenu === item.slug} onSelect={setSelected} onMenu={setRowMenu} onPin={() => togglePin(item)} onHide={() => toggleHide(item)} />
+            <BotRow key={`pin-${item.slug}`} bot={item} active={item.slug === selected} menu={rowMenu === item.slug} onSelect={setSelected} onMenu={setRowMenu} onPin={() => togglePin(item)} onDelete={() => { setRowMenu(null); setDeleteSlug(item.slug); }} />
           ))}
           {sections.map((section) => (
             <div key={section.id}>
               <div className="section-label">{section.name}</div>
               {section.bots.map((item) => (
-                <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `s-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `s-${slug}` : null)} onPin={() => togglePin(item)} onHide={() => toggleHide(item)} />
+                <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `s-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `s-${slug}` : null)} onPin={() => togglePin(item)} onDelete={() => { setRowMenu(null); setDeleteSlug(item.slug); }} />
               ))}
             </div>
           ))}
           {loose.map((item) => (
-            <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `l-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `l-${slug}` : null)} onPin={() => togglePin(item)} onHide={() => toggleHide(item)} />
+            <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `l-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `l-${slug}` : null)} onPin={() => togglePin(item)} onDelete={() => { setRowMenu(null); setDeleteSlug(item.slug); }} />
           ))}
           <div className="section-label">Hidden</div>
           {!hidden.length && <div className="sidebar-note">No hidden chats.</div>}
           {hidden.map((item) => (
-            <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `h-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `h-${slug}` : null)} onPin={() => togglePin(item)} onHide={() => toggleHide(item)} />
+            <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `h-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `h-${slug}` : null)} onPin={() => togglePin(item)} onDelete={() => { setRowMenu(null); setDeleteSlug(item.slug); }} />
           ))}
         </div>
         <div className="account-wrap">
@@ -298,17 +326,37 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               {!messages.length && !streaming && <div className="empty">No messages in this desk yet. A reply appears here after Hermes sends one.</div>}
               {messages.map((message) => (
                 <article key={message.id} className={`msg ${message.role}`}>
-                  <div className="bubble">
-                    {message.role === "assistant" ? <MarkdownView text={message.text} /> : <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{message.text}</p>}
-                    {message.attachments.map((file) => (
-                      <div key={file.path}>
-                        <div className="meta">{file.name}</div>
-                        {previews[file.path] && <img className="attach" alt="" src={previews[file.path]} />}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="stamp">{timeLabel(message.createdAt)} <button className="text-btn" onClick={() => setParentId(message.id)}>Reply</button></div>
-                  {message.role !== "status" && (
+                  {message.role === "tool" && <div className="banner">Tool · {message.text}</div>}
+                  {message.role === "approval" && (
+                    <div className="banner">
+                      <strong>Approval</strong>
+                      <p>{message.text}</p>
+                      {settings.autoReview && <p className="meta">Auto-review: {settings.autoReview}</p>}
+                      {message.approvalState === "pending" ? (
+                        <div className="row-actions">
+                          <button className="text-btn primary" onClick={() => void window.hermesDesk.answerApproval(message.id, "once").then(() => setMessages((current) => current.map((item) => item.id === message.id ? { ...item, approvalState: "once" } : item)))}>Once</button>
+                          <button className="text-btn danger" onClick={() => void window.hermesDesk.answerApproval(message.id, "deny").then(() => setMessages((current) => current.map((item) => item.id === message.id ? { ...item, approvalState: "deny" } : item)))}>Deny</button>
+                        </div>
+                      ) : (
+                        <p className="meta">{message.approvalState === "once" ? "Allowed once" : "Denied"}</p>
+                      )}
+                    </div>
+                  )}
+                  {message.role !== "tool" && message.role !== "approval" && (
+                    <div className="bubble">
+                      {message.role === "assistant" ? <MarkdownView text={message.text} /> : <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{message.text}</p>}
+                      {message.attachments.map((file) => (
+                        <div key={file.path}>
+                          <div className="meta">{file.name}</div>
+                          {previews[file.path] && <img className="attach" alt="" src={previews[file.path]} />}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {message.role !== "tool" && message.role !== "approval" && (
+                    <div className="stamp">{timeLabel(message.createdAt)} <button className="text-btn" onClick={() => setParentId(message.id)}>Reply</button></div>
+                  )}
+                  {(message.role === "user" || message.role === "assistant") && (
                     <div className="reactions">
                       {REACTIONS.map((emoji) => (
                         <button key={emoji} className={message.reactions.includes(emoji) ? "on" : ""} onClick={() => void window.hermesDesk.setReaction(bot.slug, message.id, emoji).then(setMessages)}>{emoji}</button>
@@ -319,16 +367,6 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               ))}
               {streaming && <article className="msg assistant"><div className="bubble"><MarkdownView text={streaming} /></div></article>}
               {working && <div className="working" role="status"><span className="dot" /> Working</div>}
-              {approval && (
-                <div className="banner">
-                  <strong>Hermes is waiting for approval.</strong>
-                  <p>{approval.text}</p>
-                  <div className="row-actions">
-                    <button className="text-btn primary" onClick={() => void window.hermesDesk.answerApproval(approval.id, "once")}>Once</button>
-                    <button className="text-btn danger" onClick={() => void window.hermesDesk.answerApproval(approval.id, "deny")}>Deny</button>
-                  </div>
-                </div>
-              )}
             </div>
             <div className="composer-wrap">
               {parentId && <div className="thread-chip">Replying in thread <button className="text-btn" onClick={() => setParentId(null)}>Clear</button></div>}
@@ -386,6 +424,15 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       {switcher && <Switcher bots={bots} onClose={() => setSwitcher(false)} onPick={(slug) => { setSelected(slug); setSwitcher(false); }} />}
       {creating && <NewBot onClose={() => setCreating(false)} onCreated={async (slug) => { setCreating(false); await refreshBots(); setSelected(slug); }} />}
       {shortcutsOpen && <Shortcuts onClose={() => setShortcutsOpen(false)} />}
+      {deleteSlug && (
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="Delete bot">
+          <div className="modal">
+            <h2>Delete</h2>
+            <p>Hermes Desk does not delete a Hermes profile. {deleteSlug} stays in Hermes, with its skills and cron jobs.</p>
+            <button className="text-btn" onClick={() => setDeleteSlug(null)}>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -397,7 +444,7 @@ function BotRow({
   onSelect,
   onMenu,
   onPin,
-  onHide,
+  onDelete,
 }: {
   bot: BotSummary;
   active: boolean;
@@ -405,7 +452,7 @@ function BotRow({
   onSelect: (slug: string) => void;
   onMenu: (slug: string | null) => void;
   onPin: () => void;
-  onHide: () => void;
+  onDelete: () => void;
 }) {
   return (
     <div style={{ position: "relative" }}>
@@ -426,7 +473,7 @@ function BotRow({
       {menu && (
         <div className="menu" style={{ top: 8, left: 48, bottom: "auto" }} role="menu">
           <button onClick={() => { onPin(); onMenu(null); }}>{bot.pinned ? "Unpin" : "Pin"}</button>
-          <button onClick={() => { onHide(); onMenu(null); }}>{bot.hidden ? "Show in sidebar" : "Hide from sidebar"}</button>
+          <button onClick={onDelete}>Delete</button>
         </div>
       )}
     </div>
@@ -440,6 +487,7 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
     ["Ctrl N", "New bot"],
     ["Ctrl B", "Compact sidebar"],
     ["Ctrl I", "Focus the composer"],
+    ["Ctrl Shift I", "Conversation details"],
     ["Ctrl Alt B", "Conversation details"],
     ["Ctrl ,", "Settings"],
     ["Ctrl /", "Keyboard shortcuts"],

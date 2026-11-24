@@ -1,19 +1,28 @@
 import { useEffect, useState } from "react";
-import type { BootInfo } from "../../shared/api";
+import type { BootInfo, UpdateCheck } from "../../shared/api";
 import type { DeskSettings, UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
 import type { GatewaySnapshot } from "../../shared/types";
 
 const PAGES = ["General", "Computer", "Vault", "Usage", "Updates"] as const;
 
-export function SettingsScreen({ settings }: { settings: DeskSettings }) {
+export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; onClose?: () => void }) {
   const [page, setPage] = useState<(typeof PAGES)[number]>("General");
   const [boot, setBoot] = useState<BootInfo | null>(null);
   const [gateway, setGateway] = useState<GatewaySnapshot | null>(null);
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [notice, setNotice] = useState("");
+  const [mics, setMics] = useState<string[]>([]);
+  const [update, setUpdate] = useState<UpdateCheck | null>(null);
 
   useEffect(() => { void window.hermesDesk.boot().then(setBoot); }, []);
+  useEffect(() => {
+    const media = navigator.mediaDevices;
+    if (!media?.enumerateDevices) return;
+    void media.enumerateDevices().then((devices) => {
+      setMics(devices.filter((device) => device.kind === "audioinput").map((device) => device.label || device.deviceId).filter(Boolean));
+    }).catch(() => setMics([]));
+  }, []);
   useEffect(() => {
     if (page === "Computer") void window.hermesDesk.gateway().then(setGateway);
     if (page === "Usage") void window.hermesDesk.usage().then(setUsage);
@@ -32,6 +41,7 @@ export function SettingsScreen({ settings }: { settings: DeskSettings }) {
     <div className="settings">
       <nav aria-label="Settings">
         <div className="brand" style={{ padding: "4px 12px 12px" }}>Settings</div>
+        {onClose && <button onClick={onClose}>Close</button>}
         {PAGES.map((item) => (
           <button key={item} className={page === item ? "on" : ""} onClick={() => setPage(item)}>{item}</button>
         ))}
@@ -77,6 +87,18 @@ export function SettingsScreen({ settings }: { settings: DeskSettings }) {
               <p className="meta">{boot && boot.hardwareAcceleration !== settings.hardwareAcceleration ? "Restart Hermes Desk to apply hardware acceleration." : "Hardware acceleration matches this session."}</p>
               <label className="choice"><input type="checkbox" checked={settings.openAtLogin} onChange={(event) => void save({ openAtLogin: event.target.checked })} /> Open Hermes Desk when Windows starts</label>
               <p className="meta">{boot?.platform === "win32" ? "This is stored with the Windows login items." : "The choice is saved. Windows applies it on that computer."}</p>
+              <label className="choice"><input type="checkbox" checked={settings.spellCheck} onChange={(event) => void save({ spellCheck: event.target.checked })} /> Check spelling while typing</label>
+              <p className="meta">Restart Hermes Desk after changing spell check.</p>
+              <div className="label">Microphone</div>
+              <select value={settings.microphone} onChange={(event) => void save({ microphone: event.target.value })}>
+                <option value="system">System default</option>
+                {mics.map((mic) => <option key={mic} value={mic}>{mic}</option>)}
+              </select>
+              {!mics.length && <p className="meta">No other microphones were listed. Dictation uses the system default.</p>}
+              <label className="field"><span>Timezone</span><input value={settings.timezone} onChange={(event) => void save({ timezone: event.target.value })} placeholder="system" /></label>
+              <p className="meta">Routines keep the schedule text you enter. Use system to follow this computer, or an area such as America/New_York.</p>
+              <label className="field"><span>Auto-review</span><textarea value={settings.autoReview} onChange={(event) => void save({ autoReview: event.target.value })} placeholder="Ask before sending mail." /></label>
+              <p className="meta">These rules are shown on each Hermes approval card. Hermes Desk still waits for Once or Deny, and it never approves on its own.</p>
             </section>
           </>
         )}
@@ -96,8 +118,7 @@ export function SettingsScreen({ settings }: { settings: DeskSettings }) {
                   <p className="meta">Provider: {gateway.provider || "not reported"} · Model: {gateway.model || "not reported"}</p>
                 </>
               )}
-              <p>Hermes Desk attaches to the gateway that is already running. It will not start a second one, and it will not run hermes update.</p>
-              <p className="meta">Health check: http://127.0.0.1:{boot?.healthPort ?? 8807}/healthz</p>
+              <p>Hermes Desk attaches to the gateway that is already running. It will not start a second one, and it will not run hermes update. Status checks use gateway status and do not request a ticket.</p>
             </section>
           </>
         )}
@@ -126,9 +147,11 @@ export function SettingsScreen({ settings }: { settings: DeskSettings }) {
         {page === "Updates" && (
           <section className="section-card">
             <h2>Hermes Desk</h2>
-            <p>Installed version {boot?.version ?? "0.1.0"}</p>
+            <p>Installed version {boot?.version ?? "0.1.1"}</p>
             <p>Update channel: {settings.updateChannel}</p>
-            <p>This build does not check for updates. The version shown here is the version of this app.</p>
+            <p>This build asks GitHub for a release of this app. A private repository with no public release reports that the check is not available.</p>
+            <button className="text-btn" onClick={() => void window.hermesDesk.checkUpdates().then(setUpdate)}>Check for updates</button>
+            {update && <p>{update.available ? `Latest ${update.latest}. This app is ${update.current}.` : update.detail}</p>}
           </section>
         )}
         </div>

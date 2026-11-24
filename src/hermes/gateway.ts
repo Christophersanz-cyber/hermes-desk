@@ -19,6 +19,11 @@ export function connectWebSocket(url: string, protocols: string[]): Promise<Gate
     }, 8000);
     socket.once("open", () => {
       clearTimeout(timer);
+      if (socket.protocol !== "hermes-gateway-v1") {
+        socket.close();
+        reject(new Error("The gateway did not speak hermes-gateway-v1."));
+        return;
+      }
       resolve(socket);
     });
     socket.once("error", () => {
@@ -39,6 +44,18 @@ type TurnOptions = {
   onApproval: (card: { id: string; text: string }) => Promise<"once" | "deny">;
 };
 
+export function interruptFromDescribe(result: Record<string, unknown>): string | null {
+  const known = ["session.interrupt", "prompt.cancel", "turn.interrupt"];
+  const names = new Set<string>();
+  for (const bucket of [result.methods, result.rpcs, result.capabilities]) {
+    if (!Array.isArray(bucket)) continue;
+    for (const item of bucket) {
+      if (typeof item === "string") names.add(item);
+    }
+  }
+  return known.find((name) => names.has(name)) ?? null;
+}
+
 function applyText(current: string, incoming: string, mode: "delta" | "snapshot"): string {
   if (!incoming) return current;
   if (mode === "delta") return current + incoming;
@@ -57,8 +74,15 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
   const socket = await connect(info.url, info.protocols);
   let buffer = "";
   let settled = false;
+  let sessionId = "";
+  let interruptMethod: string | null = null;
   const rpc = { n: 1 };
   const waiters = new Map<string, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();
+
+  const failWaiters = (error: Error) => {
+    for (const waiter of waiters.values()) waiter.reject(error);
+    waiters.clear();
+  };
 
   const call = (method: string, params: Record<string, unknown>) => {
     const id = String(rpc.n);
@@ -94,6 +118,20 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     };
 
     options.signal?.addEventListener("abort", () => {
+      if (interruptMethod && sessionId) {
+        try {
+          const id = String(rpc.n);
+          rpc.n += 1;
+          socket.send(JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            method: interruptMethod,
+            params: { session_id: sessionId },
+          }));
+        } catch {
+          /* The socket is already closing. */
+        }
+      }
       stop(new Error("Stopped. The gateway was left running."));
     });
 
@@ -157,7 +195,9 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     });
 
     socket.on("close", () => {
-      if (!settled) stop(new Error("The connection to Hermes closed."));
+      const error = new Error("The connection to Hermes closed.");
+      failWaiters(error);
+      if (!settled) stop(error);
     });
 
     socket.send(JSON.stringify({
@@ -166,22 +206,27 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       params: { server_requests: true },
     }));
     const submission = randomUUID();
-    void call("session.create", { source: "desktop", request_id: `desk-${submission}`, profile: options.profile })
-      .catch((error: Error) => {
-        if (!/profile/i.test(error.message)) throw error;
-        return call("session.create", { source: "desktop", request_id: `desk-${submission}` });
-      })
-      .then((created) => {
-        const sessionId = String(created.session_id || created.id || "");
-        if (!sessionId) throw new Error("Hermes did not return a session.");
-        options.onEvent({ type: "status", text: "Hermes accepted the session." });
-        return call("prompt.submit", {
-          session_id: sessionId,
-          text: options.text,
-          submission_id: submission,
-          input_id: submission,
-        });
-      })
-      .catch((error: Error) => stop(error));
+    void (async () => {
+      try {
+        const described = await call("runtime.describe", {});
+        interruptMethod = interruptFromDescribe(described);
+      } catch {
+        interruptMethod = null;
+      }
+      const created = await call("session.create", {
+        source: "desktop",
+        request_id: `desk-${submission}`,
+        profile: options.profile,
+      });
+      sessionId = String(created.session_id || created.id || "");
+      if (!sessionId) throw new Error("Hermes did not return a session.");
+      options.onEvent({ type: "status", text: "Hermes accepted the session." });
+      await call("prompt.submit", {
+        session_id: sessionId,
+        text: options.text,
+        submission_id: submission,
+        input_id: submission,
+      });
+    })().catch((error: Error) => stop(error));
   });
 }

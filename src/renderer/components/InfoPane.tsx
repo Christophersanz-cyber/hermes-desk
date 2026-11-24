@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import type { BotSummary, CronSnapshot, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
-import { ACCENT_PRESETS } from "../../shared/types";
-import { CloseIcon } from "../icons";
+import { ACCENT_PRESETS, AVATAR_CHOICES } from "../../shared/types";
+import { CloseIcon, GearIcon } from "../icons";
 import { MarkdownView } from "./MarkdownView";
 import { SkillEditor } from "./SkillEditor";
 
-type Tab = "overview" | "routines" | "files" | "skills" | "computer";
+type Tab = "overview" | "files" | "skills";
 
 export function InfoPane({
   bot,
@@ -38,6 +38,8 @@ export function InfoPane({
   const [provider, setProvider] = useState<"nous" | "openai-codex">(bot.provider === "openai-codex" ? "openai-codex" : "nous");
   const [model, setModel] = useState(bot.model ?? "");
   const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [botSettings, setBotSettings] = useState(false);
+  const notesOn = settings.bots[bot.slug]?.notifications !== false;
 
   useEffect(() => {
     setDescription(bot.description);
@@ -49,8 +51,10 @@ export function InfoPane({
   }, [bot.slug, bot.description, bot.title, bot.displayName, bot.provider, bot.model]);
 
   useEffect(() => {
-    if (tab === "routines") void window.hermesDesk.cron(bot.slug).then(setCron);
-    if (tab === "computer") void window.hermesDesk.gateway().then(setGateway);
+    if (tab === "overview") {
+      void window.hermesDesk.cron(bot.slug).then(setCron);
+      void window.hermesDesk.gateway().then(setGateway);
+    }
   }, [tab, bot.slug]);
 
   useEffect(() => {
@@ -78,24 +82,46 @@ export function InfoPane({
           <strong>{bot.displayName}</strong>
           <span className="meta">{bot.title || "Hermes profile"}</span>
         </div>
+        <button className="icon-btn" aria-label="Bot settings" onClick={() => setBotSettings((open) => !open)}><GearIcon /></button>
         <button className="icon-btn" aria-label="Close details" onClick={onClose}><CloseIcon /></button>
       </div>
       <div className="tabs" role="tablist">
-        {(["overview", "routines", "files", "skills", "computer"] as Tab[]).map((item) => (
+        {(["overview", "files", "skills"] as Tab[]).map((item) => (
           <button key={item} role="tab" aria-selected={tab === item} className={tab === item ? "on" : ""} onClick={() => onTab(item)}>
-            {item === "overview" ? "Details" : item === "routines" ? "Routines" : item === "files" ? "Files" : item === "skills" ? "Skills" : "Computer"}
+            {item === "overview" ? "Details" : item === "files" ? "Files" : "Skills"}
           </button>
         ))}
       </div>
       <div className="info-scroll">
         {tab === "overview" && (
           <>
-            {bot.protected && <div className="lock">Mail is read-only here. Pin, hide, and the desk name stay on this computer and do not change the Hermes profile.</div>}
-            <label className="field"><span>Name in this desk</span><input value={name} onChange={(event) => setName(event.target.value)} /></label>
-            <label className="field"><span>Title</span><input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-            <button className="text-btn" onClick={() => void window.hermesDesk.setAppearance(bot.slug, { displayName: name, title }).then(onChanged)}>Save desk label</button>
-            <label className="field"><span>Description</span><textarea value={description} readOnly={bot.protected} onChange={(event) => setDescription(event.target.value)} /></label>
-            <button className="text-btn" disabled={bot.protected} onClick={() => void window.hermesDesk.setDescription(bot.slug, description).then(() => { setNotice("Hermes saved the description."); onChanged(); }).catch((error: Error) => setNotice(error.message))}>Save description</button>
+            {botSettings && (
+              <section className="section-card">
+                <h3>This bot</h3>
+                <div className="avatar-pick">
+                  {AVATAR_CHOICES.map((item) => (
+                    <button key={item} type="button" className={item === bot.avatar ? "on" : ""} onClick={() => void window.hermesDesk.setAppearance(bot.slug, { avatar: item }).then(onChanged)}>{item}</button>
+                  ))}
+                </div>
+                <label className="field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} /></label>
+                <label className="field"><span>Title</span><input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+                <button className="text-btn" onClick={() => void window.hermesDesk.setAppearance(bot.slug, { displayName: name, title }).then(onChanged)}>Save name</button>
+                <label className="field"><span>Description</span><textarea value={description} readOnly={bot.protected} onChange={(event) => setDescription(event.target.value)} /></label>
+                <button className="text-btn" disabled={bot.protected} onClick={() => void window.hermesDesk.setDescription(bot.slug, description).then(() => { setNotice("Hermes saved the description."); onChanged(); }).catch((error: Error) => setNotice(error.message))}>Save description</button>
+                <label className="choice"><input type="checkbox" checked={notesOn} onChange={(event) => void window.hermesDesk.setAppearance(bot.slug, { notifications: event.target.checked }).then(onChanged)} /> Notifications for this bot</label>
+              </section>
+            )}
+            <h3>Computer</h3>
+            {!gateway && <div className="empty">Checking this computer…</div>}
+            {gateway && (
+              <>
+                <p>{gateway.detail}</p>
+                <p className="meta">Hermes: {gateway.binaryFound ? gateway.binaryPath : `${gateway.binaryPath} (not found)`}</p>
+                <p className="meta">Version: {gateway.hermesVersion || "Hermes did not report a version."}</p>
+                <p className="meta">Gateway: {gateway.reachable ? "reachable on this computer" : "not reachable"}</p>
+              </>
+            )}
+            {bot.protected && <div className="lock">Mail is read-only here. The desk name stays on this computer and does not change the Hermes profile.</div>}
             <label className="field">
               <span>Provider</span>
               <select disabled={bot.protected} value={provider} onChange={(event) => setProvider(event.target.value as "nous" | "openai-codex")}>
@@ -137,10 +163,7 @@ export function InfoPane({
             </label>
             <FolderCreate onCreated={onChanged} settings={settings} />
             <p className="meta">Accent choices live in Settings. Presets: {ACCENT_PRESETS.map((item) => item.label).join(", ")}.</p>
-          </>
-        )}
-        {tab === "routines" && (
-          <>
+            <h3>Routines</h3>
             {bot.protected && <div className="lock">Jobs on the mail profile are shown as Hermes reports them. Hermes Desk will not create, pause, or resume them.</div>}
             {!cron && <div className="empty">Reading jobs from Hermes…</div>}
             {cron && !cron.ok && <div className="error-list">{cron.error}</div>}
@@ -177,6 +200,10 @@ export function InfoPane({
               </>
             )}
             {notice && <div className="banner">{notice}</div>}
+            <h3>Channels</h3>
+            <p className="meta">No channels are connected. Hermes Desk does not add Slack, email, or other connectors.</p>
+            <h3>Members</h3>
+            <p className="meta">This chat is only you and this bot.</p>
           </>
         )}
         {tab === "files" && (
@@ -192,22 +219,6 @@ export function InfoPane({
           </>
         )}
         {tab === "skills" && <SkillEditor slug={bot.slug} locked={bot.protected} />}
-        {tab === "computer" && (
-          <>
-            {!gateway && <div className="empty">Checking this computer…</div>}
-            {gateway && (
-              <>
-                <p>{gateway.detail}</p>
-                <p className="meta">Hermes: {gateway.binaryFound ? gateway.binaryPath : `${gateway.binaryPath} (not found)`}</p>
-                <p className="meta">Version: {gateway.hermesVersion || "Hermes did not report a version."}</p>
-                <p className="meta">Home: {gateway.home}{gateway.homeFound ? "" : " (not found)"}</p>
-                <p className="meta">Profile folder: {bot.directory}</p>
-                <p className="meta">Provider: {gateway.provider || bot.provider || "not reported"} · Model: {gateway.model || bot.model || "not reported"}</p>
-                <p className="meta">Gateway: {gateway.reachable ? "reachable on this computer" : "not reachable"}</p>
-              </>
-            )}
-          </>
-        )}
       </div>
     </aside>
   );

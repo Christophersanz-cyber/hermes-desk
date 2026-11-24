@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync, readdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { assertHermesArgs, HermesGuardError } from "../src/hermes/guard";
 import { createDesk } from "../src/hermes/service";
 import type { Runner } from "../src/hermes/runner";
-import { connectWebSocket } from "../src/hermes/gateway";
+import { connectWebSocket, interruptFromDescribe } from "../src/hermes/gateway";
 import { accentAllowed } from "../src/hermes/settings";
 import { validateSkillMarkdown } from "../src/hermes/frontmatter";
 
@@ -59,6 +59,15 @@ describe("command guard", () => {
     expect(() => assertHermesArgs(["-p", "front-desk", "config", "set", "model.provider", "xai"])).toThrow(/Nous or ChatGPT/);
     expect(() => assertHermesArgs(["gateway", "attach", "--json"])).not.toThrow();
     expect(() => assertHermesArgs(["-p", "front-desk", "cron", "list", "--json"])).not.toThrow();
+    expect(() => assertHermesArgs(["update", "-V"])).toThrow(/will not update/);
+    expect(() => assertHermesArgs(["--version"])).not.toThrow();
+    expect(() => assertHermesArgs(["-p", "mail", "config", "set", "model.provider", "nous"])).toThrow(/read-only/);
+    expect(() => assertHermesArgs(["-p", "mail", "cron", "pause", "job"])).toThrow(/read-only/);
+    expect(() => assertHermesArgs(["cron", "pause", "job"])).toThrow(/needs -p/);
+    expect(() => assertHermesArgs(["config", "set", "model.provider", "nous"])).toThrow(/needs -p/);
+    expect(() => assertHermesArgs(["profile", "describe", "front-desk", "--text", "hi"])).toThrow(/needs -p/);
+    expect(() => assertHermesArgs(["-p", "front-desk", "profile", "describe", "front-desk", "--text", "hi"])).not.toThrow();
+    expect(() => assertHermesArgs(["--name", "update"])).toThrow(/not used/);
   });
 });
 
@@ -226,7 +235,10 @@ describe("chat stream", () => {
     await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
     const address = http.address();
     if (!address || typeof address === "string") throw new Error("no port");
-    const wss = new WebSocketServer({ server: http });
+    const wss = new WebSocketServer({
+      server: http,
+      handleProtocols: (protocols) => (protocols.has("hermes-gateway-v1") ? "hermes-gateway-v1" : false),
+    });
     servers.push(wss);
     const seen: string[] = [];
     wss.on("connection", (socket) => {
@@ -234,6 +246,10 @@ describe("chat stream", () => {
         const text = String(raw);
         seen.push(text);
         const msg = JSON.parse(text) as { id?: string; method?: string };
+        if (msg.method === "runtime.describe") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { capabilities: [], methods: [] } }));
+          return;
+        }
         if (msg.method === "session.create") {
           socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { session_id: "sess-1" } }));
         }
@@ -294,5 +310,119 @@ describe("chat stream", () => {
     expect(error && error.type === "error" ? error.text : "").toMatch(/not_running|gateway/i);
     expect(calls.some((args) => args.includes("--start") || args.includes("start"))).toBe(false);
     expect(desk.messages("front-desk").some((message) => message.role === "status")).toBe(true);
+  });
+
+  it("denies approvals for the mail profile", async () => {
+    const http = createServer();
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const address = http.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const wss = new WebSocketServer({
+      server: http,
+      handleProtocols: (protocols) => (protocols.has("hermes-gateway-v1") ? "hermes-gateway-v1" : false),
+    });
+    servers.push(wss);
+    const replies: string[] = [];
+    wss.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const text = String(raw);
+        const msg = JSON.parse(text) as { id?: string; method?: string; result?: { choice?: string } };
+        if (msg.result?.choice) {
+          replies.push(msg.result.choice);
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.complete", payload: { text: "stopped" } } }));
+          return;
+        }
+        if (msg.method === "runtime.describe") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { methods: ["session.interrupt"] } }));
+          return;
+        }
+        if (msg.method === "session.create") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { session_id: "sess-mail" } }));
+          return;
+        }
+        if (msg.method === "prompt.submit") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { status: "queued" } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: "9", method: "approval.request", params: { command: "send mail" } }));
+        }
+      });
+    });
+    const { home, data } = tempHome();
+    writeProfile(home, "mail", { "SOUL.md": "Mail\n" });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      connect: connectWebSocket,
+      runner: scripted((args) => {
+        if (args.includes("attach")) {
+          return { stdout: JSON.stringify({ url: `ws://127.0.0.1:${address.port}/api/ws`, protocols: ["hermes-gateway-v1"] }) };
+        }
+        return { stdout: "" };
+      }),
+    });
+    const events = [];
+    for await (const event of desk.streamChat("mail", "File it", [], null, "req-1")) events.push(event);
+    expect(replies).toEqual(["deny"]);
+    expect(events.some((event) => event.type === "approval")).toBe(false);
+    expect(desk.messages("mail").some((message) => message.role === "approval" && message.approvalState === "deny")).toBe(true);
+    http.close();
+  });
+});
+
+describe("skill paths, backups, and settings paths", () => {
+  it("rejects empty skill folders and symlink escapes", () => {
+    const { root, home, data } = tempHome();
+    const dir = writeProfile(home, "front-desk", {
+      "SOUL.md": "Hi\n",
+      "config.yaml": "# keep me\nmodel:\n  provider: nous\nskills:\n  disabled: []\n",
+      "skills/desk-notes/SKILL.md": "---\nname: desk-notes\ndescription: Notes.\n---\n\n# Notes\n",
+    });
+    const desk = createDesk({ dataDir: data, env: { HERMES_HOME: home }, runner: scripted(() => ({ stdout: "" })) });
+    expect(() => desk.removeSkill("front-desk", "")).toThrow(/folder/);
+    expect(() => desk.removeSkill("front-desk", ".")).toThrow(/folder/);
+    expect(() => desk.renameSkill("front-desk", "desk-notes", "..")).toThrow(/folder/);
+    const outside = path.join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(path.join(outside, "SKILL.md"), "---\nname: escape\ndescription: no\n---\n\n# X\n");
+    symlinkSync(outside, path.join(dir, "skills", "escape"));
+    expect(() => desk.removeSkill("front-desk", "escape")).toThrow(/outside/);
+    expect(existsSync(path.join(outside, "SKILL.md"))).toBe(true);
+  });
+
+  it("keeps config comments and refuses a backup outside the file", () => {
+    const { home, data } = tempHome();
+    const dir = writeProfile(home, "front-desk", {
+      "SOUL.md": "Hi\n",
+      "config.yaml": "# keep me\nmodel:\n  provider: nous\nskills:\n  disabled: []\n",
+      "skills/desk-notes/SKILL.md": "---\nname: desk-notes\ndescription: Notes.\n---\n\n# Notes\n",
+    });
+    const desk = createDesk({ dataDir: data, env: { HERMES_HOME: home }, runner: scripted(() => ({ stdout: "" })) });
+    desk.setSkillEnabled("front-desk", "desk-notes", false);
+    const config = readFileSync(path.join(dir, "config.yaml"), "utf8");
+    expect(config).toContain("# keep me");
+    expect(config).toContain("desk-notes");
+    expect(desk.restoreFile("front-desk", ".env", path.join(dir, "config.yaml")).ok).toBe(false);
+    expect(existsSync(path.join(dir, ".env"))).toBe(false);
+    expect(desk.restoreFile("front-desk", "SOUL.md", path.join(dir, "SOUL.md")).ok).toBe(false);
+  });
+
+  it("rejects schedules that look like flags and ignores path patches", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const calls: string[][] = [];
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home, HERMES_BIN: path.join(home, "hermes") },
+      runner: scripted((args) => {
+        calls.push(args);
+        return { stdout: "" };
+      }),
+    });
+    const before = desk.getSettings().hermesBin;
+    desk.updateSettings({ hermesBin: "/tmp/hermes.exe" });
+    expect(desk.getSettings().hermesBin).toBe(before);
+    await expect(desk.createCron("front-desk", { name: "brief", schedule: "- * * * *", prompt: "run" })).rejects.toThrow(/schedule/);
+    expect(calls.some((args) => args.includes("create"))).toBe(false);
+    expect(interruptFromDescribe({ methods: ["session.interrupt"] })).toBe("session.interrupt");
+    expect(interruptFromDescribe({ capabilities: ["other"] })).toBeNull();
   });
 });

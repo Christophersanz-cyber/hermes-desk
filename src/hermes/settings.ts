@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DeskSettings } from "../shared/types";
 import { ACCENT_PRESETS } from "../shared/types";
@@ -18,6 +18,10 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     hermesBin: defaultHermesBin(env),
     hermesHome: defaultHermesHome(env),
     updateChannel: "stable",
+    spellCheck: true,
+    microphone: "system",
+    timezone: "system",
+    autoReview: "",
     pinned: [],
     hidden: [],
     sections: [],
@@ -90,21 +94,69 @@ export function accentAllowed(hex: string): boolean {
   return contrast(hex, "#0e1014") >= 4.5 && contrast(hex, "#f7f8fb") >= 3;
 }
 
-export function patchSettings(current: DeskSettings, patch: Partial<DeskSettings>): DeskSettings {
-  const next: DeskSettings = {
-    ...current,
-    ...patch,
-    schema: 1,
-    language: "en",
-    updateChannel: "stable",
-    bots: patch.bots ? { ...current.bots, ...patch.bots } : current.bots,
-    drafts: patch.drafts ? { ...current.drafts, ...patch.drafts } : current.drafts,
-    readAt: patch.readAt ? { ...current.readAt, ...patch.readAt } : current.readAt,
-    window: patch.window ? { ...current.window, ...patch.window } : current.window,
-    sections: patch.sections ?? current.sections,
-    pinned: patch.pinned ?? current.pinned,
-    hidden: patch.hidden ?? current.hidden,
-  };
+function stringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map(String).filter((item) => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(item));
+}
+
+export function hermesBinAllowed(file: string): boolean {
+  if (!file || file.includes("\0")) return false;
+  const base = path.basename(file).toLowerCase();
+  if (base !== "hermes" && base !== "hermes.exe") return false;
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export function hermesHomeAllowed(dir: string): boolean {
+  if (!dir || dir.includes("\0")) return false;
+  try {
+    return statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+export function patchSettings(
+  current: DeskSettings,
+  patch: Partial<DeskSettings>,
+  options: { allowPaths?: boolean } = {},
+): DeskSettings {
+  const next: DeskSettings = { ...current, schema: 1, language: "en", updateChannel: "stable" };
+  if (patch.theme === "light" || patch.theme === "dark" || patch.theme === "system") next.theme = patch.theme;
+  if (typeof patch.accent === "string") next.accent = patch.accent;
+  if (typeof patch.notifications === "boolean") next.notifications = patch.notifications;
+  if (typeof patch.sounds === "boolean") next.sounds = patch.sounds;
+  if (typeof patch.hardwareAcceleration === "boolean") next.hardwareAcceleration = patch.hardwareAcceleration;
+  if (typeof patch.openAtLogin === "boolean") next.openAtLogin = patch.openAtLogin;
+  if (typeof patch.spellCheck === "boolean") next.spellCheck = patch.spellCheck;
+  if (typeof patch.microphone === "string" && patch.microphone.length <= 200) next.microphone = patch.microphone;
+  if (typeof patch.timezone === "string" && /^(system|[A-Za-z0-9_+-]{1,64}(?:\/[A-Za-z0-9_+-]{1,64}){0,2})$/.test(patch.timezone)) {
+    next.timezone = patch.timezone;
+  }
+  if (typeof patch.autoReview === "string") next.autoReview = patch.autoReview.slice(0, 4000);
+  if (typeof patch.lastProfile === "string" || patch.lastProfile === null) next.lastProfile = patch.lastProfile;
+  const pinned = stringList(patch.pinned);
+  if (pinned) next.pinned = pinned;
+  const hidden = stringList(patch.hidden);
+  if (hidden) next.hidden = hidden;
+  if (Array.isArray(patch.sections)) next.sections = patch.sections;
+  if (patch.bots && typeof patch.bots === "object") next.bots = { ...current.bots, ...patch.bots };
+  if (patch.drafts && typeof patch.drafts === "object") next.drafts = { ...current.drafts, ...patch.drafts };
+  if (patch.readAt && typeof patch.readAt === "object") next.readAt = { ...current.readAt, ...patch.readAt };
+  if (patch.window && typeof patch.window === "object") next.window = { ...current.window, ...patch.window };
+  if (options.allowPaths) {
+    if (typeof patch.hermesBin === "string") {
+      if (!hermesBinAllowed(patch.hermesBin)) throw new Error("hermes.exe was not found at that path.");
+      next.hermesBin = patch.hermesBin;
+    }
+    if (typeof patch.hermesHome === "string") {
+      if (!hermesHomeAllowed(patch.hermesHome)) throw new Error("That Hermes home is not a folder on this computer.");
+      next.hermesHome = patch.hermesHome;
+    }
+  }
   if (patch.accent && !accentAllowed(next.accent)) {
     throw new Error("That accent is too faint to read. Pick one of the high-contrast colors.");
   }
