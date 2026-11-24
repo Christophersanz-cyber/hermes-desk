@@ -68,7 +68,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
   const attached = await options.runner.run(["-p", options.profile, "gateway", "attach", "--json"], 20000);
   const info = parseAttach(`${attached.stdout}\n${attached.stderr}`);
   if (!info.url) {
-    throw new Error(info.message || "The Hermes gateway is not running. Hermes Desk will not start one.");
+    throw new Error(info.message || "The Hermes gateway is not running. My Bot will not start one.");
   }
   assertLoopbackWs(info.url);
   const socket = await connect(info.url, info.protocols);

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import type { BotSummary, CronSnapshot, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
-import { ACCENT_PRESETS, AVATAR_CHOICES } from "../../shared/types";
-import { CloseIcon, GearIcon } from "../icons";
+import type { BotSummary, CronSnapshot, DeskMessage, DeskSettings, GatewaySnapshot, SkillSummary } from "../../shared/types";
+import { AVATAR_CHOICES } from "../../shared/types";
+import { CloseIcon } from "../icons";
 import { MarkdownView } from "./MarkdownView";
 import { SkillEditor } from "./SkillEditor";
 
-type Tab = "overview" | "files" | "skills";
+type Tab = "activity" | "library" | "skills";
 
 export function InfoPane({
   bot,
@@ -32,13 +32,16 @@ export function InfoPane({
   const [title, setTitle] = useState(bot.title);
   const [name, setName] = useState(bot.displayName);
   const [cron, setCron] = useState<CronSnapshot | null>(null);
-  const [gateway, setGateway] = useState<GatewaySnapshot | null>(null);
   const [notice, setNotice] = useState("");
-  const [job, setJob] = useState({ name: "", schedule: "", prompt: "" });
   const [provider, setProvider] = useState<"nous" | "openai-codex">(bot.provider === "openai-codex" ? "openai-codex" : "nous");
   const [model, setModel] = useState(bot.model ?? "");
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [botSettings, setBotSettings] = useState(false);
+  const [suggestHidden, setSuggestHidden] = useState(false);
+  const [gateway, setGateway] = useState<GatewaySnapshot | null>(null);
+  const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
+  const [showMore, setShowMore] = useState(false);
+  const [skills, setSkills] = useState<SkillSummary[]>([]);
   const notesOn = settings.bots[bot.slug]?.notifications !== false;
 
   useEffect(() => {
@@ -51,9 +54,12 @@ export function InfoPane({
   }, [bot.slug, bot.description, bot.title, bot.displayName, bot.provider, bot.model]);
 
   useEffect(() => {
-    if (tab === "overview") {
+    if (tab === "activity") {
       void window.hermesDesk.cron(bot.slug).then(setCron);
       void window.hermesDesk.gateway().then(setGateway);
+    }
+    if (tab === "library") {
+      void window.hermesDesk.skills(bot.slug).then((result) => setSkills(result.skills)).catch(() => setSkills([]));
     }
   }, [tab, bot.slug]);
 
@@ -76,25 +82,92 @@ export function InfoPane({
 
   return (
     <aside className={className ? `info ${className}` : "info"} aria-label="Bot details" aria-hidden={className.includes("closed")}>
-      <div className="info-head">
-        <span className="avatar lg" aria-hidden="true">{bot.avatar}</span>
-        <div className="who">
-          <strong>{bot.displayName}</strong>
-          <span className="meta">{bot.title || "Hermes profile"}</span>
-        </div>
-        <button className="icon-btn" aria-label="Bot settings" onClick={() => setBotSettings((open) => !open)}><GearIcon /></button>
+      <div className="info-top">
         <button className="icon-btn" aria-label="Close details" onClick={onClose}><CloseIcon /></button>
       </div>
+      <div className="info-identity">
+        <span className="avatar lg" aria-hidden="true">{bot.avatar}</span>
+        <h2>{bot.displayName}</h2>
+      </div>
       <div className="tabs" role="tablist">
-        {(["overview", "files", "skills"] as Tab[]).map((item) => (
-          <button key={item} role="tab" aria-selected={tab === item} className={tab === item ? "on" : ""} onClick={() => onTab(item)}>
-            {item === "overview" ? "Details" : item === "files" ? "Files" : "Skills"}
-          </button>
-        ))}
+        <button role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "on" : ""} onClick={() => onTab("activity")}>Activity</button>
+        <button role="tab" aria-selected={tab === "library" || tab === "skills"} className={tab === "library" || tab === "skills" ? "on" : ""} onClick={() => onTab("library")}>Library</button>
       </div>
       <div className="info-scroll">
-        {tab === "overview" && (
+        {tab === "activity" && (
           <>
+            {messages.some((message) => message.role === "tool") && (
+              <section className="card">
+                <h3>Coding</h3>
+                {messages.filter((message) => message.role === "tool").slice(-6).map((message) => (
+                  <div key={message.id} className="card-row">
+                    <span className="grow"><strong>{message.text}</strong><span>Tool</span></span>
+                  </div>
+                ))}
+              </section>
+            )}
+            <section className="card">
+              <h3>Upcoming</h3>
+              {bot.protected && <div className="lock">Jobs on the mail profile are shown as Hermes reports them. My Bot will not create, pause, or resume them.</div>}
+              {!cron && <div className="empty">Reading jobs from Hermes…</div>}
+              {cron && !cron.ok && <div className="error-list">{cron.error}</div>}
+              {cron && cron.ok && cron.jobs.length === 0 && <div className="empty">No upcoming routines.</div>}
+              {cron?.jobs.map((item) => (
+                <div key={item.id} className="card-row">
+                  <span className="grow">
+                    <strong>{item.name}</strong>
+                    <span>{item.schedule || "No schedule text"}</span>
+                  </span>
+                  <button
+                    className={item.paused ? "toggle" : "toggle on"}
+                    aria-label={item.paused ? "Resume routine" : "Pause routine"}
+                    disabled={bot.protected || !item.id}
+                    onClick={() => void window.hermesDesk.setCronPaused(bot.slug, item.id, !item.paused).then(() => window.hermesDesk.cron(bot.slug).then(setCron)).catch((error: Error) => setNotice(error.message))}
+                  ><i /></button>
+                </div>
+              ))}
+            </section>
+            {!suggestHidden && (
+              <section className="card">
+                <div className="card-head">
+                  <h3>Suggested</h3>
+                  <button className="text-btn" onClick={() => setSuggestHidden(true)}>Hide</button>
+                </div>
+                <p className="meta">Nothing to suggest for this bot. My Bot does not add meetings.</p>
+              </section>
+            )}
+            <section className="card">
+              <h3>Computer</h3>
+              <div className="card-row">
+                <span className="grow">
+                  <strong>My Bot's computer</strong>
+                  <span>{gateway ? (gateway.reachable ? "Awake" : "Asleep") : "Checking the gateway…"}</span>
+                </span>
+              </div>
+              {gateway?.detail && <p className="meta">{gateway.detail}</p>}
+            </section>
+            <section className="card">
+              <h3>Voice chat</h3>
+              <label className="field">
+                <span>Voice</span>
+                <select aria-label="Voice" value={settings.microphone} onChange={(event) => void window.hermesDesk.updateSettings({ microphone: event.target.value })}>
+                  <option value="system">System default</option>
+                  {settings.microphone !== "system" && <option value={settings.microphone}>{settings.microphone}</option>}
+                </select>
+              </label>
+              <label className="field">
+                <span>Language</span>
+                <select aria-label="Language" value="en" onChange={() => undefined}>
+                  <option value="en">English</option>
+                </select>
+              </label>
+              <p className="meta">Voice here is dictation into the composer. It is not a live call.</p>
+            </section>
+          </>
+        )}
+        {tab === "library" && (
+          <>
+            <button className="text-btn" onClick={() => setBotSettings((open) => !open)}>{botSettings ? "Hide profile" : "Profile"}</button>
             {botSettings && (
               <section className="section-card">
                 <h3>This bot</h3>
@@ -111,16 +184,6 @@ export function InfoPane({
                 <label className="choice"><input type="checkbox" checked={notesOn} onChange={(event) => void window.hermesDesk.setAppearance(bot.slug, { notifications: event.target.checked }).then(onChanged)} /> Notifications for this bot</label>
               </section>
             )}
-            <h3>Computer</h3>
-            {!gateway && <div className="empty">Checking this computer…</div>}
-            {gateway && (
-              <>
-                <p>{gateway.detail}</p>
-                <p className="meta">Hermes: {gateway.binaryFound ? gateway.binaryPath : `${gateway.binaryPath} (not found)`}</p>
-                <p className="meta">Version: {gateway.hermesVersion || "Hermes did not report a version."}</p>
-                <p className="meta">Gateway: {gateway.reachable ? "reachable on this computer" : "not reachable"}</p>
-              </>
-            )}
             {bot.protected && <div className="lock">Mail is read-only here. The desk name stays on this computer and does not change the Hermes profile.</div>}
             <label className="field">
               <span>Provider</span>
@@ -130,7 +193,7 @@ export function InfoPane({
               </select>
             </label>
             <label className="field"><span>Model</span><input disabled={bot.protected} value={model} onChange={(event) => setModel(event.target.value)} placeholder={bot.model || "Leave blank to keep Hermes’s model"} /></label>
-            <p className="meta">Currently {bot.provider || "no provider reported"}{bot.model ? ` · ${bot.model}` : ""}. Hermes Desk does not store an xAI key.</p>
+            <p className="meta">Currently {bot.provider || "no provider reported"}{bot.model ? ` · ${bot.model}` : ""}. My Bot does not store an xAI key.</p>
             <button className="text-btn primary" disabled={bot.protected} onClick={() => void window.hermesDesk.setModel(bot.slug, provider, model || null).then(() => { setNotice("Hermes saved the model."); onChanged(); }).catch((error: Error) => setNotice(error.message))}>Save model</button>
             <h3>Persona</h3>
             <textarea className="editor" aria-label="Persona editor" readOnly={bot.protected} value={persona} onChange={(event) => setPersona(event.target.value)} />
@@ -162,65 +225,107 @@ export function InfoPane({
               </select>
             </label>
             <FolderCreate onCreated={onChanged} settings={settings} />
-            <p className="meta">Accent choices live in Settings. Presets: {ACCENT_PRESETS.map((item) => item.label).join(", ")}.</p>
-            <h3>Routines</h3>
-            {bot.protected && <div className="lock">Jobs on the mail profile are shown as Hermes reports them. Hermes Desk will not create, pause, or resume them.</div>}
-            {!cron && <div className="empty">Reading jobs from Hermes…</div>}
-            {cron && !cron.ok && <div className="error-list">{cron.error}</div>}
-            {cron && cron.ok && cron.jobs.length === 0 && <div className="empty">Hermes reported no scheduled jobs for this profile.</div>}
-            {cron?.jobs.map((item) => (
-              <article key={item.id} className="job">
-                <strong>{item.name}</strong>
-                <div className="meta">{item.schedule || "No schedule text"} · {item.paused === null ? "state not reported" : item.paused ? "Paused" : "Active"}</div>
-                {item.nextRun && <div className="meta">Next {item.nextRun}</div>}
-                <div className="meta">{item.detail}</div>
-                <div className="row-actions">
-                  <button className="text-btn" disabled={bot.protected || !item.id} onClick={() => void window.hermesDesk.setCronPaused(bot.slug, item.id, !item.paused).then(() => window.hermesDesk.cron(bot.slug).then(setCron)).catch((error: Error) => setNotice(error.message))}>
-                    {item.paused ? "Resume" : "Pause"}
-                  </button>
-                </div>
-              </article>
-            ))}
-            <h3>Run history</h3>
-            {cron && cron.runs.length === 0 && <div className="empty">Hermes did not return run history.</div>}
-            {cron?.runs.map((run) => (
-              <article key={run.id} className="run">
-                <strong>{run.status || "Run"}</strong>
-                <div className="meta">{run.at || ""} {run.jobId ? `· ${run.jobId}` : ""}</div>
-                <div>{run.detail}</div>
-              </article>
-            ))}
-            {!bot.protected && (
-              <>
-                <h3>New job</h3>
-                <label className="field"><span>Name</span><input value={job.name} onChange={(event) => setJob({ ...job, name: event.target.value })} /></label>
-                <label className="field"><span>Schedule</span><input value={job.schedule} onChange={(event) => setJob({ ...job, schedule: event.target.value })} placeholder="0 8 * * 1-5" /></label>
-                <label className="field"><span>Prompt</span><textarea value={job.prompt} onChange={(event) => setJob({ ...job, prompt: event.target.value })} /></label>
-                <button className="text-btn primary" onClick={() => void window.hermesDesk.createCron(bot.slug, job).then(() => { setJob({ name: "", schedule: "", prompt: "" }); return window.hermesDesk.cron(bot.slug).then(setCron); }).catch((error: Error) => setNotice(error.message))}>Create job</button>
-              </>
-            )}
             {notice && <div className="banner">{notice}</div>}
-            <h3>Channels</h3>
-            <p className="meta">No channels are connected. Hermes Desk does not add Slack, email, or other connectors.</p>
-            <h3>Members</h3>
-            <p className="meta">This chat is only you and this bot.</p>
-          </>
-        )}
-        {tab === "files" && (
-          <>
-            {!files.length && <div className="empty">No files have been attached in this desk.</div>}
-            {files.map((file) => (
-              <article key={`${file.path}-${file.at}`} className="job">
-                <strong>{file.name}</strong>
-                <div className="meta">{file.path}</div>
-                {previews[file.path] && <img className="attach" alt={file.name} src={previews[file.path]} />}
-              </article>
-            ))}
+            <div className="filter-pills" role="tablist" aria-label="Library">
+              {(["all", "pages", "media", "files"] as const).map((item) => (
+                <button key={item} className={libraryFilter === item ? "on" : ""} onClick={() => { setLibraryFilter(item); setShowMore(false); }}>
+                  {item === "all" ? "All" : item === "pages" ? "Pages" : item === "media" ? "Media" : "Files"}
+                </button>
+              ))}
+            </div>
+            <LibraryList
+              filter={libraryFilter}
+              showMore={showMore}
+              onShowMore={() => setShowMore(true)}
+              items={libraryItems(files, skills)}
+              previews={previews}
+              onOpenSkills={() => onTab("skills")}
+            />
           </>
         )}
         {tab === "skills" && <SkillEditor slug={bot.slug} locked={bot.protected} />}
       </div>
     </aside>
+  );
+}
+
+type LibraryItem = {
+  id: string;
+  name: string;
+  detail: string;
+  at: string;
+  kind: "page" | "media" | "file";
+  path?: string;
+  skill?: boolean;
+};
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const MEDIA_NAME = /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i;
+
+function libraryItems(files: { name: string; path: string; at: string }[], skills: SkillSummary[]): LibraryItem[] {
+  const attached = files.map((file) => ({
+    id: `${file.path}-${file.at}`,
+    name: file.name,
+    detail: file.name,
+    at: file.at,
+    kind: MEDIA_NAME.test(file.name) ? "media" as const : "file" as const,
+    path: file.path,
+  }));
+  const skillRows = skills.map((skill) => ({
+    id: `skill-${skill.folder}`,
+    name: skill.name || skill.folder,
+    detail: "Skill",
+    at: "",
+    kind: "file" as const,
+    skill: true,
+  }));
+  return [...attached, ...skillRows];
+}
+
+function LibraryList({
+  items,
+  filter,
+  showMore,
+  onShowMore,
+  previews,
+  onOpenSkills,
+}: {
+  items: LibraryItem[];
+  filter: "all" | "pages" | "media" | "files";
+  showMore: boolean;
+  onShowMore: () => void;
+  previews: Record<string, string>;
+  onOpenSkills: () => void;
+}) {
+  const visible = items.filter((item) => filter === "all" || (filter === "pages" ? item.kind === "page" : filter === "media" ? item.kind === "media" : item.kind === "file"));
+  const now = Date.now();
+  const recent = visible.filter((item) => item.at && now - Date.parse(item.at) < WEEK_MS);
+  const older = visible.filter((item) => !recent.includes(item));
+  const limited = showMore ? visible : visible.slice(0, 6);
+  const groups = [
+    { label: "This week", rows: limited.filter((item) => recent.includes(item)) },
+    { label: "Older", rows: limited.filter((item) => older.includes(item)) },
+  ].filter((group) => group.rows.length);
+  if (!visible.length) return <div className="empty">{filter === "pages" ? "This bot has no pages." : filter === "media" ? "No media has been uploaded to this bot." : "Nothing created by or uploaded to this bot yet."}</div>;
+  return (
+    <>
+      {groups.map((group) => (
+        <section key={group.label}>
+          <h3 className="library-label">{group.label}</h3>
+          {group.rows.map((item) => (
+            <button key={item.id} className="library-row" onClick={() => { if (item.skill) onOpenSkills(); }}>
+              <span className="file-glyph" aria-hidden="true">{item.kind === "media" ? "▣" : item.skill ? "✦" : "▤"}</span>
+              <span className="grow">
+                <strong>{item.name}</strong>
+                <span>{item.detail}</span>
+              </span>
+              {item.path && previews[item.path] && <img className="attach" alt="" src={previews[item.path]} />}
+            </button>
+          ))}
+        </section>
+      ))}
+      {!showMore && visible.length > 6 && <button className="text-btn" onClick={onShowMore}>Show more</button>}
+    </>
   );
 }
 

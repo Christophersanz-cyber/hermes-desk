@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DeskSettings } from "../shared/types";
 import { ACCENT_PRESETS } from "../shared/types";
+import { BUILTIN_TOOLS, normalizeToolList } from "../shared/tools";
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
 
@@ -21,8 +22,11 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     spellCheck: true,
     microphone: "system",
     timezone: "system",
+    sendWithCtrlEnter: false,
     autoReview: "",
     pinned: [],
+    pinnedTools: BUILTIN_TOOLS.map((tool) => tool.id),
+    tools: [],
     hidden: [],
     sections: [],
     bots: {},
@@ -55,6 +59,10 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       window: { ...base.window, ...(parsed.window ?? {}) },
       sections: Array.isArray(parsed.sections) ? parsed.sections : [],
       pinned: Array.isArray(parsed.pinned) ? parsed.pinned.map(String) : [],
+      pinnedTools: Array.isArray(parsed.pinnedTools)
+        ? parsed.pinnedTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id))
+        : base.pinnedTools,
+      tools: normalizeToolList(parsed.tools),
       hidden: Array.isArray(parsed.hidden) ? parsed.hidden.map(String) : [],
     };
   } catch {
@@ -136,10 +144,15 @@ export function patchSettings(
   if (typeof patch.timezone === "string" && /^(system|[A-Za-z0-9_+-]{1,64}(?:\/[A-Za-z0-9_+-]{1,64}){0,2})$/.test(patch.timezone)) {
     next.timezone = patch.timezone;
   }
+  if (typeof patch.sendWithCtrlEnter === "boolean") next.sendWithCtrlEnter = patch.sendWithCtrlEnter;
   if (typeof patch.autoReview === "string") next.autoReview = patch.autoReview.slice(0, 4000);
   if (typeof patch.lastProfile === "string" || patch.lastProfile === null) next.lastProfile = patch.lastProfile;
   const pinned = stringList(patch.pinned);
   if (pinned) next.pinned = pinned;
+  if (Array.isArray(patch.pinnedTools)) {
+    next.pinnedTools = patch.pinnedTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id));
+  }
+  if (Array.isArray(patch.tools)) next.tools = normalizeToolList(patch.tools);
   const hidden = stringList(patch.hidden);
   if (hidden) next.hidden = hidden;
   if (Array.isArray(patch.sections)) next.sections = patch.sections;

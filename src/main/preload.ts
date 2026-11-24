@@ -51,6 +51,14 @@ const api: DeskApi = {
   openSettings: () => ipcRenderer.invoke("window:settings"),
   openExternal: (url) => ipcRenderer.invoke("shell:open", url),
   checkUpdates: () => ipcRenderer.invoke("updates:check"),
+  minimize: () => ipcRenderer.invoke("window:minimize"),
+  maximize: () => ipcRenderer.invoke("window:maximize"),
+  closeWindow: () => ipcRenderer.invoke("window:close"),
+  showTool: (id, bounds) => ipcRenderer.invoke("tools:show", id, bounds),
+  hideTool: () => ipcRenderer.invoke("tools:hide"),
+  commandTool: (id, command) => ipcRenderer.invoke("tools:command", id, command),
+  addTool: (input) => ipcRenderer.invoke("tools:add", input),
+  removeTool: (id) => ipcRenderer.invoke("tools:remove", id),
   previewFile: (filePath) => ipcRenderer.invoke("files:preview", filePath),
 };
 

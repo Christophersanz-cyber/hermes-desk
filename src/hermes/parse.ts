@@ -51,7 +51,7 @@ export function assertLoopbackWs(url: string): void {
     throw new Error("Hermes returned a gateway address this desk will not open.");
   }
   if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") {
-    throw new Error("Hermes Desk only attaches to a gateway on this computer.");
+    throw new Error("My Bot only attaches to a gateway on this computer.");
   }
 }
 

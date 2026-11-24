@@ -31,4 +31,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: HermesDesk-portable
-          path: release/HermesDesk-*-win-x64-portable.exe
+          path: release/MyBot-*-win-x64-portable.exe

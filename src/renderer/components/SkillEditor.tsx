@@ -96,7 +96,7 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
 
   return (
     <div>
-      {locked && <div className="lock">The mail profile is read-only. You can read its skills. Hermes Desk will not edit, rename, disable, or remove them.</div>}
+      {locked && <div className="lock">The mail profile is read-only. You can read its skills. My Bot will not edit, rename, disable, or remove them.</div>}
       {configError && <div className="banner">{configError}</div>}
       {!skills.length && <div className="empty">This profile has no skills under skills/.</div>}
       <div className="skill-list">
@@ -123,7 +123,7 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
             </select>
           </label>
           {binary ? (
-            <div className="banner">This file is not text. Hermes Desk will not open it in the editor.</div>
+            <div className="banner">This file is not text. My Bot will not open it in the editor.</div>
           ) : (
             <>
               <textarea className="editor" value={text} readOnly={locked} onChange={(event) => setText(event.target.value)} spellCheck={false} aria-label="Skill file editor" />
@@ -174,7 +174,7 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Remove skill">
           <div className="modal">
             <h2>Move {selected.name} to trash?</h2>
-            <p>The skill folder moves into this profile’s trash. Hermes Desk does not delete it.</p>
+            <p>The skill folder moves into this profile’s trash. My Bot does not delete it.</p>
             <div className="row-actions">
               <button className="text-btn danger" onClick={() => void window.hermesDesk.removeSkill(slug, selected.folder).then(async () => { setConfirmRemove(false); setNotice("Moved to the profile trash."); await reload(null); })}>Move to trash</button>
               <button className="text-btn" onClick={() => setConfirmRemove(false)}>Cancel</button>

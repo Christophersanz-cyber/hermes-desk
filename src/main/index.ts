@@ -1,13 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from "electron";
+import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray, WebContentsView, type WebContents } from "electron";
 import os from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { APP_VERSION } from "../shared/types";
+import { builtinTool, normalizeCustomTool, type ToolSpec } from "../shared/tools";
+import { commandTool, hideToolViews, shownTool, showToolView, type ToolBounds } from "./tool-views";
 import { createDesk, type Desk } from "../hermes/service";
 import { loadSettings } from "../hermes/settings";
 
-const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "Hermes Desk");
+const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "My Bot");
 app.setPath("userData", dataDir);
 
 const bootSettings = loadSettings(dataDir);
@@ -15,7 +17,8 @@ const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
-let mainWindow: BrowserWindow | null = null;
+let mainWindow: BaseWindow | null = null;
+let appContents: WebContents | null = null;
 let tray: Tray | null = null;
 const previewPaths = new Set<string>();
 const capture = process.env.HERMES_DESK_CAPTURE === "1";
@@ -46,8 +49,8 @@ function isAppUrl(url: string): boolean {
   }
 }
 
-function harden(win: BrowserWindow): void {
-  win.webContents.setWindowOpenHandler(({ url }) => {
+function harden(contents: WebContents): void {
+  contents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
       if (parsed.protocol === "https:") void shell.openExternal(url);
@@ -56,7 +59,7 @@ function harden(win: BrowserWindow): void {
     }
     return { action: "deny" };
   });
-  win.webContents.on("will-navigate", (event, url) => {
+  contents.on("will-navigate", (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
 }
@@ -89,9 +92,9 @@ function seedPreviews(): void {
   }
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(): BaseWindow {
   const bounds = desk.getSettings().window;
-  const win = new BrowserWindow({
+  const win = new BaseWindow({
     width: bounds.width || 1280,
     height: bounds.height || 840,
     x: bounds.x,
@@ -99,9 +102,12 @@ function createMainWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Hermes Desk",
-    backgroundColor: "#0e1014",
+    title: "My Bot",
+    backgroundColor: "#1b1c1f",
+    frame: false,
     autoHideMenuBar: true,
+  });
+  const appView = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -110,12 +116,25 @@ function createMainWindow(): BrowserWindow {
       spellcheck: bootSettings.spellCheck,
     },
   });
-  harden(win);
+  appView.setBackgroundColor("#1b1c1f");
+  win.contentView.addChildView(appView);
+  const fit = () => {
+    if (win.isDestroyed()) return;
+    const [width, height] = win.getContentSize();
+    appView.setBounds({ x: 0, y: 0, width, height });
+  };
+  fit();
+  appContents = appView.webContents;
+  harden(appView.webContents);
   if (bounds.maximized) win.maximize();
+  fit();
   const dev = devUrl();
-  if (dev) void win.loadURL(dev);
-  else void win.loadFile(rendererIndex());
-  win.once("ready-to-show", () => win.show());
+  if (dev) void appView.webContents.loadURL(dev);
+  else void appView.webContents.loadFile(rendererIndex());
+  appView.webContents.once("did-finish-load", () => {
+    fit();
+    if (!win.isDestroyed()) win.show();
+  });
   win.on("close", (event) => {
     if (capture || quitting) return;
     event.preventDefault();
@@ -135,7 +154,10 @@ function createMainWindow(): BrowserWindow {
       },
     });
   };
-  win.on("resize", remember);
+  win.on("resize", () => {
+    fit();
+    remember();
+  });
   win.on("move", remember);
   return win;
 }
@@ -143,16 +165,13 @@ function createMainWindow(): BrowserWindow {
 function showSettings(): void {
   mainWindow?.show();
   mainWindow?.focus();
-  void mainWindow?.webContents.executeJavaScript("location.hash = '#/settings'");
+  void appContents?.executeJavaScript("location.hash = '#/settings'");
 }
 
 let quitting = false;
 
 function broadcastSettings(): void {
-  const settings = desk.getSettings();
-  for (const win of BrowserWindow.getAllWindows()) {
-    win.webContents.send("settings:changed", settings);
-  }
+  appContents?.send("settings:changed", desk.getSettings());
 }
 
 function wireIpc(): void {
@@ -160,7 +179,7 @@ function wireIpc(): void {
     try {
       return await fn(...args);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Hermes Desk could not do that.";
+      const message = error instanceof Error ? error.message : "My Bot could not do that.";
       throw new Error(message, { cause: error });
     }
   };
@@ -170,6 +189,7 @@ function wireIpc(): void {
     hardwareAcceleration,
     capture,
     accountName: process.env.HERMES_DESK_ACCOUNT || os.userInfo().username || "Account",
+    hostname: os.hostname(),
   }));
   ipcMain.handle("settings:get", () => desk.getSettings());
   ipcMain.handle("settings:update", (event, patch) => {
@@ -209,6 +229,52 @@ function wireIpc(): void {
   ipcMain.handle("gateway:status", wrap(() => desk.gateway()));
   ipcMain.handle("usage:get", wrap(() => desk.usage()));
   ipcMain.handle("window:settings", () => showSettings());
+  ipcMain.handle("window:minimize", () => mainWindow?.minimize());
+  ipcMain.handle("window:maximize", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+  });
+  ipcMain.handle("window:close", () => mainWindow?.close());
+  const resolveTool = (id: string): ToolSpec | null => {
+    if (typeof id !== "string") return null;
+    return builtinTool(id) ?? desk.getSettings().tools.find((tool) => tool.id === id) ?? null;
+  };
+  ipcMain.handle("tools:show", (_event, id: string, bounds: ToolBounds) => {
+    const tool = resolveTool(id);
+    if (!tool || !mainWindow) return false;
+    showToolView(mainWindow, tool, bounds);
+    return true;
+  });
+  ipcMain.handle("tools:hide", () => {
+    if (mainWindow) hideToolViews(mainWindow);
+  });
+  ipcMain.handle("tools:command", (_event, id: string, command: "back" | "forward" | "reload" | "external") => {
+    if (!resolveTool(id)) return false;
+    if (!["back", "forward", "reload", "external"].includes(command)) return false;
+    commandTool(id, command);
+    return true;
+  });
+  ipcMain.handle("tools:add", (_event, input: { name?: string; url?: string; icon?: string }) => {
+    const tool = normalizeCustomTool(input ?? {});
+    if (!tool) throw new Error("A tool needs a name and an https address.");
+    const current = desk.getSettings();
+    if (current.tools.some((item) => item.id === tool.id)) throw new Error("That tool is already in the list.");
+    desk.updateSettings({ tools: [...current.tools, tool], pinnedTools: [...current.pinnedTools, tool.id] });
+    broadcastSettings();
+    return tool;
+  });
+  ipcMain.handle("tools:remove", (_event, id: string) => {
+    if (builtinTool(id)) throw new Error("Built-in tools stay in the list.");
+    const current = desk.getSettings();
+    desk.updateSettings({
+      tools: current.tools.filter((tool) => tool.id !== id),
+      pinnedTools: current.pinnedTools.filter((toolId) => toolId !== id),
+    });
+    broadcastSettings();
+    if (mainWindow) hideToolViews(mainWindow);
+    return true;
+  });
   ipcMain.handle("shell:open", (_event, url: string) => {
     try {
       const parsed = new URL(url);
@@ -222,7 +288,7 @@ function wireIpc(): void {
   ipcMain.handle("updates:check", async () => {
     try {
       const response = await fetch("https://api.github.com/repos/Christophersanz-cyber/hermes-desk/releases/latest", {
-        headers: { accept: "application/vnd.github+json", "user-agent": "hermes-desk" },
+        headers: { accept: "application/vnd.github+json", "user-agent": "my-bot" },
       });
       if (!response.ok) return { available: false, detail: "No GitHub release is available for this app." };
       const body = await response.json() as { tag_name?: string; html_url?: string };
@@ -239,7 +305,9 @@ function wireIpc(): void {
   });
   ipcMain.handle("dialog:files", async () => {
     const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
-    const picked = await dialog.showOpenDialog(parent!, { properties: ["openFile", "multiSelections"] });
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, { properties: ["openFile", "multiSelections"] })
+      : await dialog.showOpenDialog({ properties: ["openFile", "multiSelections"] });
     return picked.filePaths
       .filter((file) => path.basename(file) !== ".env" && !file.endsWith(".env"))
       .map((file) => {
@@ -271,7 +339,7 @@ function wireIpc(): void {
         const muted = desk.getSettings().bots[payload.slug]?.notifications === false;
         if (!focused && desk.getSettings().notifications && !muted && Notification.isSupported()) {
           const note = new Notification({
-            title: bot?.displayName || "Hermes Desk",
+            title: bot?.displayName || "My Bot",
             body: item.text.slice(0, 180) || "A bot replied.",
           });
           note.on("click", () => {
@@ -304,15 +372,15 @@ app.whenReady().then(() => {
   ].find((candidate) => existsSync(candidate)) ?? "";
   const icon = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
   tray = new Tray(icon.isEmpty() ? nativeImage.createFromDataURL("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==") : icon);
-  tray.setToolTip("Hermes Desk");
+  tray.setToolTip("My Bot");
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Show Hermes Desk", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+    { label: "Show My Bot", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
     { label: "Settings", click: () => showSettings() },
     { type: "separator" },
     { label: "Quit", click: () => { quitting = true; app.quit(); } },
   ]));
   tray.on("click", () => { mainWindow?.show(); mainWindow?.focus(); });
-  if (capture) void captureShots(mainWindow);
+  if (capture && appContents) void captureShots(appContents);
 });
 
 app.on("before-quit", () => { quitting = true; });
@@ -320,20 +388,38 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-async function captureShots(win: BrowserWindow): Promise<void> {
+async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
-  await new Promise<void>((resolve) => { win.webContents.once("did-finish-load", () => resolve()); });
+  if (contents.isLoading()) {
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+  }
   await new Promise((resolve) => setTimeout(resolve, 700));
-  await win.webContents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('main')").catch(() => undefined);
+  const save = async (name: string) => {
+    writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+  };
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('main')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
-  writeFileSync(path.join(out, "main-window.png"), (await win.webContents.capturePage()).toPNG());
-  await win.webContents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('skills')").catch(() => undefined);
+  await save("main-window.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('skills')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
-  writeFileSync(path.join(out, "skill-editor.png"), (await win.webContents.capturePage()).toPNG());
-  await win.webContents.executeJavaScript("location.hash = '#/settings'");
+  await save("skill-editor.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('tool')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 4000));
+  await save("tool-bot.png");
+  const tool = shownTool();
+  if (tool) {
+    writeFileSync(path.join(out, "tool-layer.png"), (await tool.view.webContents.capturePage()).toPNG());
+    writeFileSync(path.join(out, "tool-meta.json"), JSON.stringify({
+      ...tool.bounds,
+      scale: screen.getPrimaryDisplay().scaleFactor || 1,
+      url: tool.view.webContents.getURL(),
+      title: tool.view.webContents.getTitle(),
+    }));
+  }
+  await contents.executeJavaScript("location.hash = '#/settings'");
   await new Promise((resolve) => setTimeout(resolve, 500));
-  writeFileSync(path.join(out, "settings.png"), (await win.webContents.capturePage()).toPNG());
+  await save("settings.png");
   quitting = true;
   app.quit();
 }

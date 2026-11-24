@@ -23,7 +23,7 @@ export class HermesGuardError extends Error {
 
 function requireSelectedProfile(profile: string | null): void {
   if (!profile) throw new HermesGuardError("That command needs -p and a profile.");
-  if (isProtectedProfile(profile)) throw new HermesGuardError("The mail profile is read-only in Hermes Desk.");
+  if (isProtectedProfile(profile)) throw new HermesGuardError("The mail profile is read-only in My Bot.");
 }
 
 export function assertHermesArgs(args: readonly string[]): void {
@@ -34,7 +34,7 @@ export function assertHermesArgs(args: readonly string[]): void {
     }
   }
   if (args.includes("--start") || args.includes("--recover") || args.includes("--force")) {
-    throw new HermesGuardError("Hermes Desk will not start, recover, or force a Hermes process.");
+    throw new HermesGuardError("My Bot will not start, recover, or force a Hermes process.");
   }
   if (args.length === 1 && args[0] === "--version") return;
 
@@ -67,15 +67,15 @@ export function assertHermesArgs(args: readonly string[]): void {
   }
 
   const [cmd, sub, third, fourth] = positional;
-  if (!cmd) throw new HermesGuardError("That Hermes command is not used by Hermes Desk.");
+  if (!cmd) throw new HermesGuardError("That Hermes command is not used by My Bot.");
   if (cmd === "update" || cmd === "uninstall" || sub === "update" || sub === "uninstall") {
-    throw new HermesGuardError("Hermes Desk will not update or uninstall Hermes.");
+    throw new HermesGuardError("My Bot will not update or uninstall Hermes.");
   }
   if (cmd === "status" || cmd === "usage") return;
 
   if (cmd === "profile") {
     if (!sub || !["list", "show", "create", "describe"].includes(sub)) {
-      throw new HermesGuardError("That profile command is not available in Hermes Desk.");
+      throw new HermesGuardError("That profile command is not available in My Bot.");
     }
     if (sub === "create" && third && isProtectedProfile(third)) {
       throw new HermesGuardError("The mail profile cannot be created or replaced.");
@@ -83,7 +83,7 @@ export function assertHermesArgs(args: readonly string[]): void {
     if (sub === "describe") {
       requireSelectedProfile(profile);
       if (third && isProtectedProfile(third)) {
-        throw new HermesGuardError("The mail profile is read-only in Hermes Desk.");
+        throw new HermesGuardError("The mail profile is read-only in My Bot.");
       }
     }
     return;
@@ -91,7 +91,7 @@ export function assertHermesArgs(args: readonly string[]): void {
 
   if (cmd === "gateway") {
     if (sub !== "attach" && sub !== "status" && sub !== "list") {
-      throw new HermesGuardError("Hermes Desk will not start or stop the gateway.");
+      throw new HermesGuardError("My Bot will not start or stop the gateway.");
     }
     if (sub === "attach" && !args.includes("--json")) {
       throw new HermesGuardError("Gateway attach stays on this computer and returns JSON.");
@@ -101,7 +101,7 @@ export function assertHermesArgs(args: readonly string[]): void {
 
   if (cmd === "cron") {
     if (!sub || !["list", "runs", "status", "create", "pause", "resume"].includes(sub)) {
-      throw new HermesGuardError("That cron command is not available in Hermes Desk.");
+      throw new HermesGuardError("That cron command is not available in My Bot.");
     }
     if (sub === "create" || sub === "pause" || sub === "resume") requireSelectedProfile(profile);
     return;
@@ -109,10 +109,10 @@ export function assertHermesArgs(args: readonly string[]): void {
 
   if (cmd === "config") {
     if (sub !== "get" && sub !== "set") {
-      throw new HermesGuardError("That config command is not available in Hermes Desk.");
+      throw new HermesGuardError("That config command is not available in My Bot.");
     }
     if (!third || !MODEL_KEYS.has(third)) {
-      throw new HermesGuardError("Hermes Desk only reads or sets the model.");
+      throw new HermesGuardError("My Bot only reads or sets the model.");
     }
     if (sub === "set") {
       requireSelectedProfile(profile);
@@ -121,14 +121,14 @@ export function assertHermesArgs(args: readonly string[]): void {
       }
       if (third === "model.default") {
         if (!fourth || fourth.length > 120 || /[\r\n\0]/.test(fourth) || /api[_-]?key|sk-|xai/i.test(fourth)) {
-          throw new HermesGuardError("That model name cannot be saved from Hermes Desk.");
+          throw new HermesGuardError("That model name cannot be saved from My Bot.");
         }
       }
     }
     return;
   }
 
-  throw new HermesGuardError("That Hermes command is not used by Hermes Desk.");
+  throw new HermesGuardError("That Hermes command is not used by My Bot.");
 }
 
 export function assertProvider(provider: string): void {

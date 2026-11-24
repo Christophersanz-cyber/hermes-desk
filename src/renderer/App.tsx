@@ -44,12 +44,18 @@ export function App() {
     return () => media.removeEventListener("change", onChange);
   }, [settings]);
 
-  if (!settings) return <div className="empty">Opening Hermes Desk…</div>;
+  if (!settings) return <div className="empty">Opening My Bot…</div>;
   return (
     <>
+      <div className="drag-strip" />
+      <div className="window-controls">
+        <button aria-label="Minimize" onClick={() => void window.hermesDesk.minimize()}>–</button>
+        <button aria-label="Maximize" onClick={() => void window.hermesDesk.maximize()}>□</button>
+        <button className="close" aria-label="Close" onClick={() => void window.hermesDesk.closeWindow()}>×</button>
+      </div>
       <DeskScreen settings={settings} />
       {hash.startsWith("#/settings") && (
-        <div className="settings-overlay">
+        <div className="settings-backdrop" onClick={() => { window.location.hash = ""; }}>
           <SettingsScreen settings={settings} onClose={() => { window.location.hash = ""; }} />
         </div>
       )}

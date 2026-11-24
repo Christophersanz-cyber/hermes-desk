@@ -1,6 +1,6 @@
 appId: com.christophersanz.hermesdesk
-productName: Hermes Desk
-executableName: HermesDesk
+productName: My Bot
+executableName: MyBot
 copyright: Copyright Christopher Sanz
 directories:
   output: release
@@ -18,8 +18,8 @@ win:
     - target: portable
       arch:
         - x64
-  artifactName: HermesDesk-${version}-win-x64-portable.exe
+  artifactName: MyBot-${version}-win-x64-portable.exe
   icon: public/icon.ico
   signAndEditExecutable: false
 portable:
-  artifactName: HermesDesk-${version}-win-x64-portable.exe
+  artifactName: MyBot-${version}-win-x64-portable.exe

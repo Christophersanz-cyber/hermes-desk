@@ -73,6 +73,118 @@ export function GearIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function ShareIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M12 16V5M8 8.5 12 4.5 16 8.5" />
+      <path d="M6 13.5V18a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 18v-4.5" />
+    </svg>
+  );
+}
+
+export function BackIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}><path d="M14.5 6 9 12l5.5 6" /></svg>
+  );
+}
+
+export function ForwardIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}><path d="M9.5 6 15 12l-5.5 6" /></svg>
+  );
+}
+
+export function ReloadIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M19 12a7 7 0 1 1-2-4.9" />
+      <path d="M19 5v4.2h-4.2" />
+    </svg>
+  );
+}
+
+export function ExternalIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M10 6H6.5A1.5 1.5 0 0 0 5 7.5v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.5V14" />
+      <path d="M13 5h6v6M19 5l-8 8" />
+    </svg>
+  );
+}
+
+export function GridIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <rect x="4" y="4" width="6" height="6" rx="1.2" />
+      <rect x="14" y="4" width="6" height="6" rx="1.2" />
+      <rect x="4" y="14" width="6" height="6" rx="1.2" />
+      <path d="M17 14v6M14 17h6" />
+    </svg>
+  );
+}
+
+export function MonitorIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <rect x="3.5" y="4.5" width="17" height="11" rx="2" />
+      <path d="M8 19.5h8M12 15.5v4" />
+    </svg>
+  );
+}
+
+export function ShieldIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M12 3.5 19 6.5v5.2c0 4.2-2.8 6.8-7 8.8-4.2-2-7-4.6-7-8.8V6.5L12 3.5Z" />
+    </svg>
+  );
+}
+
+export function VaultIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <circle cx="12" cy="12" r="2.2" />
+      <path d="M12 6.5v2M12 15.5v2M6.5 12h2M15.5 12h2" />
+    </svg>
+  );
+}
+
+export function ChartIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M4 19.5h16" />
+      <path d="M7 16V11M12 16V7M17 16v-3" />
+    </svg>
+  );
+}
+
+export function UpdateIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M12 16V6M8.5 9.5 12 6l3.5 3.5" />
+      <path d="M5 18.5h14" />
+    </svg>
+  );
+}
+
+export function LinkIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M10 13.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5l-1 1" />
+      <path d="M14 10.5a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5l1-1" />
+    </svg>
+  );
+}
+
+export function WaveIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M4 10v4M8 7v10M12 4.5v15M16 7v10M20 10v4" />
+    </svg>
+  );
+}
+
 export function CloseIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>

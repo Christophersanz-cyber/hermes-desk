@@ -1,13 +1,13 @@
-# Hermes Desk
+# My Bot
 
-Version 0.1.1. A Windows desktop app for Christopher's Hermes profiles. It follows the Grok Bot desk: a bot list, a chat, and a per-bot info pane. Each bot is a Hermes profile. Hermes Agent is the only model brain. The app does not call xAI and does not store an API key.
+Version 0.2.0. The product is My Bot. The git repository stays `hermes-desk`. It is a Windows desktop app for Christopher's Hermes profiles, plus tool bots that open Cursor, Claude, ChatGPT, and Grok in their own signed-in views. Hermes Agent is the only model brain for Hermes profiles. The app does not call xAI and does not store an API key.
 
 ## Install on Windows
 
-1. Download `HermesDesk-0.1.1-win-x64-portable.exe` from this repo's release assets, or from the pull request attachment.
+1. Download `MyBot-0.2.0-win-x64-portable.exe` from this repo's release assets, or from the pull request's Windows artifact.
 2. Put it anywhere, such as `C:\Users\chris\Apps\`.
-3. Double-click it. There is no installer step. The first launch creates `%APPDATA%\Hermes Desk\` for window state, drafts, and this desk's chat history.
-4. Leave the existing Hermes gateway running. Hermes Desk will not start a second one.
+3. Double-click it. There is no installer step. The first launch creates `%APPDATA%\My Bot\` for window state, drafts, and this desk's chat history.
+4. Leave the existing Hermes gateway running. My Bot will not start a second one.
 
 The portable exe is one file. It does not run `hermes update`, and it does not change the `mail` profile, that profile's skills, or that profile's cron jobs.
 
@@ -21,19 +21,15 @@ On Windows the first launch looks here:
 
 `HERMES_BIN` and `HERMES_HOME` override those paths for that launch. Settings can store a different path after that. The desk reads profiles from disk, then uses the Hermes CLI for jobs, model changes, and new profiles.
 
-Chat attaches to the gateway that is already running:
+Chat attaches to the gateway that is already running. Status uses `gateway status` and does not request a ticket.
 
-```text
-hermes -p <profile> gateway attach --json
-```
-
-That command is discovery only. The desk never passes `--start`, `--recover`, `gateway start`, `gateway ensure`, or `hermes update`. If nothing is listening, the chat shows that the gateway is down.
+The desk never passes `--start`, `--recover`, `gateway start`, `gateway ensure`, or `hermes update`. If nothing is listening, the chat shows that the gateway is down.
 
 The websocket speaks `hermes-gateway-v1` on `127.0.0.1` only. The ticket stays in the main process. The window never receives it.
 
 ## Ports
 
-Living Office keeps `127.0.0.1:3847` and its companion on `127.0.0.1:8791`. Hermes Desk does not bind a port. The gateway socket stays in the main process, on the loopback address Hermes already returned. The renderer dev server, when you are working on the app, uses `127.0.0.1:5180`. The installed app does not.
+Living Office keeps `127.0.0.1:3847` and its companion on `127.0.0.1:8791`. My Bot does not bind a port. The gateway socket stays in the main process, on the loopback address Hermes already returned. The renderer dev server, when you are working on the app, uses `127.0.0.1:5180`. The installed app does not.
 
 ## Mail profile
 
@@ -57,7 +53,7 @@ npm run build
 npm run dist:win
 ```
 
-`dist:win` writes `release/HermesDesk-0.1.1-win-x64-portable.exe`.
+`dist:win` writes `release/MyBot-0.2.0-win-x64-portable.exe`.
 
 ## What this version does not do
 

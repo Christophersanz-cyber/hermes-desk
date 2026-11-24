@@ -118,7 +118,7 @@ export function createDesk(options: {
       }
       assertWritableProfile(slug);
       if (profileDirectory(settings.hermesHome, slug)) {
-        throw new Error("That profile already exists. Hermes Desk will not overwrite it.");
+        throw new Error("That profile already exists. My Bot will not overwrite it.");
       }
       const args = ["profile", "create", slug, "--no-alias"];
       const description = input.description.trim().slice(0, 240);
@@ -138,7 +138,7 @@ export function createDesk(options: {
           "",
           description || "Help Christopher with this job.",
           "",
-          "You are a Hermes profile opened from Hermes Desk.",
+          "You are a Hermes profile opened from My Bot.",
           "Speak plainly. Do not invent mail, money, or meetings.",
           "",
         ].join("\n");
@@ -521,8 +521,8 @@ export function createDesk(options: {
         const infoText = `${gatewayStatus.stdout}\n${gatewayStatus.stderr}`;
         reachable = gatewayStatus.code === 0 && !/not running|not_running|stopped|unreachable/i.test(infoText);
         detail = reachable
-          ? "The existing Hermes gateway is running. Hermes Desk did not start one and did not request a ticket."
-          : redact(infoText).slice(0, 400) || "The Hermes gateway is not running. Hermes Desk will not start one.";
+          ? "The existing Hermes gateway is running. My Bot did not start one and did not request a ticket."
+          : redact(infoText).slice(0, 400) || "The Hermes gateway is not running. My Bot will not start one.";
       } else {
         detail = "Hermes was not found at the path in Settings.";
       }

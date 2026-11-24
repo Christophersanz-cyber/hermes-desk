@@ -11,6 +11,7 @@ import type {
   SkillSummary,
   UsageReport,
 } from "./types";
+import type { ToolSpec } from "./tools";
 
 export type BootInfo = {
   version: string;
@@ -18,6 +19,7 @@ export type BootInfo = {
   hardwareAcceleration: boolean;
   capture: boolean;
   accountName: string;
+  hostname: string;
 };
 
 export type UpdateCheck = {
@@ -69,5 +71,13 @@ export type DeskApi = {
   openSettings: () => Promise<void>;
   openExternal: (url: string) => Promise<boolean>;
   checkUpdates: () => Promise<UpdateCheck>;
+  minimize: () => Promise<void>;
+  maximize: () => Promise<void>;
+  closeWindow: () => Promise<void>;
+  showTool: (id: string, bounds: { x: number; y: number; width: number; height: number }) => Promise<boolean>;
+  hideTool: () => Promise<void>;
+  commandTool: (id: string, command: "back" | "forward" | "reload" | "external") => Promise<boolean>;
+  addTool: (input: { name: string; url: string; icon: string }) => Promise<ToolSpec>;
+  removeTool: (id: string) => Promise<boolean>;
   previewFile: (filePath: string) => Promise<string | null>;
 };
