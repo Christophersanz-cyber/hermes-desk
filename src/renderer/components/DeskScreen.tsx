@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
+import { isParameterError } from "../../shared/hermes-request";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
 import { AVATAR_CHOICES } from "../../shared/types";
@@ -510,7 +511,17 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                       )}
                     </div>
                   )}
-                  {message.role !== "tool" && message.role !== "approval" && (
+                  {(message.role === "error" || ((message.role === "assistant" || message.role === "status") && isParameterError(message.text) && !message.text.includes(" "))) && (
+                    <div className="error-card" role="alert">
+                      <strong>Hermes could not answer</strong>
+                      <p>{isParameterError(message.text) && !message.text.includes(" ") ? "The model rejected a parameter in the request." : message.text}</p>
+                      <button type="button" className="text-btn primary" onClick={() => {
+                        const prior = messages.find((item) => item.id === message.parentId);
+                        if (prior?.text && prior.text !== "(attachment)") void send(prior.text);
+                      }}>Retry</button>
+                    </div>
+                  )}
+                  {message.role !== "tool" && message.role !== "approval" && message.role !== "error" && !(message.role !== "user" && isParameterError(message.text) && !message.text.includes(" ")) && (
                     <div className={message.role === "user" ? "you-row" : undefined}>
                     <div className="bubble">
                       {message.role === "assistant" ? <MarkdownView text={message.text} /> : <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{message.text}</p>}
@@ -524,7 +535,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     {message.role === "user" && <AvatarFace value={account.avatar} name={account.displayName || accountName} small />}
                     </div>
                   )}
-                  {message.role !== "tool" && message.role !== "approval" && (
+                  {message.role !== "tool" && message.role !== "approval" && message.role !== "error" && (
                     <div className="stamp">{timeLabel(message.createdAt)} <button className="text-btn" onClick={() => setParentId(message.id)}>Reply</button></div>
                   )}
                   {(message.role === "user" || message.role === "assistant") && (

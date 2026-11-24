@@ -122,7 +122,10 @@ export function InfoPane({
                 </section>
               </>
             )}
-            <ComputerPane slug={bot.slug} locked={bot.protected} />
+            <div className="info-section">
+              <ComputerPane slug={bot.slug} locked={bot.protected} />
+            </div>
+            <div className="info-section">
             <h3 className="pane-label">Voice chat</h3>
             <section className="card">
               <label className="field">
@@ -151,6 +154,7 @@ export function InfoPane({
               </label>
               <p className="meta">Tap the microphone to dictate, then tap it again to stop. The wave button keeps a voice conversation going. Speech stays on this computer and is not sent to xAI.</p>
             </section>
+            </div>
             {notice && <div className="banner">{notice}</div>}
           </>
         )}

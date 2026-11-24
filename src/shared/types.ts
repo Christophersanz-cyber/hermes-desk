@@ -1,6 +1,6 @@
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.6.4";
+export const APP_VERSION = "0.6.5";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -86,7 +86,7 @@ export type AttachmentRef = {
 
 export type DeskMessage = {
   id: string;
-  role: "user" | "assistant" | "status" | "tool" | "approval";
+  role: "user" | "assistant" | "status" | "tool" | "approval" | "error";
   text: string;
   createdAt: string;
   parentId: string | null;

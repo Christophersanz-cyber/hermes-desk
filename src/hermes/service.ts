@@ -16,6 +16,7 @@ import type {
   SkillSummary,
   UsageReport,
 } from "../shared/types";
+import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
 import { runGatewayTurn, type Connector } from "./gateway";
@@ -443,6 +444,14 @@ export function createDesk(options: {
           resolve(event);
         } else queue.push(event);
       };
+      const finishQueue = () => {
+        ended = true;
+        if (waiting) {
+          const resolve = waiting;
+          waiting = null;
+          resolve(null);
+        }
+      };
       const controller = new AbortController();
       stops.set(slug, controller);
       const assistantId = randomUUID();
@@ -452,83 +461,101 @@ export function createDesk(options: {
         stored.push(message);
         saveMessages(options.dataDir, slug, stored);
       };
-      void runGatewayTurn({
-        profile: slug,
-        text: note,
-        runner: runner(),
-        connect: options.connect,
-        signal: controller.signal,
-        onEvent: (event) => {
-          if (event.type === "delta") assistant = event.text;
-          if (event.type === "tool") {
-            remember({
-              id: randomUUID(),
-              role: "tool",
-              text: event.name,
+      const primary = readModelConfig(requireProfile(slug)).provider;
+      const providers: Array<string | null> = [null];
+      if (primary !== "openai-codex") providers.push("openai-codex");
+      void (async () => {
+        let last: Error = new Error("Hermes could not answer. Try again.");
+        for (let attempt = 0; attempt < providers.length; attempt += 1) {
+          assistant = "";
+          try {
+            const result = await runGatewayTurn({
+              profile: slug,
+              text: note,
+              provider: providers[attempt],
+              runner: runner(),
+              connect: options.connect,
+              signal: controller.signal,
+              onEvent: (event) => {
+                if (event.type === "delta") assistant = event.text;
+                if (event.type === "tool") {
+                  remember({
+                    id: randomUUID(),
+                    role: "tool",
+                    text: event.name,
+                    createdAt: new Date().toISOString(),
+                    parentId: userMessage.id,
+                    attachments: [],
+                    reactions: [],
+                  });
+                }
+                push(event);
+              },
+              onApproval: (card) => {
+                const key = `${slug}:${requestId}:${card.id}`;
+                if (slug === "mail") {
+                  remember({
+                    id: key,
+                    role: "approval",
+                    text: card.text,
+                    createdAt: new Date().toISOString(),
+                    parentId: userMessage.id,
+                    attachments: [],
+                    reactions: [],
+                    approvalState: "deny",
+                  });
+                  push({ type: "status", text: "Denied. The mail profile cannot approve an action." });
+                  return Promise.resolve("deny" as const);
+                }
+                remember({
+                  id: key,
+                  role: "approval",
+                  text: card.text,
+                  createdAt: new Date().toISOString(),
+                  parentId: userMessage.id,
+                  attachments: [],
+                  reactions: [],
+                  approvalState: "pending",
+                });
+                push({ type: "approval", id: key, text: card.text });
+                return new Promise((resolve) => {
+                  approvals.set(key, resolve);
+                  controller.signal.addEventListener("abort", () => {
+                    approvals.delete(key);
+                    resolve("deny");
+                  });
+                });
+              },
+            });
+            const stored = loadMessages(options.dataDir, slug);
+            stored.push({
+              id: assistantId,
+              role: "assistant",
+              text: result.text,
               createdAt: new Date().toISOString(),
               parentId: userMessage.id,
               attachments: [],
               reactions: [],
             });
+            saveMessages(options.dataDir, slug, stored);
+            push({ type: "done", text: result.text });
+            finishQueue();
+            return;
+          } catch (error) {
+            last = error instanceof Error ? error : new Error("Hermes could not answer. Try again.");
+            const parameter = last instanceof HermesRequestError && last.parameter;
+            if (parameter && attempt === 0 && providers.length > 1) {
+              push({ type: "status", text: "The model rejected a parameter. Trying ChatGPT." });
+              continue;
+            }
+            break;
           }
-          push(event);
-        },
-        onApproval: (card) => {
-          const key = `${slug}:${requestId}:${card.id}`;
-          if (slug === "mail") {
-            remember({
-              id: key,
-              role: "approval",
-              text: card.text,
-              createdAt: new Date().toISOString(),
-              parentId: userMessage.id,
-              attachments: [],
-              reactions: [],
-              approvalState: "deny",
-            });
-            push({ type: "status", text: "Denied. The mail profile cannot approve an action." });
-            return Promise.resolve("deny" as const);
-          }
-          remember({
-            id: key,
-            role: "approval",
-            text: card.text,
-            createdAt: new Date().toISOString(),
-            parentId: userMessage.id,
-            attachments: [],
-            reactions: [],
-            approvalState: "pending",
-          });
-          push({ type: "approval", id: key, text: card.text });
-          return new Promise((resolve) => {
-            approvals.set(key, resolve);
-            controller.signal.addEventListener("abort", () => {
-              approvals.delete(key);
-              resolve("deny");
-            });
-          });
-        },
-      }).then((result) => {
+        }
+        const message = last instanceof ProtectedProfileError || last instanceof HermesGuardError || last instanceof HermesRequestError
+          ? last.message
+          : readableHermesError(redact(last.message));
         const stored = loadMessages(options.dataDir, slug);
-        stored.push({
-          id: assistantId,
-          role: "assistant",
-          text: result.text,
-          createdAt: new Date().toISOString(),
-          parentId: userMessage.id,
-          attachments: [],
-          reactions: [],
-        });
-        saveMessages(options.dataDir, slug, stored);
-        push({ type: "done", text: result.text });
-        ended = true;
-        waiting?.(null);
-      }).catch((error: Error) => {
-        const message = error instanceof ProtectedProfileError || error instanceof HermesGuardError
-          ? error.message
-          : redact(error.message);
-        const stored = loadMessages(options.dataDir, slug);
-        if (assistant.trim()) {
+        if (assistant.trim() && !isBareProviderCode(assistant)) {
           stored.push({
             id: assistantId,
             role: "assistant",
@@ -541,7 +568,7 @@ export function createDesk(options: {
         }
         stored.push({
           id: randomUUID(),
-          role: "status",
+          role: "error",
           text: message,
           createdAt: new Date().toISOString(),
           parentId: userMessage.id,
@@ -550,9 +577,8 @@ export function createDesk(options: {
         });
         saveMessages(options.dataDir, slug, stored);
         push({ type: "error", text: message });
-        ended = true;
-        waiting?.(null);
-      }).finally(() => {
+        finishQueue();
+      })().finally(() => {
         stops.delete(slug);
       });
 

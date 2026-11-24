@@ -287,10 +287,88 @@ describe("chat stream", () => {
     for await (const event of desk.streamChat("front-desk", "Ping", [])) events.push(event);
     console.log = original;
     expect(events.some((event) => event.type === "done" && event.text === "Hello from Hermes")).toBe(true);
-    expect(seen.some((line) => line.includes("prompt.submit") && line.includes("Ping"))).toBe(true);
+    const frames = seen.map((line) => JSON.parse(line) as { method?: string; params?: Record<string, unknown> });
+    const created = frames.find((frame) => frame.method === "session.create");
+    const submitted = frames.find((frame) => frame.method === "prompt.submit");
+    expect(created?.params).toEqual({
+      source: "gui",
+      request_id: expect.any(String),
+      profile: "front-desk",
+    });
+    expect(submitted?.params).toEqual({
+      session_id: "sess-1",
+      text: "Ping",
+      submission_id: expect.any(String),
+    });
+    expect(JSON.stringify(frames)).not.toContain("desktop");
+    expect(JSON.stringify(frames)).not.toContain("input_id");
+    expect(JSON.stringify(frames)).not.toContain("speak");
     expect(desk.messages("front-desk").map((message) => message.role)).toEqual(["user", "assistant"]);
     const blob = JSON.stringify(events) + logs.join("\n");
     expect(blob).not.toContain("SUPERSECRETTOKEN");
+    http.close();
+  });
+
+  it("falls back to ChatGPT when the primary model rejects a parameter", async () => {
+    const http = createServer();
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const address = http.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const wss = new WebSocketServer({
+      server: http,
+      handleProtocols: (protocols) => (protocols.has("hermes-gateway-v1") ? "hermes-gateway-v1" : false),
+    });
+    servers.push(wss);
+    const creates: Record<string, unknown>[] = [];
+    wss.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const msg = JSON.parse(String(raw)) as { id?: string; method?: string; params?: Record<string, unknown> };
+        if (msg.method === "runtime.describe") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { methods: [] } }));
+          return;
+        }
+        if (msg.method === "session.create") {
+          creates.push(msg.params || {});
+          if (!msg.params?.provider) {
+            socket.send(JSON.stringify({
+              jsonrpc: "2.0",
+              id: msg.id,
+              error: { code: -32602, message: "invalid_params", data: { message: "Nous rejected model." } },
+            }));
+            return;
+          }
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { session_id: "sess-fallback" } }));
+          return;
+        }
+        if (msg.method === "prompt.submit") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { status: "queued" } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.complete", payload: { text: "I can help with your Hermes profiles." } } }));
+        }
+      });
+    });
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      connect: connectWebSocket,
+      runner: scripted((args) => {
+        if (args.includes("attach")) {
+          return { stdout: JSON.stringify({ url: `ws://127.0.0.1:${address.port}/api/ws`, protocols: ["hermes-gateway-v1"] }) };
+        }
+        return { stdout: "" };
+      }),
+    });
+    const events = [];
+    for await (const event of desk.streamChat("front-desk", "what can you do for me?", [])) events.push(event);
+    expect(creates[0]).toMatchObject({ source: "gui", profile: "front-desk" });
+    expect(creates[0]).not.toHaveProperty("provider");
+    expect(creates[1]).toMatchObject({ source: "gui", provider: "openai-codex", profile: "front-desk" });
+    expect(events.some((event) => event.type === "done" && event.text === "I can help with your Hermes profiles.")).toBe(true);
+    expect(events.some((event) => event.type === "error")).toBe(false);
+    const texts = desk.messages("front-desk").map((message) => message.text);
+    expect(texts).not.toContain("invalid_params");
+    expect(desk.messages("front-desk").map((message) => message.role)).toEqual(["user", "assistant"]);
     http.close();
   });
 
@@ -313,7 +391,8 @@ describe("chat stream", () => {
     const error = events.find((event) => event.type === "error");
     expect(error && error.type === "error" ? error.text : "").toMatch(/not_running|gateway/i);
     expect(calls.some((args) => args.includes("--start") || args.includes("start"))).toBe(false);
-    expect(desk.messages("front-desk").some((message) => message.role === "status")).toBe(true);
+    expect(desk.messages("front-desk").some((message) => message.role === "error")).toBe(true);
+    expect(desk.messages("front-desk").some((message) => message.text.trim() === "invalid_params")).toBe(false);
   });
 
   it("denies approvals for the mail profile", async () => {

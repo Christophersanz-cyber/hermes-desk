@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
+import { HermesRequestError, isParameterError, promptSubmitParams, readableHermesError, rpcFailure, sessionCreateParams } from "../shared/hermes-request";
 import type { ChatEvent } from "../shared/types";
 import { assertLoopbackWs, parseAttach } from "./parse";
 import { redact } from "./redact";
@@ -40,6 +41,7 @@ type TurnOptions = {
   connect?: Connector;
   signal?: AbortSignal;
   timeoutMs?: number;
+  provider?: string | null;
   onEvent: (event: ChatEvent) => void;
   onApproval: (card: { id: string; text: string }) => Promise<"once" | "deny">;
 };
@@ -147,8 +149,9 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
         const waiter = waiters.get(id)!;
         waiters.delete(id);
         if (msg.error) {
-          const err = msg.error as { message?: string };
-          waiter.reject(new Error(redact(err.message || "Hermes rejected the request.")));
+          const err = msg.error as { code?: number; message?: string; data?: unknown };
+          const failure = rpcFailure(err);
+          waiter.reject(new HermesRequestError(redact(failure.message), failure.parameter));
         } else {
           waiter.resolve((msg.result as Record<string, unknown>) || {});
         }
@@ -180,12 +183,19 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
         if (type === "message.complete") {
           const finalText = String(payload.text ?? buffer);
           buffer = finalText || buffer;
+          if (isParameterError(buffer) && !buffer.includes(" ")) {
+            stop(new HermesRequestError(redact(readableHermesError(buffer)), true));
+            return;
+          }
           options.onEvent({ type: "delta", text: buffer });
           finish(buffer);
           return;
         }
         if (type === "error") {
-          stop(new Error(redact(payload.error || payload.message || "Hermes reported an error.")));
+          const raw = String(payload.error || payload.message || "Hermes reported an error.");
+          const detail = String(payload.detail || "");
+          const parameter = isParameterError(raw) || isParameterError(detail);
+          stop(new HermesRequestError(redact(readableHermesError(raw, detail)), parameter));
           return;
         }
         if (type === "tool.start" || type === "tool.complete") {
@@ -213,20 +223,11 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       } catch {
         interruptMethod = null;
       }
-      const created = await call("session.create", {
-        source: "desktop",
-        request_id: `desk-${submission}`,
-        profile: options.profile,
-      });
+      const created = await call("session.create", sessionCreateParams(options.profile, submission, options.provider));
       sessionId = String(created.session_id || created.id || "");
       if (!sessionId) throw new Error("Hermes did not return a session.");
       options.onEvent({ type: "status", text: "Hermes accepted the session." });
-      await call("prompt.submit", {
-        session_id: sessionId,
-        text: options.text,
-        submission_id: submission,
-        input_id: submission,
-      });
+      await call("prompt.submit", promptSubmitParams(sessionId, options.text, submission));
     })().catch((error: Error) => stop(error));
   });
 }
