@@ -5,6 +5,7 @@ import { AVATAR_CHOICES } from "../../shared/types";
 import type { ToolSpec } from "../../shared/tools";
 import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
+import { ChatHeader } from "./ChatHeader";
 import { InfoPane } from "./InfoPane";
 import { OllamaPane } from "./OllamaPane";
 import { MarkdownView } from "./MarkdownView";
@@ -445,19 +446,31 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           </>
         ) : bot ? (
           <>
-            <div className="chat-top">
-              <span />
-              <button className="float-pill" aria-label="View conversation details" onClick={() => setRightOpen(true)}>
-                <AvatarFace value={bot.avatar} name={bot.displayName} small />
-                <strong>{bot.displayName}</strong>
-              </button>
-              <button className="share-pill" aria-label="Share" onClick={shareLatest}>Share</button>
-            </div>
+            <ChatHeader
+              title={bot.displayName}
+              bots={bots}
+              messages={messages}
+              alertsOn={settings.notifications}
+              sidebarOpen={rightOpen}
+              onHome={() => {
+                setMode("hermes");
+                setParentId(null);
+                const visible = bots.filter((item) => !item.hidden);
+                const home = visible.find((item) => item.slug === settings.lastProfile) ?? visible.find((item) => item.pinned) ?? visible[0];
+                if (home) setSelected(home.slug);
+                if (window.location.hash) window.location.hash = "";
+              }}
+              onToggleSidebar={() => setRightOpen((open) => !open)}
+              onOpenBot={(slug) => { setMode("hermes"); setSelected(slug); }}
+              onOpenMessage={(id) => document.getElementById(`message-${id}`)?.scrollIntoView({ block: "center" })}
+              onOpenSettings={() => { window.location.hash = "#/settings"; }}
+              onShare={shareLatest}
+            />
             {gateway && !gateway.reachable && <div className="banner">{gateway.detail}</div>}
             <div className="messages" ref={scroller}>
               {!messages.length && !streaming && <div className="empty">No messages in this desk yet. A reply appears here after Hermes sends one.</div>}
               {messages.map((message, index) => (
-                <article key={message.id} className={`msg ${message.role}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
+                <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
                   {message.role === "tool" && <div className="banner">Tool · {message.text}</div>}
                   {message.role === "approval" && (
                     <div className="banner">

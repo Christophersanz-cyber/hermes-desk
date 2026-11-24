@@ -103,6 +103,25 @@ export function ReloadIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function BellIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M6.5 16.5a5.5 5.5 0 0 0 11 0" />
+      <path d="M7 16.5V10a5 5 0 0 1 10 0v6.5" />
+      <path d="M5.5 16.5h13" />
+    </svg>
+  );
+}
+
+export function PanelIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <rect x="4" y="4.5" width="16" height="15" rx="2" />
+      <path d="M14 4.5v15" />
+    </svg>
+  );
+}
+
 export function HomeIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>
