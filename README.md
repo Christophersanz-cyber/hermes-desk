@@ -1,10 +1,10 @@
 # My Bot
 
-Version 0.3.0. The product is My Bot. The git repository stays `hermes-desk`. It is a Windows desktop app for Christopher's Hermes profiles, plus tool bots that open Cursor, Claude, ChatGPT, Grok, Supabase, Vercel, Resend, Tailscale, and Nous in their own signed-in views. Hermes Agent is the only model brain for Hermes profiles. The app does not call xAI and does not store an API key.
+Version 0.4.0. The product is My Bot. The git repository stays `hermes-desk`. It is a Windows desktop app for Christopher's Hermes profiles, plus tool bots that open Cursor, Claude, ChatGPT, Grok, Supabase, Vercel, Resend, Tailscale, and Nous in their own signed-in views. A phone can reach the same Hermes connection through Tailscale while this computer is on. Hermes Agent is the only model brain for Hermes profiles. The app does not call xAI and does not store an API key.
 
 ## Install on Windows
 
-1. Download `MyBot-0.3.0-win-x64-portable.exe` from this repo's release assets, or from the pull request's Windows artifact.
+1. Download `MyBot-0.4.0-win-x64-portable.exe` from this repo's release assets, or from the pull request's Windows artifact.
 2. Put it anywhere, such as `C:\Users\chris\Apps\`.
 3. Double-click it. There is no installer step. The first launch creates `%APPDATA%\My Bot\` for window state, drafts, and this desk's chat history.
 4. Leave the existing Hermes gateway running. My Bot will not start a second one.
@@ -53,7 +53,9 @@ npm run build
 npm run dist:win
 ```
 
-`dist:win` writes `release/MyBot-0.3.0-win-x64-portable.exe`.
+`dist:win` writes `release/MyBot-0.4.0-win-x64-portable.exe`.
+
+Mobile is off until Settings, Mobile is turned on. The phone and the laptop both need Tailscale. My Bot publishes the companion with `tailscale serve` and does not use funnel. Scan the pairing code, then install the page as an app. Paired phones are listed there and can be revoked. Device tokens are stored as hashes in `%APPDATA%\My Bot\mobile.json`.
 
 To add a tool, open the + menu or the Add tool row and enter a name and an https address. My Bot fetches the site icon, or you can choose an image. The tool list is stored in `%APPDATA%\My Bot\tools.json`. Right-click a tool to edit it, move it, clear its login, or hide it. Built-in tools come back from Settings, Tools, Restore defaults.
 

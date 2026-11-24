@@ -112,6 +112,15 @@ export function HomeIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function PhoneIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <rect x="8" y="3.5" width="8" height="17" rx="2" />
+      <path d="M11 17.5h2" />
+    </svg>
+  );
+}
+
 export function ToolsIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>

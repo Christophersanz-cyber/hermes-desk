@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { BootInfo, UpdateCheck } from "../../shared/api";
+import type { BootInfo, MobileStatus, UpdateCheck } from "../../shared/api";
 import type { DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
-import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MonitorIcon, ShieldIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
+import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MonitorIcon, PhoneIcon, ShieldIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
 
-const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Usage", "Updates"] as const;
+const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Mobile", "Usage", "Updates"] as const;
 type Page = (typeof PAGES)[number];
 
 const ICONS = {
@@ -15,6 +15,7 @@ const ICONS = {
   Permissions: ShieldIcon,
   Vault: VaultIcon,
   Tools: ToolsIcon,
+  Mobile: PhoneIcon,
   Usage: ChartIcon,
   Updates: UpdateIcon,
 } as const;
@@ -34,6 +35,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [toolMenu, setToolMenu] = useState<{ tool: ToolSpec; x: number; y: number } | null>(null);
   const [dragTool, setDragTool] = useState<string | null>(null);
   const [restoreTools, setRestoreTools] = useState(false);
+  const [mobile, setMobile] = useState<MobileStatus | null>(null);
 
   useEffect(() => { void window.hermesDesk.boot().then(setBoot); }, []);
   useEffect(() => {
@@ -46,6 +48,12 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   useEffect(() => {
     if (page === "Computer") void window.hermesDesk.gateway().then(setGateway);
     if (page === "Usage") void window.hermesDesk.usage().then(setUsage);
+    if (page !== "Mobile") return undefined;
+    let stop = false;
+    const pull = () => { void window.hermesDesk.mobileStatus().then((status) => { if (!stop) setMobile(status); }); };
+    pull();
+    const timer = window.setInterval(pull, 3000);
+    return () => { stop = true; window.clearInterval(timer); };
   }, [page, settings.hermesBin, settings.hermesHome]);
 
   async function save(patch: Partial<DeskSettings>) {
@@ -58,7 +66,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? "0.3.0";
+  const version = boot?.version ?? "0.4.0";
   const upToDate = !update?.available || !update.latest || update.latest === version || update.latest === `v${version}`;
 
   return (
@@ -317,6 +325,41 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   </div>
                 </div>
               )}
+            </>
+          )}
+          {page === "Mobile" && (
+            <>
+              <Group label="Mobile">
+                <div className="set-card">
+                  <Row title="Phone companion" sub="Off until you turn it on. The phone reaches this computer through Tailscale. My Bot does not open it to the public internet.">
+                    <Toggle on={Boolean(mobile?.enabled)} label="Phone companion" onClick={() => void window.hermesDesk.setMobileEnabled(!mobile?.enabled).then(setMobile)} />
+                  </Row>
+                  {mobile?.listening && <p className="meta">Listening on this computer only{mobile.port ? ` (${mobile.port})` : ""}.</p>}
+                  {mobile?.tailscaleUrl && <p className="meta">{mobile.tailscaleUrl}</p>}
+                  {mobile?.note && <p>{mobile.note}</p>}
+                </div>
+              </Group>
+              {mobile?.enabled && (
+                <Group label="Pair a phone" action={<button className="pill" onClick={() => void window.hermesDesk.refreshMobilePairing().then(setMobile)}>New code</button>}>
+                  <div className="set-card">
+                    {mobile.qrDataUrl
+                      ? <img src={mobile.qrDataUrl} alt="Pairing code" width={220} height={220} />
+                      : <p>A code appears here after Tailscale serve has a private address.</p>}
+                    {mobile.pairingUrl && <p className="meta">{mobile.pairingUrl}</p>}
+                    <p className="meta">The code works once, for about 10 minutes. Scan it with the phone's camera. The phone needs Tailscale too.</p>
+                  </div>
+                </Group>
+              )}
+              <Group label="Paired phones">
+                <div className="set-card">
+                  {(mobile?.devices.length ?? 0) === 0 && <p>No phone is paired.</p>}
+                  {mobile?.devices.map((device) => (
+                    <Row key={device.id} title={device.name} sub={device.lastSeen ? `Last seen ${new Date(device.lastSeen).toLocaleString()}` : "Paired"}>
+                      <button className="pill" onClick={() => void window.hermesDesk.revokeMobileDevice(device.id).then(setMobile)}>Revoke</button>
+                    </Row>
+                  ))}
+                </div>
+              </Group>
             </>
           )}
           {page === "Usage" && (

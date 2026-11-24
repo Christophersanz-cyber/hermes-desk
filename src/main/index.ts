@@ -8,6 +8,7 @@ import { type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
 import { ToolCatalog } from "../hermes/tool-store";
+import { Companion } from "./mobile-server";
 import { createDesk, type Desk } from "../hermes/service";
 import { loadSettings } from "../hermes/settings";
 
@@ -20,6 +21,30 @@ const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
+let companion: Companion | null = null;
+
+function accountName(): string {
+  return process.env.HERMES_DESK_ACCOUNT || os.userInfo().username || "Account";
+}
+
+function mobileDir(): string {
+  const candidates = [path.join(app.getAppPath(), "mobile"), path.join(__dirname, "../../mobile")];
+  return candidates.find((dir) => existsSync(path.join(dir, "index.html"))) ?? candidates[0];
+}
+
+function idleMobile() {
+  return {
+    enabled: false,
+    listening: false,
+    port: null,
+    tailscaleUrl: null,
+    note: null,
+    pairingUrl: null,
+    qrDataUrl: null,
+    pairingExpiresAt: null,
+    devices: [],
+  };
+}
 let mainWindow: BaseWindow | null = null;
 let appContents: WebContents | null = null;
 let tray: Tray | null = null;
@@ -217,7 +242,7 @@ function wireIpc(): void {
     platform: process.platform,
     hardwareAcceleration,
     capture,
-    accountName: process.env.HERMES_DESK_ACCOUNT || os.userInfo().username || "Account",
+    accountName: accountName(),
     hostname: os.hostname(),
   }));
   ipcMain.handle("settings:get", () => publicSettings());
@@ -394,6 +419,13 @@ function wireIpc(): void {
         return { name: path.basename(file), path: file };
       });
   });
+  ipcMain.handle("mobile:status", () => companion?.status() ?? idleMobile());
+  ipcMain.handle("mobile:set", async (_event, enabled: boolean) => companion ? companion.setEnabled(Boolean(enabled)) : idleMobile());
+  ipcMain.handle("mobile:refresh", async () => companion ? companion.refreshPairing() : idleMobile());
+  ipcMain.handle("mobile:revoke", (_event, id: string) => {
+    if (!companion || typeof id !== "string") return idleMobile();
+    return companion.revoke(id);
+  });
   ipcMain.handle("files:preview", (_event, filePath: string) => {
     if (typeof filePath !== "string" || !previewPaths.has(path.resolve(filePath)) || !existsSync(filePath)) return null;
     const ext = path.extname(filePath).toLowerCase();
@@ -441,10 +473,25 @@ app.on("second-instance", () => {
 
 app.whenReady().then(() => {
   desk = createDesk({ dataDir, env: process.env });
+  companion = new Companion({
+    dataDir,
+    staticDir: mobileDir(),
+    version: APP_VERSION,
+    accountName,
+    desk,
+    tools: () => toolCatalog.list().filter((tool) => !tool.hidden).map((tool) => ({
+      id: tool.id,
+      name: tool.name,
+      url: tool.url,
+      icon: tool.icon,
+      iconData: tool.iconData,
+    })),
+  });
   seedPreviews();
   Menu.setApplicationMenu(null);
   wireIpc();
   mainWindow = createMainWindow();
+  void companion?.boot();
   fillToolIcons();
   const iconPath = [
     path.join(process.resourcesPath, "icon.png"),
@@ -463,7 +510,7 @@ app.whenReady().then(() => {
   if (capture && appContents) void captureShots(appContents);
 });
 
-app.on("before-quit", () => { quitting = true; });
+app.on("before-quit", () => { quitting = true; void companion?.shutdown(); });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });

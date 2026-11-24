@@ -6,6 +6,7 @@ directories:
   output: release
 files:
   - dist/**
+  - mobile/**
   - package.json
 extraResources:
   - from: public/icon.png

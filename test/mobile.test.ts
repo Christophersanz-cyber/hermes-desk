@@ -1,0 +1,94 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { MobileStore, newSecret } from "../src/hermes/mobile-store";
+import { Companion } from "../src/main/mobile-server";
+import { serveArgs, serveOffArgs, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
+
+describe("mobile companion", () => {
+  it("keeps Tailscale on the tailnet", () => {
+    const args = [...serveArgs(43123).flat(), ...serveOffArgs()];
+    expect(args.some((arg) => arg.includes("funnel"))).toBe(false);
+    expect(serveArgs(43123)[0]).toContain("serve");
+    expect(usablePort(3847)).toBe(false);
+    expect(usablePort(8791)).toBe(false);
+    expect(usablePort(43123)).toBe(true);
+  });
+
+  it("reads a tailscale serve status without treating other sites as ours", () => {
+    const status = JSON.stringify({
+      Web: {
+        "laptop.tailnet.ts.net:443": {
+          Handlers: { "/mybot": { Proxy: "http://127.0.0.1:43123" } },
+        },
+      },
+    });
+    expect(tailscaleHttpsUrl(status, 43123)).toBe("https://laptop.tailnet.ts.net/mybot/");
+    expect(tailscaleHttpsUrl(status, 9)).toBeNull();
+  });
+
+  it("stores only a hash for a paired phone and requires that token", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-mobile-"));
+    const companion = new Companion({
+      dataDir: dir,
+      staticDir: path.resolve("mobile"),
+      version: "0.4.0",
+      accountName: () => "Christopher",
+      tools: () => [{ id: "notes", name: "Notes", url: "https://notes.example.com", icon: "N", iconData: null }],
+      desk: {
+        listBots: () => [
+          { slug: "front-desk", displayName: "Front desk", title: "", avatar: "F", pinned: true, hidden: false, preview: "Hello", protected: false, unread: 0, directory: "/secret/front-desk" },
+          { slug: "mail", displayName: "Mail", title: "", avatar: "M", pinned: false, hidden: false, preview: "", protected: true, unread: 0, directory: "/secret/mail" },
+          { slug: "old", displayName: "Old", title: "", avatar: "O", pinned: false, hidden: true, preview: "", protected: false, unread: 0, directory: "/secret/old" },
+        ],
+        messages: () => [],
+        streamChat: async function* () { yield { type: "done" as const, text: "ok" }; },
+        stop: () => undefined,
+        answerApproval: () => false,
+        skills: () => ({ skills: [], configError: null, protected: false }),
+        readSkill: () => ({ text: "", binary: false }),
+        saveSkill: () => ({ ok: true, errors: [], backups: [] }),
+        saveHelper: () => ({ ok: true, errors: [], backups: [] }),
+      },
+    });
+    await companion.setEnabled(true);
+    const port = companion.status().port;
+    expect(port).toBeTruthy();
+    await companion.openPairing(`http://127.0.0.1:${port}/`);
+    const pairingUrl = companion.status().pairingUrl ?? "";
+    const code = new URL(pairingUrl).searchParams.get("pair") ?? "";
+    const pair = await fetch(`http://127.0.0.1:${port}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    expect(pair.status).toBe(200);
+    const token = String((await pair.json() as { token?: string }).token ?? "");
+    const again = await fetch(`http://127.0.0.1:${port}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    expect(again.status).toBe(401);
+    const denied = await fetch(`http://127.0.0.1:${port}/api/bots`);
+    expect(denied.status).toBe(401);
+    const bots = await fetch(`http://127.0.0.1:${port}/api/bots`, { headers: { authorization: `Bearer ${token}` } });
+    expect(bots.status).toBe(200);
+    const listed = await bots.json() as { bots: { slug: string }[] };
+    expect(listed.bots.map((bot) => bot.slug)).toEqual(["front-desk", "mail"]);
+    expect(JSON.stringify(listed).includes("/secret")).toBe(false);
+    const mail = await fetch(`http://127.0.0.1:${port}/api/chat`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ slug: "mail", text: "hello" }),
+    });
+    expect(mail.status).toBe(403);
+    const stored = readFileSync(path.join(dir, "mobile.json"), "utf8");
+    expect(stored.includes(token)).toBe(false);
+    expect(stored.includes(code)).toBe(false);
+    expect(new MobileStore(dir).findToken(token)?.name).toBe("Phone");
+    expect(newSecret()).not.toBe(token);
+    await companion.shutdown();
+  });
+});

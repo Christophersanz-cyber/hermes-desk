@@ -67,6 +67,10 @@ const api: DeskApi = {
   fetchToolIcon: (url) => ipcRenderer.invoke("tools:favicon", url),
   pickToolIcon: () => ipcRenderer.invoke("tools:pickIcon"),
   previewFile: (filePath) => ipcRenderer.invoke("files:preview", filePath),
+  mobileStatus: () => ipcRenderer.invoke("mobile:status"),
+  setMobileEnabled: (enabled) => ipcRenderer.invoke("mobile:set", enabled),
+  refreshMobilePairing: () => ipcRenderer.invoke("mobile:refresh"),
+  revokeMobileDevice: (id) => ipcRenderer.invoke("mobile:revoke", id),
 };
 
 contextBridge.exposeInMainWorld("hermesDesk", api);

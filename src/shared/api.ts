@@ -22,6 +22,25 @@ export type BootInfo = {
   hostname: string;
 };
 
+export type MobileDevice = {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastSeen: string | null;
+};
+
+export type MobileStatus = {
+  enabled: boolean;
+  listening: boolean;
+  port: number | null;
+  tailscaleUrl: string | null;
+  note: string | null;
+  pairingUrl: string | null;
+  qrDataUrl: string | null;
+  pairingExpiresAt: string | null;
+  devices: MobileDevice[];
+};
+
 export type UpdateCheck = {
   available: boolean;
   current?: string;
@@ -87,4 +106,8 @@ export type DeskApi = {
   fetchToolIcon: (url: string) => Promise<string | null>;
   pickToolIcon: () => Promise<string | null>;
   previewFile: (filePath: string) => Promise<string | null>;
+  mobileStatus: () => Promise<MobileStatus>;
+  setMobileEnabled: (enabled: boolean) => Promise<MobileStatus>;
+  refreshMobilePairing: () => Promise<MobileStatus>;
+  revokeMobileDevice: (id: string) => Promise<MobileStatus>;
 };

@@ -1,0 +1,564 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import type { MobileStatus } from "../shared/api";
+import { RateGate, serveArgs, serveOffArgs, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
+import type { ChatEvent, DeskMessage, SaveResult, SkillSummary } from "../shared/types";
+import { hashSecret, MobileStore, newSecret, secretsMatch } from "../hermes/mobile-store";
+
+export type CompanionDesk = {
+  listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number }[];
+  messages(slug: string): DeskMessage[];
+  streamChat(slug: string, text: string, attachments: { name: string; path: string }[], parentId: string | null, requestId: string): AsyncGenerator<ChatEvent>;
+  stop(slug: string): void;
+  answerApproval(id: string, choice: "once" | "deny"): boolean;
+  skills(slug: string): { skills: SkillSummary[]; configError: string | null; protected: boolean };
+  readSkill(slug: string, folder: string, relativePath: string): { text: string; binary: boolean };
+  saveSkill(slug: string, folder: string, content: string): SaveResult;
+  saveHelper(slug: string, folder: string, relativePath: string, content: string): SaveResult;
+};
+
+export type CompanionTool = { id: string; name: string; url: string; icon: string; iconData: string | null };
+
+const FILES: Record<string, { name: string; type: string }> = {
+  "/": { name: "index.html", type: "text/html; charset=utf-8" },
+  "/index.html": { name: "index.html", type: "text/html; charset=utf-8" },
+  "/app.css": { name: "app.css", type: "text/css; charset=utf-8" },
+  "/app.js": { name: "app.js", type: "text/javascript; charset=utf-8" },
+  "/sw.js": { name: "sw.js", type: "text/javascript; charset=utf-8" },
+  "/manifest.webmanifest": { name: "manifest.webmanifest", type: "application/manifest+json" },
+  "/icon.png": { name: "icon.png", type: "image/png" },
+  "/icon-192.png": { name: "icon-192.png", type: "image/png" },
+  "/icon-512.png": { name: "icon-512.png", type: "image/png" },
+};
+
+const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const FOLDER = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const RELATIVE = /^[a-zA-Z0-9._/-]{1,180}$/;
+const NO_CLI = "Tailscale was not found on this computer. Install Tailscale, sign in on this PC and on the phone, then turn Mobile off and on. My Bot uses tailscale serve, which stays on your tailnet. It does not use funnel.";
+const SERVE_FAILED = "Tailscale is installed, but My Bot could not publish the private address. Turn Mobile off and on once Tailscale is signed in. The server stays on this computer only.";
+
+function loopback(address: string | undefined): boolean {
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
+
+function findTailscale(): string | null {
+  const named = process.platform === "win32" ? "tailscale.exe" : "tailscale";
+  const extra = process.platform === "win32"
+    ? ["C:\\Program Files\\Tailscale\\tailscale.exe"]
+    : ["/usr/bin/tailscale", "/usr/local/bin/tailscale"];
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, named);
+    if (existsSync(candidate)) return candidate;
+  }
+  for (const candidate of extra) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function runCommand(bin: string, args: string[]): Promise<{ code: number; stdout: string }> {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(bin, args, { shell: false, windowsHide: true });
+    } catch {
+      resolve({ code: 1, stdout: "" });
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const timer = setTimeout(() => child.kill(), 20_000);
+    child.stdout?.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size < 200_000) chunks.push(chunk);
+    });
+    child.stderr?.on("data", () => undefined);
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve({ code: 1, stdout: "" });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, stdout: Buffer.concat(chunks).toString("utf8") });
+    });
+  });
+}
+
+function deviceLabel(header: string | undefined): string {
+  const text = (header ?? "").toLowerCase();
+  if (text.includes("iphone")) return "iPhone";
+  if (text.includes("ipad")) return "iPad";
+  if (text.includes("android")) return "Android";
+  return "Phone";
+}
+
+function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json; charset=utf-8"): void {
+  const payload = type.startsWith("application/json") ? JSON.stringify(body) : String(body);
+  res.writeHead(status, {
+    "content-type": type,
+    "content-length": Buffer.byteLength(payload),
+    "cache-control": "no-store",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(payload);
+}
+
+function readBody(req: http.IncomingMessage, limit: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error("too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function routeOf(url: string): { path: string; query: URLSearchParams } {
+  const parsed = new URL(url, "http://127.0.0.1");
+  let pathname = parsed.pathname || "/";
+  if (pathname === "/mybot") pathname = "/";
+  else if (pathname.startsWith("/mybot/")) pathname = pathname.slice("/mybot".length);
+  return { path: pathname || "/", query: parsed.searchParams };
+}
+
+function publicMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message.trim() : "";
+  if (!message || message.length >= 240 || /[\\/]/.test(message)) return "My Bot could not do that.";
+  return message;
+}
+
+async function qrImage(text: string): Promise<string | null> {
+  try {
+    const loaded = await import("qrcode") as { toDataURL?: (value: string, opts: object) => Promise<string>; default?: { toDataURL: (value: string, opts: object) => Promise<string> } };
+    const draw = loaded.toDataURL ?? loaded.default?.toDataURL;
+    if (!draw) return null;
+    return await draw(text, { margin: 1, width: 280, color: { dark: "#111111", light: "#ffffff" } });
+  } catch {
+    return null;
+  }
+}
+
+export class Companion {
+  private server: http.Server | null = null;
+  private port: number | null = null;
+  private tailscaleUrl: string | null = null;
+  private note: string | null = null;
+  private pairing: { hash: string; expires: number; url: string } | null = null;
+  private qrDataUrl: string | null = null;
+  private serveStarted = false;
+  private readonly gate = new RateGate();
+  readonly store: MobileStore;
+
+  constructor(private readonly options: {
+    dataDir: string;
+    staticDir: string;
+    version: string;
+    accountName: () => string;
+    desk: CompanionDesk;
+    tools: () => CompanionTool[];
+  }) {
+    this.store = new MobileStore(options.dataDir);
+  }
+
+  async boot(): Promise<void> {
+    if (this.store.isEnabled()) await this.setEnabled(true);
+  }
+
+  status(): MobileStatus {
+    return {
+      enabled: this.store.isEnabled(),
+      listening: this.server !== null,
+      port: this.port,
+      tailscaleUrl: this.tailscaleUrl,
+      note: this.note,
+      pairingUrl: this.pairing && this.pairing.expires > Date.now() ? this.pairing.url : null,
+      qrDataUrl: this.pairing && this.pairing.expires > Date.now() ? this.qrDataUrl : null,
+      pairingExpiresAt: this.pairing ? new Date(this.pairing.expires).toISOString() : null,
+      devices: this.store.list().map(({ id, name, createdAt, lastSeen }) => ({ id, name, createdAt, lastSeen })),
+    };
+  }
+
+  async setEnabled(enabled: boolean): Promise<MobileStatus> {
+    this.store.setEnabled(enabled);
+    if (!enabled) {
+      await this.shutdown();
+      this.note = null;
+      return this.status();
+    }
+    await this.listen();
+    await this.expose();
+    if (this.tailscaleUrl) await this.openPairing(this.tailscaleUrl);
+    return this.status();
+  }
+
+  async refreshPairing(): Promise<MobileStatus> {
+    if (this.tailscaleUrl) await this.openPairing(this.tailscaleUrl);
+    return this.status();
+  }
+
+  revoke(id: string): MobileStatus {
+    this.store.revoke(id);
+    return this.status();
+  }
+
+  async openPairing(baseUrl: string): Promise<void> {
+    const secret = newSecret();
+    const url = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}pair=${secret}`;
+    this.pairing = { hash: hashSecret(secret), expires: Date.now() + 10 * 60 * 1000, url };
+    this.qrDataUrl = await qrImage(url);
+  }
+
+  async shutdown(): Promise<void> {
+    this.pairing = null;
+    this.qrDataUrl = null;
+    this.tailscaleUrl = null;
+    if (this.serveStarted) {
+      const bin = findTailscale();
+      if (bin) await runCommand(bin, serveOffArgs());
+      this.serveStarted = false;
+    }
+    const server = this.server;
+    this.server = null;
+    this.port = null;
+    if (!server) return;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  private async listen(): Promise<void> {
+    if (this.server) return;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const server = http.createServer((req, res) => {
+        void this.handle(req, res).catch(() => {
+          if (!res.headersSent) send(res, 500, { error: "My Bot could not do that." });
+          else res.end();
+        });
+      });
+      server.requestTimeout = 0;
+      server.headersTimeout = 20_000;
+      try {
+        const port = await new Promise<number>((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(0, "127.0.0.1", () => {
+            const address = server.address();
+            if (!address || typeof address === "string") reject(new Error("no port"));
+            else resolve(address.port);
+          });
+        });
+        if (!usablePort(port)) {
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+          continue;
+        }
+        this.server = server;
+        this.port = port;
+        return;
+      } catch {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+    this.note = "My Bot could not open a local port.";
+  }
+
+  private async expose(): Promise<void> {
+    const port = this.port;
+    if (!port) return;
+    const bin = findTailscale();
+    if (!bin) {
+      this.tailscaleUrl = null;
+      this.note = NO_CLI;
+      return;
+    }
+    for (const args of serveArgs(port)) {
+      const started = await runCommand(bin, args);
+      if (started.code !== 0) continue;
+      const status = await runCommand(bin, ["serve", "status", "--json"]);
+      const url = tailscaleHttpsUrl(status.stdout, port);
+      if (url) {
+        this.tailscaleUrl = url;
+        this.note = "The phone must be on your tailnet. This address is not on the public internet.";
+        this.serveStarted = true;
+        return;
+      }
+    }
+    this.tailscaleUrl = null;
+    this.note = SERVE_FAILED;
+  }
+
+  private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (!loopback(req.socket.remoteAddress)) {
+      send(res, 403, { error: "My Bot only answers on this computer." });
+      return;
+    }
+    if (!this.gate.allow("all", 240, 60_000)) {
+      send(res, 429, { error: "Too many requests. Wait a moment and try again." });
+      return;
+    }
+    const { path: pathname, query } = routeOf(req.url ?? "/");
+    const file = FILES[pathname];
+    if (req.method === "GET" && file) {
+      this.serveFile(res, file);
+      return;
+    }
+    if (!pathname.startsWith("/api/")) {
+      send(res, 404, { error: "Not found." });
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/pair") {
+      await this.pair(req, res);
+      return;
+    }
+    const header = req.headers.authorization ?? "";
+    const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    const device = token ? this.store.findToken(token) : null;
+    if (!device || !this.gate.allow(`device:${device.id}`, 120, 60_000)) {
+      send(res, device ? 429 : 401, { error: device ? "Too many requests. Wait a moment and try again." : "This phone is not paired." });
+      return;
+    }
+    this.store.touch(device.id);
+    if (req.method === "GET" && pathname === "/api/session") {
+      send(res, 200, { version: this.options.version, accountName: this.options.accountName() });
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/bots") {
+      send(res, 200, {
+        bots: this.options.desk.listBots().filter((bot) => !bot.hidden).map((bot) => ({
+          slug: bot.slug,
+          displayName: bot.displayName,
+          title: bot.title,
+          avatar: bot.avatar,
+          pinned: bot.pinned,
+          preview: bot.preview,
+          protected: bot.protected,
+          unread: bot.unread,
+        })),
+      });
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/tools") {
+      send(res, 200, {
+        tools: this.options.tools().filter((tool) => tool.url.startsWith("https:")).map((tool) => ({
+          id: tool.id,
+          name: tool.name,
+          url: tool.url,
+          icon: tool.icon,
+          iconData: tool.iconData && tool.iconData.length < 80_000 ? tool.iconData : null,
+        })),
+      });
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/messages") {
+      const slug = query.get("slug") ?? "";
+      if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+      try {
+        const messages = this.options.desk.messages(slug).map((message) => ({
+          id: message.id,
+          role: message.role,
+          text: message.text,
+          createdAt: message.createdAt,
+          approvalState: message.approvalState ?? null,
+          attachments: message.attachments.map((file) => ({ name: file.name })),
+        }));
+        send(res, 200, { messages });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/skills") {
+      const slug = query.get("slug") ?? "";
+      if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+      try {
+        const listed = this.options.desk.skills(slug);
+        send(res, 200, {
+          protected: listed.protected,
+          configError: listed.configError && !/[\\/]/.test(listed.configError) ? listed.configError : null,
+          skills: listed.skills.map((skill) => ({
+            folder: skill.folder,
+            name: skill.name,
+            description: skill.description,
+            enabled: skill.enabled,
+            essential: skill.essential,
+            files: skill.files
+              .filter((file) => RELATIVE.test(file.relativePath) && !file.relativePath.includes(".."))
+              .map((file) => ({ relativePath: file.relativePath, binary: file.binary })),
+          })),
+        });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/skill") {
+      const slug = query.get("slug") ?? "";
+      const folder = query.get("folder") ?? "";
+      const relativePath = query.get("path") ?? "SKILL.md";
+      if (!this.visibleBot(slug) || !FOLDER.test(folder) || !RELATIVE.test(relativePath) || relativePath.includes("..")) {
+        send(res, 400, { error: "That skill file was not found." });
+        return;
+      }
+      try {
+        const file = this.options.desk.readSkill(slug, folder, relativePath);
+        send(res, 200, { text: file.binary ? "" : file.text.slice(0, 200_000), binary: file.binary });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
+      return;
+    }
+    if (req.method === "PUT" && pathname === "/api/skill") {
+      await this.saveSkill(req, res);
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/stop") {
+      const body = await this.jsonBody(req, res);
+      if (!body) return;
+      const slug = String(body.slug ?? "");
+      if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+      this.options.desk.stop(slug);
+      send(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/approval") {
+      const body = await this.jsonBody(req, res);
+      if (!body) return;
+      const id = String(body.id ?? "");
+      const choice = body.choice === "once" ? "once" : "deny";
+      if (!/^[a-z0-9:_-]{1,200}$/i.test(id)) { send(res, 400, { error: "That approval is not waiting." }); return; }
+      send(res, 200, { ok: this.options.desk.answerApproval(id, choice) });
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/chat") {
+      await this.chat(req, res);
+      return;
+    }
+    send(res, 404, { error: "Not found." });
+  }
+
+  private serveFile(res: http.ServerResponse, file: { name: string; type: string }): void {
+    const full = path.join(this.options.staticDir, file.name);
+    if (!existsSync(full) || !full.startsWith(this.options.staticDir)) {
+      send(res, 404, { error: "Not found." });
+      return;
+    }
+    let body: Buffer | string = readFileSync(full);
+    if (file.type.startsWith("text/") || file.type.includes("json") || file.type.includes("javascript")) {
+      body = body.toString("utf8").replaceAll("__APP_VERSION__", this.options.version);
+    }
+    res.writeHead(200, {
+      "content-type": file.type,
+      "cache-control": "no-cache",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "content-length": Buffer.byteLength(body),
+    });
+    res.end(body);
+  }
+
+  private async pair(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (!this.gate.allow("pair", 8, 60_000)) {
+      send(res, 429, { error: "Too many pairing attempts. Wait a minute and scan a new code." });
+      return;
+    }
+    const body = await this.jsonBody(req, res);
+    if (!body) return;
+    const code = String(body.code ?? "");
+    const current = this.pairing;
+    if (!current || current.expires < Date.now() || !code || !secretsMatch(code, current.hash)) {
+      send(res, 401, { error: "That pairing code is not valid." });
+      return;
+    }
+    this.pairing = null;
+    this.qrDataUrl = null;
+    const token = newSecret();
+    this.store.add(deviceLabel(req.headers["user-agent"]), token);
+    send(res, 200, { token });
+  }
+
+  private async chat(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const body = await this.jsonBody(req, res);
+    if (!body) return;
+    const slug = String(body.slug ?? "");
+    const text = String(body.text ?? "").slice(0, 20_000);
+    const bot = this.visibleBot(slug);
+    if (!bot) { send(res, 400, { error: "That bot was not found." }); return; }
+    if (bot.protected) { send(res, 403, { error: "The mail profile is read-only." }); return; }
+    if (!text.trim()) { send(res, 400, { error: "Write a message before sending." }); return; }
+    res.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+    });
+    let closed = false;
+    const onClose = () => {
+      if (res.writableEnded) return;
+      closed = true;
+      this.options.desk.stop(slug);
+    };
+    req.socket.on("close", onClose);
+    try {
+      for await (const event of this.options.desk.streamChat(slug, text, [], null, randomUUID())) {
+        if (closed) break;
+        res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+      }
+    } catch (error) {
+      if (!res.writableEnded) res.write(`event: error\ndata: ${JSON.stringify({ type: "error", text: publicMessage(error) })}\n\n`);
+    } finally {
+      req.socket.off("close", onClose);
+      if (!res.writableEnded) res.end();
+    }
+  }
+
+  private async saveSkill(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const body = await this.jsonBody(req, res, 500_000);
+    if (!body) return;
+    const slug = String(body.slug ?? "");
+    const folder = String(body.folder ?? "");
+    const relativePath = String(body.path ?? "SKILL.md");
+    const content = String(body.content ?? "");
+    if (!this.visibleBot(slug) || !FOLDER.test(folder) || !RELATIVE.test(relativePath) || relativePath.includes("..")) {
+      send(res, 400, { error: "That skill file was not found." });
+      return;
+    }
+    if (content.length > 400_000) { send(res, 400, { error: "That file is too large to save from the phone." }); return; }
+    try {
+      const saved = relativePath === "SKILL.md"
+        ? this.options.desk.saveSkill(slug, folder, content)
+        : this.options.desk.saveHelper(slug, folder, relativePath, content);
+      send(res, saved.ok ? 200 : 400, { ok: saved.ok, errors: saved.errors });
+    } catch (error) {
+      send(res, 400, { error: publicMessage(error) });
+    }
+  }
+
+  private visibleBot(slug: string): ReturnType<CompanionDesk["listBots"]>[number] | null {
+    if (!SLUG.test(slug)) return null;
+    return this.options.desk.listBots().find((bot) => bot.slug === slug && !bot.hidden) ?? null;
+  }
+
+  private async jsonBody(req: http.IncomingMessage, res: http.ServerResponse, limit = 40_000): Promise<Record<string, unknown> | null> {
+    try {
+      const raw = await readBody(req, limit);
+      const parsed = raw ? JSON.parse(raw) as unknown : {};
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        send(res, 400, { error: "My Bot could not read that." });
+        return null;
+      }
+      return parsed as Record<string, unknown>;
+    } catch {
+      if (!res.headersSent) send(res, 400, { error: "My Bot could not read that." });
+      return null;
+    }
+  }
+}
