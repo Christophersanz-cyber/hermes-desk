@@ -13,13 +13,15 @@ import type {
   SkillSummary,
   UsageReport,
 } from "../shared/types";
-import { HermesGuardError } from "./guard";
+import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
+import { HermesGuardError, assertProvider } from "./guard";
 import { runGatewayTurn, type Connector } from "./gateway";
 import { loadMessages, lastPreview, saveMessages } from "./messages";
 import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
 import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
 import { listProfileLocations, profileDirectory } from "./paths";
 import { isProtectedProfile, assertWritableProfile, ProtectedProfileError } from "./protected";
+import { OLLAMA_BASE_URL, avatarAllowed, cleanDisplayName, cleanTitle } from "../shared/profile";
 import { redact } from "./redact";
 import { createProcessRunner, type Runner } from "./runner";
 import { loadSettings, patchSettings, saveSettings } from "./settings";
@@ -153,11 +155,25 @@ export function createDesk(options: {
       }));
       return slug;
     },
-    setAppearance(slug: string, appearance: { displayName?: string; title?: string; avatar?: string }) {
+    setAppearance(slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean }) {
       requireProfile(slug);
-      persist(patchSettings(settings, {
-        bots: { ...settings.bots, [slug]: { ...settings.bots[slug], ...appearance } },
-      }));
+      const current = { ...settings.bots[slug] };
+      if (appearance.displayName !== undefined) {
+        const name = cleanDisplayName(appearance.displayName);
+        if (!name) throw new Error("Use a short display name.");
+        current.displayName = name;
+      }
+      if (appearance.title !== undefined) {
+        const title = cleanTitle(appearance.title);
+        if (title === null) throw new Error("Use a shorter title.");
+        current.title = title;
+      }
+      if (appearance.avatar !== undefined) {
+        if (!avatarAllowed(appearance.avatar)) throw new Error("That avatar cannot be saved.");
+        current.avatar = appearance.avatar;
+      }
+      if (typeof appearance.notifications === "boolean") current.notifications = appearance.notifications;
+      persist(patchSettings(settings, { bots: { ...settings.bots, [slug]: current } }));
     },
     async setDescription(slug: string, description: string) {
       assertWritableProfile(slug);
@@ -166,12 +182,19 @@ export function createDesk(options: {
       const result = await runner().run(["-p", slug, "profile", "describe", slug, "--text", text], 20000);
       if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not save the description.");
     },
-    async setModel(slug: string, provider: "nous" | "openai-codex", model: string | null) {
+    async setModel(slug: string, provider: "nous" | "openai-codex" | "ollama", model: string | null) {
       assertWritableProfile(slug);
       requireProfile(slug);
+      assertProvider(provider);
       const setProvider = await runner().run(["-p", slug, "config", "set", "model.provider", provider], 20000);
       if (setProvider.code !== 0) {
         throw new Error(redact(setProvider.stderr || setProvider.stdout) || "Hermes did not change the provider.");
+      }
+      if (provider === "ollama") {
+        const setBase = await runner().run(["-p", slug, "config", "set", "model.base_url", OLLAMA_BASE_URL], 20000);
+        if (setBase.code !== 0) {
+          throw new Error(redact(setBase.stderr || setBase.stdout) || "Hermes did not save the local Ollama address.");
+        }
       }
       if (model && model.trim()) {
         const setModel = await runner().run(["-p", slug, "config", "set", "model.default", model.trim()], 20000);
@@ -510,11 +533,13 @@ export function createDesk(options: {
       let reachable = false;
       let provider: string | null = null;
       let model: string | null = null;
+      let statusText = "";
       if (binaryFound) {
         const version = await runner().run(["--version"], 15000);
         hermesVersion = redact(version.stdout || version.stderr).split(/\r?\n/)[0] || null;
         const status = await runner().run(["status"], 20000);
-        const parsed = parseModelLine(`${status.stdout}\n${status.stderr}`);
+        statusText = `${status.stdout}\n${status.stderr}`;
+        const parsed = parseModelLine(statusText);
         provider = parsed.provider;
         model = parsed.model;
         const gatewayStatus = await runner().run(["gateway", "status"], 20000);
@@ -532,6 +557,7 @@ export function createDesk(options: {
         provider = fromFile.provider;
         model = fromFile.model;
       }
+      const auth = mergeAuth(authPresence(settings.hermesHome), authFromStatus(statusText));
       return {
         reachable,
         detail,
@@ -542,6 +568,25 @@ export function createDesk(options: {
         homeFound,
         provider,
         model,
+        nousAuth: auth.nous,
+        chatgptAuth: auth.chatgpt,
+      };
+    },
+    async connections() {
+      const gateway = await this.gateway();
+      const version = gateway.hermesVersion && !/[\\/]/.test(gateway.hermesVersion) ? gateway.hermesVersion : null;
+      return {
+        reachable: gateway.reachable,
+        hermesVersion: version,
+        nousAuth: gateway.nousAuth,
+        chatgptAuth: gateway.chatgptAuth,
+        bots: this.listBots().filter((bot) => !bot.hidden).map((bot) => ({
+          slug: bot.slug,
+          displayName: bot.displayName,
+          provider: bot.provider,
+          model: bot.model,
+          protected: bot.protected,
+        })),
       };
     },
     async usage(): Promise<UsageReport> {

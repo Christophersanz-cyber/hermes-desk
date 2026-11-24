@@ -64,6 +64,7 @@ export const BUILTIN_TOOLS: ToolSpec[] = [
   spec("resend", "Resend", "https://resend.com/emails", "R", ["resend.com"]),
   spec("tailscale", "Tailscale", "https://login.tailscale.com/admin", "T", ["tailscale.com"]),
   spec("nous", "Nous", "https://portal.nousresearch.com", "N", ["nousresearch.com"]),
+  spec("ollama", "Ollama", "https://ollama.com/download", "O", ["ollama.com"]),
 ];
 
 function spec(id: string, name: string, url: string, icon: string, hosts: string[]): ToolSpec {

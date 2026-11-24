@@ -7,6 +7,8 @@ import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
+import { AccountStore } from "../hermes/account-store";
+import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
 import { ToolCatalog } from "../hermes/tool-store";
 import { Companion } from "./mobile-server";
 import { createDesk, type Desk } from "../hermes/service";
@@ -17,14 +19,23 @@ app.setPath("userData", dataDir);
 
 const bootSettings = loadSettings(dataDir);
 const toolCatalog = new ToolCatalog(dataDir, bootSettings);
+const accountStore = new AccountStore(dataDir);
 const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
 let companion: Companion | null = null;
 
-function accountName(): string {
+function fallbackAccountName(): string {
   return process.env.HERMES_DESK_ACCOUNT || os.userInfo().username || "Account";
+}
+
+function accountName(): string {
+  return accountStore.publicProfile(fallbackAccountName()).displayName;
+}
+
+function broadcastAccount() {
+  appContents?.send("account:changed", accountStore.publicProfile(fallbackAccountName()));
 }
 
 function mobileDir(): string {
@@ -260,7 +271,18 @@ function wireIpc(): void {
   ipcMain.handle("bots:create", wrap((input) => desk.createBot(input as never)));
   ipcMain.handle("bots:appearance", wrap((slug, appearance) => desk.setAppearance(slug as string, appearance as never)));
   ipcMain.handle("bots:description", wrap((slug, description) => desk.setDescription(slug as string, description as string)));
-  ipcMain.handle("bots:model", wrap((slug, provider, model) => desk.setModel(slug as string, provider as "nous", model as string | null)));
+  ipcMain.handle("bots:model", wrap((slug, provider, model) => desk.setModel(slug as string, provider as "nous" | "openai-codex" | "ollama", model as string | null)));
+  ipcMain.handle("account:get", () => accountStore.publicProfile(fallbackAccountName()));
+  ipcMain.handle("account:save", wrap((profile) => {
+    const body = profile && typeof profile === "object" ? profile as { displayName?: string; avatar?: string } : {};
+    const saved = accountStore.save(body, fallbackAccountName());
+    broadcastAccount();
+    return saved;
+  }));
+  ipcMain.handle("connections:get", wrap(() => desk.connections()));
+  ipcMain.handle("ollama:status", wrap(() => ollamaModels()));
+  ipcMain.handle("ollama:pull", wrap((name) => ollamaPull(String(name ?? ""))));
+  ipcMain.handle("ollama:chat", wrap((model, text) => ollamaChat(String(model ?? ""), String(text ?? ""))));
   ipcMain.handle("persona:get", wrap((slug) => desk.persona(slug as string)));
   ipcMain.handle("persona:save", wrap((slug, content) => desk.savePersona(slug as string, content as string)));
   ipcMain.handle("skills:list", wrap((slug) => desk.skills(slug as string)));
@@ -296,6 +318,7 @@ function wireIpc(): void {
   ipcMain.handle("window:close", () => mainWindow?.close());
   const liveTool = (id: unknown) => (typeof id === "string" ? toolCatalog.find(id) : null);
   ipcMain.handle("tools:show", (_event, id: string, bounds: ToolBounds) => {
+    if (id === "ollama") return false;
     const tool = liveTool(id);
     if (!tool || tool.hidden || !mainWindow) return false;
     showToolView(mainWindow, tool, bounds);

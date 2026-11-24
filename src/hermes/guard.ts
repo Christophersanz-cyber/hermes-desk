@@ -1,7 +1,8 @@
+import { OLLAMA_BASE_URL } from "../shared/profile";
 import { isProtectedProfile } from "./protected";
 
-const MODEL_KEYS = new Set(["model.provider", "model.default", "model"]);
-const PROVIDERS = new Set(["nous", "openai-codex"]);
+const MODEL_KEYS = new Set(["model.provider", "model.default", "model.base_url", "model"]);
+const PROVIDERS = new Set(["nous", "openai-codex", "ollama"]);
 const BOOLEAN_FLAGS = new Set([
   "--json",
   "--no-alias",
@@ -117,7 +118,10 @@ export function assertHermesArgs(args: readonly string[]): void {
     if (sub === "set") {
       requireSelectedProfile(profile);
       if (third === "model.provider" && !PROVIDERS.has(String(fourth))) {
-        throw new HermesGuardError("The provider must be Nous or ChatGPT (openai-codex).");
+        throw new HermesGuardError("The provider must be Nous or ChatGPT (openai-codex), or Ollama on this computer.");
+      }
+      if (third === "model.base_url" && fourth !== OLLAMA_BASE_URL) {
+        throw new HermesGuardError("That address is not the local Ollama server.");
       }
       if (third === "model.default") {
         if (!fourth || fourth.length > 120 || /[\r\n\0]/.test(fourth) || /api[_-]?key|sk-|xai/i.test(fourth)) {
@@ -133,6 +137,6 @@ export function assertHermesArgs(args: readonly string[]): void {
 
 export function assertProvider(provider: string): void {
   if (!PROVIDERS.has(provider)) {
-    throw new HermesGuardError("The provider must be Nous or ChatGPT (openai-codex).");
+    throw new HermesGuardError("The provider must be Nous or ChatGPT (openai-codex), or Ollama on this computer.");
   }
 }

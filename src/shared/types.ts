@@ -1,6 +1,6 @@
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.4.0";
+export const APP_VERSION = "0.4.1";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -162,6 +162,8 @@ export type GatewaySnapshot = {
   homeFound: boolean;
   provider: string | null;
   model: string | null;
+  nousAuth: "signed-in" | "not-found" | "not-reported";
+  chatgptAuth: "signed-in" | "not-found" | "not-reported";
 };
 
 export type ChatEvent =

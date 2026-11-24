@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AccountProfile } from "../../shared/profile";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
 import type { ToolSpec } from "../../shared/tools";
 import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
+import { AvatarFace } from "./AvatarFace";
 import { InfoPane } from "./InfoPane";
+import { OllamaPane } from "./OllamaPane";
 import { MarkdownView } from "./MarkdownView";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 
@@ -37,6 +40,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [creating, setCreating] = useState(false);
   const [compact, setCompact] = useState(false);
   const [accountName, setAccountName] = useState("Account");
+  const [account, setAccount] = useState<AccountProfile>({ schema: 1, displayName: "Account", avatar: "" });
   const [accountOpen, setAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dragTool, setDragTool] = useState<string | null>(null);
@@ -75,6 +79,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       if (info.capture) document.documentElement.dataset.capture = "1";
       if (info.accountName) setAccountName(info.accountName);
     });
+    void window.hermesDesk.getAccount().then(setAccount);
+    return window.hermesDesk.onAccount(setAccount);
   }, []);
 
   useEffect(() => {
@@ -142,7 +148,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }, [bots]);
 
   useEffect(() => {
-    if (mode !== "tool" || !toolId || window.location.hash.startsWith("#/settings")) {
+    if (mode !== "tool" || !toolId || toolId === "ollama" || window.location.hash.startsWith("#/settings")) {
       void window.hermesDesk.hideTool();
       return;
     }
@@ -366,7 +372,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               ))}
               {pinned.map((item) => (
                 <button key={item.slug} className={mode === "hermes" && item.slug === selected ? "pin-cell active" : "pin-cell"} onClick={() => { setMode("hermes"); setSelected(item.slug); }}>
-                  <span className="avatar" aria-hidden="true">{item.avatar}</span>
+                  <AvatarFace value={item.avatar} name={item.displayName} />
                   <span>{item.displayName}</span>
                 </button>
               ))}
@@ -411,15 +417,17 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           )}
           <div className="account-bar">
             <button className="account" aria-label="Account" onClick={() => setAccountOpen((open) => !open)}>
-              <span className="avatar" aria-hidden="true">{accountName.slice(0, 1).toUpperCase()}</span>
-              <span className="account-copy"><strong>{accountName}</strong></span>
+              <AvatarFace value={account.avatar} name={account.displayName || accountName} />
+              <span className="account-copy"><strong>{account.displayName || accountName}</strong></span>
             </button>
             <button className="icon-btn" aria-label="Menu" onClick={() => setAccountOpen((open) => !open)}><GridIcon /></button>
           </div>
         </div>
       </aside>
       <main className="chat">
-        {mode === "tool" && activeTool ? (
+        {mode === "tool" && activeTool?.id === "ollama" ? (
+          <OllamaPane />
+        ) : mode === "tool" && activeTool ? (
           <>
             <div className="chat-top">
               <span />
@@ -440,7 +448,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <div className="chat-top">
               <span />
               <button className="float-pill" aria-label="View conversation details" onClick={() => setRightOpen(true)}>
-                <span className="avatar sm" aria-hidden="true">{bot.avatar}</span>
+                <AvatarFace value={bot.avatar} name={bot.displayName} small />
                 <strong>{bot.displayName}</strong>
               </button>
               <button className="share-pill" aria-label="Share" onClick={shareLatest}>Share</button>
@@ -467,6 +475,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     </div>
                   )}
                   {message.role !== "tool" && message.role !== "approval" && (
+                    <div className={message.role === "user" ? "you-row" : undefined}>
                     <div className="bubble">
                       {message.role === "assistant" ? <MarkdownView text={message.text} /> : <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{message.text}</p>}
                       {message.attachments.map((file) => (
@@ -475,6 +484,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                           {previews[file.path] && <img className="attach" alt="" src={previews[file.path]} />}
                         </div>
                       ))}
+                    </div>
+                    {message.role === "user" && <AvatarFace value={account.avatar} name={account.displayName || accountName} small />}
                     </div>
                   )}
                   {message.role !== "tool" && message.role !== "approval" && (
@@ -616,7 +627,7 @@ function BotRow({
         onClick={() => onSelect(bot.slug)}
         onContextMenu={(event) => { event.preventDefault(); onMenu(menu ? null : bot.slug); }}
       >
-        <span className="avatar">{bot.avatar}{bot.unread > 0 && <span className="unread" aria-label={`${bot.unread} unread`} />}</span>
+        <AvatarFace value={bot.avatar} name={bot.displayName}>{bot.unread > 0 && <span className="unread" aria-label={`${bot.unread} unread`} />}</AvatarFace>
         <span className="bot-copy">
           <span className="bot-line">
             <span className="bot-name">{bot.displayName}</span>

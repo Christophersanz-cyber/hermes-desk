@@ -29,6 +29,7 @@ describe("tool navigation", () => {
       ["resend", "https://resend.com/emails"],
       ["tailscale", "https://login.tailscale.com/admin"],
       ["nous", "https://portal.nousresearch.com"],
+      ["ollama", "https://ollama.com/download"],
     ]);
   });
 

@@ -209,6 +209,18 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .avatar.lg { width: var(--avatar-lg); height: var(--avatar-lg); font-size: 28px; }
 .avatar.sm { width: 28px; height: 28px; font-size: 14px; }
 .avatar img { width: 68%; height: 68%; object-fit: contain; pointer-events: none; }
+.avatar.photo { overflow: hidden; }
+.avatar.photo img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.you-row { display: flex; align-items: flex-end; justify-content: flex-end; gap: 8px; }
+.you-row .bubble { margin-left: 0; }
+.file-input { display: none; }
+.profile-modal { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.6); z-index: 6; }
+.profile-card { width: min(420px, calc(100% - 32px)); background: #121212; border: 1px solid #1d1d1d; border-radius: 12px; padding: 20px; display: grid; gap: 12px; }
+.profile-card h2 { margin: 0; font-size: 18px; }
+.ollama-page { padding: 24px 28px 40px; overflow: auto; }
+.ollama-page h2 { margin: 0 0 8px; }
+.ollama-models { margin: 0 0 12px; padding-left: 18px; }
+.ollama-reply { white-space: pre-wrap; background: #1f1f1f; border-radius: 12px; padding: 12px; }
 .unread {
   position: absolute;
   right: -1px;
@@ -599,6 +611,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   padding: 24px;
 }
 .settings-modal {
+  position: relative;
   width: min(900px, 100%);
   height: min(700px, 100%);
   display: grid;

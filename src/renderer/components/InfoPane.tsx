@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BotSummary, CronSnapshot, DeskMessage, DeskSettings, GatewaySnapshot, SkillSummary } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
+import { AvatarFace, ColorChoices, cropCircle } from "./AvatarFace";
 import { CloseIcon, GearIcon } from "../icons";
 import { MarkdownView } from "./MarkdownView";
 import { SkillEditor } from "./SkillEditor";
@@ -33,7 +34,7 @@ export function InfoPane({
   const [name, setName] = useState(bot.displayName);
   const [cron, setCron] = useState<CronSnapshot | null>(null);
   const [notice, setNotice] = useState("");
-  const [provider, setProvider] = useState<"nous" | "openai-codex">(bot.provider === "openai-codex" ? "openai-codex" : "nous");
+  const [provider, setProvider] = useState<"nous" | "openai-codex" | "ollama">(bot.provider === "openai-codex" || bot.provider === "ollama" ? bot.provider : "nous");
   const [model, setModel] = useState(bot.model ?? "");
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [suggestHidden, setSuggestHidden] = useState(false);
@@ -48,7 +49,7 @@ export function InfoPane({
     setDescription(bot.description);
     setTitle(bot.title);
     setName(bot.displayName);
-    setProvider(bot.provider === "openai-codex" ? "openai-codex" : "nous");
+    setProvider(bot.provider === "openai-codex" || bot.provider === "ollama" ? bot.provider : "nous");
     setModel(bot.model ?? "");
     void window.hermesDesk.persona(bot.slug).then(setPersona);
   }, [bot.slug, bot.description, bot.title, bot.displayName, bot.provider, bot.model]);
@@ -87,7 +88,7 @@ export function InfoPane({
         <button className="icon-btn" aria-label="Bot settings" onClick={() => setEditing((open) => !open)}><GearIcon /></button>
       </div>
       <div className="info-identity">
-        <span className="avatar lg" aria-hidden="true">{bot.avatar}</span>
+        <AvatarFace value={bot.avatar} name={bot.displayName} large />
         <h2>{bot.displayName}</h2>
       </div>
       <div className="tabs" role="tablist">
@@ -177,6 +178,15 @@ export function InfoPane({
                     <button key={item} type="button" className={item === bot.avatar ? "on" : ""} onClick={() => void window.hermesDesk.setAppearance(bot.slug, { avatar: item }).then(onChanged)}>{item}</button>
                   ))}
                 </div>
+                <ColorChoices value={bot.avatar} onPick={(color) => void window.hermesDesk.setAppearance(bot.slug, { avatar: color }).then(onChanged)} />
+                <label className="text-btn">
+                  Upload image
+                  <input className="file-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    void cropCircle(file).then((avatar) => window.hermesDesk.setAppearance(bot.slug, { avatar })).then(onChanged).catch((error: Error) => setNotice(error.message));
+                  }} />
+                </label>
                 <label className="field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} /></label>
                 <label className="field"><span>Title</span><input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
                 <button className="text-btn" onClick={() => void window.hermesDesk.setAppearance(bot.slug, { displayName: name, title }).then(onChanged)}>Save name</button>
@@ -189,13 +199,15 @@ export function InfoPane({
             {bot.protected && <div className="lock">Mail is read-only here. The desk name stays on this computer and does not change the Hermes profile.</div>}
             <label className="field">
               <span>Provider</span>
-              <select disabled={bot.protected} value={provider} onChange={(event) => setProvider(event.target.value as "nous" | "openai-codex")}>
+              <select disabled={bot.protected} value={provider} onChange={(event) => setProvider(event.target.value as "nous" | "openai-codex" | "ollama")}>
                 <option value="nous">Nous</option>
                 <option value="openai-codex">ChatGPT (openai-codex)</option>
+                <option value="ollama">Ollama on this computer</option>
               </select>
             </label>
             <label className="field"><span>Model</span><input disabled={bot.protected} value={model} onChange={(event) => setModel(event.target.value)} placeholder={bot.model || "Leave blank to keep Hermes’s model"} /></label>
-            <p className="meta">Currently {bot.provider || "no provider reported"}{bot.model ? ` · ${bot.model}` : ""}. My Bot does not store an xAI key.</p>
+            <p className="meta">Currently {bot.provider || "no provider reported"}{bot.model ? ` · ${bot.model}` : ""}. Saving is the only way a provider changes. Nous stays the usual choice, with ChatGPT as the fallback. My Bot does not store an xAI key.</p>
+            {provider === "ollama" && <p className="meta">Ollama stays on this computer at 127.0.0.1 port 11434. Local models are slower and less capable. Mail cannot be switched.</p>}
             <button className="text-btn primary" disabled={bot.protected} onClick={() => void window.hermesDesk.setModel(bot.slug, provider, model || null).then(() => { setNotice("Hermes saved the model."); onChanged(); }).catch((error: Error) => setNotice(error.message))}>Save model</button>
             <h3>Persona</h3>
             <textarea className="editor" aria-label="Persona editor" readOnly={bot.protected} value={persona} onChange={(event) => setPersona(event.target.value)} />

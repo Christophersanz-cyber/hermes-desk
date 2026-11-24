@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { AccountProfile } from "../shared/profile";
 import type { ChatEvent, DeskSettings } from "../shared/types";
 import type { DeskApi } from "../shared/api";
 
@@ -16,6 +17,17 @@ const api: DeskApi = {
   setAppearance: (slug, appearance) => ipcRenderer.invoke("bots:appearance", slug, appearance),
   setDescription: (slug, description) => ipcRenderer.invoke("bots:description", slug, description),
   setModel: (slug, provider, model) => ipcRenderer.invoke("bots:model", slug, provider, model),
+  getAccount: () => ipcRenderer.invoke("account:get"),
+  saveAccount: (profile) => ipcRenderer.invoke("account:save", profile),
+  onAccount: (listener) => {
+    const wrapped = (_event: unknown, profile: AccountProfile) => listener(profile);
+    ipcRenderer.on("account:changed", wrapped);
+    return () => ipcRenderer.removeListener("account:changed", wrapped);
+  },
+  connections: () => ipcRenderer.invoke("connections:get"),
+  ollamaStatus: () => ipcRenderer.invoke("ollama:status"),
+  ollamaPull: (name) => ipcRenderer.invoke("ollama:pull", name),
+  ollamaChat: (model, text) => ipcRenderer.invoke("ollama:chat", model, text),
   persona: (slug) => ipcRenderer.invoke("persona:get", slug),
   savePersona: (slug, content) => ipcRenderer.invoke("persona:save", slug, content),
   skills: (slug) => ipcRenderer.invoke("skills:list", slug),

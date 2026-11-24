@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { BootInfo, MobileStatus, UpdateCheck } from "../../shared/api";
+import type { AccountProfile } from "../../shared/profile";
+import type { BootInfo, ConnectionReport, MobileStatus, UpdateCheck } from "../../shared/api";
 import type { DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
+import { AvatarFace, ColorChoices, cropCircle } from "./AvatarFace";
 import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MonitorIcon, PhoneIcon, ShieldIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
@@ -20,6 +22,19 @@ const ICONS = {
   Updates: UpdateIcon,
 } as const;
 
+function authLabel(state: ConnectionReport["nousAuth"]): string {
+  if (state === "signed-in") return "Signed in";
+  if (state === "not-found") return "Not found";
+  return "Not reported";
+}
+
+function providerLabel(provider: string | null): string {
+  if (provider === "nous") return "Nous";
+  if (provider === "openai-codex") return "ChatGPT";
+  if (provider === "ollama") return "Ollama";
+  return "Provider not reported";
+}
+
 export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; onClose?: () => void }) {
   const [page, setPage] = useState<Page>("General");
   const [boot, setBoot] = useState<BootInfo | null>(null);
@@ -36,6 +51,11 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [dragTool, setDragTool] = useState<string | null>(null);
   const [restoreTools, setRestoreTools] = useState(false);
   const [mobile, setMobile] = useState<MobileStatus | null>(null);
+  const [account, setAccount] = useState<AccountProfile | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profileAvatar, setProfileAvatar] = useState("");
+  const [connections, setConnections] = useState<ConnectionReport | null>(null);
 
   useEffect(() => { void window.hermesDesk.boot().then(setBoot); }, []);
   useEffect(() => {
@@ -48,6 +68,10 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   useEffect(() => {
     if (page === "Computer") void window.hermesDesk.gateway().then(setGateway);
     if (page === "Usage") void window.hermesDesk.usage().then(setUsage);
+    if (page === "General") {
+      void window.hermesDesk.getAccount().then((next) => { setAccount(next); setProfileName(next.displayName); setProfileAvatar(next.avatar); });
+      void window.hermesDesk.connections().then(setConnections);
+    }
     if (page !== "Mobile") return undefined;
     let stop = false;
     const pull = () => { void window.hermesDesk.mobileStatus().then((status) => { if (!stop) setMobile(status); }); };
@@ -66,7 +90,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? "0.4.0";
+  const version = boot?.version ?? "0.4.1";
   const upToDate = !update?.available || !update.latest || update.latest === version || update.latest === `v${version}`;
 
   return (
@@ -92,16 +116,67 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               <Group label="Account">
                 <div className="set-card">
                   <div className="set-row">
-                    <span className="avatar" aria-hidden="true">{(boot?.accountName || "M").slice(0, 1).toUpperCase()}</span>
+                    <AvatarFace value={account?.avatar || ""} name={account?.displayName || boot?.accountName || "Account"} />
                     <div className="grow">
-                      <strong>{boot?.accountName || "This computer"}</strong>
-                      <p>This computer. My Bot does not sign in to xAI.</p>
+                      <strong>{account?.displayName || boot?.accountName || "This computer"}</strong>
+                      <p>Local account. There is no sign-in to My Bot itself.</p>
                     </div>
-                    <button className="pill" disabled title="My Bot has one local account">Add account</button>
-                    <button className="pill" disabled title="There is no separate sign-out">Sign out</button>
+                    <button className="pill" onClick={() => setProfileOpen(true)}>Edit profile</button>
                   </div>
+                  <p>Bots run on Hermes on this laptop. The model comes from each Hermes profile. The usual setup is Nous first, with ChatGPT as the fallback. My Bot does not change that unless you save a different provider on that bot.</p>
+                  <p>Tool bots keep their own website logins. My Bot does not sign in to xAI.</p>
                 </div>
               </Group>
+              <Group label="Connections">
+                <div className="set-card">
+                  {!connections && <p className="meta">Checking Hermes…</p>}
+                  {connections && (
+                    <>
+                      <Row title="Hermes" sub={connections.reachable ? "The gateway on this laptop is running." : "The gateway on this laptop is not running."}>
+                        <span className={connections.reachable ? "status-pill on" : "status-pill"}>{connections.hermesVersion || (connections.reachable ? "Running" : "Not running")}</span>
+                      </Row>
+                      <Row title="Nous" sub="From hermes status and the auth file names. Tokens stay on disk.">
+                        <span className="set-value">{authLabel(connections.nousAuth)}</span>
+                      </Row>
+                      <Row title="ChatGPT" sub="openai-codex. Tokens are not shown.">
+                        <span className="set-value">{authLabel(connections.chatgptAuth)}</span>
+                      </Row>
+                      {connections.bots.map((bot) => (
+                        <Row key={bot.slug} title={bot.displayName} sub={`${providerLabel(bot.provider)}${bot.model ? ` · ${bot.model}` : " · model not reported"}`} />
+                      ))}
+                      {connections.bots.length === 0 && <p className="meta">No Hermes profiles were found on this laptop.</p>}
+                    </>
+                  )}
+                </div>
+              </Group>
+              {profileOpen && (
+                <div className="profile-modal" role="dialog" aria-label="Edit profile">
+                  <div className="profile-card">
+                    <h2>Edit profile</h2>
+                    <AvatarFace value={profileAvatar} name={profileName || "You"} large />
+                    <label className="field"><span>Display name</span><input value={profileName} onChange={(event) => setProfileName(event.target.value)} aria-label="Display name" /></label>
+                    <ColorChoices value={profileAvatar} onPick={setProfileAvatar} />
+                    <label className="text-btn">
+                      Upload image
+                      <input className="file-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (!file) return;
+                        void cropCircle(file).then(setProfileAvatar).catch((error: Error) => setNotice(error.message));
+                      }} />
+                    </label>
+                    <div className="row-actions">
+                      <button className="text-btn" onClick={() => setProfileOpen(false)}>Cancel</button>
+                      <button className="text-btn primary" onClick={() => {
+                        void window.hermesDesk.saveAccount({ displayName: profileName, avatar: profileAvatar }).then((saved) => {
+                          setAccount(saved);
+                          setProfileOpen(false);
+                          setNotice("");
+                        }).catch((error: Error) => setNotice(error.message));
+                      }}>Save</button>
+                    </div>
+                  </div>
+                </div>
+              )}
               <Group label="Appearance">
                 <div className="set-card">
                   <Row title="Theme">

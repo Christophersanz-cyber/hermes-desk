@@ -11,6 +11,7 @@ import type {
   SkillSummary,
   UsageReport,
 } from "./types";
+import type { AccountProfile } from "./profile";
 import type { ToolDraft, ToolSpec } from "./tools";
 
 export type BootInfo = {
@@ -41,6 +42,19 @@ export type MobileStatus = {
   devices: MobileDevice[];
 };
 
+export type ConnectionReport = {
+  reachable: boolean;
+  hermesVersion: string | null;
+  nousAuth: "signed-in" | "not-found" | "not-reported";
+  chatgptAuth: "signed-in" | "not-found" | "not-reported";
+  bots: { slug: string; displayName: string; provider: string | null; model: string | null; protected: boolean }[];
+};
+
+export type OllamaStatus = {
+  installed: boolean;
+  models: { name: string; size: number | null }[];
+};
+
 export type UpdateCheck = {
   available: boolean;
   current?: string;
@@ -58,7 +72,14 @@ export type DeskApi = {
   createBot: (input: NewBotInput) => Promise<string>;
   setAppearance: (slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean }) => Promise<void>;
   setDescription: (slug: string, description: string) => Promise<void>;
-  setModel: (slug: string, provider: "nous" | "openai-codex", model: string | null) => Promise<void>;
+  setModel: (slug: string, provider: "nous" | "openai-codex" | "ollama", model: string | null) => Promise<void>;
+  getAccount: () => Promise<AccountProfile>;
+  saveAccount: (profile: { displayName: string; avatar: string }) => Promise<AccountProfile>;
+  onAccount: (listener: (profile: AccountProfile) => void) => () => void;
+  connections: () => Promise<ConnectionReport>;
+  ollamaStatus: () => Promise<OllamaStatus>;
+  ollamaPull: (name: string) => Promise<{ ok: boolean; detail: string }>;
+  ollamaChat: (model: string, text: string) => Promise<{ ok: boolean; text: string }>;
   persona: (slug: string) => Promise<string>;
   savePersona: (slug: string, content: string) => Promise<SaveResult>;
   skills: (slug: string) => Promise<{ skills: SkillSummary[]; configError: string | null; protected: boolean }>;
