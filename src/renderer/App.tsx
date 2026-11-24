@@ -1,0 +1,50 @@
+import { useEffect, useState } from "react";
+import type { DeskSettings } from "../shared/types";
+import { DeskScreen } from "./components/DeskScreen";
+import { SettingsScreen } from "./components/SettingsScreen";
+
+function luminance(hex: string): number {
+  const parts = [0, 1, 2].map((index) => {
+    const value = Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
+}
+
+export function applyTheme(settings: Pick<DeskSettings, "theme" | "accent">) {
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const theme = settings.theme === "system" ? (systemDark ? "dark" : "light") : settings.theme;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.setProperty("--accent", settings.accent);
+  const ink = luminance(settings.accent) > 0.45 ? "#10131a" : "#f7f8fb";
+  document.documentElement.style.setProperty("--accent-ink", ink);
+}
+
+export function App() {
+  const [hash, setHash] = useState(window.location.hash);
+  const [settings, setSettings] = useState<DeskSettings | null>(null);
+
+  useEffect(() => {
+    const onHash = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    void window.hermesDesk.getSettings().then(setSettings);
+    return window.hermesDesk.onSettings(setSettings);
+  }, []);
+
+  useEffect(() => {
+    if (!settings) return;
+    applyTheme(settings);
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyTheme(settings);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [settings]);
+
+  if (!settings) return <div className="empty">Opening Hermes Desk…</div>;
+  if (hash.startsWith("#/settings")) return <SettingsScreen settings={settings} />;
+  return <DeskScreen settings={settings} />;
+}

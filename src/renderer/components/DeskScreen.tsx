@@ -1,0 +1,543 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
+import { AVATAR_CHOICES } from "../../shared/types";
+import { CloseIcon, MicIcon, PaperclipIcon, PlusIcon, SearchIcon, SendIcon, StopIcon } from "../icons";
+import { InfoPane } from "./InfoPane";
+import { MarkdownView } from "./MarkdownView";
+
+const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
+
+function timeLabel(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export function DeskScreen({ settings }: { settings: DeskSettings }) {
+  const [bots, setBots] = useState<BotSummary[]>([]);
+  const [selected, setSelected] = useState<string | null>(settings.lastProfile);
+  const [messages, setMessages] = useState<DeskMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [gateway, setGateway] = useState<GatewaySnapshot | null>(null);
+  const [filter, setFilter] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [rightOpen, setRightOpen] = useState(settings.window.rightOpen);
+  const [tab, setTab] = useState<"overview" | "routines" | "files" | "skills" | "computer">("overview");
+  const [switcher, setSwitcher] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [accountName, setAccountName] = useState("Account");
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [rowMenu, setRowMenu] = useState<string | null>(null);
+  const botsRef = useRef(bots);
+  const [streaming, setStreaming] = useState("");
+  const [working, setWorking] = useState(false);
+  const [approval, setApproval] = useState<{ id: string; text: string } | null>(null);
+  const [parentId, setParentId] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<{ name: string; path: string }[]>([]);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [voiceNote, setVoiceNote] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
+  const requestRef = useRef("");
+  const selectedRef = useRef<string | null>(selected);
+  selectedRef.current = selected;
+
+  const refreshBots = useCallback(async () => {
+    try {
+      const listed = await window.hermesDesk.listBots();
+      setBots(listed);
+      setLoadError("");
+      setSelected((current) => current && listed.some((bot) => bot.slug === current) ? current : listed.find((bot) => !bot.hidden)?.slug ?? listed[0]?.slug ?? null);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "The profile list could not be read.");
+    }
+  }, []);
+
+  useEffect(() => { void refreshBots(); void window.hermesDesk.gateway().then(setGateway); }, [refreshBots, settings.hermesHome, settings.hermesBin]);
+  useEffect(() => {
+    if (filterOpen) document.querySelector<HTMLInputElement>(".filter-field")?.focus();
+  }, [filterOpen]);
+  useEffect(() => {
+    void window.hermesDesk.boot().then((info) => {
+      if (info.capture) document.documentElement.dataset.capture = "1";
+      if (info.accountName) setAccountName(info.accountName);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!selected) return;
+    void window.hermesDesk.messages(selected).then(setMessages);
+    void window.hermesDesk.markRead(selected).then(refreshBots);
+    setDraft(settings.drafts[selected] ?? "");
+    setParentId(null);
+    setStreaming("");
+    // Drafts are loaded when the bot changes. Saving a draft must not reset the caret.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, [messages, streaming, working]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const meta = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (meta && key === "k") { event.preventDefault(); setSwitcher(true); }
+      if (meta && key === "n" && !event.shiftKey) { event.preventDefault(); setCreating(true); }
+      if (meta && event.key === ",") { event.preventDefault(); void window.hermesDesk.openSettings(); }
+      if (meta && (event.key === "\\" || (event.altKey && key === "b"))) { event.preventDefault(); setRightOpen((open) => !open); }
+      if (meta && key === "b" && !event.altKey && !event.shiftKey) { event.preventDefault(); setCompact((value) => !value); }
+      if (meta && key === "i") { event.preventDefault(); document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus(); }
+      if (meta && key === "/") { event.preventDefault(); setShortcutsOpen(true); }
+      if (meta && event.shiftKey && key === "f") { event.preventDefault(); setFilterOpen(true); }
+      if (meta && /^[1-9]$/.test(event.key)) {
+        const next = botsRef.current.filter((item) => !item.hidden)[Number(event.key) - 1];
+        if (next) { event.preventDefault(); setSelected(next.slug); }
+      }
+      if (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp") && !(event.target instanceof HTMLTextAreaElement)) {
+        event.preventDefault();
+        const list = botsRef.current.filter((item) => !item.hidden);
+        const index = list.findIndex((item) => item.slug === selectedRef.current);
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        const next = list[(index + step + list.length) % Math.max(list.length, 1)];
+        if (next) setSelected(next.slug);
+      }
+      if (event.key === "Escape") { setSwitcher(false); setCreating(false); setAccountOpen(false); setShortcutsOpen(false); setRowMenu(null); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const windowState = useRef(settings.window);
+  windowState.current = settings.window;
+  useEffect(() => {
+    void window.hermesDesk.updateSettings({ window: { ...windowState.current, rightOpen } });
+  }, [rightOpen]);
+
+  useEffect(() => {
+    const capture = (phase: string) => {
+      if (phase === "skills") setTab("skills");
+      if (phase === "main") setTab("overview");
+      const bot = bots.find((item) => item.slug === "front-desk") ?? bots[0];
+      if (bot) setSelected(bot.slug);
+      setRightOpen(true);
+    };
+    (window as Window & { __hermesCapture?: (phase: string) => void }).__hermesCapture = capture;
+  }, [bots]);
+
+  const onEvent = useRef<(event: ChatEvent) => void>(() => undefined);
+  onEvent.current = applyEvent;
+  useEffect(() => {
+    return window.hermesDesk.onChat(({ requestId, event }) => {
+      if (requestId !== requestRef.current) return;
+      onEvent.current(event);
+    });
+  }, []);
+
+  function applyEvent(event: ChatEvent) {
+    if (event.type === "delta") setStreaming(event.text);
+    if (event.type === "approval") setApproval({ id: event.id, text: event.text });
+    if (event.type === "done" || event.type === "error") {
+      setWorking(false);
+      setStreaming("");
+      setApproval(null);
+      const slug = selectedRef.current;
+      if (slug) void window.hermesDesk.messages(slug).then(setMessages).then(refreshBots);
+      if (event.type === "done" && settings.sounds && !document.hasFocus()) void beep();
+    }
+  }
+
+  botsRef.current = bots;
+  const bot = bots.find((item) => item.slug === selected) ?? null;
+  const visible = useMemo(() => {
+    const query = filter.trim().toLowerCase();
+    return bots.filter((item) => !query || `${item.displayName} ${item.title} ${item.preview}`.toLowerCase().includes(query));
+  }, [bots, filter]);
+  const pinned = visible.filter((item) => item.pinned && !item.hidden);
+  const hidden = visible.filter((item) => item.hidden);
+  const sections = settings.sections.map((section) => ({
+    ...section,
+    bots: visible.filter((item) => !item.hidden && section.profiles.includes(item.slug)),
+  }));
+  const loose = visible.filter((item) => !item.hidden && !settings.sections.some((section) => section.profiles.includes(item.slug)));
+
+  async function send() {
+    if (!bot || working) return;
+    const text = draft;
+    const files = attachments;
+    const parent = parentId;
+    setDraft("");
+    setAttachments([]);
+    setParentId(null);
+    void window.hermesDesk.setDraft(bot.slug, "");
+    setWorking(true);
+    setStreaming("");
+    const requestId = crypto.randomUUID();
+    requestRef.current = requestId;
+    setMessages((current) => [...current, {
+      id: requestId,
+      role: "user",
+      text: text || "(attachment)",
+      createdAt: new Date().toISOString(),
+      parentId: parent,
+      attachments: files,
+      reactions: [],
+    }]);
+    try {
+      await window.hermesDesk.startChat({ requestId, slug: bot.slug, text, parentId: parent, attachments: files });
+    } catch (error) {
+      setWorking(false);
+      setLoadError(error instanceof Error ? error.message : "The message was not sent.");
+    }
+  }
+
+  function startVoice() {
+    const speech = (window as Window & { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition
+      ?? (window as Window & { SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition;
+    if (!speech) {
+      setVoiceNote("Voice input is not available on this system.");
+      return;
+    }
+    const recognition = new speech();
+    recognition.lang = "en-US";
+    recognition.onresult = (event) => {
+      const said = event.results?.[0]?.[0]?.transcript ?? "";
+      setDraft((current) => `${current} ${said}`.trim());
+    };
+    recognition.onerror = () => setVoiceNote("Voice input stopped before it heard anything.");
+    recognition.start();
+  }
+
+  function togglePin(item: BotSummary) {
+    void window.hermesDesk.updateSettings({
+      pinned: item.pinned ? settings.pinned.filter((slug) => slug !== item.slug) : [...settings.pinned, item.slug],
+    }).then(refreshBots);
+  }
+  function toggleHide(item: BotSummary) {
+    void window.hermesDesk.updateSettings({
+      hidden: item.hidden ? settings.hidden.filter((slug) => slug !== item.slug) : [...settings.hidden, item.slug],
+    }).then(refreshBots);
+  }
+
+  return (
+    <div className={compact ? "shell compact" : "shell"}>
+      <aside className="sidebar" aria-label="Bots">
+        <div className="sidebar-top">
+          <button className="search-launch" aria-label="Search" onClick={() => setSwitcher(true)}>
+            <SearchIcon />
+            <span>Search</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <button className="new-bot" aria-label="New bot" onClick={() => setCreating(true)}><PlusIcon /></button>
+        </div>
+        {(filterOpen || filter) && (
+          <div className="filter-wrap">
+            <input className="filter-field" placeholder="Filter bots" value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filter bots" onBlur={() => { if (!filter) setFilterOpen(false); }} />
+          </div>
+        )}
+        <div className="sidebar-scroll">
+          {loadError && <div className="error-list">{loadError}</div>}
+          {!bots.length && !loadError && (
+            <div className="empty">No Hermes profiles were found in {settings.hermesHome}. Hermes Desk did not invent any bots.</div>
+          )}
+          {!!pinned.length && <div className="section-label">Pinned</div>}
+          {pinned.map((item) => (
+            <BotRow key={`pin-${item.slug}`} bot={item} active={item.slug === selected} menu={rowMenu === item.slug} onSelect={setSelected} onMenu={setRowMenu} onPin={() => togglePin(item)} onHide={() => toggleHide(item)} />
+          ))}
+          {sections.map((section) => (
+            <div key={section.id}>
+              <div className="section-label">{section.name}</div>
+              {section.bots.map((item) => (
+                <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `s-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `s-${slug}` : null)} onPin={() => togglePin(item)} onHide={() => toggleHide(item)} />
+              ))}
+            </div>
+          ))}
+          {loose.map((item) => (
+            <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `l-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `l-${slug}` : null)} onPin={() => togglePin(item)} onHide={() => toggleHide(item)} />
+          ))}
+          <div className="section-label">Hidden</div>
+          {!hidden.length && <div className="sidebar-note">No hidden chats.</div>}
+          {hidden.map((item) => (
+            <BotRow key={item.slug} bot={item} active={item.slug === selected} menu={rowMenu === `h-${item.slug}`} onSelect={setSelected} onMenu={(slug) => setRowMenu(slug ? `h-${slug}` : null)} onPin={() => togglePin(item)} onHide={() => toggleHide(item)} />
+          ))}
+        </div>
+        <div className="account-wrap">
+          {accountOpen && (
+            <div className="menu" role="menu">
+              <button onClick={() => { setAccountOpen(false); void window.hermesDesk.openSettings(); }}>Settings</button>
+              <button onClick={() => { setAccountOpen(false); setShortcutsOpen(true); }}>Keyboard shortcuts</button>
+            </div>
+          )}
+          <button className="account" aria-label="Account" onClick={() => setAccountOpen((open) => !open)}>
+            <span className="avatar" aria-hidden="true">{accountName.slice(0, 1).toUpperCase()}</span>
+            <span className="account-copy">
+              <strong>{accountName}</strong>
+              <span>Local account</span>
+            </span>
+          </button>
+        </div>
+      </aside>
+      <main className="chat">
+        {bot ? (
+          <>
+            <header className="chat-head">
+              <button className="chat-identity" aria-label="View conversation details" onClick={() => setRightOpen(true)}>
+                <span className="avatar sm" aria-hidden="true">{bot.avatar}</span>
+                <span>
+                  <strong>{bot.displayName}</strong>
+                  <span className="meta">{bot.title || "Hermes profile"}{bot.protected ? " · Read-only" : ""}</span>
+                </span>
+              </button>
+            </header>
+            {gateway && !gateway.reachable && <div className="banner">{gateway.detail}</div>}
+            <div className="messages" ref={scroller}>
+              {!messages.length && !streaming && <div className="empty">No messages in this desk yet. A reply appears here after Hermes sends one.</div>}
+              {messages.map((message) => (
+                <article key={message.id} className={`msg ${message.role}`}>
+                  <div className="bubble">
+                    {message.role === "assistant" ? <MarkdownView text={message.text} /> : <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{message.text}</p>}
+                    {message.attachments.map((file) => (
+                      <div key={file.path}>
+                        <div className="meta">{file.name}</div>
+                        {previews[file.path] && <img className="attach" alt="" src={previews[file.path]} />}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="stamp">{timeLabel(message.createdAt)} <button className="text-btn" onClick={() => setParentId(message.id)}>Reply</button></div>
+                  {message.role !== "status" && (
+                    <div className="reactions">
+                      {REACTIONS.map((emoji) => (
+                        <button key={emoji} className={message.reactions.includes(emoji) ? "on" : ""} onClick={() => void window.hermesDesk.setReaction(bot.slug, message.id, emoji).then(setMessages)}>{emoji}</button>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              ))}
+              {streaming && <article className="msg assistant"><div className="bubble"><MarkdownView text={streaming} /></div></article>}
+              {working && <div className="working" role="status"><span className="dot" /> Working</div>}
+              {approval && (
+                <div className="banner">
+                  <strong>Hermes is waiting for approval.</strong>
+                  <p>{approval.text}</p>
+                  <div className="row-actions">
+                    <button className="text-btn primary" onClick={() => void window.hermesDesk.answerApproval(approval.id, "once")}>Once</button>
+                    <button className="text-btn danger" onClick={() => void window.hermesDesk.answerApproval(approval.id, "deny")}>Deny</button>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="composer-wrap">
+              {parentId && <div className="thread-chip">Replying in thread <button className="text-btn" onClick={() => setParentId(null)}>Clear</button></div>}
+              {attachments.map((file) => <span key={file.path} className="file-chip">{file.name}</span>)}
+              {voiceNote && <div className="meta">{voiceNote}</div>}
+              <div className="composer">
+                <textarea
+                  aria-label="Message"
+                  placeholder={`Message ${bot.displayName}`}
+                  value={draft}
+                  rows={2}
+                  onChange={(event) => {
+                    setDraft(event.target.value);
+                    void window.hermesDesk.setDraft(bot.slug, event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
+                    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") { event.preventDefault(); startVoice(); }
+                  }}
+                />
+                <div className="composer-tools">
+                  <button className="icon-btn" aria-label="Attach a file" onClick={() => void window.hermesDesk.pickFiles().then(async (files) => {
+                    setAttachments((current) => [...current, ...files]);
+                    const next = { ...previews };
+                    for (const file of files) {
+                      const preview = await window.hermesDesk.previewFile(file.path);
+                      if (preview) next[file.path] = preview;
+                    }
+                    setPreviews(next);
+                  })}><PaperclipIcon /></button>
+                  <button className="icon-btn" aria-label="Start voice input" title="Dictate into the composer" onClick={startVoice}><MicIcon /></button>
+                  {working
+                    ? <button className="send-btn" aria-label="Stop" onClick={() => void window.hermesDesk.stopChat(bot.slug)}><StopIcon /></button>
+                    : <button className={draft.trim() || attachments.length ? "send-btn ready" : "send-btn"} aria-label="Send" onClick={() => void send()}><SendIcon /></button>}
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="empty">Choose a Hermes profile, or create one when Hermes is available.</div>
+        )}
+      </main>
+      {bot && (
+        <InfoPane
+          className={rightOpen ? "" : "closed"}
+          bot={bot}
+          settings={settings}
+          messages={messages}
+          tab={tab}
+          onTab={setTab}
+          onClose={() => setRightOpen(false)}
+          onChanged={() => void refreshBots()}
+        />
+      )}
+      {switcher && <Switcher bots={bots} onClose={() => setSwitcher(false)} onPick={(slug) => { setSelected(slug); setSwitcher(false); }} />}
+      {creating && <NewBot onClose={() => setCreating(false)} onCreated={async (slug) => { setCreating(false); await refreshBots(); setSelected(slug); }} />}
+      {shortcutsOpen && <Shortcuts onClose={() => setShortcutsOpen(false)} />}
+    </div>
+  );
+}
+
+function BotRow({
+  bot,
+  active,
+  menu,
+  onSelect,
+  onMenu,
+  onPin,
+  onHide,
+}: {
+  bot: BotSummary;
+  active: boolean;
+  menu: boolean;
+  onSelect: (slug: string) => void;
+  onMenu: (slug: string | null) => void;
+  onPin: () => void;
+  onHide: () => void;
+}) {
+  return (
+    <div style={{ position: "relative" }}>
+      <button
+        className={active ? `bot-row active${bot.unread ? " unread" : ""}` : `bot-row${bot.unread ? " unread" : ""}`}
+        onClick={() => onSelect(bot.slug)}
+        onContextMenu={(event) => { event.preventDefault(); onMenu(menu ? null : bot.slug); }}
+      >
+        <span className="avatar">{bot.avatar}{bot.unread > 0 && <span className="unread" aria-label={`${bot.unread} unread`} />}</span>
+        <span className="bot-copy">
+          <span className="bot-line">
+            <span className="bot-name">{bot.displayName}</span>
+            {bot.previewAt && <span className="bot-time">{timeLabel(bot.previewAt)}</span>}
+          </span>
+          <span className="bot-preview">{bot.preview || "No messages yet"}</span>
+        </span>
+      </button>
+      {menu && (
+        <div className="menu" style={{ top: 8, left: 48, bottom: "auto" }} role="menu">
+          <button onClick={() => { onPin(); onMenu(null); }}>{bot.pinned ? "Unpin" : "Pin"}</button>
+          <button onClick={() => { onHide(); onMenu(null); }}>{bot.hidden ? "Show in sidebar" : "Hide from sidebar"}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Shortcuts({ onClose }: { onClose: () => void }) {
+  const rows = [
+    ["Ctrl K", "Search"],
+    ["Ctrl Shift F", "Filter bots"],
+    ["Ctrl N", "New bot"],
+    ["Ctrl B", "Compact sidebar"],
+    ["Ctrl I", "Focus the composer"],
+    ["Ctrl Alt B", "Conversation details"],
+    ["Ctrl ,", "Settings"],
+    ["Ctrl /", "Keyboard shortcuts"],
+    ["Ctrl 1–9", "Open a sidebar bot"],
+    ["Alt Up / Down", "Previous or next bot"],
+    ["Enter", "Send"],
+    ["Shift Enter", "New line"],
+    ["Ctrl D", "Dictate into the composer"],
+  ];
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+      <div className="modal">
+        <h2>Keyboard shortcuts</h2>
+        {rows.map(([keys, label]) => (
+          <div key={keys} className="choice"><span className="kbd">{keys}</span> {label}</div>
+        ))}
+        <button className="text-btn" onClick={onClose}><CloseIcon /> Close</button>
+      </div>
+    </div>
+  );
+}
+
+function Switcher({ bots, onClose, onPick }: { bots: BotSummary[]; onClose: () => void; onPick: (slug: string) => void }) {
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const matches = bots.filter((bot) => `${bot.displayName} ${bot.slug}`.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-label="Switch bot">
+      <div className="modal">
+        <input autoFocus placeholder="Switch bot" aria-label="Switch bot" value={query} onChange={(event) => { setQuery(event.target.value); setIndex(0); }} onKeyDown={(event) => {
+          if (event.key === "ArrowDown") { event.preventDefault(); setIndex((value) => Math.min(value + 1, matches.length - 1)); }
+          if (event.key === "ArrowUp") { event.preventDefault(); setIndex((value) => Math.max(value - 1, 0)); }
+          if (event.key === "Enter" && matches[index]) onPick(matches[index].slug);
+          if (event.key === "Escape") onClose();
+        }} />
+        <div className="skill-list" style={{ marginTop: 10 }}>
+          {matches.map((bot, itemIndex) => (
+            <button key={bot.slug} className={itemIndex === index ? "on" : ""} onClick={() => onPick(bot.slug)}>{bot.displayName} <span className="meta">{bot.slug}</span></button>
+          ))}
+          {!matches.length && <div className="empty">No matching bot.</div>}
+        </div>
+        <button className="text-btn" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}
+
+function NewBot({ onClose, onCreated }: { onClose: () => void; onCreated: (slug: string) => void }) {
+  const [displayName, setDisplayName] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [avatar, setAvatar] = useState(AVATAR_CHOICES[0]);
+  const [slug, setSlug] = useState("");
+  const [error, setError] = useState("");
+  const auto = displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32);
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-label="New bot">
+      <div className="modal">
+        <h2>New bot</h2>
+        <p>This creates a Hermes profile. It does not start a gateway, and it will not touch the mail profile.</p>
+        <label className="field"><span>Name</span><input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
+        <label className="field"><span>Title</span><input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <label className="field"><span>Description</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+        <label className="field"><span>Profile id</span><input value={slug} placeholder={auto || "front-desk"} onChange={(event) => setSlug(event.target.value)} /></label>
+        <div className="avatar-pick">
+          {AVATAR_CHOICES.map((item) => <button key={item} className={item === avatar ? "on" : ""} onClick={() => setAvatar(item)} type="button">{item}</button>)}
+        </div>
+        {error && <div className="error-list">{error}</div>}
+        <div className="row-actions">
+          <button className="text-btn primary" onClick={() => void window.hermesDesk.createBot({
+            displayName: displayName.trim() || "New bot",
+            title: title.trim(),
+            description: description.trim(),
+            avatar,
+            slug: (slug || auto).trim(),
+          }).then(onCreated).catch((reason: Error) => setError(reason.message))}>Create</button>
+          <button className="text-btn" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type SpeechRecognitionLike = {
+  lang: string;
+  start: () => void;
+  onresult: (event: { results?: { 0?: { 0?: { transcript?: string } } } }) => void;
+  onerror: () => void;
+};
+
+function beep() {
+  const audio = new AudioContext();
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.frequency.value = 880;
+  gain.gain.value = 0.04;
+  osc.connect(gain);
+  gain.connect(audio.destination);
+  osc.start();
+  osc.stop(audio.currentTime + 0.12);
+}

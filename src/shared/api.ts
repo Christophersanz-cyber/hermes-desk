@@ -1,0 +1,64 @@
+import type {
+  BackupEntry,
+  BotSummary,
+  ChatEvent,
+  CronSnapshot,
+  DeskMessage,
+  DeskSettings,
+  GatewaySnapshot,
+  NewBotInput,
+  SaveResult,
+  SkillSummary,
+  UsageReport,
+} from "./types";
+
+export type BootInfo = {
+  version: string;
+  platform: string;
+  healthPort: number;
+  hardwareAcceleration: boolean;
+  capture: boolean;
+  accountName: string;
+};
+
+export type DeskApi = {
+  boot: () => Promise<BootInfo>;
+  getSettings: () => Promise<DeskSettings>;
+  updateSettings: (patch: Partial<DeskSettings>) => Promise<DeskSettings>;
+  onSettings: (listener: (settings: DeskSettings) => void) => () => void;
+  listBots: () => Promise<BotSummary[]>;
+  createBot: (input: NewBotInput) => Promise<string>;
+  setAppearance: (slug: string, appearance: { displayName?: string; title?: string; avatar?: string }) => Promise<void>;
+  setDescription: (slug: string, description: string) => Promise<void>;
+  setModel: (slug: string, provider: "nous" | "openai-codex", model: string | null) => Promise<void>;
+  persona: (slug: string) => Promise<string>;
+  savePersona: (slug: string, content: string) => Promise<SaveResult>;
+  skills: (slug: string) => Promise<{ skills: SkillSummary[]; configError: string | null; protected: boolean }>;
+  readSkill: (slug: string, folder: string, relativePath: string) => Promise<{ text: string; binary: boolean }>;
+  saveSkill: (slug: string, folder: string, content: string) => Promise<SaveResult>;
+  saveHelper: (slug: string, folder: string, relativePath: string, content: string) => Promise<SaveResult>;
+  restoreFile: (slug: string, relativePath: string, backupId: string) => Promise<SaveResult>;
+  backups: (slug: string, relativePath: string) => Promise<BackupEntry[]>;
+  createSkill: (slug: string, folder: string, description: string) => Promise<void>;
+  renameSkill: (slug: string, folder: string, nextFolder: string) => Promise<void>;
+  setSkillEnabled: (slug: string, skillName: string, enabled: boolean) => Promise<void>;
+  removeSkill: (slug: string, folder: string) => Promise<string>;
+  createHelper: (slug: string, folder: string, relativePath: string, content: string) => Promise<void>;
+  removeHelper: (slug: string, folder: string, relativePath: string) => Promise<string>;
+  cron: (slug: string) => Promise<CronSnapshot>;
+  createCron: (slug: string, input: { name: string; schedule: string; prompt: string }) => Promise<void>;
+  setCronPaused: (slug: string, jobId: string, paused: boolean) => Promise<void>;
+  messages: (slug: string) => Promise<DeskMessage[]>;
+  markRead: (slug: string) => Promise<void>;
+  setDraft: (slug: string, draft: string) => Promise<void>;
+  setReaction: (slug: string, messageId: string, emoji: string) => Promise<DeskMessage[]>;
+  startChat: (payload: { requestId: string; slug: string; text: string; parentId: string | null; attachments: { name: string; path: string }[] }) => Promise<boolean>;
+  onChat: (listener: (payload: { requestId: string; event: ChatEvent }) => void) => () => void;
+  stopChat: (slug: string) => Promise<void>;
+  answerApproval: (id: string, choice: "once" | "deny") => Promise<boolean>;
+  gateway: () => Promise<GatewaySnapshot>;
+  usage: () => Promise<UsageReport>;
+  pickFiles: () => Promise<{ name: string; path: string }[]>;
+  openSettings: () => Promise<void>;
+  previewFile: (filePath: string) => Promise<string | null>;
+};

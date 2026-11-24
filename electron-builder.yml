@@ -1,0 +1,25 @@
+appId: com.christophersanz.hermesdesk
+productName: Hermes Desk
+executableName: HermesDesk
+copyright: Copyright Christopher Sanz
+directories:
+  output: release
+files:
+  - dist/**
+  - package.json
+extraResources:
+  - from: public/icon.png
+    to: icon.png
+extraMetadata:
+  main: dist/main/index.js
+asar: true
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  artifactName: HermesDesk-${version}-win-x64-portable.exe
+  icon: public/icon.ico
+  signAndEditExecutable: false
+portable:
+  artifactName: HermesDesk-${version}-win-x64-portable.exe

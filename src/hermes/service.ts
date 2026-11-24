@@ -1,0 +1,515 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import type {
+  BotSummary,
+  ChatEvent,
+  CronSnapshot,
+  DeskMessage,
+  DeskSettings,
+  GatewaySnapshot,
+  NewBotInput,
+  SaveResult,
+  SkillSummary,
+  UsageReport,
+} from "../shared/types";
+import { HermesGuardError } from "./guard";
+import { runGatewayTurn, type Connector } from "./gateway";
+import { loadMessages, lastPreview, saveMessages } from "./messages";
+import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
+import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
+import { listProfileLocations, profileDirectory } from "./paths";
+import { isProtectedProfile, assertWritableProfile, ProtectedProfileError } from "./protected";
+import { redact } from "./redact";
+import { createProcessRunner, type Runner } from "./runner";
+import { loadSettings, patchSettings, saveSettings } from "./settings";
+import {
+  createHelperFile,
+  createSkill,
+  listBackups,
+  listSkills,
+  personaPath,
+  readSkillFile,
+  removeHelperFile,
+  removeSkill,
+  renameSkill,
+  restoreProfileFile,
+  saveProfileFile,
+  setSkillEnabled,
+} from "./skills";
+
+const DEFAULT_SOUL = "You are Hermes Agent, built by Nous Research.";
+
+export type Desk = ReturnType<typeof createDesk>;
+
+export function createDesk(options: {
+  dataDir: string;
+  env?: NodeJS.ProcessEnv;
+  runner?: Runner;
+  connect?: Connector;
+}) {
+  const env = options.env ?? process.env;
+  let settings = loadSettings(options.dataDir, env);
+  const approvals = new Map<string, (choice: "once" | "deny") => void>();
+  const stops = new Map<string, AbortController>();
+
+  const runner = (): Runner => {
+    if (options.runner) return options.runner;
+    return createProcessRunner(settings.hermesBin, settings.hermesHome);
+  };
+
+  const persist = (next: DeskSettings) => {
+    settings = saveSettings(options.dataDir, next);
+    return settings;
+  };
+
+  const requireProfile = (slug: string) => {
+    const directory = profileDirectory(settings.hermesHome, slug);
+    if (!directory) throw new Error("That bot is not a Hermes profile on this computer.");
+    return directory;
+  };
+
+  const displayName = (slug: string) => {
+    const custom = settings.bots[slug]?.displayName?.trim();
+    if (custom) return custom;
+    if (slug === "default") return "Hermes";
+    return slug.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  };
+
+  return {
+    getSettings: () => settings,
+    updateSettings(patch: Partial<DeskSettings>) {
+      return persist(patchSettings(settings, patch));
+    },
+    listBots(): BotSummary[] {
+      const home = settings.hermesHome;
+      if (!existsSync(home)) return [];
+      return listProfileLocations(home).map((profile) => {
+        const meta = readProfileMeta(profile.directory);
+        const model = readModelConfig(profile.directory);
+        const messages = loadMessages(options.dataDir, profile.slug);
+        const preview = lastPreview(messages);
+        const cursor = settings.readAt[profile.slug] ?? "";
+        const unread = messages.filter((message) => message.role === "assistant" && message.createdAt > cursor).length;
+        const section = settings.sections.find((item) => item.profiles.includes(profile.slug));
+        return {
+          slug: profile.slug,
+          displayName: displayName(profile.slug),
+          title: settings.bots[profile.slug]?.title || meta.title || "",
+          description: meta.description,
+          avatar: settings.bots[profile.slug]?.avatar || profile.slug.slice(0, 1).toUpperCase(),
+          protected: isProtectedProfile(profile.slug),
+          pinned: settings.pinned.includes(profile.slug),
+          hidden: settings.hidden.includes(profile.slug),
+          sectionId: section?.id ?? null,
+          preview: preview.text,
+          previewAt: preview.at,
+          unread,
+          model: model.model,
+          provider: model.provider,
+          directory: profile.directory,
+        };
+      });
+    },
+    async createBot(input: NewBotInput) {
+      const slug = input.slug.trim().toLowerCase();
+      if (!/^[a-z][a-z0-9_-]{0,31}$/.test(slug)) {
+        throw new Error("Use a short lowercase name, such as front-desk.");
+      }
+      assertWritableProfile(slug);
+      if (profileDirectory(settings.hermesHome, slug)) {
+        throw new Error("That profile already exists. Hermes Desk will not overwrite it.");
+      }
+      const args = ["profile", "create", slug, "--no-alias"];
+      const description = input.description.trim().slice(0, 240);
+      if (description) args.splice(3, 0, "--description", description);
+      const created = await runner().run(args, 30000);
+      if (created.code !== 0 && !/already exists/i.test(`${created.stdout}\n${created.stderr}`)) {
+        throw new Error(redact(created.stderr || created.stdout) || "Hermes did not create the profile.");
+      }
+      const directory = profileDirectory(settings.hermesHome, slug);
+      if (!directory) throw new Error("Hermes finished without a profile directory. Nothing was invented in its place.");
+      const soulFile = path.join(directory, "SOUL.md");
+      const existing = existsSync(soulFile) ? readFileSync(soulFile, "utf8") : "";
+      if (!existing.trim() || existing.startsWith(DEFAULT_SOUL)) {
+        const title = input.title.trim() || input.displayName.trim();
+        const persona = [
+          `You are ${input.displayName.trim()}, ${title}.`,
+          "",
+          description || "Help Christopher with this job.",
+          "",
+          "You are a Hermes profile opened from Hermes Desk.",
+          "Speak plainly. Do not invent mail, money, or meetings.",
+          "",
+        ].join("\n");
+        saveProfileFile(directory, slug, "SOUL.md", persona, "persona");
+      }
+      persist(patchSettings(settings, {
+        bots: {
+          ...settings.bots,
+          [slug]: { displayName: input.displayName.trim(), title: input.title.trim(), avatar: input.avatar },
+        },
+        lastProfile: slug,
+      }));
+      return slug;
+    },
+    setAppearance(slug: string, appearance: { displayName?: string; title?: string; avatar?: string }) {
+      requireProfile(slug);
+      persist(patchSettings(settings, {
+        bots: { ...settings.bots, [slug]: { ...settings.bots[slug], ...appearance } },
+      }));
+    },
+    async setDescription(slug: string, description: string) {
+      assertWritableProfile(slug);
+      requireProfile(slug);
+      const text = description.trim().slice(0, 240);
+      const result = await runner().run(["profile", "describe", slug, "--text", text], 20000);
+      if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not save the description.");
+    },
+    async setModel(slug: string, provider: "nous" | "openai-codex", model: string | null) {
+      assertWritableProfile(slug);
+      requireProfile(slug);
+      const setProvider = await runner().run(["-p", slug, "config", "set", "model.provider", provider], 20000);
+      if (setProvider.code !== 0) {
+        throw new Error(redact(setProvider.stderr || setProvider.stdout) || "Hermes did not change the provider.");
+      }
+      if (model && model.trim()) {
+        const setModel = await runner().run(["-p", slug, "config", "set", "model.default", model.trim()], 20000);
+        if (setModel.code !== 0) {
+          throw new Error(redact(setModel.stderr || setModel.stdout) || "Hermes did not change the model.");
+        }
+      }
+    },
+    persona(slug: string) {
+      return readPersona(requireProfile(slug));
+    },
+    savePersona(slug: string, content: string): SaveResult {
+      const directory = requireProfile(slug);
+      try {
+        const saved = saveProfileFile(directory, slug, personaPath(), content, "persona");
+        return { ok: true, errors: [], backups: saved.backups };
+      } catch (error) {
+        const errors = (error as { errors?: string[] }).errors ?? [error instanceof Error ? error.message : "Could not save."];
+        return { ok: false, errors, backups: listBackups(directory, personaPath()) };
+      }
+    },
+    skills(slug: string): { skills: SkillSummary[]; configError: string | null; protected: boolean } {
+      const directory = requireProfile(slug);
+      const listed = listSkills(directory);
+      return { ...listed, protected: isProtectedProfile(slug) };
+    },
+    readSkill(slug: string, folder: string, relativePath: string) {
+      return readSkillFile(requireProfile(slug), folder, relativePath);
+    },
+    saveSkill(slug: string, folder: string, content: string): SaveResult {
+      const directory = requireProfile(slug);
+      const relativePath = path.join("skills", folder, "SKILL.md");
+      try {
+        const saved = saveProfileFile(directory, slug, relativePath, content, "skill");
+        return { ok: true, errors: [], backups: saved.backups };
+      } catch (error) {
+        const errors = (error as { errors?: string[] }).errors ?? [error instanceof Error ? error.message : "Could not save."];
+        return { ok: false, errors, backups: listBackups(directory, relativePath) };
+      }
+    },
+    saveHelper(slug: string, folder: string, relativePath: string, content: string): SaveResult {
+      const directory = requireProfile(slug);
+      const full = path.join("skills", folder, relativePath);
+      try {
+        const saved = saveProfileFile(directory, slug, full, content, "persona");
+        return { ok: true, errors: [], backups: saved.backups };
+      } catch (error) {
+        return {
+          ok: false,
+          errors: [error instanceof Error ? error.message : "Could not save."],
+          backups: [],
+        };
+      }
+    },
+    restoreFile(slug: string, relativePath: string, backupId: string): SaveResult {
+      const directory = requireProfile(slug);
+      try {
+        const saved = restoreProfileFile(directory, slug, relativePath, backupId);
+        return { ok: true, errors: [], backups: saved.backups };
+      } catch (error) {
+        return { ok: false, errors: [error instanceof Error ? error.message : "Could not restore."], backups: listBackups(directory, relativePath) };
+      }
+    },
+    backups(slug: string, relativePath: string) {
+      return listBackups(requireProfile(slug), relativePath);
+    },
+    createSkill(slug: string, folder: string, description: string) {
+      createSkill(requireProfile(slug), slug, folder, description);
+    },
+    renameSkill(slug: string, folder: string, nextFolder: string) {
+      renameSkill(requireProfile(slug), slug, folder, nextFolder);
+    },
+    setSkillEnabled(slug: string, skillName: string, enabled: boolean) {
+      setSkillEnabled(requireProfile(slug), slug, skillName, enabled);
+    },
+    removeSkill(slug: string, folder: string) {
+      return removeSkill(requireProfile(slug), slug, folder);
+    },
+    createHelper(slug: string, folder: string, relativePath: string, content: string) {
+      createHelperFile(requireProfile(slug), slug, folder, relativePath, content);
+    },
+    removeHelper(slug: string, folder: string, relativePath: string) {
+      return removeHelperFile(requireProfile(slug), slug, folder, relativePath);
+    },
+    async cron(slug: string): Promise<CronSnapshot> {
+      requireProfile(slug);
+      const listed = await runner().run(["-p", slug, "cron", "list", "--json"], 20000);
+      let jobs = parseCronJobs(`${listed.stdout}\n${listed.stderr}`);
+      let error: string | null = null;
+      if (jobs.length === 0 && listed.code !== 0) {
+        const plain = await runner().run(["-p", slug, "cron", "list"], 20000);
+        jobs = parseCronJobs(`${plain.stdout}\n${plain.stderr}`);
+        if (plain.code !== 0 && jobs.length === 0) {
+          error = redact(plain.stderr || plain.stdout || listed.stderr || "Hermes did not list jobs.");
+        }
+      }
+      const runs = await runner().run(["-p", slug, "cron", "runs"], 20000);
+      return {
+        ok: !error,
+        error,
+        jobs,
+        runs: runs.code === 0 || parseCronRuns(runs.stdout).length > 0 ? parseCronRuns(`${runs.stdout}\n${runs.stderr}`) : [],
+      };
+    },
+    async createCron(slug: string, input: { name: string; schedule: string; prompt: string }) {
+      assertWritableProfile(slug);
+      requireProfile(slug);
+      const name = input.name.trim().slice(0, 80);
+      const schedule = input.schedule.trim();
+      const prompt = input.prompt.trim().slice(0, 2000);
+      if (!name || !schedule || !prompt || /[\r\n]/.test(schedule)) {
+        throw new Error("A job needs a name, a schedule, and a prompt.");
+      }
+      const result = await runner().run(
+        ["-p", slug, "cron", "create", schedule, prompt, "--name", name, "--deliver", "origin"],
+        30000,
+      );
+      if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not create the job.");
+    },
+    async setCronPaused(slug: string, jobId: string, paused: boolean) {
+      assertWritableProfile(slug);
+      requireProfile(slug);
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(jobId)) throw new Error("That job id is not valid.");
+      const verb = paused ? "pause" : "resume";
+      const result = await runner().run(["-p", slug, "cron", verb, jobId], 20000);
+      if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not update the job.");
+    },
+    messages(slug: string) {
+      requireProfile(slug);
+      return loadMessages(options.dataDir, slug);
+    },
+    markRead(slug: string) {
+      requireProfile(slug);
+      const messages = loadMessages(options.dataDir, slug);
+      const newest = messages.at(-1)?.createdAt ?? new Date().toISOString();
+      persist(patchSettings(settings, { readAt: { [slug]: newest }, lastProfile: slug }));
+    },
+    setDraft(slug: string, draft: string) {
+      requireProfile(slug);
+      persist(patchSettings(settings, { drafts: { [slug]: draft } }));
+    },
+    setReaction(slug: string, messageId: string, emoji: string) {
+      requireProfile(slug);
+      const allowed = ["👍", "👎", "♥", "✔", "?"];
+      if (!allowed.includes(emoji)) throw new Error("That reaction is not available.");
+      const messages = loadMessages(options.dataDir, slug).map((message) => {
+        if (message.id !== messageId) return message;
+        const reactions = message.reactions.includes(emoji)
+          ? message.reactions.filter((item) => item !== emoji)
+          : [...message.reactions, emoji];
+        return { ...message, reactions };
+      });
+      saveMessages(options.dataDir, slug, messages);
+      return messages;
+    },
+    async *streamChat(
+      slug: string,
+      text: string,
+      attachments: { name: string; path: string }[],
+      parentId: string | null = null,
+    ): AsyncGenerator<ChatEvent> {
+      requireProfile(slug);
+      const body = text.trim();
+      if (!body && attachments.length === 0) throw new Error("Write a message before sending.");
+      const prior = parentId ? loadMessages(options.dataDir, slug).find((message) => message.id === parentId) : null;
+      const quoted = prior ? `Replying to:\n${prior.text.slice(0, 1200)}\n\n` : "";
+      const note = `${quoted}${body}${attachments.length ? `\n\nAttached on this computer:\n${attachments.map((file) => `- ${file.path}`).join("\n")}` : ""}`;
+      const messages = loadMessages(options.dataDir, slug);
+      const userMessage: DeskMessage = {
+        id: randomUUID(),
+        role: "user",
+        text: body || "(attachment)",
+        createdAt: new Date().toISOString(),
+        parentId,
+        attachments,
+        reactions: [],
+      };
+      messages.push(userMessage);
+      saveMessages(options.dataDir, slug, messages);
+      const queue: ChatEvent[] = [];
+      let waiting: ((value: ChatEvent | null) => void) | null = null;
+      let ended = false;
+      const push = (event: ChatEvent) => {
+        if (waiting) {
+          const resolve = waiting;
+          waiting = null;
+          resolve(event);
+        } else queue.push(event);
+      };
+      const controller = new AbortController();
+      stops.set(slug, controller);
+      const assistantId = randomUUID();
+      let assistant = "";
+      void runGatewayTurn({
+        profile: slug,
+        text: note,
+        runner: runner(),
+        connect: options.connect,
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (event.type === "delta") assistant = event.text;
+          push(event);
+        },
+        onApproval: (card) => {
+          push({ type: "approval", id: card.id, text: card.text });
+          return new Promise((resolve) => {
+            approvals.set(card.id, resolve);
+            controller.signal.addEventListener("abort", () => {
+              approvals.delete(card.id);
+              resolve("deny");
+            });
+          });
+        },
+      }).then((result) => {
+        const stored = loadMessages(options.dataDir, slug);
+        stored.push({
+          id: assistantId,
+          role: "assistant",
+          text: result.text,
+          createdAt: new Date().toISOString(),
+          parentId: userMessage.id,
+          attachments: [],
+          reactions: [],
+        });
+        saveMessages(options.dataDir, slug, stored);
+        push({ type: "done", text: result.text });
+        ended = true;
+        waiting?.(null);
+      }).catch((error: Error) => {
+        const message = error instanceof ProtectedProfileError || error instanceof HermesGuardError
+          ? error.message
+          : redact(error.message);
+        const stored = loadMessages(options.dataDir, slug);
+        if (assistant.trim()) {
+          stored.push({
+            id: assistantId,
+            role: "assistant",
+            text: assistant,
+            createdAt: new Date().toISOString(),
+            parentId: userMessage.id,
+            attachments: [],
+            reactions: [],
+          });
+        }
+        stored.push({
+          id: randomUUID(),
+          role: "status",
+          text: message,
+          createdAt: new Date().toISOString(),
+          parentId: userMessage.id,
+          attachments: [],
+          reactions: [],
+        });
+        saveMessages(options.dataDir, slug, stored);
+        push({ type: "error", text: message });
+        ended = true;
+        waiting?.(null);
+      }).finally(() => {
+        stops.delete(slug);
+      });
+
+      while (!ended || queue.length) {
+        if (queue.length === 0) {
+          const next = await new Promise<ChatEvent | null>((resolve) => { waiting = resolve; });
+          if (next) yield next;
+          continue;
+        }
+        yield queue.shift()!;
+      }
+    },
+    stop(slug: string) {
+      stops.get(slug)?.abort();
+    },
+    answerApproval(id: string, choice: "once" | "deny") {
+      const resolve = approvals.get(id);
+      if (!resolve) return false;
+      approvals.delete(id);
+      resolve(choice === "once" ? "once" : "deny");
+      return true;
+    },
+    async gateway(): Promise<GatewaySnapshot> {
+      const binaryFound = existsSync(settings.hermesBin);
+      const homeFound = existsSync(settings.hermesHome);
+      let hermesVersion: string | null = null;
+      let detail: string;
+      let reachable = false;
+      let provider: string | null = null;
+      let model: string | null = null;
+      if (binaryFound) {
+        const version = await runner().run(["--version"], 15000);
+        hermesVersion = redact(version.stdout || version.stderr).split(/\r?\n/)[0] || null;
+        const status = await runner().run(["status"], 20000);
+        const parsed = parseModelLine(`${status.stdout}\n${status.stderr}`);
+        provider = parsed.provider;
+        model = parsed.model;
+        const attached = await runner().run(["gateway", "attach", "--json"], 20000);
+        const infoText = `${attached.stdout}\n${attached.stderr}`;
+        reachable = /"url"\s*:\s*"wss?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(infoText);
+        detail = reachable
+          ? "The existing Hermes gateway answered. Hermes Desk did not start one."
+          : redact(attached.stderr || attached.stdout).slice(0, 400) || "The Hermes gateway is not running. Hermes Desk will not start one.";
+      } else {
+        detail = "Hermes was not found at the path in Settings.";
+      }
+      const fallback = listProfileLocations(settings.hermesHome)[0];
+      if (fallback && !provider && !model) {
+        const fromFile = readModelConfig(fallback.directory);
+        provider = fromFile.provider;
+        model = fromFile.model;
+      }
+      return {
+        reachable,
+        detail,
+        hermesVersion,
+        binaryPath: settings.hermesBin,
+        binaryFound,
+        home: settings.hermesHome,
+        homeFound,
+        provider,
+        model,
+      };
+    },
+    async usage(): Promise<UsageReport> {
+      const result = await runner().run(["usage", "--json"], 20000);
+      const parsed = parseUsage(result.stdout);
+      if (!parsed) {
+        return {
+          available: false,
+          error: result.code === 0 ? "Hermes did not report usage counts." : redact(result.stderr || result.stdout || "Hermes did not report usage."),
+          inputTokens: null,
+          outputTokens: null,
+          totalTokens: null,
+          apiCalls: null,
+          model: null,
+          provider: null,
+        };
+      }
+      return { available: true, error: null, ...parsed };
+    },
+  };
+}

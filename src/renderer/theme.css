@@ -1,0 +1,82 @@
+/* Hermes Desk visual tokens.
+   Change layout, type, and color here. Components only use these variables. */
+
+:root {
+  color-scheme: dark;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  --fs-section: 12px;
+  --fs-meta: 13px;
+  --fs-body: 15px;
+  --fs-name: 14.5px;
+  --fs-chat: 15.5px;
+  --fs-title: 16px;
+  --fs-pane-title: 18px;
+  --lh: 1.45;
+
+  --sidebar-width: 292px;
+  --sidebar-compact: 76px;
+  --info-width: 380px;
+  --settings-nav: 216px;
+  --chat-pad: 28px;
+  --row-h: 62px;
+  --avatar: 36px;
+  --avatar-lg: 64px;
+  --composer-min: 52px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --r-row: 10px;
+  --r-bubble: 18px;
+  --r-composer: 22px;
+  --r-control: 10px;
+  --r-window: 12px;
+
+  --dur: 160ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --bg: #101114;
+  --sidebar: #171a20;
+  --chat: #101114;
+  --elevated: #1e222b;
+  --hover: #262b36;
+  --selected: #313846;
+  --line: #465066;
+  --text: #f5f7fb;
+  --text-soft: #d3dbeb;
+  --text-faint: #b7c0d0;
+  --accent: #9ebfff;
+  --accent-ink: #0d1524;
+  --danger: #ffb4b4;
+  --ok: #b6f3d4;
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  --bubble-user: var(--accent);
+  --bubble-user-ink: var(--accent-ink);
+  --code-bg: #0c0e13;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fa;
+  --sidebar: #e8edf5;
+  --chat: #f7f8fb;
+  --elevated: #ffffff;
+  --hover: #dde4f0;
+  --selected: #d3dced;
+  --line: #8b97ad;
+  --text: #12151c;
+  --text-soft: #243044;
+  --text-faint: #3d4a60;
+  --accent: #1d4ed8;
+  --accent-ink: #f8fbff;
+  --danger: #9f1239;
+  --ok: #166534;
+  --shadow: 0 16px 40px rgba(18, 24, 38, 0.12);
+  --code-bg: #eef2f8;
+}

@@ -1,0 +1,181 @@
+export const APP_VERSION = "0.1.0";
+export const HEALTH_PORT = 8807;
+
+export type ThemeChoice = "light" | "dark" | "system";
+
+export type BotAppearance = {
+  displayName?: string;
+  title?: string;
+  avatar?: string;
+};
+
+export type DeskSection = {
+  id: string;
+  name: string;
+  profiles: string[];
+};
+
+export type WindowState = {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  maximized: boolean;
+  rightOpen: boolean;
+};
+
+export type DeskSettings = {
+  schema: 1;
+  theme: ThemeChoice;
+  accent: string;
+  language: "en";
+  notifications: boolean;
+  sounds: boolean;
+  hardwareAcceleration: boolean;
+  openAtLogin: boolean;
+  hermesBin: string;
+  hermesHome: string;
+  updateChannel: "stable";
+  pinned: string[];
+  hidden: string[];
+  sections: DeskSection[];
+  bots: Record<string, BotAppearance>;
+  drafts: Record<string, string>;
+  readAt: Record<string, string>;
+  window: WindowState;
+  lastProfile: string | null;
+};
+
+export type BotSummary = {
+  slug: string;
+  displayName: string;
+  title: string;
+  description: string;
+  avatar: string;
+  protected: boolean;
+  pinned: boolean;
+  hidden: boolean;
+  sectionId: string | null;
+  preview: string;
+  previewAt: string | null;
+  unread: number;
+  model: string | null;
+  provider: string | null;
+  directory: string;
+};
+
+export type AttachmentRef = {
+  name: string;
+  path: string;
+};
+
+export type DeskMessage = {
+  id: string;
+  role: "user" | "assistant" | "status";
+  text: string;
+  createdAt: string;
+  parentId: string | null;
+  attachments: AttachmentRef[];
+  reactions: string[];
+};
+
+export type SkillFile = {
+  relativePath: string;
+  binary: boolean;
+};
+
+export type SkillSummary = {
+  folder: string;
+  directory: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  essential: boolean;
+  files: SkillFile[];
+  frontmatterErrors: string[];
+};
+
+export type BackupEntry = {
+  id: string;
+  at: string;
+  bytes: number;
+};
+
+export type SaveResult = {
+  ok: boolean;
+  errors: string[];
+  backups: BackupEntry[];
+};
+
+export type CronJob = {
+  id: string;
+  name: string;
+  schedule: string;
+  paused: boolean | null;
+  nextRun: string | null;
+  detail: string;
+};
+
+export type CronRun = {
+  id: string;
+  jobId: string | null;
+  at: string | null;
+  status: string | null;
+  detail: string;
+};
+
+export type CronSnapshot = {
+  ok: boolean;
+  error: string | null;
+  jobs: CronJob[];
+  runs: CronRun[];
+};
+
+export type UsageReport = {
+  available: boolean;
+  error: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  apiCalls: number | null;
+  model: string | null;
+  provider: string | null;
+};
+
+export type GatewaySnapshot = {
+  reachable: boolean;
+  detail: string;
+  hermesVersion: string | null;
+  binaryPath: string;
+  binaryFound: boolean;
+  home: string;
+  homeFound: boolean;
+  provider: string | null;
+  model: string | null;
+};
+
+export type ChatEvent =
+  | { type: "status"; text: string }
+  | { type: "delta"; text: string }
+  | { type: "approval"; id: string; text: string }
+  | { type: "tool"; name: string }
+  | { type: "done"; text: string }
+  | { type: "error"; text: string };
+
+export type NewBotInput = {
+  displayName: string;
+  title: string;
+  description: string;
+  avatar: string;
+  slug: string;
+};
+
+export const ACCENT_PRESETS = [
+  { id: "blue", label: "Blue", value: "#9ebfff" },
+  { id: "teal", label: "Teal", value: "#7ddec4" },
+  { id: "amber", label: "Amber", value: "#ffd27a" },
+  { id: "rose", label: "Rose", value: "#ffb0c2" },
+  { id: "violet", label: "Violet", value: "#d4c4ff" },
+] as const;
+
+export const AVATAR_CHOICES = ["✦", "☀", "✎", "☎", "☰", "◆", "●", "▲", "♣", "☆", "⌘", "✉"];

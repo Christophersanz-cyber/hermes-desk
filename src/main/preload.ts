@@ -1,0 +1,55 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { ChatEvent, DeskSettings } from "../shared/types";
+import type { DeskApi } from "../shared/api";
+
+const api: DeskApi = {
+  boot: () => ipcRenderer.invoke("boot"),
+  getSettings: () => ipcRenderer.invoke("settings:get"),
+  updateSettings: (patch) => ipcRenderer.invoke("settings:update", patch),
+  onSettings: (listener) => {
+    const wrapped = (_event: unknown, settings: DeskSettings) => listener(settings);
+    ipcRenderer.on("settings:changed", wrapped);
+    return () => ipcRenderer.removeListener("settings:changed", wrapped);
+  },
+  listBots: () => ipcRenderer.invoke("bots:list"),
+  createBot: (input) => ipcRenderer.invoke("bots:create", input),
+  setAppearance: (slug, appearance) => ipcRenderer.invoke("bots:appearance", slug, appearance),
+  setDescription: (slug, description) => ipcRenderer.invoke("bots:description", slug, description),
+  setModel: (slug, provider, model) => ipcRenderer.invoke("bots:model", slug, provider, model),
+  persona: (slug) => ipcRenderer.invoke("persona:get", slug),
+  savePersona: (slug, content) => ipcRenderer.invoke("persona:save", slug, content),
+  skills: (slug) => ipcRenderer.invoke("skills:list", slug),
+  readSkill: (slug, folder, relativePath) => ipcRenderer.invoke("skills:read", slug, folder, relativePath),
+  saveSkill: (slug, folder, content) => ipcRenderer.invoke("skills:save", slug, folder, content),
+  saveHelper: (slug, folder, relativePath, content) => ipcRenderer.invoke("skills:saveHelper", slug, folder, relativePath, content),
+  restoreFile: (slug, relativePath, backupId) => ipcRenderer.invoke("skills:restore", slug, relativePath, backupId),
+  backups: (slug, relativePath) => ipcRenderer.invoke("skills:backups", slug, relativePath),
+  createSkill: (slug, folder, description) => ipcRenderer.invoke("skills:create", slug, folder, description),
+  renameSkill: (slug, folder, nextFolder) => ipcRenderer.invoke("skills:rename", slug, folder, nextFolder),
+  setSkillEnabled: (slug, skillName, enabled) => ipcRenderer.invoke("skills:enabled", slug, skillName, enabled),
+  removeSkill: (slug, folder) => ipcRenderer.invoke("skills:remove", slug, folder),
+  createHelper: (slug, folder, relativePath, content) => ipcRenderer.invoke("skills:helper:create", slug, folder, relativePath, content),
+  removeHelper: (slug, folder, relativePath) => ipcRenderer.invoke("skills:helper:remove", slug, folder, relativePath),
+  cron: (slug) => ipcRenderer.invoke("cron:list", slug),
+  createCron: (slug, input) => ipcRenderer.invoke("cron:create", slug, input),
+  setCronPaused: (slug, jobId, paused) => ipcRenderer.invoke("cron:pause", slug, jobId, paused),
+  messages: (slug) => ipcRenderer.invoke("messages:list", slug),
+  markRead: (slug) => ipcRenderer.invoke("messages:read", slug),
+  setDraft: (slug, draft) => ipcRenderer.invoke("messages:draft", slug, draft),
+  setReaction: (slug, messageId, emoji) => ipcRenderer.invoke("messages:react", slug, messageId, emoji),
+  startChat: (payload) => ipcRenderer.invoke("chat:start", payload),
+  onChat: (listener) => {
+    const wrapped = (_event: unknown, payload: { requestId: string; event: ChatEvent }) => listener(payload);
+    ipcRenderer.on("chat:event", wrapped);
+    return () => ipcRenderer.removeListener("chat:event", wrapped);
+  },
+  stopChat: (slug) => ipcRenderer.invoke("chat:stop", slug),
+  answerApproval: (id, choice) => ipcRenderer.invoke("chat:approval", id, choice),
+  gateway: () => ipcRenderer.invoke("gateway:status"),
+  usage: () => ipcRenderer.invoke("usage:get"),
+  pickFiles: () => ipcRenderer.invoke("dialog:files"),
+  openSettings: () => ipcRenderer.invoke("window:settings"),
+  previewFile: (filePath) => ipcRenderer.invoke("files:preview", filePath),
+};
+
+contextBridge.exposeInMainWorld("hermesDesk", api);

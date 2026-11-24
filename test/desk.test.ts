@@ -1,0 +1,298 @@
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createServer } from "node:http";
+import { WebSocketServer } from "ws";
+import { afterEach, describe, expect, it } from "vitest";
+import { assertHermesArgs, HermesGuardError } from "../src/hermes/guard";
+import { createDesk } from "../src/hermes/service";
+import type { Runner } from "../src/hermes/runner";
+import { connectWebSocket } from "../src/hermes/gateway";
+import { accentAllowed } from "../src/hermes/settings";
+import { validateSkillMarkdown } from "../src/hermes/frontmatter";
+
+const servers: WebSocketServer[] = [];
+
+afterEach(() => {
+  for (const server of servers) server.close();
+  servers.length = 0;
+});
+
+function tempHome() {
+  const root = mkdtempSync(path.join(tmpdir(), "hermes-desk-"));
+  const home = path.join(root, "hermes");
+  const data = path.join(root, "data");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(data, { recursive: true });
+  return { root, home, data };
+}
+
+function writeProfile(home: string, slug: string, files: Record<string, string>) {
+  const dir = path.join(home, "profiles", slug);
+  mkdirSync(dir, { recursive: true });
+  for (const [name, content] of Object.entries(files)) {
+    const dest = path.join(dir, name);
+    mkdirSync(path.dirname(dest), { recursive: true });
+    writeFileSync(dest, content);
+  }
+  return dir;
+}
+
+function scripted(handler: (args: string[]) => { code?: number; stdout?: string; stderr?: string }): Runner {
+  return {
+    async run(args) {
+      assertHermesArgs(args);
+      const result = handler(args);
+      return { code: result.code ?? 0, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+    },
+  };
+}
+
+describe("command guard", () => {
+  it("rejects gateway start, update, and mail profile creation", () => {
+    expect(() => assertHermesArgs(["gateway", "start"])).toThrow(HermesGuardError);
+    expect(() => assertHermesArgs(["gateway", "attach", "--json", "--start"])).toThrow(/will not start/);
+    expect(() => assertHermesArgs(["update"])).toThrow(/will not update/);
+    expect(() => assertHermesArgs(["profile", "create", "mail"])).toThrow(/mail profile/);
+    expect(() => assertHermesArgs(["profile", "delete", "front-desk"])).toThrow(/not available/);
+    expect(() => assertHermesArgs(["-p", "mail", "cron", "remove", "job"])).toThrow(/not available/);
+    expect(() => assertHermesArgs(["-p", "front-desk", "config", "set", "model.provider", "xai"])).toThrow(/Nous or ChatGPT/);
+    expect(() => assertHermesArgs(["gateway", "attach", "--json"])).not.toThrow();
+    expect(() => assertHermesArgs(["-p", "front-desk", "cron", "list", "--json"])).not.toThrow();
+  });
+});
+
+describe("profiles, cron, and settings", () => {
+  it("lists real profile directories and persists settings", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "default", { "SOUL.md": "Default soul\n", "config.yaml": "model:\n  provider: nous\n  default: nous-primary\n" });
+    writeProfile(home, "front-desk", { "profile.yaml": "description: Drafts replies\n", "SOUL.md": "Front\n" });
+    writeProfile(home, "mail", { "SOUL.md": "Mail soul\n", "config.yaml": "model:\n  provider: nous\n" });
+    const calls: string[][] = [];
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home, HERMES_BIN: path.join(home, "missing-hermes") },
+      runner: scripted((args) => {
+        calls.push(args);
+        if (args[0] === "usage") return { code: 2, stderr: "usage is not available" };
+        if (args.includes("cron") && args.includes("--json")) {
+          return { stdout: JSON.stringify({ jobs: [{ id: "brief1", name: "Weekday brief", schedule: "0 8 * * 1-5", paused: false }] }) };
+        }
+        if (args.includes("runs")) return { stdout: JSON.stringify({ runs: [{ id: "r1", job_id: "brief1", status: "ok", summary: "wrote the brief" }] }) };
+        if (args[0] === "--version") return { stdout: "Hermes 0.23.1\n" };
+        if (args[0] === "status") return { stdout: "Model: nous-primary\nProviders: nous\n" };
+        if (args[0] === "gateway") return { stdout: JSON.stringify({ url: "ws://127.0.0.1:9/api/ws", protocols: ["hermes-gateway-v1"] }) };
+        return { stdout: "" };
+      }),
+    });
+    const bots = desk.listBots();
+    expect(bots.map((bot) => bot.slug).sort()).toEqual(["default", "front-desk", "mail"]);
+    expect(bots.find((bot) => bot.slug === "mail")?.protected).toBe(true);
+    expect(bots.find((bot) => bot.slug === "front-desk")?.description).toBe("Drafts replies");
+    expect(bots.find((bot) => bot.slug === "default")?.provider).toBe("nous");
+
+    const cron = await desk.cron("front-desk");
+    expect(cron.ok).toBe(true);
+    expect(cron.jobs[0]?.id).toBe("brief1");
+    expect(cron.runs[0]?.detail).toContain("brief");
+    await expect(desk.setCronPaused("mail", "brief1", true)).rejects.toThrow(/read-only/);
+    expect(calls.some((args) => args.includes("pause"))).toBe(false);
+
+    desk.updateSettings({ theme: "light", pinned: ["front-desk"], drafts: { "front-desk": "hold this" } });
+    const again = createDesk({ dataDir: data, env: { HERMES_HOME: home, HERMES_BIN: "hermes" } });
+    expect(again.getSettings().theme).toBe("light");
+    expect(again.getSettings().pinned).toEqual(["front-desk"]);
+    expect(again.getSettings().drafts["front-desk"]).toBe("hold this");
+    expect(accentAllowed("#5c6370")).toBe(false);
+    expect(() => desk.updateSettings({ accent: "#5c6370" })).toThrow(/faint/);
+
+    const usage = await desk.usage();
+    expect(usage.available).toBe(false);
+    expect(usage.inputTokens).toBeNull();
+    expect(usage.totalTokens).toBeNull();
+  });
+
+  it("creates a profile through Hermes and does not touch mail", async () => {
+    const { home, data } = tempHome();
+    mkdirSync(path.join(home, "profiles"), { recursive: true });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      runner: scripted((args) => {
+        if (args[0] === "profile" && args[1] === "create") {
+          writeProfile(home, args[2], { "SOUL.md": "You are Hermes Agent, built by Nous Research.\n", "profile.yaml": "description: New\n" });
+          return { stdout: "created" };
+        }
+        return { stdout: "" };
+      }),
+    });
+    await expect(desk.createBot({
+      slug: "mail",
+      displayName: "Mail",
+      title: "Mail",
+      description: "no",
+      avatar: "✉",
+    })).rejects.toThrow(/read-only|mail profile/);
+    const slug = await desk.createBot({
+      slug: "cto",
+      displayName: "CTO",
+      title: "Engineering",
+      description: "Drafts engineering notes.",
+      avatar: "✎",
+    });
+    expect(slug).toBe("cto");
+    const soul = readFileSync(path.join(home, "profiles", "cto", "SOUL.md"), "utf8");
+    expect(soul).toContain("You are CTO");
+    expect(soul.startsWith("You are Hermes Agent")).toBe(false);
+  });
+});
+
+describe("skills", () => {
+  it("edits, validates, backs up, disables, and trashes a skill", () => {
+    const { home, data } = tempHome();
+    const dir = writeProfile(home, "front-desk", {
+      "config.yaml": "skills:\n  disabled: []\n",
+      "SOUL.md": "Persona line\n",
+    });
+    const desk = createDesk({ dataDir: data, env: { HERMES_HOME: home }, runner: scripted(() => ({ stdout: "" })) });
+    desk.createSkill("front-desk", "filing-notes", "Notes before anything is filed.");
+    const skillFile = path.join(dir, "skills", "filing-notes", "SKILL.md");
+    expect(existsSync(skillFile)).toBe(true);
+    const bad = desk.saveSkill("front-desk", "filing-notes", "# no frontmatter\n");
+    expect(bad.ok).toBe(false);
+    expect(readFileSync(skillFile, "utf8")).toContain("filing-notes");
+    const original = readFileSync(skillFile, "utf8");
+    const saved = desk.saveSkill("front-desk", "filing-notes", `${original}\nA second paragraph.\n`);
+    expect(saved.ok).toBe(true);
+    expect(saved.backups.length).toBeGreaterThan(0);
+    const restored = desk.restoreFile("front-desk", path.join("skills", "filing-notes", "SKILL.md"), saved.backups[0].id);
+    expect(restored.ok).toBe(true);
+    expect(readFileSync(skillFile, "utf8")).toBe(original.endsWith("\n") ? original : `${original}\n`);
+    desk.createHelper("front-desk", "filing-notes", "references/notes.md", "Helper note\n");
+    expect(existsSync(path.join(dir, "skills", "filing-notes", "references", "notes.md"))).toBe(true);
+    desk.setSkillEnabled("front-desk", "filing-notes", false);
+    const disabled = readFileSync(path.join(dir, "config.yaml"), "utf8");
+    expect(disabled).toContain("filing-notes");
+    expect(desk.skills("front-desk").skills[0]?.enabled).toBe(false);
+    desk.renameSkill("front-desk", "filing-notes", "desk-notes");
+    expect(existsSync(path.join(dir, "skills", "desk-notes", "SKILL.md"))).toBe(true);
+    expect(existsSync(skillFile)).toBe(false);
+    const trashed = desk.removeSkill("front-desk", "desk-notes");
+    expect(trashed).toContain(".hermes-desk-trash");
+    expect(existsSync(path.join(trashed, "SKILL.md"))).toBe(true);
+    expect(existsSync(path.join(dir, "skills", "desk-notes"))).toBe(false);
+    const persona = desk.savePersona("front-desk", "A clear persona.\n");
+    expect(persona.ok).toBe(true);
+    expect(readFileSync(path.join(dir, "SOUL.md"), "utf8")).toContain("clear persona");
+  });
+
+  it("keeps the mail profile read-only", () => {
+    const { home, data } = tempHome();
+    const dir = writeProfile(home, "mail", {
+      "SOUL.md": "Do not touch.\n",
+      "config.yaml": "skills:\n  disabled: []\n",
+      "skills/outlook-filing/SKILL.md": "---\nname: outlook-filing\ndescription: Files Outlook mail.\n---\n\n# Filing\n",
+    });
+    const desk = createDesk({ dataDir: data, env: { HERMES_HOME: home }, runner: scripted(() => ({ stdout: "" })) });
+    const listed = desk.skills("mail");
+    expect(listed.protected).toBe(true);
+    expect(listed.skills[0]?.name).toBe("outlook-filing");
+    const before = readFileSync(path.join(dir, "skills", "outlook-filing", "SKILL.md"), "utf8");
+    const saved = desk.saveSkill("mail", "outlook-filing", `${before}\nchanged\n`);
+    expect(saved.ok).toBe(false);
+    expect(readFileSync(path.join(dir, "skills", "outlook-filing", "SKILL.md"), "utf8")).toBe(before);
+    expect(() => desk.createSkill("mail", "extra", "no")).toThrow(/read-only/);
+    expect(() => desk.removeSkill("mail", "outlook-filing")).toThrow(/read-only/);
+    expect(() => desk.setSkillEnabled("mail", "outlook-filing", false)).toThrow(/read-only/);
+    expect(desk.savePersona("mail", "changed").ok).toBe(false);
+    expect(readFileSync(path.join(dir, "SOUL.md"), "utf8")).toBe("Do not touch.\n");
+    expect(readdirSync(path.join(dir, "skills"))).toEqual(["outlook-filing"]);
+  });
+
+  it("rejects a skill with no description", () => {
+    const check = validateSkillMarkdown("---\nname: notes\n---\n\n# Notes\n");
+    expect(check.ok).toBe(false);
+    expect(check.errors.join(" ")).toMatch(/description/);
+  });
+});
+
+describe("chat stream", () => {
+  it("sends a prompt and streams the gateway reply without logging the ticket", async () => {
+    const ticket = "hermes-gateway-ticket.SUPERSECRETTOKEN";
+    const logs: string[] = [];
+    const original = console.log;
+    console.log = (...args: unknown[]) => { logs.push(args.map(String).join(" ")); };
+    const http = createServer();
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const address = http.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const wss = new WebSocketServer({ server: http });
+    servers.push(wss);
+    const seen: string[] = [];
+    wss.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const text = String(raw);
+        seen.push(text);
+        const msg = JSON.parse(text) as { id?: string; method?: string };
+        if (msg.method === "session.create") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { session_id: "sess-1" } }));
+        }
+        if (msg.method === "prompt.submit") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { status: "queued" } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.delta", payload: { text: "Hello" } } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.delta", payload: { text: "Hello from Hermes" } } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.complete", payload: { text: "Hello from Hermes" } } }));
+        }
+      });
+    });
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      connect: connectWebSocket,
+      runner: scripted((args) => {
+        if (args.includes("attach")) {
+          return {
+            stdout: JSON.stringify({
+              url: `ws://127.0.0.1:${address.port}/api/ws`,
+              protocols: ["hermes-gateway-v1", ticket],
+            }),
+          };
+        }
+        return { stdout: "" };
+      }),
+    });
+    const events = [];
+    for await (const event of desk.streamChat("front-desk", "Ping", [])) events.push(event);
+    console.log = original;
+    expect(events.some((event) => event.type === "done" && event.text === "Hello from Hermes")).toBe(true);
+    expect(seen.some((line) => line.includes("prompt.submit") && line.includes("Ping"))).toBe(true);
+    expect(desk.messages("front-desk").map((message) => message.role)).toEqual(["user", "assistant"]);
+    const blob = JSON.stringify(events) + logs.join("\n");
+    expect(blob).not.toContain("SUPERSECRETTOKEN");
+    http.close();
+  });
+
+  it("reports a down gateway instead of starting one", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const calls: string[][] = [];
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      runner: scripted((args) => {
+        calls.push(args);
+        return { code: 1, stderr: "gateway: not_running" };
+      }),
+    });
+    const events = [];
+    for await (const event of desk.streamChat("front-desk", "Hello", [])) events.push(event);
+    expect(events.at(-1)?.type).toBe("error");
+    expect(events.at(-1) && events.at(-1)?.type === "error" ? events.at(-1) : null);
+    const error = events.find((event) => event.type === "error");
+    expect(error && error.type === "error" ? error.text : "").toMatch(/not_running|gateway/i);
+    expect(calls.some((args) => args.includes("--start") || args.includes("start"))).toBe(false);
+    expect(desk.messages("front-desk").some((message) => message.role === "status")).toBe(true);
+  });
+});
