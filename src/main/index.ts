@@ -984,7 +984,6 @@ app.whenReady().then(async () => {
     spawn,
     { logDir: path.join(dataDir, "logs"), composeFile },
   );
-  imagination.scanOutputs();
   desk = createDesk({
     dataDir,
     env: process.env,
@@ -1022,6 +1021,7 @@ app.whenReady().then(async () => {
     prepareImagination: (names) => imagination.stageInputs(names),
     settleImagination: () => imagination.settle(),
   });
+  imagination.scanOutputs();
   const sessionToken = randomBytes(32).toString("hex");
   const mcpHost = await startMcpHttp({
     token: sessionToken,

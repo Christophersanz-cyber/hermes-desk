@@ -26,6 +26,10 @@ Ports are published only on the host loopback: `127.0.0.1:7860` and `127.0.0.1:8
 
 0.7.7 also checks `%UserProfile%\.wslconfig`. If memory plus swap is under about 24 GB, or either value is missing, Imagination settings shows a warning and a Fix button. Fix writes `memory=16GB` and `swap=16GB` in `[wsl2]`, keeps the other lines, and saves a backup beside the file. WSL restarts when it is idle. 16 GB of memory cannot usefully exceed the laptop's physical RAM; the swap covers the rest of the 32 GB total.
 
+0.7.9 starts the staging mover after settings exist. If settings are not ready yet, the mover logs the error under `%APPDATA%\My Bot\logs` and tries again. A finished file is copied to the media hub, the SHA-256 is checked, and only then is the staged copy deleted.
+
+A job that names `steps=8` and `512x512` sends those values to Your Imagination as `steps`, `width`, and `height`, and again inside `options`. The container then writes those values onto the MiniMax H3 graph. A still requested at 8 steps stays at 8 steps, and 512 by 512 stays 512 by 512. The mounted app otherwise raises a still under 12 steps to 20.
+
 0.7.8 starts ComfyUI with `--listen 0.0.0.0 --port 8188` and `YI_COMFY_EXTRA_ARGS`. The default is `--lowvram --fast fp16_accumulation --preview-method auto --disable-auto-launch --disable-pinned-memory --disable-dynamic-vram`. Those last two flags keep the MiniMax H3 text encoder (about 14.6 GB) from running out of memory on a 15 GB host. The container does not pass `--windows-standalone-build` or `--use-sage-attention`.
 
 ## Build the image on the laptop

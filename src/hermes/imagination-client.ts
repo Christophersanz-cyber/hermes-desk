@@ -1,6 +1,7 @@
 import {
   castNames,
   imagineAction,
+  imagineJobOptions,
   imagineMetadata,
   imagineMode,
   imaginationOrigin,
@@ -135,12 +136,20 @@ function castLine(body: unknown): string {
   return imagineMetadata({ status: "cast", cast: names.join(",") });
 }
 
-function filmClips(input: string, cast: string[]): { prompt: string; cast?: string[] }[] {
+type JobSize = ReturnType<typeof imagineJobOptions>;
+
+function sizedFields(options: JobSize): JobSize & { options?: JobSize } {
+  if (!Object.keys(options).length) return {};
+  return { ...options, options };
+}
+
+function filmClips(input: string, cast: string[], options: JobSize): { prompt: string; cast?: string[] }[] {
   const lines = input.split(/\n+/).map((line) => line.trim()).filter(Boolean);
   const shots = lines.length > 1 ? lines : [input.trim()];
   return shots.slice(0, 8).map((prompt) => ({
     prompt: prompt.slice(0, 2000),
     ...(cast.length ? { cast } : {}),
+    ...sizedFields(options),
   }));
 }
 
@@ -242,11 +251,13 @@ export async function runImagination(options: {
     }
     const mode = kind === "film" ? "film" : imagineMode(options.input);
     const prompt = options.input.slice(0, 2000);
+    const jobOptions = imagineJobOptions(prompt);
     const started = await readJson(fetchImpl, localUrl(origin, "/api/jobs"), postJson({
       mode,
       prompt,
       ...(cast.length ? { cast } : {}),
-      ...(mode === "film" ? { clips: filmClips(prompt, cast) } : {}),
+      ...sizedFields(jobOptions),
+      ...(mode === "film" ? { clips: filmClips(prompt, cast, jobOptions) } : {}),
     }, options.signal));
     if (started.status >= 400) return imagineMetadata({ status: "error", error: plainFailure(started.status, started.body) });
     const job = asRecord(started.body);

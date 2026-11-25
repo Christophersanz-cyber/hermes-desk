@@ -177,7 +177,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? update?.current ?? "0.7.8";
+  const version = boot?.version ?? update?.current ?? "0.7.9";
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>

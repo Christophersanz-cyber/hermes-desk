@@ -24,6 +24,7 @@ type HostOptions = {
   timeoutMs?: number;
   pollMs?: number;
   maxLogBytes?: number;
+  sweepMs?: number;
   platform?: NodeJS.Platform;
   exists?: (file: string) => boolean;
   composeFile?: string;
@@ -60,6 +61,8 @@ export function createImaginationHost(
   let watcher: FSWatcher | null = null;
   let watchTimer: ReturnType<typeof setTimeout> | null = null;
   let sweep: ReturnType<typeof setInterval> | null = null;
+  let lastMoverError = "";
+  const sweepMs = options.sweepMs ?? 10_000;
 
   const run: Runner = options.run ?? ((file, args, init) => new Promise((resolve) => {
     const child = spawnImpl(file, args, {
@@ -454,9 +457,28 @@ export function createImaginationHost(
     return status();
   }
 
+  function noteMoverError(error: unknown): void {
+    const message = error instanceof Error ? error.message : "The staging mover failed.";
+    const line = `Staging mover: ${message}`.replace(/\s+/g, " ").trim().slice(0, 400);
+    if (!line || line === lastMoverError) return;
+    lastMoverError = line;
+    log(line);
+  }
+
+  function loadSettings(): ImaginationSettings | null {
+    try {
+      const settings = readSettings();
+      lastMoverError = "";
+      return settings;
+    } catch (error) {
+      noteMoverError(error);
+      return null;
+    }
+  }
+
   function ensureWatch(): void {
-    const settings = readSettings();
-    if (settings.runtime !== "docker" || watcher) return;
+    const settings = loadSettings();
+    if (!settings || settings.runtime !== "docker" || watcher) return;
     const root = settings.stagingPath;
     if (!root || !exists(root)) return;
     try {
@@ -474,10 +496,21 @@ export function createImaginationHost(
   }
 
   function scanOutputs(): void {
-    ensureWatch();
-    void moveOnce();
+    try {
+      ensureWatch();
+      void moveOnce();
+    } catch (error) {
+      noteMoverError(error);
+    }
     if (sweep) return;
-    sweep = setInterval(() => { ensureWatch(); void moveOnce(); }, 10_000);
+    sweep = setInterval(() => {
+      try {
+        ensureWatch();
+        void moveOnce();
+      } catch (error) {
+        noteMoverError(error);
+      }
+    }, sweepMs);
     sweep.unref?.();
   }
 
@@ -492,11 +525,11 @@ export function createImaginationHost(
 
   async function moveOnce(): Promise<void> {
     if (moving) return;
-    const settings = readSettings();
-    if (settings.runtime !== "docker") return;
-    if (await busy()) return;
+    const settings = loadSettings();
+    if (!settings || settings.runtime !== "docker") return;
     moving = true;
     try {
+      if (await busy()) return;
       const report = moveStagedFiles(settings.stagingPath, settings.mediaHub, !drive(settings));
       if (report.moved.length) {
         waitingNoted = -1;
@@ -505,8 +538,8 @@ export function createImaginationHost(
         waitingNoted = report.waiting.length;
         log(`${report.waiting.length} finished file(s) are waiting in staging.`);
       }
-    } catch {
-      /* The next pass tries again. The staged files stay. */
+    } catch (error) {
+      noteMoverError(error);
     } finally {
       moving = false;
     }

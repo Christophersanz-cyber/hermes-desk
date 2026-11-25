@@ -204,6 +204,23 @@ export function imagineAction(action: string, input: string): ImagineAction {
   return "generate";
 }
 
+export function imagineJobOptions(input: string): { steps?: number; width?: number; height?: number } {
+  const stepsMatch = /\bsteps\s*[:=]\s*(\d{1,3})\b/i.exec(input);
+  const sizeMatch = /\b(\d{2,4})\s*[x×]\s*(\d{2,4})\b/i.exec(input);
+  const widthMatch = /\bwidth\s*[:=]\s*(\d{2,4})\b/i.exec(input);
+  const heightMatch = /\bheight\s*[:=]\s*(\d{2,4})\b/i.exec(input);
+  const options: { steps?: number; width?: number; height?: number } = {};
+  if (stepsMatch) {
+    const steps = Number(stepsMatch[1]);
+    if (steps >= 1 && steps <= 150) options.steps = steps;
+  }
+  const width = sizeMatch ? Number(sizeMatch[1]) : widthMatch ? Number(widthMatch[1]) : 0;
+  const height = sizeMatch ? Number(sizeMatch[2]) : heightMatch ? Number(heightMatch[1]) : 0;
+  if (width >= 64 && width <= 2048) options.width = width;
+  if (height >= 64 && height <= 2048) options.height = height;
+  return options;
+}
+
 export function imagineMode(input: string): "still" | "video" | "film" {
   if (/\b(film|storyboard)\b/i.test(input)) return "film";
   if (/\bvideo\b/i.test(input)) return "video";

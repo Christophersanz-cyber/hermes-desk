@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,6 +14,7 @@ import {
   comfyArguments,
   containerComfyArguments,
   DEFAULT_IMAGINATION,
+  imagineJobOptions,
   mediaHubMessage,
 } from "../src/shared/imagination";
 import { dockerSource } from "../src/hermes/computer";
@@ -70,6 +73,9 @@ describe("your imagination", () => {
     expect(compose).toContain("custom_nodes");
     expect(compose).not.toContain("mem_limit");
     expect(entry).toContain("--listen 0.0.0.0");
+    expect(entry).toContain("PYTHONPATH=\"/opt/mybot");
+    expect(dockerfile).toContain("sitecustomize.py");
+    expect(execFileSync("python3", ["docker/imagination/test_h3_options.py"], { encoding: "utf8" })).toContain("ok");
   });
 
   it("moves outputs that were written before My Bot opened, and ones that appear later", async () => {
@@ -95,6 +101,43 @@ describe("your imagination", () => {
     writeFileSync(path.join(staging, "output", "later.png"), "later");
     expect(readFileSync(await landed("later.png"), "utf8")).toBe("later");
     expect(existsSync(path.join(staging, "output", "later.png"))).toBe(false);
+    host.closeOutputs();
+  });
+
+  it("copies a file that is already in staging once settings are ready", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "yi-start-"));
+    const staging = path.join(root, "staging");
+    const hub = path.join(root, "hub");
+    const logDir = path.join(root, "logs");
+    const source = path.join(staging, "output", "startup.png");
+    const bytes = "startup-bytes";
+    mkdirSync(path.dirname(source), { recursive: true });
+    writeFileSync(source, bytes);
+    const expectHash = createHash("sha256").update(bytes).digest("hex");
+    let ready = false;
+    const host = createImaginationHost(
+      () => {
+        if (!ready) throw new Error("desk is not ready");
+        return { ...DEFAULT_IMAGINATION, runtime: "docker" as const, stagingPath: staging, mediaHub: hub };
+      },
+      async () => { throw new Error("down"); },
+      undefined,
+      { logDir, sweepMs: 40 },
+    );
+    expect(() => host.scanOutputs()).not.toThrow();
+    const logFile = path.join(logDir, "imagination.log");
+    const until = async (done: () => boolean) => {
+      const deadline = Date.now() + 3000;
+      while (!done() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    await until(() => existsSync(logFile));
+    expect(readFileSync(logFile, "utf8")).toContain("desk is not ready");
+    expect(existsSync(source)).toBe(true);
+    ready = true;
+    const dest = path.join(hub, "output", "startup.png");
+    await until(() => existsSync(dest) && !existsSync(source));
+    expect(createHash("sha256").update(readFileSync(dest)).digest("hex")).toBe(expectHash);
+    expect(existsSync(source)).toBe(false);
     host.closeOutputs();
   });
 
@@ -408,7 +451,31 @@ describe("your imagination", () => {
     expect(body).toContain(prompt);
     expect(body).toContain("\"cast\":[\"Iris\",\"Nani\"]");
     expect(body).not.toContain("\"nsfw\":true");
+    expect(imagineJobOptions(prompt)).toEqual({});
     expect(seen.every((line) => line.includes("127.0.0.1:7860"))).toBe(true);
+  });
+
+  it("sends steps, width, and height with the job", async () => {
+    const seen: string[] = [];
+    const input = "Iris at the window steps=8 512x512";
+    await runImagination({
+      settings,
+      action: "generate",
+      input,
+      delayMs: 0,
+      fetchImpl: async (url, init) => {
+        seen.push(`${init?.method || "GET"} ${url} ${init?.body || ""}`);
+        if (url.endsWith("/api/cast")) return json({ cards: [{ name: "Iris" }] });
+        if (url.endsWith("/api/jobs")) return json({ ok: true, id: "job-8", status: "done", output_paths: ["out.png"], progress: 100 });
+        if (url.endsWith("/api/jobs/job-8")) return json({ status: "done", output_paths: ["out.png"], progress: 100 });
+        throw new Error(url);
+      },
+    });
+    const body = seen.find((line) => line.includes("POST") && line.includes("/api/jobs ")) || "";
+    expect(body).toContain("\"steps\":8");
+    expect(body).toContain("\"width\":512");
+    expect(body).toContain("\"height\":512");
+    expect(body).toContain("\"options\":{\"steps\":8,\"width\":512,\"height\":512}");
   });
 
   it("starts a film from clips and does not open a story", async () => {

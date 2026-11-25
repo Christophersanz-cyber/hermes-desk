@@ -15,6 +15,7 @@ export YI_MEDIA_HUB="$HUB"
 export YI_DATA_DIR="$DATA"
 export COMFY_MODELS="$MODELS"
 export YI_HOST="${YI_HOST:-0.0.0.0}"
+export PYTHONPATH="/opt/mybot${PYTHONPATH:+:$PYTHONPATH}"
 
 mkdir -p "$HUB/input" "$HUB/output" "$DATA/tmp"
 

@@ -1,1 +1,2 @@
 *.sh text eol=lf
+docker/imagination/*.py text eol=lf

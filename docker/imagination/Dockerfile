@@ -24,7 +24,8 @@ RUN pip install --no-cache-dir torch torchvision torchaudio --index-url https://
     && pip install --no-cache-dir gguf requests
 
 COPY entrypoint.sh /entrypoint.sh
-RUN sed -i 's/\r$//' /entrypoint.sh && chmod 755 /entrypoint.sh
+COPY sitecustomize.py /opt/mybot/sitecustomize.py
+RUN sed -i 's/\r$//' /entrypoint.sh /opt/mybot/sitecustomize.py && chmod 755 /entrypoint.sh
 
 EXPOSE 7860 8188
 ENTRYPOINT ["/entrypoint.sh"]
