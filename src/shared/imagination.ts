@@ -139,17 +139,25 @@ export function mediaHubMessage(hub: string, mounted: (letter: string) => boolea
   return `${match[1].toUpperCase()}: is not mounted. Your Imagination needs the media hub at ${hub}.`;
 }
 
-export function containerComfyArguments(port: number, hub = "/hub", sage = false, fast = false): string[] {
-  const args = [
+export const COMFY_EXTRA_ARGS = [
+  "--lowvram",
+  "--fast",
+  "fp16_accumulation",
+  "--preview-method",
+  "auto",
+  "--disable-auto-launch",
+  "--disable-pinned-memory",
+  "--disable-dynamic-vram",
+] as const;
+
+export function containerComfyArguments(port: number, hub = "/hub"): string[] {
+  return [
     "ComfyUI/main.py",
     "--listen",
     "0.0.0.0",
     "--port",
     String(port),
-    "--lowvram",
-    "--preview-method",
-    "auto",
-    "--disable-auto-launch",
+    ...COMFY_EXTRA_ARGS,
     "--input-directory",
     `${hub}/input`,
     "--output-directory",
@@ -157,9 +165,6 @@ export function containerComfyArguments(port: number, hub = "/hub", sage = false
     "--temp-directory",
     "/var/lib/mybot/tmp",
   ];
-  if (fast) args.push("--fast", "fp16_accumulation");
-  if (sage) args.push("--use-sage-attention");
-  return args;
 }
 
 export function comfyArguments(settings: ImaginationSettings): string[] {

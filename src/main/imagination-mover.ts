@@ -66,7 +66,8 @@ export function moveStagedFiles(staging: string, hub: string, hubReady: boolean,
   const kept: string[] = [];
   const copy = io.copy ?? copyFileSync;
   const files: string[] = [];
-  walkFiles(staging, files);
+  const outputRoot = path.resolve(staging, "output");
+  walkFiles(outputRoot, files);
   for (const file of files) {
     const rel = path.relative(path.resolve(staging), path.resolve(file));
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {

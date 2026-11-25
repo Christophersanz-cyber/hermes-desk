@@ -19,6 +19,7 @@ services:
       YI_DATA_DIR: /var/lib/mybot
       COMFY_MODELS: /opt/comfy/ComfyUI/models
       YI_HOST: 0.0.0.0
+      YI_COMFY_EXTRA_ARGS: "${YI_COMFY_EXTRA_ARGS:---lowvram --fast fp16_accumulation --preview-method auto --disable-auto-launch --disable-pinned-memory --disable-dynamic-vram}"
       YI_APP_DIR: /opt/your-imagination
       YI_COMFY_DIR: /opt/comfy
       YI_CAST_DIR: /cast

@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { dockerSource } from "../hermes/computer";
 import { moveStagedFiles, stageHubInputs } from "./imagination-mover";
 import {
+  COMFY_EXTRA_ARGS,
   IMAGINATION_CONTAINER,
   queueBusy,
   mediaHubMessage,
@@ -56,6 +57,9 @@ export function createImaginationHost(
   let containerLabel = "";
   let moving = false;
   let waitingNoted = -1;
+  let watcher: FSWatcher | null = null;
+  let watchTimer: ReturnType<typeof setTimeout> | null = null;
+  let sweep: ReturnType<typeof setInterval> | null = null;
 
   const run: Runner = options.run ?? ((file, args, init) => new Promise((resolve) => {
     const child = spawnImpl(file, args, {
@@ -301,6 +305,7 @@ export function createImaginationHost(
       YI_CAST: dockerSource(settings.castPath),
       YI_APP_PORT: String(settings.appPort),
       YI_COMFY_PORT: String(settings.comfyPort),
+      YI_COMFY_EXTRA_ARGS: COMFY_EXTRA_ARGS.join(" "),
     };
     const composeArgs = ["compose", "-f", composeFile];
     if (settings.memoryLimit) {
@@ -318,6 +323,7 @@ export function createImaginationHost(
       return status();
     }
     log("The Docker computer is starting.");
+    scanOutputs();
     const ready = await waitUntil(async () => (await probe(settings.appPort)) && (await probe(settings.comfyPort)));
     phase = "idle";
     if (!ready) {
@@ -448,6 +454,42 @@ export function createImaginationHost(
     return status();
   }
 
+  function ensureWatch(): void {
+    const settings = readSettings();
+    if (settings.runtime !== "docker" || watcher) return;
+    const root = settings.stagingPath;
+    if (!root || !exists(root)) return;
+    try {
+      watcher = watch(root, { recursive: true }, () => {
+        if (watchTimer) clearTimeout(watchTimer);
+        watchTimer = setTimeout(() => { void moveOnce(); }, 800);
+      });
+      watcher.on("error", () => {
+        try { watcher?.close(); } catch { /* The watch already ended. */ }
+        watcher = null;
+      });
+    } catch {
+      watcher = null;
+    }
+  }
+
+  function scanOutputs(): void {
+    ensureWatch();
+    void moveOnce();
+    if (sweep) return;
+    sweep = setInterval(() => { ensureWatch(); void moveOnce(); }, 10_000);
+    sweep.unref?.();
+  }
+
+  function closeOutputs(): void {
+    if (watchTimer) clearTimeout(watchTimer);
+    watchTimer = null;
+    if (sweep) clearInterval(sweep);
+    sweep = null;
+    try { watcher?.close(); } catch { /* The watch already ended. */ }
+    watcher = null;
+  }
+
   async function moveOnce(): Promise<void> {
     if (moving) return;
     const settings = readSettings();
@@ -476,5 +518,5 @@ export function createImaginationHost(
     stageHubInputs(settings.stagingPath, settings.mediaHub, names, !drive(settings));
   }
 
-  return { status, start, stop, log, stageInputs, settle: moveOnce };
+  return { status, start, stop, log, stageInputs, settle: moveOnce, scanOutputs, closeOutputs };
 }

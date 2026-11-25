@@ -984,6 +984,7 @@ app.whenReady().then(async () => {
     spawn,
     { logDir: path.join(dataDir, "logs"), composeFile },
   );
+  imagination.scanOutputs();
   desk = createDesk({
     dataDir,
     env: process.env,
@@ -1034,7 +1035,7 @@ app.whenReady().then(async () => {
     }),
   });
   writeFileSync(path.join(dataDir, "mcp-session.json"), JSON.stringify({ port: mcpHost.port, token: sessionToken }), { mode: 0o600 });
-  app.once("before-quit", () => { void mcpHost.close(); });
+  app.once("before-quit", () => { imagination.closeOutputs(); void mcpHost.close(); });
   const cursorStops = new Map<string, AbortController>();
   beginCursorWatch = (id: string) => {
     if (!agentIdOk(id)) return;

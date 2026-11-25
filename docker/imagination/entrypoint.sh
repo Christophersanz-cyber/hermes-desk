@@ -1,6 +1,7 @@
 #!/bin/bash
 # Linux entrypoint for Your Imagination. The app and ComfyUI are bind mounts.
-# SageAttention and Triton are optional: a failed import drops that flag.
+# ComfyUI uses the Windows launcher flags plus the two memory flags that keep
+# the MiniMax H3 text encoder from running out of memory on a 15 GB host.
 set -u
 
 HUB="${YI_MEDIA_HUB:-${YI_HUB:-/hub}}"
@@ -39,32 +40,24 @@ if [ "$missing" -eq 1 ]; then
   pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128 || echo "CUDA torch could not be restored."
 fi
 
-SAGE_ARGS=()
-if python -c "import sageattention" >/dev/null 2>&1; then
-  SAGE_ARGS=(--use-sage-attention)
-else
-  echo "SageAttention is not installed. ComfyUI will start without it."
-fi
-
-FAST_ARGS=()
-if python -c "import triton" >/dev/null 2>&1; then
-  FAST_ARGS=(--fast fp16_accumulation)
-else
-  echo "Triton is not installed. ComfyUI will start without the fast flag."
-fi
+DEFAULT_EXTRA="--lowvram --fast fp16_accumulation --preview-method auto --disable-auto-launch --disable-pinned-memory --disable-dynamic-vram"
+read -r -a EXTRA <<< "${YI_COMFY_EXTRA_ARGS:-$DEFAULT_EXTRA}"
+CLEAN=()
+for arg in "${EXTRA[@]}"; do
+  case "$arg" in
+    --use-sage-attention|--windows-standalone-build) ;;
+    *) CLEAN+=("$arg") ;;
+  esac
+done
 
 cd "$COMFY"
 python ComfyUI/main.py \
   --listen 0.0.0.0 \
   --port "$COMFY_PORT" \
-  --lowvram \
-  --preview-method auto \
-  --disable-auto-launch \
   --input-directory "$HUB/input" \
   --output-directory "$HUB/output" \
   --temp-directory "$DATA/tmp" \
-  "${FAST_ARGS[@]}" \
-  "${SAGE_ARGS[@]}" &
+  "${CLEAN[@]}" &
 COMFY_PID=$!
 
 cd "$APP"

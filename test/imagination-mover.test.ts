@@ -73,6 +73,21 @@ describe("imagination mover", () => {
     expect(existsSync(path.join(staging, "keep.png"))).toBe(false);
   });
 
+  it("keeps the same subfolder and leaves staged inputs in place", () => {
+    const { staging, hub } = tree();
+    const source = path.join(staging, "output", "clips", "iris.png");
+    mkdirSync(path.dirname(source), { recursive: true });
+    mkdirSync(path.join(staging, "input"), { recursive: true });
+    writeFileSync(source, "clip");
+    writeFileSync(path.join(staging, "input", "ref.png"), "reference");
+    const report = moveStagedFiles(staging, hub, true);
+    expect(report.moved).toEqual([path.join("output", "clips", "iris.png")]);
+    expect(readFileSync(path.join(hub, "output", "clips", "iris.png"), "utf8")).toBe("clip");
+    expect(existsSync(source)).toBe(false);
+    expect(existsSync(path.join(staging, "input", "ref.png"))).toBe(true);
+    expect(existsSync(path.join(hub, "input", "ref.png"))).toBe(false);
+  });
+
   it("retries a waiting file once the hub is back", () => {
     const { staging, hub } = tree();
     const source = path.join(staging, "output", "iris.png");

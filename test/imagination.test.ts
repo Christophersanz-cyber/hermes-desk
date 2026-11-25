@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { assembleRegistry } from "../src/shared/registry";
 import { parsePlan, routeRequest } from "../src/shared/planner";
 import {
   cleanImagination,
+  COMFY_EXTRA_ARGS,
   comfyArguments,
   containerComfyArguments,
   DEFAULT_IMAGINATION,
@@ -31,14 +32,17 @@ describe("your imagination", () => {
     expect(args).not.toContain("--start");
   });
 
-  it("drops SageAttention in the container when it is missing", () => {
+  it("starts ComfyUI with the memory flags and without SageAttention", () => {
     const plain = containerComfyArguments(8188);
     expect(plain).toContain("0.0.0.0");
-    expect(plain).toContain("--lowvram");
+    expect(plain).toContain("--port");
+    expect(plain).toContain("8188");
+    expect(plain).toEqual(expect.arrayContaining([...COMFY_EXTRA_ARGS]));
+    expect(plain).toContain("--disable-pinned-memory");
+    expect(plain).toContain("--disable-dynamic-vram");
     expect(plain).not.toContain("--use-sage-attention");
     expect(plain).not.toContain("--windows-standalone-build");
     expect(plain.join(" ")).not.toContain("--start");
-    expect(containerComfyArguments(8188, "/hub", true, true)).toContain("--use-sage-attention");
     expect(cleanImagination({}).runtime).toBe("docker");
     const compose = readFileSync("docker/imagination/docker-compose.yml", "utf8");
     const dockerfile = readFileSync("docker/imagination/Dockerfile", "utf8");
@@ -48,8 +52,11 @@ describe("your imagination", () => {
     expect(compose).toContain("read_only: true");
     expect(compose).toContain("gpus: all");
     expect(dockerfile).not.toContain("your imagination");
-    expect(entry).toContain("import sageattention");
-    expect(entry).toContain("import triton");
+    expect(entry).toContain("YI_COMFY_EXTRA_ARGS");
+    expect(entry).toContain(COMFY_EXTRA_ARGS.join(" "));
+    const launch = entry.slice(entry.indexOf("python ComfyUI/main.py"));
+    expect(launch).not.toContain("--use-sage-attention");
+    expect(launch).not.toContain("--windows-standalone-build");
     expect(entry).toContain("YI_MEDIA_HUB");
     expect(entry).toContain("YI_DATA_DIR");
     expect(entry).toContain("COMFY_MODELS");
@@ -57,10 +64,38 @@ describe("your imagination", () => {
     expect(entry).not.toContain(".deps-ready");
     expect(entry).toContain("import gguf");
     expect(dockerfile).toContain("s/\\r$//");
+    expect(compose).toContain("YI_COMFY_EXTRA_ARGS");
+    expect(compose).toContain("--disable-pinned-memory");
     expect(compose).toContain("YI_MEDIA_HUB");
     expect(compose).toContain("custom_nodes");
     expect(compose).not.toContain("mem_limit");
     expect(entry).toContain("--listen 0.0.0.0");
+  });
+
+  it("moves outputs that were written before My Bot opened, and ones that appear later", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "yi-watch-"));
+    const staging = path.join(root, "staging");
+    const hub = path.join(root, "hub");
+    mkdirSync(path.join(staging, "output", "clips"), { recursive: true });
+    writeFileSync(path.join(staging, "output", "clips", "early.png"), "early");
+    const host = createImaginationHost(
+      () => ({ ...DEFAULT_IMAGINATION, runtime: "docker" as const, stagingPath: staging, mediaHub: hub }),
+      async () => { throw new Error("down"); },
+    );
+    host.scanOutputs();
+    const landed = async (name: string) => {
+      const dest = path.join(hub, "output", name);
+      const deadline = Date.now() + 3000;
+      while (!existsSync(dest) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return dest;
+    };
+    expect(readFileSync(await landed(path.join("clips", "early.png")), "utf8")).toBe("early");
+    writeFileSync(path.join(staging, "output", "later.png"), "later");
+    expect(readFileSync(await landed("later.png"), "utf8")).toBe("later");
+    expect(existsSync(path.join(staging, "output", "later.png"))).toBe(false);
+    host.closeOutputs();
   });
 
   it("says when the media hub drive is missing", () => {
