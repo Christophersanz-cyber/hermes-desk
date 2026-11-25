@@ -6,6 +6,7 @@ import type { RegistryTool } from "../shared/registry";
 import { commandAllowed, endpointAllowed } from "../shared/registry";
 import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
+import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
 import { BUILTIN_TOOLS, normalizeToolList } from "../shared/tools";
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
@@ -50,6 +51,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     routeTable: DEFAULT_ROUTE_TABLE,
     disabledTools: [],
     customCapabilities: [],
+    imagination: { ...DEFAULT_IMAGINATION },
   };
 }
 
@@ -113,6 +115,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       routeTable: cleanRouteTable(parsed.routeTable),
       disabledTools: Array.isArray(parsed.disabledTools) ? parsed.disabledTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) : [],
       customCapabilities: cleanCapabilities(parsed.customCapabilities),
+      imagination: cleanImagination(parsed.imagination),
     };
   } catch {
     return base;
@@ -245,6 +248,9 @@ export function patchSettings(
     next.disabledTools = patch.disabledTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id));
   }
   if (Array.isArray(patch.customCapabilities)) next.customCapabilities = cleanCapabilities(patch.customCapabilities);
+  if (patch.imagination && typeof patch.imagination === "object") {
+    next.imagination = cleanImagination({ ...current.imagination, ...patch.imagination });
+  }
   if (options.allowPaths) {
     if (typeof patch.hermesBin === "string") {
       if (!hermesBinAllowed(patch.hermesBin)) throw new Error("hermes.exe was not found at that path.");

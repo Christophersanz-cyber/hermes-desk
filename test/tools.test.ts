@@ -32,6 +32,7 @@ describe("tool navigation", () => {
       ["tailscale", "https://login.tailscale.com/admin"],
       ["nous", "https://portal.nousresearch.com"],
       ["ollama", "https://ollama.com/download"],
+      ["your-imagination", "http://127.0.0.1:7860"],
     ]);
   });
 
@@ -66,6 +67,12 @@ describe("tool navigation", () => {
     expect(navigationAllowed("https://elsewhere.test", tool?.hosts ?? [], true)).toBe(true);
     expect(navigationAllowed("http://elsewhere.test", tool?.hosts ?? [], true)).toBe(false);
     expect(navigationAllowed("https://127.0.0.1/secret", tool?.hosts ?? [], true)).toBe(false);
+    const imagination = BUILTIN_TOOLS.find((item) => item.id === "your-imagination");
+    expect(imagination && navigationAllowed("http://127.0.0.1:7860/", imagination.hosts)).toBe(true);
+    expect(imagination && navigationAllowed("http://127.0.0.1:7860/api/library", imagination.hosts)).toBe(true);
+    expect(imagination && navigationAllowed("http://127.0.0.1:8188/", imagination.hosts)).toBe(false);
+    expect(imagination && navigationAllowed("http://127.0.0.1:7861/", imagination.hosts)).toBe(false);
+    expect(navigationAllowed("http://127.0.0.1:7860/", cursor.hosts)).toBe(false);
   });
 
   it("hides a built-in tool and keeps one you added", () => {

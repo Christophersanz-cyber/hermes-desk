@@ -1,9 +1,10 @@
 import type { BrainId } from "./brain";
+import type { ImaginationSettings } from "./imagination";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.7.2";
+export const APP_VERSION = "0.7.3";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -70,6 +71,7 @@ export type DeskSettings = {
   routeTable?: RouteTable;
   disabledTools?: string[];
   customCapabilities?: RegistryTool[];
+  imagination?: ImaginationSettings;
 };
 
 export type BotSummary = {

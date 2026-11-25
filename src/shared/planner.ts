@@ -47,13 +47,15 @@ export function mayRun(step: PlanStep, approved: boolean): boolean {
 }
 
 function backgroundFor(tool: RegistryTool, action: string): boolean {
+  if (tool.id === "imagine") return action === "film";
   if (!tool.runnable || tool.invoke === "webview" || tool.invoke === "hermes") return false;
   if (action === "delete" || action === "push" || action === "send" || action === "deploy") return false;
   return tool.kind === "code" || tool.kind === "task" || tool.kind === "deploy";
 }
 
 function stepFor(tool: RegistryTool, action: string, input: string, index: number): PlanStep {
-  const risk = riskIn(`${action} ${input}`, tool) ?? (tool.risks.includes(action as Risk) ? action as Risk : null);
+  const imagineStop = tool.id === "imagine" && /^(interrupt|clear)$/.test(action);
+  const risk = imagineStop ? "delete" : (riskIn(`${action} ${input}`, tool) ?? (tool.risks.includes(action as Risk) ? action as Risk : null));
   return {
     id: `step-${index + 1}`,
     toolId: tool.id,
@@ -122,12 +124,22 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
   if (wants(text, /\bwix\b/i)) add(find("wix"), "ask", text);
   if (wants(text, /\btwitter\b|\bon x\b|\bx\.com\b/i)) add(find("x"), "ask", text);
   if (wants(text, /\bollama\b/i)) add(find("ollama"), "ask", text);
+  if (wants(text, /\b(your imagination|comfyui|storyboard|generate an image|generate a video|make an image|make a video)\b/i)) {
+    const action = /\b(storyboard|film clip|film job)\b/i.test(text)
+      ? "film"
+      : /\b(interrupt|clear the queue)\b/i.test(text) || (/\b(delete|remove)\b/i.test(text) && /\byour imagination\b/i.test(text))
+        ? "interrupt"
+        : /\blibrary\b/i.test(text)
+          ? "library"
+          : "generate";
+    add(find("imagine"), action, text);
+  }
   if (wants(text, /\bfront desk\b/i)) add(find("front-desk"), "ask", text);
   if (wants(text, /\bvercel\b|\bdeploy\b/i)) add(find("vercel"), "deploy", text);
   if (wants(text, /\bresend\b|\bemail\b|\bsend (an |the )?mail\b/i)) add(find("resend") ?? find("mail"), "send", text);
   if (wants(text, /\bgit push\b/i)) add(find("claude") ?? find("cursor"), "push", text);
   if (wants(text, /\b(delete|remove)\b/i)) {
-    const named = enabled.find((tool) => tool.risks.includes("delete") && text.toLowerCase().includes(tool.name.toLowerCase()));
+    const named = enabled.find((tool) => tool.id !== "imagine" && tool.risks.includes("delete") && text.toLowerCase().includes(tool.name.toLowerCase()));
     if (named) add(named, "delete", text);
   }
   return { steps, direct: steps.length ? "" : "" };

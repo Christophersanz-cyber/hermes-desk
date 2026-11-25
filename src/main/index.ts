@@ -12,8 +12,10 @@ import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes
 import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
+import { IMAGINATION_TOOL_ID, applyImaginationTool, cleanImagination } from "../shared/imagination";
 import { type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
+import { createImaginationHost } from "./imagination-host";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
 import { AccountStore } from "../hermes/account-store";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
@@ -54,6 +56,7 @@ const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
+let imagination: ReturnType<typeof createImaginationHost>;
 let beginCursorWatch: (id: string) => void = () => undefined;
 let vault: ConnectorVault;
 let companion: Companion | null = null;
@@ -270,9 +273,11 @@ let quitting = false;
 
 function publicSettings() {
   const settings = desk.getSettings();
-  const tools = toolCatalog.list();
+  const imagination = cleanImagination(settings.imagination);
+  const tools = toolCatalog.list().map((tool) => applyImaginationTool(tool, imagination));
   return {
     ...settings,
+    imagination,
     tools,
     pinnedTools: tools.filter((tool) => tool.pinned && !tool.hidden).map((tool) => tool.id),
   };
@@ -556,17 +561,29 @@ function wireIpc(): void {
     else mainWindow.maximize();
   });
   ipcMain.handle("window:close", () => mainWindow?.close());
-  const liveTool = (id: unknown) => (typeof id === "string" ? toolCatalog.find(id) : null);
+  const liveTool = (id: unknown) => {
+    const tool = typeof id === "string" ? toolCatalog.find(id) : null;
+    return tool ? applyImaginationTool(tool, cleanImagination(desk.getSettings().imagination)) : null;
+  };
+  let imaginationOpen = false;
   ipcMain.handle("tools:show", (_event, id: string, bounds: ToolBounds) => {
     if (id === "ollama") return false;
     const tool = liveTool(id);
     if (!tool || tool.hidden || !mainWindow) return false;
+    if (id === IMAGINATION_TOOL_ID && !imaginationOpen) {
+      imaginationOpen = true;
+      void imagination.start();
+    }
     showToolView(mainWindow, tool, bounds);
     return true;
   });
   ipcMain.handle("tools:hide", () => {
+    imaginationOpen = false;
     if (mainWindow) hideToolViews(mainWindow);
   });
+  ipcMain.handle("imagination:status", () => imagination.status());
+  ipcMain.handle("imagination:start", () => imagination.start());
+  ipcMain.handle("imagination:stop", () => imagination.stop());
   ipcMain.handle("tools:command", (_event, id: string, command: "back" | "forward" | "reload" | "external" | "home") => {
     const tool = liveTool(id);
     if (!tool || tool.hidden) return false;
@@ -847,6 +864,7 @@ app.whenReady().then(async () => {
     }
   }
   vault = new ConnectorVault(dataDir, electronCipher(safeStorage));
+  imagination = createImaginationHost(() => cleanImagination(desk.getSettings().imagination));
   desk = createDesk({
     dataDir,
     env: process.env,
@@ -864,6 +882,7 @@ app.whenReady().then(async () => {
       const note = new Notification({ title: "My Bot", body: text });
       note.show();
     },
+    ensureImagination: () => imagination.start().then(() => undefined),
   });
   const sessionToken = randomBytes(32).toString("hex");
   const mcpHost = await startMcpHttp({
@@ -1012,6 +1031,20 @@ async function captureShots(contents: WebContents): Promise<void> {
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('closed')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
   await save("pane-closed.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('imagine')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  await save("imagination-shell.png");
+  const imagineView = shownTool();
+  if (imagineView) {
+    writeFileSync(path.join(out, "imagination-view.png"), (await imagineView.view.webContents.capturePage()).toPNG());
+    writeFileSync(path.join(out, "imagination-meta.json"), JSON.stringify({
+      ...imagineView.bounds,
+      scale: screen.getPrimaryDisplay().scaleFactor || 1,
+    }));
+  }
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('imagine-chat')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  await save("imagine-chat.png");
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('info')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
   await save("info-pane.png");
@@ -1046,6 +1079,7 @@ async function captureShots(contents: WebContents): Promise<void> {
   await openPage("Permissions", "settings-permissions.png");
   await openPage("Usage & Billing", "settings-usage.png");
   await openPage("Connectors", "settings-connectors.png");
+  await openPage("Imagination", "settings-imagination.png");
   await openPage("Updates", "settings-updates.png");
   await contents.executeJavaScript("location.hash = ''");
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('main')");

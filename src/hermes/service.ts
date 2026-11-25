@@ -28,6 +28,8 @@ import { orchestrate } from "./orchestrator";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
 import { otherChatDigest } from "./chat-digest";
 import { callRemoteMcp, callX } from "./mcp-client";
+import { cleanImagination } from "../shared/imagination";
+import { runImagination } from "./imagination-client";
 import { postTool, runCommand } from "./tool-run";
 import { runCursorTurn } from "./cursor-cloud";
 import { readCursorSession, writeCursorSession } from "./cursor-session";
@@ -89,6 +91,7 @@ export function createDesk(options: {
   cursorFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   onCursorStarted?: (watch: CursorWatch) => void;
   onTaskDone?: (text: string) => void;
+  ensureImagination?: () => Promise<void>;
   listConnectors?: () => RegistryTool[];
   readConnectorSecret?: (id: string) => Promise<string>;
   onExternalApproval?: (pending: { id: string; title: string; detail: string }) => void;
@@ -256,6 +259,16 @@ export function createDesk(options: {
       const servers = share ? await (options.mcpServers?.() ?? Promise.resolve([])) : [];
       const model = base === "claude" ? (settings.claudeModel || DEFAULT_CLAUDE_MODEL) : "";
       return runCommand(tool.command, model, step.input, signal, servers);
+    }
+    if (tool.id === "imagine") {
+      await options.ensureImagination?.().catch(() => undefined);
+      return runImagination({
+        settings: cleanImagination(settings.imagination),
+        action: step.action,
+        input: step.input,
+        signal,
+        approved: true,
+      });
     }
     if (tool.invoke === "http" || tool.invoke === "mcp") {
       const secret = options.readConnectorSecret ? await options.readConnectorSecret(tool.id) : "";

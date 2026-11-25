@@ -26,7 +26,8 @@ export async function orchestrate(options: {
   const catalog = options.tools.filter((tool) => tool.enabled && tool.runnable);
   const plannerPrompt = [
     "You are My Bot, the orchestrator. Choose tools from this list and return JSON only.",
-    "Shape: {\"steps\":[{\"tool\":\"id\",\"action\":\"search|ask|edit|send|deploy|delete|push\",\"input\":\"short task\"}],\"direct\":\"\"}",
+    "Shape: {\"steps\":[{\"tool\":\"id\",\"action\":\"search|ask|edit|send|deploy|delete|push|library|generate|film|progress|interrupt\",\"input\":\"short task\"}],\"direct\":\"\"}",
+    "For imagine, use library, generate, film, progress, or interrupt. film runs in Tasks. interrupt is risk delete. Imagine results stay as job id and status. Do not ask for image bytes.",
     "Use direct when you can answer with no tool. Do not invent tool results. Do not call xAI.",
     `Memory: ${options.memory || "none"}`,
     `Tools: ${catalog.map((tool) => `${tool.id} (${tool.kind}, ${tool.invoke}, risks ${tool.risks.join(",") || "none"})`).join("; ")}`,

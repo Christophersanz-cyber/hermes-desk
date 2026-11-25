@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { IMAGINATION_TOOL_ID, type ImaginationStatus } from "../../shared/imagination";
 import type { ToolDraft, ToolSpec } from "../../shared/tools";
 import { CloseIcon, GearIcon } from "../icons";
 
@@ -106,6 +107,31 @@ export function ToolForm({
   );
 }
 
+function ImaginationControls() {
+  const [status, setStatus] = useState<ImaginationStatus | null>(null);
+  const refresh = () => {
+    void window.hermesDesk.imaginationStatus().then(setStatus).catch(() => undefined);
+  };
+  useEffect(() => {
+    refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const busy = status?.busy === true;
+  return (
+    <section className="card imagine-panel">
+      <h3>Your Imagination</h3>
+      {status?.driveMessage ? <p>{status.driveMessage}</p> : <p>{status?.detail || "Checking this computer."}</p>}
+      <div className="row-actions">
+        <button className="text-btn primary" type="button" onClick={() => void window.hermesDesk.imaginationStart().then(setStatus)}>Start</button>
+        <button className="text-btn danger" type="button" disabled={busy} title={busy ? "A job is running." : "Stop"} onClick={() => void window.hermesDesk.imaginationStop().then(setStatus)}>Stop</button>
+      </div>
+      {busy && <p>A job is running.</p>}
+      <pre className="imagine-log">{status?.logs.length ? status.logs.join("\n") : "No log lines yet."}</pre>
+    </section>
+  );
+}
+
 export function ToolInfoPane({
   tool,
   className = "",
@@ -127,8 +153,10 @@ export function ToolInfoPane({
       <div className="info-identity"><ToolFace tool={tool} large /><h2>{tool.name}</h2></div>
       <div className="tabs"><button className="on" type="button">Activity</button><button type="button">Library</button></div>
       <div className="info-scroll">
-        <section className="card"><h3>Upcoming</h3><p className="meta">This tool has no Hermes routines. Files and skills stay on Hermes profiles.</p></section>
-        <p className="meta">Use the gear to edit this tool, or the sidebar gear to move it or clear its login.</p>
+        {tool.id === IMAGINATION_TOOL_ID ? <ImaginationControls /> : (
+          <section className="card"><h3>Upcoming</h3><p className="meta">This tool has no Hermes routines. Files and skills stay on Hermes profiles.</p></section>
+        )}
+        {tool.id !== IMAGINATION_TOOL_ID && <p className="meta">Use the gear to edit this tool, or the sidebar gear to move it or clear its login.</p>}
       </div>
       {editing && <ToolForm initial={tool} onClose={() => setEditing(false)} onSaved={onSaved} />}
     </aside>

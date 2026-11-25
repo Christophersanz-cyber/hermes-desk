@@ -1,3 +1,5 @@
+import { loopbackImagination } from "./imagination";
+
 export type ToolSpec = {
   id: string;
   name: string;
@@ -65,6 +67,7 @@ export const BUILTIN_TOOLS: ToolSpec[] = [
   spec("tailscale", "Tailscale", "https://login.tailscale.com/admin", "T", ["tailscale.com"]),
   spec("nous", "Nous", "https://portal.nousresearch.com", "N", ["nousresearch.com"]),
   spec("ollama", "Ollama", "https://ollama.com/download", "O", ["ollama.com"]),
+  spec("your-imagination", "Your Imagination", "http://127.0.0.1:7860", "Y", ["127.0.0.1:7860"]),
 ];
 
 function spec(id: string, name: string, url: string, icon: string, hosts: string[]): ToolSpec {
@@ -142,6 +145,7 @@ export function navigationAllowed(url: string, toolHosts: readonly string[], ope
   } catch {
     return false;
   }
+  if (loopbackImagination(url, toolHosts)) return true;
   if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
   if (isPrivateHost(parsed.hostname)) return false;
   if (openAllHttps) return true;

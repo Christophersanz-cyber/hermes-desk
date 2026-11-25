@@ -22,6 +22,7 @@ import type { ModelGroupView } from "./models";
 import type { CursorAgentView, CursorWatch } from "./cursor";
 import type { Connection, RegistryTool, Risk, ToolKind } from "./registry";
 import type { MicPrivacy } from "./voice";
+import type { ImaginationStatus } from "./imagination";
 
 export type BootInfo = {
   version: string;
@@ -208,6 +209,9 @@ export type DeskApi = {
   minimize: () => Promise<void>;
   maximize: () => Promise<void>;
   closeWindow: () => Promise<void>;
+  imaginationStatus: () => Promise<ImaginationStatus>;
+  imaginationStart: () => Promise<ImaginationStatus>;
+  imaginationStop: () => Promise<ImaginationStatus>;
   showTool: (id: string, bounds: { x: number; y: number; width: number; height: number }) => Promise<boolean>;
   hideTool: () => Promise<void>;
   commandTool: (id: string, command: "back" | "forward" | "reload" | "external" | "home") => Promise<boolean>;

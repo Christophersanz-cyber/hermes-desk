@@ -3,6 +3,7 @@ import type { AccountProfile } from "../../shared/profile";
 import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api";
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
+import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
 import type { BotSummary, DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
 import { EDGE_VOICES } from "../../shared/voice";
@@ -16,7 +17,7 @@ import { SkillEditor } from "./SkillEditor";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
 
-const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates"] as const;
+const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Imagination", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates"] as const;
 type Page = (typeof PAGES)[number];
 
 const ICONS = {
@@ -25,6 +26,7 @@ const ICONS = {
   Permissions: ShieldIcon,
   Vault: VaultIcon,
   Tools: ToolsIcon,
+  Imagination: MonitorIcon,
   Connectors: LinkIcon,
   Memory: MemoryIcon,
   Skills: SkillIcon,
@@ -44,6 +46,29 @@ function providerLabel(provider: string | null): string {
   if (provider === "openai-codex") return "ChatGPT";
   if (provider === "ollama") return "Ollama";
   return "Provider not reported";
+}
+
+function ImaginationSettings({ settings, save }: { settings: DeskSettings; save: (patch: Partial<DeskSettings>) => Promise<void> }) {
+  const [draft, setDraft] = useState<ImaginationSettings>(cleanImagination(settings.imagination));
+  useEffect(() => setDraft(cleanImagination(settings.imagination)), [settings]);
+  const set = (patch: Partial<ImaginationSettings>) => setDraft((current) => ({ ...current, ...patch }));
+  return (
+    <Group label="Your Imagination">
+      <div className="set-card">
+        <label className="field"><span>App folder</span><input aria-label="App folder" value={draft.appPath} onChange={(event) => set({ appPath: event.target.value })} /></label>
+        <label className="field"><span>ComfyUI folder</span><input aria-label="ComfyUI folder" value={draft.comfyPath} onChange={(event) => set({ comfyPath: event.target.value })} /></label>
+        <label className="field"><span>App port</span><input aria-label="App port" value={String(draft.appPort)} onChange={(event) => set({ appPort: Number(event.target.value) })} /></label>
+        <label className="field"><span>ComfyUI port</span><input aria-label="ComfyUI port" value={String(draft.comfyPort)} onChange={(event) => set({ comfyPort: Number(event.target.value) })} /></label>
+        <label className="field"><span>Media hub</span><input aria-label="Media hub" value={draft.mediaHub} onChange={(event) => set({ mediaHub: event.target.value })} /></label>
+        <div className="set-row">
+          <div className="grow"><strong>Show finished pictures in this chat</strong></div>
+          <button className={draft.shareMedia ? "toggle on" : "toggle"} type="button" aria-label="Show finished pictures in this chat" aria-pressed={draft.shareMedia} onClick={() => set({ shareMedia: !draft.shareMedia })}><i /></button>
+        </div>
+        <p className="meta">Pictures stay on this computer.</p>
+        <button className="text-btn primary" type="button" onClick={() => void save({ imagination: cleanImagination(draft) })}>Save</button>
+      </div>
+    </Group>
+  );
 }
 
 export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; onClose?: () => void }) {
@@ -124,7 +149,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? update?.current ?? "0.7.2";
+  const version = boot?.version ?? update?.current ?? "0.7.3";
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
@@ -426,6 +451,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             </Group>
           )}
           {page === "Connectors" && <ConnectorsPage />}
+          {page === "Imagination" && <ImaginationSettings settings={settings} save={save} />}
           {page === "Tools" && (
             <>
               <OrchestratorSettings settings={settings} save={save} />

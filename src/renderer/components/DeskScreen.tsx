@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
+import { imagineCard } from "../../shared/imagination";
 import { isParameterError } from "../../shared/hermes-request";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
@@ -25,6 +26,22 @@ function timeLabel(iso: string | null): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function ImagineProgress({ result, preview }: { result: string; preview: boolean }) {
+  const card = imagineCard(result);
+  if (!card) return null;
+  const picture = preview && card.file && !card.file.includes(",");
+  return (
+    <div className="imagine-card">
+      <strong>Your Imagination</strong>
+      <p>{card.status}{card.promptId ? ` · ${card.promptId}` : ""}</p>
+      <div className="imagine-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={card.pct} aria-label="Job progress">
+        <div className="imagine-fill" style={{ width: `${card.pct}%` }} />
+      </div>
+      {picture && <img className="imagine-preview" alt="" src={`http://127.0.0.1:7860/api/view?filename=${encodeURIComponent(card.file)}`} />}
+    </div>
+  );
 }
 
 export function DeskScreen({ settings }: { settings: DeskSettings }) {
@@ -176,6 +193,19 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         return;
       }
       if (phase === "closed") {
+        setMode("hermes");
+        setSelected("my-bot");
+        setRightOpen(false);
+        return;
+      }
+      if (phase === "imagine") {
+        setMode("tool");
+        setToolId("your-imagination");
+        setRightOpen(true);
+        window.setTimeout(() => document.querySelector(".pin-cell.active, .bot-row.active")?.scrollIntoView({ block: "nearest" }), 60);
+        return;
+      }
+      if (phase === "imagine-chat") {
         setMode("hermes");
         setSelected("my-bot");
         setRightOpen(false);
@@ -574,7 +604,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
               {messages.map((message, index) => (
                 <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
-                  {message.role === "tool" && message.step && (
+                  {message.role === "tool" && message.step && imagineCard(message.step.result) && (
+                    <ImagineProgress result={message.step.result} preview={settings.imagination?.shareMedia === true} />
+                  )}
+                  {message.role === "tool" && message.step && !imagineCard(message.step.result) && (
                     <div className="timeline-card">
                       <strong>{message.step.tool}</strong>
                       <p>{message.step.input}</p>

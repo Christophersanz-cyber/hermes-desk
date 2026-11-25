@@ -74,6 +74,7 @@ export const BUILTIN_CAPABILITIES: RegistryTool[] = [
   tool({ id: "tailscale", name: "Tailscale", kind: "task", invoke: "webview", risks: [], runnable: true }),
   tool({ id: "nous", name: "Nous", kind: "chat", invoke: "hermes", profile: "default", risks: [], runnable: true }),
   tool({ id: "ollama", name: "Ollama", kind: "local-model", invoke: "ollama", endpoint: "http://127.0.0.1:11434", risks: [], runnable: true }),
+  tool({ id: "imagine", name: "Your Imagination", kind: "task", invoke: "http", endpoint: "http://127.0.0.1:7860", risks: ["delete"], runnable: true }),
   tool({ id: "docker", name: "Docker", kind: "task", invoke: "cli", command: "docker", risks: ["delete"], runnable: false }),
 ];
 
