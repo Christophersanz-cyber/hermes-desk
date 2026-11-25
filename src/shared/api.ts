@@ -23,6 +23,8 @@ import type { CursorAgentView, CursorWatch } from "./cursor";
 import type { Connection, RegistryTool, Risk, ToolKind } from "./registry";
 import type { MicPrivacy } from "./voice";
 import type { ImaginationStatus } from "./imagination";
+import type { DesktopLaunch } from "./desktop-app";
+import type { WslMemoryReport } from "./wsl-memory";
 
 export type BootInfo = {
   version: string;
@@ -119,7 +121,7 @@ export type DeskApi = {
   onSettings: (listener: (settings: DeskSettings) => void) => () => void;
   listBots: () => Promise<BotSummary[]>;
   createBot: (input: NewBotInput) => Promise<string>;
-  setAppearance: (slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean }) => Promise<void>;
+  setAppearance: (slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean; connectorAccounts?: string[] }) => Promise<void>;
   setDescription: (slug: string, description: string) => Promise<void>;
   setModel: (slug: string, provider: "nous" | "openai-codex" | "ollama", model: string | null) => Promise<void>;
   getAccount: () => Promise<AccountProfile>;
@@ -155,6 +157,8 @@ export type DeskApi = {
   addConnectorAccount: (connectorId: string, label: string) => Promise<{ id: string; label: string }>;
   saveConnectorTenant: (id: string, tenant: string) => Promise<boolean>;
   connectConnector: (id: string) => Promise<boolean>;
+  testConnector: (id: string) => Promise<string>;
+  patchConnector: (id: string, patch: { label?: string; preferred?: boolean }) => Promise<boolean>;
   connectClaudeDesktop: () => Promise<{ ok: boolean; backup: string }>;
   onApproval: (listener: (pending: { id: string; title: string; detail: string }) => void) => () => void;
   persona: (slug: string) => Promise<string>;
@@ -213,6 +217,9 @@ export type DeskApi = {
   imaginationStatus: () => Promise<ImaginationStatus>;
   imaginationStart: () => Promise<ImaginationStatus>;
   imaginationStop: (force?: boolean) => Promise<ImaginationStatus>;
+  wslMemory: () => Promise<WslMemoryReport>;
+  fixWslMemory: () => Promise<{ report: WslMemoryReport; backup: string; detail: string }>;
+  openDesktopApp: (id: string) => Promise<DesktopLaunch>;
   showTool: (id: string, bounds: { x: number; y: number; width: number; height: number }) => Promise<boolean>;
   hideTool: () => Promise<void>;
   commandTool: (id: string, command: "back" | "forward" | "reload" | "external" | "home") => Promise<boolean>;

@@ -8,7 +8,6 @@ services:
       dockerfile: Dockerfile
     container_name: mybot-imagination
     gpus: all
-    mem_limit: 8g
     restart: "no"
     ports:
       - "127.0.0.1:${YI_APP_PORT:-7860}:${YI_APP_PORT:-7860}"
@@ -16,10 +15,12 @@ services:
     environment:
       YI_APP_PORT: ${YI_APP_PORT:-7860}
       YI_COMFY_PORT: ${YI_COMFY_PORT:-8188}
-      YI_HUB: /hub
+      YI_MEDIA_HUB: /hub
+      YI_DATA_DIR: /var/lib/mybot
+      COMFY_MODELS: /opt/comfy/ComfyUI/models
+      YI_HOST: 0.0.0.0
       YI_APP_DIR: /opt/your-imagination
       YI_COMFY_DIR: /opt/comfy
-      YI_DATA: /var/lib/mybot
       YI_CAST_DIR: /cast
       NVIDIA_VISIBLE_DEVICES: all
     volumes:
@@ -31,6 +32,12 @@ services:
         source: ${YI_COMFY:?}
         target: /opt/comfy
         read_only: true
+      - type: bind
+        source: ${YI_COMFY_NODES:?}
+        target: /opt/comfy/ComfyUI/custom_nodes
+      - type: bind
+        source: ${YI_COMFY_USER:?}
+        target: /opt/comfy/ComfyUI/user
       - type: bind
         source: ${YI_STAGING:?}
         target: /hub

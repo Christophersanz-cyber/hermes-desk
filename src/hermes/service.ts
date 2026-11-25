@@ -21,12 +21,14 @@ import { chooseModel, choiceLabel, cleanModelChoice, cleanRouteTable, DEFAULT_MO
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, riskIn, summarizeInput, type PlanStep } from "../shared/planner";
+import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyProbe, type HostProbe, type RegistryTool } from "../shared/registry";
 import { claudeWithFallbackModel } from "./claude";
 import { ollamaChat, ollamaModels } from "./ollama";
 import { orchestrate } from "./orchestrator";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
 import { otherChatDigest } from "./chat-digest";
+import { callConnector } from "./connector-api";
 import { callRemoteMcp, callX } from "./mcp-client";
 import { cleanImagination } from "../shared/imagination";
 import { runImagination } from "./imagination-client";
@@ -96,6 +98,7 @@ export function createDesk(options: {
   settleImagination?: () => Promise<void> | void;
   listConnectors?: () => RegistryTool[];
   readConnectorSecret?: (id: string) => Promise<string>;
+  resolveConnectorAccount?: (connectorId: string, requested: string) => Promise<string>;
   onExternalApproval?: (pending: { id: string; title: string; detail: string }) => void;
   modelAvailability?: () => Promise<ModelAvailability>;
   mcpServers?: () => Promise<SessionMcpServer[]>;
@@ -276,6 +279,16 @@ export function createDesk(options: {
       await Promise.resolve(options.settleImagination?.()).catch(() => undefined);
       return result;
     }
+    if (connectorById(tool.id)) {
+      const picked = accountFromInput(step.input);
+      const resolved = options.resolveConnectorAccount
+        ? await options.resolveConnectorAccount(tool.id, picked.account)
+        : tool.id;
+      if (resolved.startsWith("ask:")) return resolved.slice(4);
+      const secret = options.readConnectorSecret ? await options.readConnectorSecret(resolved) : "";
+      const action = step.action === "ask" ? "search" : step.action;
+      return callConnector({ connectorId: tool.id, action, input: picked.text || step.input, token: secret });
+    }
     if (tool.invoke === "http" || tool.invoke === "mcp") {
       const secret = options.readConnectorSecret ? await options.readConnectorSecret(tool.id) : "";
       if (tool.invoke === "mcp") {
@@ -437,8 +450,8 @@ export function createDesk(options: {
       }));
       return slug;
     },
-    setAppearance(slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean }) {
-      requireProfile(slug);
+    setAppearance(slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean; connectorAccounts?: string[] }) {
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       const current = { ...settings.bots[slug] };
       if (appearance.displayName !== undefined) {
         const name = cleanDisplayName(appearance.displayName);
@@ -455,6 +468,9 @@ export function createDesk(options: {
         current.avatar = appearance.avatar;
       }
       if (typeof appearance.notifications === "boolean") current.notifications = appearance.notifications;
+      if (Array.isArray(appearance.connectorAccounts)) {
+        current.connectorAccounts = appearance.connectorAccounts.filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)).slice(0, 48);
+      }
       persist(patchSettings(settings, { bots: { ...settings.bots, [slug]: current } }));
     },
     async setDescription(slug: string, description: string) {

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { dockerSource } from "../hermes/computer";
 import { moveStagedFiles, stageHubInputs } from "./imagination-mover";
@@ -30,6 +31,11 @@ type HostOptions = {
 
 const LOG_LIMIT = 200;
 const LOG_KEEP = 3;
+
+function pathBeside(root: string, ...parts: string[]): string {
+  const slash = root.includes("\\") ? "\\" : "/";
+  return [root.replace(/[\\/]+$/, ""), ...parts].join(slash);
+}
 
 export function createImaginationHost(
   readSettings: () => ImaginationSettings,
@@ -275,16 +281,35 @@ export function createImaginationHost(
     if (path.isAbsolute(settings.stagingPath)) {
       try { mkdirSync(settings.stagingPath, { recursive: true }); } catch { /* Compose reports a missing folder. */ }
     }
+    const nodes = pathBeside(settings.comfyPath, "ComfyUI", "custom_nodes");
+    const userDir = pathBeside(settings.comfyPath, "ComfyUI", "user");
+    if (exists(settings.comfyPath)) {
+      try {
+        mkdirSync(nodes, { recursive: true });
+        mkdirSync(userDir, { recursive: true });
+      } catch {
+        /* Compose reports a missing folder. */
+      }
+    }
     const env = {
       ...process.env,
       YI_APP: dockerSource(settings.appPath),
       YI_COMFY: dockerSource(settings.comfyPath),
+      YI_COMFY_NODES: dockerSource(nodes),
+      YI_COMFY_USER: dockerSource(userDir),
       YI_STAGING: dockerSource(settings.stagingPath),
       YI_CAST: dockerSource(settings.castPath),
       YI_APP_PORT: String(settings.appPort),
       YI_COMFY_PORT: String(settings.comfyPort),
     };
-    const result = await run("docker", ["compose", "-f", composeFile, "up", "-d"], { cwd: path.dirname(composeFile), env });
+    const composeArgs = ["compose", "-f", composeFile];
+    if (settings.memoryLimit) {
+      const override = path.join(os.tmpdir(), "mybot-imagination-memory.yml");
+      writeFileSync(override, `services:\n  imagination:\n    mem_limit: ${settings.memoryLimit}\n`);
+      composeArgs.push("-f", override);
+    }
+    composeArgs.push("up", "-d");
+    const result = await run("docker", composeArgs, { cwd: path.dirname(composeFile), env });
     if (result.code !== 0) {
       phase = "idle";
       const message = (result.stderr || result.stdout || "Docker could not start Your Imagination.").trim().slice(0, 240);

@@ -612,6 +612,14 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .connector-pane { padding: 28px 24px; color: #f5f5f5; display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
 .connector-pane h1 { margin: 0; font-size: 22px; color: #f5f5f5; }
 .connector-pane p { margin: 0; color: #f5f5f5; }
+.connector-page, .consent-sheet, .connector-card { color: #f5f5f5; background: #121212; }
+.connector-card { border: 1px solid #f5f5f5; padding: 12px; margin: 0 0 12px; }
+.connector-card h3, .connector-card p, .connector-card li, .consent-sheet p, .consent-sheet li { color: #f5f5f5; }
+.connector-card button, .consent-sheet button { color: #f5f5f5; border: 1px solid #f5f5f5; background: #121212; }
+.connector-card .text-btn.primary, .consent-sheet .text-btn.primary { background: #f5f5f5; color: #121212; }
+.connector-account { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.check-row { display: flex; gap: 8px; align-items: center; color: #f5f5f5; }
+.launch-toast { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); background: #121212; color: #f5f5f5; border: 1px solid #f5f5f5; padding: 10px 14px; z-index: 20; }
 .status-pill { align-self: flex-start; border: 1px solid #f5f5f5; border-radius: 999px; padding: 2px 10px; color: #f5f5f5; }
 .status-pill.on { background: #f5f5f5; color: #121212; }
 .approve-banner { margin: 12px 16px 0; }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { plainError } from "../../shared/errors";
 import { IMAGINATION_TOOL_ID, type ImaginationStatus } from "../../shared/imagination";
 import type { ToolDraft, ToolSpec } from "../../shared/tools";
 import { CloseIcon, GearIcon } from "../icons";
@@ -53,7 +54,7 @@ export function ToolForm({
       onSaved(tool);
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That tool could not be saved.");
+      setError(plainError(reason, "That tool could not be saved."));
       setBusy(false);
     }
   }
@@ -71,7 +72,7 @@ export function ToolForm({
           <h2>{initial ? "Edit tool" : "Add tool"}</h2>
           <button ref={closeRef} className="text-btn" type="button" aria-label="Close" onClick={onClose}><CloseIcon /> Close</button>
         </div>
-        <p className="meta">The address has to be https. The tool keeps its own login on this computer.</p>
+        <p className="meta">A website uses https. A program on this computer can use http://127.0.0.1. The tool keeps its own login.</p>
         {error && <div className="banner">{error}</div>}
         <label className="field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
         <label className="field"><span>Start URL</span><input value={url} onChange={(event) => setUrl(event.target.value)} required /></label>
@@ -217,14 +218,17 @@ export function ToolMenu({
   y,
   onClose,
   onEdit,
+  onCloud,
 }: {
   tool: ToolSpec;
   x: number;
   y: number;
   onClose: () => void;
   onEdit: () => void;
+  onCloud?: () => void;
 }) {
   const [confirm, setConfirm] = useState<"reset" | "remove" | null>(null);
+  const [menuError, setMenuError] = useState("");
   useEffect(() => {
     const close = (event: MouseEvent) => {
       const target = event.target;
@@ -269,6 +273,13 @@ export function ToolMenu({
   return (
     <div className="menu tool-menu" role="menu" style={{ position: "fixed", left, top, bottom: "auto" }}>
       <button onClick={() => { onEdit(); onClose(); }}>Edit</button>
+      <button onClick={() => {
+        void window.hermesDesk.saveTool({ id: tool.id, pinned: !tool.pinned }).then(() => onClose()).catch((reason: unknown) => {
+          setMenuError(plainError(reason, "That tool could not be saved."));
+        });
+      }}>{tool.pinned ? "Unpin" : "Pin"}</button>
+      {tool.id === "cursor" && <button onClick={() => { onCloud?.(); onClose(); }}>Cloud agents</button>}
+      {menuError && <p className="meta">{menuError}</p>}
       <button onClick={() => void window.hermesDesk.moveTool(tool.id, "up").then(() => onClose())}>Move up</button>
       <button onClick={() => void window.hermesDesk.moveTool(tool.id, "down").then(() => onClose())}>Move down</button>
       <button onClick={() => setConfirm("reset")}>Reset session</button>

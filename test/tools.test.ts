@@ -57,7 +57,8 @@ describe("tool navigation", () => {
   });
 
   it("rejects a custom tool that is not https", () => {
-    expect(normalizeCustomTool({ name: "Local", url: "http://127.0.0.1:3000", icon: "L" })).toBeNull();
+    expect(normalizeCustomTool({ name: "Local", url: "http://127.0.0.1:3000", icon: "L" })?.url).toBe("http://127.0.0.1:3000/");
+    expect(normalizeCustomTool({ name: "Remote", url: "http://example.com", icon: "R" })).toBeNull();
     expect(normalizeCustomTool({ name: "Lan", url: "https://10.0.0.5/admin", icon: "L" })).toBeNull();
     expect(normalizeCustomTool({ name: "Script", url: "javascript:alert(1)", icon: "S" })).toBeNull();
     const tool = normalizeCustomTool({ name: "Notes", url: "https://notes.example.com/app", icon: "N" });

@@ -76,6 +76,12 @@ function cleanCapabilities(value: unknown): RegistryTool[] {
   }).slice(0, 24);
 }
 
+function cleanClientId(value: string): string {
+  const text = value.trim();
+  if (!/^[A-Za-z0-9._~-]{0,200}$/.test(text)) return "";
+  return text;
+}
+
 function settingsPath(dataDir: string): string {
   return path.join(dataDir, "settings.json");
 }
@@ -191,6 +197,9 @@ function mergeBots(current: Record<string, BotAppearance>, patch: Record<string,
     if (typeof value.avatar === "string") merged.avatar = value.avatar;
     if (typeof value.notifications === "boolean") merged.notifications = value.notifications;
     if (typeof value.privateChats === "boolean") merged.privateChats = value.privateChats;
+    if (Array.isArray(value.connectorAccounts)) {
+      merged.connectorAccounts = value.connectorAccounts.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)).slice(0, 48);
+    }
     if (value.speakReplies === null) delete merged.speakReplies;
     else if (typeof value.speakReplies === "boolean") merged.speakReplies = value.speakReplies;
     next[slug] = merged;
@@ -251,6 +260,8 @@ export function patchSettings(
   if (patch.imagination && typeof patch.imagination === "object") {
     next.imagination = cleanImagination({ ...current.imagination, ...patch.imagination });
   }
+  if (typeof patch.googleClientId === "string") next.googleClientId = cleanClientId(patch.googleClientId);
+  if (typeof patch.microsoftClientId === "string") next.microsoftClientId = cleanClientId(patch.microsoftClientId);
   if (options.allowPaths) {
     if (typeof patch.hermesBin === "string") {
       if (!hermesBinAllowed(patch.hermesBin)) throw new Error("hermes.exe was not found at that path.");

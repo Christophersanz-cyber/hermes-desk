@@ -180,6 +180,23 @@ function httpsUrl(value: string): URL | null {
   return parsed;
 }
 
+export function loopbackHttpUrl(value: string): URL | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" || parsed.username || parsed.password) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && host !== "[::1]") return null;
+  return parsed;
+}
+
+export function toolAddress(value: string): URL | null {
+  return httpsUrl(value) ?? loopbackHttpUrl(value);
+}
+
 function hostsFor(url: string, extra: readonly string[] = []): string[] {
   const parsed = new URL(url);
   const host = parsed.hostname.toLowerCase();
@@ -205,7 +222,7 @@ function slugId(name: string, taken: ReadonlySet<string>): string | null {
 export function normalizeCustomTool(input: ToolDraft, taken: ReadonlySet<string> = new Set()): ToolSpec | null {
   const name = (input.name ?? "").trim().slice(0, 40);
   if (!name) return null;
-  const parsed = httpsUrl(input.url ?? "");
+  const parsed = toolAddress(input.url ?? "");
   if (!parsed) return null;
   const requested = input.id ?? "";
   const id = TOOL_ID.test(requested) && !builtinTool(requested) && !taken.has(requested)
@@ -242,7 +259,7 @@ function cleanOverride(value: unknown): ToolOverride | null {
   const record = value as ToolOverride;
   const next: ToolOverride = {};
   if (typeof record.name === "string" && record.name.trim()) next.name = record.name.trim().slice(0, 40);
-  if (typeof record.url === "string" && httpsUrl(record.url)) next.url = httpsUrl(record.url)?.toString();
+  if (typeof record.url === "string" && toolAddress(record.url)) next.url = toolAddress(record.url)?.toString();
   if (typeof record.icon === "string" && record.icon.trim()) next.icon = record.icon.trim().slice(0, 8);
   if (record.iconData === null) next.iconData = null;
   else if (typeof record.iconData === "string") next.iconData = cleanIconData(record.iconData);
@@ -305,7 +322,9 @@ export function normalizeToolsDocument(value: unknown): ToolsDocument {
 }
 
 function resolveBuiltin(base: ToolSpec, override: ToolOverride | undefined): ToolSpec {
-  const url = override?.url && httpsUrl(override.url) ? override.url : base.url;
+  const requested = override?.url?.trim() ?? "";
+  const accepted = requested ? toolAddress(requested) : null;
+  const url = accepted ? accepted.toString() : base.url;
   return {
     ...base,
     name: override?.name || base.name,
@@ -389,8 +408,12 @@ export function saveToolDraft(doc: ToolsDocument, draft: ToolDraft): ToolWrite {
   const current = draft.id ? resolveTools(doc).find((tool) => tool.id === draft.id) : undefined;
   if (draft.id && !current) return { error: "That tool is not in the list." };
   const name = (draft.name ?? current?.name ?? "").trim().slice(0, 40);
-  const parsed = httpsUrl((draft.url ?? current?.url ?? "").trim());
-  if (!name || !parsed) return { error: "A tool needs a name and an https address." };
+  const requestedUrl = (draft.url ?? "").trim();
+  const keepCurrent = Boolean(current) && (requestedUrl === "" || requestedUrl === current?.url);
+  const parsed = keepCurrent && current?.builtin
+    ? new URL(current.url)
+    : toolAddress(requestedUrl || current?.url || "");
+  if (!name || !parsed) return { error: "A tool needs a name and an address. Use https for a site, or http://127.0.0.1 for a program on this computer." };
   const icon = letterIcon(name, draft.icon ?? current?.icon);
   const iconData = draft.iconData === undefined ? (current?.iconData ?? null) : cleanIconData(draft.iconData ?? "");
   const openAllHttps = (draft.openAllHttps ?? current?.openAllHttps) === true;
@@ -407,7 +430,7 @@ export function saveToolDraft(doc: ToolsDocument, draft: ToolDraft): ToolWrite {
   const taken = new Set(doc.custom.map((tool) => tool.id));
   if (current) taken.delete(current.id);
   const tool = normalizeCustomTool({ id: current?.id, ...fields }, taken);
-  if (!tool) return { error: "A tool needs a name and an https address." };
+  if (!tool) return { error: "A tool needs a name and an address. Use https for a site, or http://127.0.0.1 for a program on this computer." };
   const stored = storedFrom(tool, current?.hidden ?? false);
   const custom = current
     ? doc.custom.map((item) => item.id === current.id ? stored : item)
@@ -415,7 +438,7 @@ export function saveToolDraft(doc: ToolsDocument, draft: ToolDraft): ToolWrite {
   const order = doc.order.includes(tool.id) ? doc.order : [...doc.order, tool.id];
   const next = { ...doc, custom, order };
   const saved = resolveTools(next).find((item) => item.id === tool.id);
-  if (!saved) return { error: "A tool needs a name and an https address." };
+  if (!saved) return { error: "A tool needs a name and an address. Use https for a site, or http://127.0.0.1 for a program on this computer." };
   return { doc: next, tool: saved };
 }
 

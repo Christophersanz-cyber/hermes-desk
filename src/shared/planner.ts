@@ -98,6 +98,32 @@ export function parsePlan(text: string, tools: readonly RegistryTool[]): Plan | 
   return { steps, direct };
 }
 
+function mailAction(text: string): string {
+  if (/\b(send|mail it|email it)\b/i.test(text)) return "send";
+  if (/\bdraft\b/i.test(text)) return "draft";
+  if (/\b(label|folder)\b/i.test(text)) return "labels";
+  if (/\b(thread|read)\b/i.test(text)) return "read";
+  return "search";
+}
+
+function calendarAction(text: string): string {
+  if (/\b(create|schedule|add)\b/i.test(text) && /\bevent\b/i.test(text)) return "send";
+  if (/\bfree\b/i.test(text)) return "free";
+  return "list";
+}
+
+function driveAction(text: string): string {
+  if (/\bupload\b/i.test(text)) return "upload";
+  if (/\bdownload\b/i.test(text)) return "download";
+  return "search";
+}
+
+function githubAction(text: string): string {
+  if (/\bpull request\b/i.test(text)) return "pulls";
+  if (/\bissue\b/i.test(text)) return "issues";
+  return "repos";
+}
+
 function wants(text: string, pattern: RegExp): boolean {
   return pattern.test(text);
 }
@@ -115,13 +141,13 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
   if (wants(text, /\bcursor\b/i)) add(find("cursor"), "edit", text);
   if (wants(text, /\bcodex\b/i)) add(find("codex"), "edit", text);
   if (wants(text, /\bchatgpt\b/i)) add(find("chatgpt"), "ask", text);
-  if (wants(text, /\bgmail\b/i)) add(find("gmail"), "ask", text);
-  if (wants(text, /\bgoogle calendar\b/i)) add(find("gcalendar"), "ask", text);
-  if (wants(text, /\bgoogle drive\b/i)) add(find("gdrive"), "ask", text);
-  if (wants(text, /\boutlook calendar\b/i)) add(find("outlook-calendar"), "ask", text);
-  if (wants(text, /\boutlook\b/i)) add(find("outlook"), "ask", text);
-  if (wants(text, /\bonedrive\b/i)) add(find("onedrive"), "ask", text);
-  if (wants(text, /\bgithub\b/i)) add(find("github"), "ask", text);
+  if (wants(text, /\bgmail\b/i)) add(find("gmail"), mailAction(text), text);
+  if (wants(text, /\bgoogle calendar\b/i)) add(find("gcalendar"), calendarAction(text), text);
+  if (wants(text, /\bgoogle drive\b/i)) add(find("gdrive"), driveAction(text), text);
+  if (wants(text, /\boutlook calendar\b/i)) add(find("outlook-calendar"), calendarAction(text), text);
+  if (wants(text, /\boutlook\b/i)) add(find("outlook"), mailAction(text), text);
+  if (wants(text, /\bonedrive\b/i)) add(find("onedrive"), driveAction(text), text);
+  if (wants(text, /\bgithub\b/i)) add(find("github"), githubAction(text), text);
   if (wants(text, /\bagentmail\b/i)) add(find("agentmail"), "send", text);
   if (wants(text, /\bwix\b/i)) add(find("wix"), "ask", text);
   if (wants(text, /\btwitter\b|\bon x\b|\bx\.com\b/i)) add(find("x"), "ask", text);

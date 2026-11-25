@@ -120,7 +120,7 @@ export async function callRemoteMcp(options: {
     jsonrpc: "2.0",
     id: 1,
     method: "initialize",
-    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "My Bot", version: "0.7.6" } },
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "My Bot", version: "0.7.7" } },
   }, fetchImpl, options.signal);
   const listed = await postJson(options.endpoint, token, {
     jsonrpc: "2.0",

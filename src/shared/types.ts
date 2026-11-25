@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.7.6";
+export const APP_VERSION = "0.7.7";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -15,6 +15,7 @@ export type BotAppearance = {
   notifications?: boolean;
   speakReplies?: boolean | null;
   privateChats?: boolean;
+  connectorAccounts?: string[];
 };
 
 export type DeskSection = {
@@ -72,6 +73,8 @@ export type DeskSettings = {
   disabledTools?: string[];
   customCapabilities?: RegistryTool[];
   imagination?: ImaginationSettings;
+  googleClientId?: string;
+  microsoftClientId?: string;
 };
 
 export type BotSummary = {

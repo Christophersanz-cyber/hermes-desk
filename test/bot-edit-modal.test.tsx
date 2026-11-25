@@ -123,6 +123,7 @@ beforeEach(() => {
       volume: "mybot-front-desk",
     }),
     updateSettings: async (patch) => ({ ...settings(), ...patch }),
+    connectors: async () => [],
   } as DeskApi;
 });
 

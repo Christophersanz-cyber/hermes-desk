@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { ConnectorView } from "../../shared/connectors";
 import type { BotSummary, DeskSettings } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../../shared/deadline";
@@ -29,6 +30,16 @@ export function BotEditDialog({
   const [model, setModel] = useState(bot.model ?? "");
   const notesOn = settings.bots[bot.slug]?.notifications !== false;
   const avatar = avatarForEditor(bot.avatar);
+  const [accounts, setAccounts] = useState<ConnectorView[]>([]);
+  useEffect(() => {
+    void window.hermesDesk.connectors().then((list) => setAccounts(list.filter((item) => item.status === "connected"))).catch(() => setAccounts([]));
+  }, []);
+  const savedAccounts = settings.bots[bot.slug]?.connectorAccounts;
+  const selected = Array.isArray(savedAccounts)
+    ? savedAccounts
+    : bot.slug === "my-bot"
+      ? accounts.map((item) => item.id)
+      : [];
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -114,6 +125,25 @@ export function BotEditDialog({
           <button className="text-btn primary" type="button" disabled={bot.protected} onClick={() => void window.hermesDesk.savePersona(bot.slug, persona).then((result) => setPersonaErrors(result.errors))}>Save persona</button>
         </div>
         {notice && <div className="banner" role="alert">{notice}</div>}
+        <h3>Connected accounts</h3>
+        <p>This bot starts with no accounts. Check the ones it may use.</p>
+        {accounts.length === 0 && <p>No accounts are connected yet.</p>}
+        {accounts.map((account) => (
+          <label className="check-row" key={account.id}>
+            <input
+              type="checkbox"
+              aria-label={`${account.name} ${account.label || account.identity || account.id}`}
+              checked={selected.includes(account.id)}
+              onChange={(event) => {
+                const next = event.target.checked
+                  ? [...new Set([...selected, account.id])]
+                  : selected.filter((id) => id !== account.id);
+                void window.hermesDesk.setAppearance(bot.slug, { connectorAccounts: next }).then(onChanged);
+              }}
+            />
+            {account.name} · {account.label || account.identity || account.id}
+          </label>
+        ))}
         <label className="field">
           <span>Folder</span>
           <select

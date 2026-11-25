@@ -48,6 +48,23 @@ function providerLabel(provider: string | null): string {
   return "Provider not reported";
 }
 
+function WslMemoryNotice() {
+  const [detail, setDetail] = useState("");
+  const [low, setLow] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    void window.hermesDesk.wslMemory().then((report) => { setLow(report.low); setDetail(report.detail); }).catch(() => undefined);
+  }, []);
+  if (!low) return null;
+  return (
+    <div className="connector-card">
+      <p>{detail}</p>
+      <button className="text-btn" type="button" onClick={() => void window.hermesDesk.fixWslMemory().then((result) => setNote(result.detail)).catch(() => setNote("The WSL file could not be saved."))}>Fix</button>
+      {note && <p>{note}</p>}
+    </div>
+  );
+}
+
 function ImaginationSettings({ settings, save }: { settings: DeskSettings; save: (patch: Partial<DeskSettings>) => Promise<void> }) {
   const [draft, setDraft] = useState<ImaginationSettings>(cleanImagination(settings.imagination));
   useEffect(() => setDraft(cleanImagination(settings.imagination)), [settings]);
@@ -73,7 +90,9 @@ function ImaginationSettings({ settings, save }: { settings: DeskSettings; save:
           <div className="grow"><strong>Show finished pictures in this chat</strong></div>
           <button className={draft.shareMedia ? "toggle on" : "toggle"} type="button" aria-label="Show finished pictures in this chat" aria-pressed={draft.shareMedia} onClick={() => set({ shareMedia: !draft.shareMedia })}><i /></button>
         </div>
-        <p className="meta">Docker computer keeps ComfyUI and the app off the desktop. Finished files move to the media hub after the size and hash match. Pictures stay on this computer.</p>
+        <label className="field"><span>Docker memory limit</span><input aria-label="Docker memory limit" value={draft.memoryLimit} placeholder="No limit" onChange={(event) => set({ memoryLimit: event.target.value })} /></label>
+        <WslMemoryNotice />
+        <p className="meta">Docker computer keeps ComfyUI and the app off the desktop. Leave the memory limit empty. Finished files move to the media hub after the size and hash match.</p>
         <button className="text-btn primary" type="button" onClick={() => void save({ imagination: cleanImagination(draft) })}>Save</button>
       </div>
     </Group>
@@ -158,7 +177,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? update?.current ?? "0.7.6";
+  const version = boot?.version ?? update?.current ?? "0.7.7";
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
@@ -459,7 +478,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               </div>
             </Group>
           )}
-          {page === "Connectors" && <ConnectorsPage />}
+          {page === "Connectors" && <ConnectorsPage settings={settings} save={save} />}
           {page === "Imagination" && <ImaginationSettings settings={settings} save={save} />}
           {page === "Tools" && (
             <>
@@ -490,6 +509,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                         <strong>{tool.name}{tool.hidden ? " · Hidden" : ""}</strong>
                         <p>{tool.url}</p>
                       </div>
+                      {tool.id === "cursor" && <button className="pill" onClick={() => { window.dispatchEvent(new CustomEvent("mybot-open", { detail: "cursor-cloud" })); window.location.hash = ""; }}>Cloud agents</button>}
                       <button className="pill" onClick={(event) => setToolMenu({ tool, x: event.clientX, y: event.clientY })}>Edit</button>
                     </div>
                   ))}

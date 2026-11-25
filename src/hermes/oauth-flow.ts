@@ -20,7 +20,7 @@ export function pkcePair(): { verifier: string; challenge: string; state: string
   return { verifier, challenge, state: randomBytes(16).toString("base64url") };
 }
 
-export function authorizeUrl(server: OAuthServer, clientId: string, redirect: string, challenge: string, state: string): string {
+export function authorizeUrl(server: OAuthServer, clientId: string, redirect: string, challenge: string, state: string, scope = "", extra: Record<string, string> = {}): string {
   const url = new URL(server.authorizationEndpoint);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", clientId);
@@ -28,7 +28,29 @@ export function authorizeUrl(server: OAuthServer, clientId: string, redirect: st
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("state", state);
+  if (scope.trim()) url.searchParams.set("scope", scope.trim());
+  for (const [key, value] of Object.entries(extra)) {
+    if (value) url.searchParams.set(key, value);
+  }
   return url.toString();
+}
+
+export function googleOAuthServer(): OAuthServer {
+  return {
+    authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+    tokenEndpoint: "https://oauth2.googleapis.com/token",
+    registrationEndpoint: "",
+  };
+}
+
+export function microsoftOAuthServer(tenant: string): OAuthServer {
+  const clean = /^[A-Za-z0-9-]{1,64}$/.test(tenant.trim()) ? tenant.trim() : "common";
+  const base = `https://login.microsoftonline.com/${clean}/oauth2/v2.0`;
+  return {
+    authorizationEndpoint: `${base}/authorize`,
+    tokenEndpoint: `${base}/token`,
+    registrationEndpoint: "",
+  };
 }
 
 export function readCallback(raw: string, expectedState: string): { code: string } | { error: string } {
@@ -70,6 +92,21 @@ export async function discoverOAuth(mcpUrl: string, fetchImpl: FetchLike = fetch
   const registrationEndpoint = httpsUrl(row.registration_endpoint);
   if (!authorizationEndpoint || !tokenEndpoint || !registrationEndpoint) return null;
   return { authorizationEndpoint, tokenEndpoint, registrationEndpoint };
+}
+
+export async function revokeAccessToken(token: string, fetchImpl: FetchLike = fetch): Promise<boolean> {
+  const value = token.trim();
+  if (!value) return false;
+  try {
+    const response = await fetchImpl("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: value }),
+    });
+    return response.ok || response.status === 400;
+  } catch {
+    return false;
+  }
 }
 
 export async function registerClient(server: OAuthServer, redirect: string, fetchImpl: FetchLike = fetch): Promise<string> {

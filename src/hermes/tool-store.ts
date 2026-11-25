@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DeskSettings } from "../shared/types";
 import {
@@ -50,6 +50,7 @@ export class ToolCatalog {
     if ("error" in result) throw new Error(result.error);
     this.doc = result.doc;
     this.persist();
+    if (draft.iconData !== undefined) this.writeIconFile(result.tool.id, result.tool.iconData);
     return result.tool;
   }
 
@@ -83,6 +84,23 @@ export class ToolCatalog {
     if (next === this.doc) return;
     this.doc = next;
     this.persist();
+    this.writeIconFile(id, iconData);
+  }
+
+  iconFile(id: string): string {
+    return path.join(this.dataDir, "tool-icons", `${id.replace(/[^a-z0-9-]/gi, "")}.img`);
+  }
+
+  private writeIconFile(id: string, iconData: string | null): void {
+    const file = this.iconFile(id);
+    if (!iconData) {
+      if (existsSync(file)) unlinkSync(file);
+      return;
+    }
+    const match = /^data:image\/[a-z0-9.+-]+;base64,([a-z0-9+/]+={0,2})$/i.exec(iconData.replace(/\s+/g, ""));
+    if (!match) return;
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, Buffer.from(match[1], "base64"));
   }
 
   restoreDefaults(): void {

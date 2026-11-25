@@ -117,7 +117,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             <span>Cursor key</span>
             <input aria-label="Cursor key" type="password" value={cursorKey} autoComplete="off" onChange={(event) => setCursorKey(event.target.value)} />
           </label>
-          <p className="meta">{cursorSaved ? "A Cursor key is saved in Windows Credential Manager." : "No Cursor key saved. Cloud agents stay off until a key is saved. A local cursor-agent install still runs."}</p>
+          <p className="meta">{cursorSaved ? "A Cursor key is saved in Windows Credential Manager." : "Cloud agents use a key stored in Windows Credential Manager. The Cursor app on the desktop does not need that key."}</p>
           <div className="row-actions">
             <button className="text-btn primary" onClick={() => {
               void window.hermesDesk.saveCursorKey(cursorKey).then(() => { setCursorKey(""); setNotice("Saved the Cursor key."); reload(); }).catch((error: Error) => setNotice(error.message));

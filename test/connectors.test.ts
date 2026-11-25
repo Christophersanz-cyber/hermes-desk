@@ -48,21 +48,23 @@ describe("Claude Desktop config", () => {
 describe("connector catalog", () => {
   it("uses official endpoints and keeps X off xAI", () => {
     const byId = Object.fromEntries(CONNECTORS.map((item) => [item.id, item.endpoint]));
-    expect(byId.gmail).toBe("https://gmailmcp.googleapis.com/mcp/v1");
-    expect(byId.gdrive).toBe("https://drivemcp.googleapis.com/mcp/v1");
-    expect(byId.gcalendar).toBe("https://calendarmcp.googleapis.com/mcp/v1");
-    expect(byId.github).toBe("https://api.githubcopilot.com/mcp/");
-    expect(byId.vercel).toBe("https://mcp.vercel.com");
-    expect(byId.supabase).toBe("https://mcp.supabase.com/mcp");
-    expect(byId.resend).toBe("https://mcp.resend.com/mcp");
-    expect(byId.agentmail).toBe("https://mcp.agentmail.to/mcp");
-    expect(byId.wix).toBe("https://mcp.wix.com/mcp");
-    expect(byId.x).toBe("https://api.x.com/2");
+    expect(byId.gmail).toBe("https://gmail.googleapis.com/gmail/v1");
+    expect(byId.gdrive).toBe("https://www.googleapis.com/drive/v3");
+    expect(byId.gcalendar).toBe("https://www.googleapis.com/calendar/v3");
+    expect(byId.github).toBe("https://api.github.com");
+    expect(byId.vercel).toBe("https://api.vercel.com");
+    expect(byId.supabase).toBe("https://api.supabase.com");
+    expect(byId.resend).toBe("https://api.resend.com");
+    expect(CONNECTORS.some((item) => item.id === "agentmail" || item.id === "wix" || item.id === "x")).toBe(false);
     expect(JSON.stringify(CONNECTORS)).not.toMatch(/x\.ai|api\.x\.ai/i);
-    expect(microsoftEndpoint("outlook", "not a tenant")).toBe("");
-    expect(microsoftEndpoint("outlook", "11111111-2222-3333-4444-555555555555")).toContain("mcp_MailTools");
+    expect(microsoftEndpoint("outlook", "not a tenant!!!")).toBe("");
+    expect(microsoftEndpoint("outlook", "common")).toContain("login.microsoftonline.com/common");
+    const gmail = CONNECTORS.find((item) => item.id === "gmail");
+    expect(gmail?.consent.scopes).toContain("https://www.googleapis.com/auth/gmail.readonly");
+    expect(gmail?.consent.scopes.join(" ")).not.toContain("mail.google.com");
+    expect(gmail?.tools.map((tool) => tool.id)).toEqual(["search", "read", "labels", "draft", "send"]);
     const outlook = CONNECTORS.find((item) => item.id === "outlook");
-    expect(outlook && connectorEndpoint(outlook, "")).toBe("");
+    expect(outlook && connectorEndpoint(outlook)).toBe("https://graph.microsoft.com/v1.0");
   });
 
   it("stores a key as ciphertext and never returns it in the view", () => {

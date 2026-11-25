@@ -18,6 +18,7 @@ export type ImaginationSettings = {
   runtime: ImaginationRuntime;
   stagingPath: string;
   castPath: string;
+  memoryLimit: string;
 };
 
 export type ImagineAction = "library" | "generate" | "film" | "progress" | "interrupt" | "clear" | "cast";
@@ -47,6 +48,7 @@ export const DEFAULT_IMAGINATION: ImaginationSettings = {
   runtime: "docker",
   stagingPath: "C:\\ProgramData\\MyBot\\imagination-staging",
   castPath: "C:\\Project\\Your Imagination Cast",
+  memoryLimit: "",
 };
 
 function cleanPath(value: unknown, fallback: string): string {
@@ -74,7 +76,16 @@ export function cleanImagination(value: unknown): ImaginationSettings {
     runtime: row.runtime === "windows" ? "windows" : "docker",
     stagingPath: cleanPath(row.stagingPath, DEFAULT_IMAGINATION.stagingPath),
     castPath: cleanPath(row.castPath, DEFAULT_IMAGINATION.castPath),
+    memoryLimit: cleanMemoryLimit(row.memoryLimit),
   };
+}
+
+function cleanMemoryLimit(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const text = value.trim();
+  if (!text) return "";
+  if (!/^\d+(?:\.\d+)?[gGmM]$/.test(text)) return "";
+  return text.toLowerCase();
 }
 
 export function imaginationOrigin(settings: ImaginationSettings): string {

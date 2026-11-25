@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CONNECTORS, connectorById, connectorCapability, connectorEndpoint, type ConnectorDef, type ConnectorView } from "../shared/connectors";
+import { CONNECTORS, connectorById, connectorCapability, connectorEndpoint, type ConnectorView } from "../shared/connectors";
 import type { HostProbe, RegistryTool } from "../shared/registry";
 import { unpackToken, type SavedToken } from "./oauth-flow";
 import type { Cipher } from "./secret-box";
@@ -10,12 +10,34 @@ export type ConnectorAccount = {
   connectorId: string;
   label: string;
   tenant: string;
+  identity: string;
+  preferred: boolean;
+  status: "" | "needs-sign-in" | "error";
+  lastError: string;
 };
 
 type SecretFile = Record<string, string>;
 
+function blankAccount(id: string, connectorId: string, label = "", tenant = ""): ConnectorAccount {
+  return { id, connectorId, label, tenant, identity: "", preferred: false, status: "", lastError: "" };
+}
+
 function defaultAccounts(): ConnectorAccount[] {
-  return CONNECTORS.map((item) => ({ id: item.id, connectorId: item.id, label: "", tenant: "" }));
+  return CONNECTORS.map((item) => blankAccount(item.id, item.id));
+}
+
+function readAccount(row: { id?: unknown; connectorId?: unknown; label?: unknown; tenant?: unknown; identity?: unknown; preferred?: unknown; status?: unknown; lastError?: unknown }, id: string, connectorId: string): ConnectorAccount {
+  const account = blankAccount(
+    id,
+    connectorId,
+    typeof row.label === "string" ? row.label.replace(/[\r\n]/g, "").trim().slice(0, 40) : "",
+    typeof row.tenant === "string" ? row.tenant.trim().slice(0, 64) : "",
+  );
+  account.identity = typeof row.identity === "string" ? row.identity.replace(/[\r\n]/g, "").trim().slice(0, 120) : "";
+  account.preferred = row.preferred === true;
+  account.status = row.status === "needs-sign-in" || row.status === "error" ? row.status : "";
+  account.lastError = typeof row.lastError === "string" ? row.lastError.replace(/[\r\n]/g, " ").trim().slice(0, 200) : "";
+  return account;
 }
 
 export function parseAccounts(raw: string | null): ConnectorAccount[] {
@@ -31,37 +53,26 @@ export function parseAccounts(raw: string | null): ConnectorAccount[] {
     ? (body as { accounts: unknown[] }).accounts
     : [];
   const extra: ConnectorAccount[] = [];
-  const tenants = new Map<string, string>();
-  const labels = new Map<string, string>();
+  const saved = new Map<string, ConnectorAccount>();
   for (const item of rows) {
     if (!item || typeof item !== "object") continue;
-    const row = item as { id?: unknown; connectorId?: unknown; label?: unknown; tenant?: unknown };
+    const row = item as { id?: unknown; connectorId?: unknown };
     const connectorId = typeof row.connectorId === "string" ? row.connectorId : "";
     const id = typeof row.id === "string" ? row.id : "";
     const def = connectorById(connectorId);
     if (!def || !/^[a-z][a-z0-9-]{0,40}$/.test(id)) continue;
-    const label = typeof row.label === "string" ? row.label.replace(/[\r\n]/g, "").trim().slice(0, 40) : "";
-    const tenant = typeof row.tenant === "string" ? row.tenant.trim().slice(0, 64) : "";
+    const account = readAccount(row, id, connectorId);
     if (id === connectorId) {
-      labels.set(id, label);
-      tenants.set(id, tenant);
+      saved.set(id, account);
       continue;
     }
-    if (!def.multiple || extra.some((account) => account.id === id)) continue;
-    extra.push({ id, connectorId, label, tenant });
+    if (!def.multiple || extra.some((item) => item.id === id)) continue;
+    extra.push(account);
   }
   return [
-    ...defaults.map((account) => ({ ...account, label: labels.get(account.id) ?? "", tenant: tenants.get(account.id) ?? "" })),
+    ...defaults.map((account) => saved.get(account.id) ?? account),
     ...extra,
   ];
-}
-
-function localConnected(def: ConnectorDef, probe: HostProbe): boolean {
-  if (def.local === "ollama") return probe.ollama;
-  if (def.local === "docker") return probe.dockerCli;
-  if (def.local === "hermes") return probe.hermes;
-  if (def.local === "tailscale") return probe.tailscaleCli;
-  return false;
 }
 
 export class ConnectorVault {
@@ -152,7 +163,7 @@ export class ConnectorVault {
   addAccount(connectorId: string, label: string): ConnectorAccount {
     const def = connectorById(connectorId);
     const clean = label.replace(/[\r\n]/g, "").trim().slice(0, 40);
-    if (!def?.multiple || !clean) throw new Error("Name the account first.");
+    if (!def || def.auth === "local") throw new Error("That service does not take another account.");
     const accounts = this.accounts();
     let n = 2;
     let id = `${connectorId}-${n}`;
@@ -161,9 +172,29 @@ export class ConnectorVault {
       id = `${connectorId}-${n}`;
       if (n > 12) throw new Error("That service already has enough accounts.");
     }
-    const account = { id, connectorId, label: clean, tenant: "" };
+    const account = blankAccount(id, connectorId, clean);
     this.writeAccounts([...accounts, account]);
     return account;
+  }
+
+  patchAccount(id: string, patch: Partial<Pick<ConnectorAccount, "label" | "identity" | "preferred" | "status" | "lastError" | "tenant">>) {
+    const accounts = this.accounts();
+    const current = accounts.find((account) => account.id === id);
+    if (!current) throw new Error("That account is not in the list.");
+    const next = accounts.map((account) => {
+      if (patch.preferred && account.connectorId === current.connectorId) return { ...account, preferred: account.id === id };
+      if (account.id !== id) return account;
+      return {
+        ...account,
+        label: patch.label !== undefined ? patch.label.replace(/[\r\n]/g, "").trim().slice(0, 40) : account.label,
+        identity: patch.identity !== undefined ? patch.identity.replace(/[\r\n]/g, "").trim().slice(0, 120) : account.identity,
+        tenant: patch.tenant !== undefined ? patch.tenant.trim().slice(0, 64) : account.tenant,
+        status: patch.status !== undefined ? patch.status : account.status,
+        lastError: patch.lastError !== undefined ? patch.lastError.slice(0, 200) : account.lastError,
+        preferred: patch.preferred !== undefined ? patch.preferred : account.preferred,
+      };
+    });
+    this.writeAccounts(next);
   }
 
   setTenant(id: string, tenant: string) {
@@ -173,13 +204,14 @@ export class ConnectorVault {
     this.writeAccounts(accounts);
   }
 
-  views(probe: HostProbe): ConnectorView[] {
+  views(_probe: HostProbe): ConnectorView[] {
     return this.accounts().map((account) => {
       const def = connectorById(account.connectorId)!;
-      const endpoint = connectorEndpoint(def, account.tenant);
-      const connected = def.transport === "local"
-        ? localConnected(def, probe)
-        : Boolean(endpoint) && this.hasSecret(account.id);
+      const endpoint = connectorEndpoint(def);
+      let status: ConnectorView["status"] = "not-connected";
+      if (endpoint && this.hasSecret(account.id)) status = "connected";
+      else if (account.status === "needs-sign-in") status = "needs-sign-in";
+      else if (account.status === "error") status = "error";
       return {
         id: account.id,
         connectorId: account.connectorId,
@@ -187,20 +219,24 @@ export class ConnectorVault {
         label: account.label,
         blurb: def.blurb,
         auth: def.auth,
-        status: connected ? "connected" : "not-connected",
+        status,
         multiple: def.multiple,
         needsTenant: def.needsTenant,
         tenant: account.tenant,
+        identity: account.identity,
+        preferred: account.preferred,
+        lastError: account.lastError,
+        tools: def.tools,
       };
     });
   }
 
   tools(): RegistryTool[] {
+    const accounts = this.accounts();
     const tools: RegistryTool[] = [];
-    for (const account of this.accounts()) {
-      const def = connectorById(account.connectorId);
-      if (!def) continue;
-      const tool = connectorCapability(def, account, this.hasSecret(account.id));
+    for (const def of CONNECTORS) {
+      const connected = accounts.some((account) => account.connectorId === def.id && this.hasSecret(account.id));
+      const tool = connectorCapability(def, connected);
       if (tool) tools.push(tool);
     }
     return tools;

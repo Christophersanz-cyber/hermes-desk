@@ -69,6 +69,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [pendingApproval, setPendingApproval] = useState<{ id: string; title: string; detail: string } | null>(null);
   const [cursorLive, setCursorLive] = useState<CursorWatch | null>(null);
   const [toolId, setToolId] = useState<string | null>(null);
+  const [cursorCloud, setCursorCloud] = useState(false);
+  const [launchToast, setLaunchToast] = useState("");
+  const [iconPreview, setIconPreview] = useState<string | null>(null);
   const [statusLine, setStatusLine] = useState("");
   const [addMenu, setAddMenu] = useState(false);
   const [toolEditor, setToolEditor] = useState<ToolSpec | "new" | null>(null);
@@ -187,7 +190,24 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       setPickerOpen(false);
       if (phase === "skills") { setMode("hermes"); setTab("skills"); }
       if (phase === "main") { setMode("hermes"); setTab("activity"); }
-      if (phase === "tool") { setMode("tool"); setToolId("cursor"); setTab("activity"); }
+      if (phase === "tool") { setMode("tool"); setToolId("cursor"); setCursorCloud(false); setTab("activity"); }
+      if (phase === "cursor-toast") {
+        setMode("hermes");
+        setCursorCloud(false);
+        setLaunchToast("Opening Cursor.");
+        setToolMenu(null);
+      }
+      if (phase === "cursor-menu") {
+        setLaunchToast("");
+        const cursor = toolsRef.current.find((tool) => tool.id === "cursor");
+        if (cursor) setToolMenu({ tool: cursor, x: 280, y: 160 });
+      }
+      if (phase === "tool-icon") {
+        setMode("hermes");
+        setLaunchToast("");
+        setToolMenu(null);
+        setIconPreview("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC");
+      }
       if (phase === "picker") {
         setMode("hermes");
         setSelected("my-bot");
@@ -291,7 +311,15 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   useEffect(() => {
     const onOpen = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
+      if (id === "cursor-cloud") {
+        setCursorCloud(true);
+        setMode("tool");
+        setToolId("cursor");
+        setSelected(null);
+        return;
+      }
       if (id !== "ollama" && id !== "nous") return;
+      setCursorCloud(false);
       setMode("tool");
       setToolId(id);
       setSelected(null);
@@ -301,7 +329,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }, []);
 
   useEffect(() => {
-    if (mode !== "tool" || !toolId || toolId === "ollama" || toolId === "cursor" || window.location.hash.startsWith("#/settings")) {
+    if (mode !== "tool" || !toolId || toolId === "ollama" || (toolId === "cursor" && cursorCloud) || window.location.hash.startsWith("#/settings")) {
       void window.hermesDesk.hideTool();
       return;
     }
@@ -331,7 +359,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       window.removeEventListener("hashchange", onHash);
       void window.hermesDesk.hideTool();
     };
-  }, [mode, toolId, rightOpen, compact]);
+  }, [mode, toolId, rightOpen, compact, cursorCloud]);
 
   const onEvent = useRef<(event: ChatEvent) => void>(() => undefined);
   onEvent.current = applyEvent;
@@ -406,14 +434,18 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   botsRef.current = bots;
   const bot = bots.find((item) => item.slug === selected) ?? null;
-  const tools = useMemo(() => settings.tools.filter((tool) => !tool.hidden), [settings.tools]);
+  const tools = useMemo(() => settings.tools.filter((tool) => !tool.hidden).map((tool) => (
+    tool.id === "your-imagination" && iconPreview ? { ...tool, iconData: iconPreview, pinned: true } : tool
+  )), [settings.tools, iconPreview]);
+  const toolsRef = useRef(tools);
+  toolsRef.current = tools;
   const activeTool = tools.find((tool) => tool.id === toolId) ?? null;
   useEffect(() => {
     if (mode === "tool" && toolId && !tools.some((tool) => tool.id === toolId)) {
       setMode("hermes");
       setToolId(null);
     }
-  }, [mode, toolId, tools]);
+  }, [mode, toolId, tools, cursorCloud]);
   const visible = useMemo(() => {
     const query = filter.trim().toLowerCase();
     return bots.filter((item) => !query || `${item.displayName} ${item.title} ${item.preview}`.toLowerCase().includes(query));
@@ -429,6 +461,26 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const looseTools = tools.filter((tool) => !tool.pinned && toolMatches(tool));
   function openToolMenu(tool: ToolSpec, x: number, y: number) {
     setToolMenu({ tool, x, y });
+  }
+
+  function openToolTile(tool: ToolSpec) {
+    setCursorCloud(false);
+    if (tool.id !== "cursor") {
+      setMode("tool");
+      setToolId(tool.id);
+      return;
+    }
+    void window.hermesDesk.openDesktopApp("cursor").then((result) => {
+      setLaunchToast(result.detail);
+      window.setTimeout(() => setLaunchToast((current) => current === result.detail ? "" : current), 4000);
+      if (!result.opened) {
+        setMode("tool");
+        setToolId(tool.id);
+      }
+    }).catch(() => {
+      setMode("tool");
+      setToolId(tool.id);
+    });
   }
 
   async function send(textOverride?: string) {
@@ -571,7 +623,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                   onDrop={() => dropTool(tool.id)}
                   onContextMenu={(event) => { event.preventDefault(); openToolMenu(tool, event.clientX, event.clientY); }}
                 >
-                  <button className="pin-open" onClick={() => { setMode("tool"); setToolId(tool.id); }}>
+                  <button className="pin-open" onClick={() => openToolTile(tool)}>
                     <ToolFace tool={tool} />
                     <span>{tool.name}</span>
                   </button>
@@ -596,7 +648,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               onDrop={() => dropTool(tool.id)}
               onContextMenu={(event) => { event.preventDefault(); openToolMenu(tool, event.clientX, event.clientY); }}
             >
-              <button className="bot-open" onClick={() => { setMode("tool"); setToolId(tool.id); }}>
+              <button className="bot-open" onClick={() => openToolTile(tool)}>
                 <ToolFace tool={tool} />
                 <span className="bot-copy">
                   <span className="bot-name">{tool.name}</span>
@@ -633,6 +685,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         </div>
       </aside>
       <main className="chat">
+        {launchToast && <div className="launch-toast" role="status">{launchToast}</div>}
         {pendingApproval && (
           <div className="error-card approve-banner" role="alert">
             <strong>Approve {pendingApproval.title}</strong>
@@ -645,7 +698,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         )}
         {mode === "tool" && activeTool?.id === "ollama" ? (
           <OllamaPane />
-        ) : mode === "tool" && activeTool?.id === "cursor" ? (
+        ) : mode === "tool" && activeTool?.id === "cursor" && cursorCloud ? (
           <CursorPane />
         ) : mode === "tool" && activeTool ? (
           <>
@@ -879,6 +932,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           y={toolMenu.y}
           onClose={() => setToolMenu(null)}
           onEdit={() => setToolEditor(toolMenu.tool)}
+          onCloud={() => { setCursorCloud(true); setMode("tool"); setToolId("cursor"); }}
         />
       )}
       {shortcutsOpen && <Shortcuts sendWithCtrlEnter={settings.sendWithCtrlEnter} onClose={() => setShortcutsOpen(false)} />}

@@ -60,6 +60,8 @@ const api: DeskApi = {
   addConnectorAccount: (connectorId, label) => ipcRenderer.invoke("connectors:add", connectorId, label),
   saveConnectorTenant: (id, tenant) => ipcRenderer.invoke("connectors:tenant", id, tenant),
   connectConnector: (id) => ipcRenderer.invoke("connectors:oauth", id),
+  testConnector: (id) => ipcRenderer.invoke("connectors:test", id),
+  patchConnector: (id, patch) => ipcRenderer.invoke("connectors:patch", id, patch),
   connectClaudeDesktop: () => ipcRenderer.invoke("claude-desktop:connect"),
   onApproval: (listener) => {
     const wrapped = (_event: unknown, pending: { id: string; title: string; detail: string }) => listener(pending);
@@ -130,6 +132,9 @@ const api: DeskApi = {
   imaginationStatus: () => ipcRenderer.invoke("imagination:status"),
   imaginationStart: () => ipcRenderer.invoke("imagination:start"),
   imaginationStop: (force?: boolean) => ipcRenderer.invoke("imagination:stop", force === true),
+  wslMemory: () => ipcRenderer.invoke("imagination:wsl"),
+  fixWslMemory: () => ipcRenderer.invoke("imagination:wsl-fix"),
+  openDesktopApp: (id) => ipcRenderer.invoke("desktop:open", id),
   showTool: (id, bounds) => ipcRenderer.invoke("tools:show", id, bounds),
   hideTool: () => ipcRenderer.invoke("tools:hide"),
   commandTool: (id, command) => ipcRenderer.invoke("tools:command", id, command),

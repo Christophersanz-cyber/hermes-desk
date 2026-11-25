@@ -28,14 +28,7 @@ export function CursorPane() {
     <div className="cursor-page">
       <h2>Cursor</h2>
       <p>Cloud agents use the Cursor key in Settings. Progress from a watched agent also appears in the My Bot chat, where a follow-up can be sent. Merging a pull request waits for Approve.</p>
-      {!status?.keySaved && (
-        <div className="card">
-          <strong>No Cursor key saved</strong>
-          <p>Add the key from the Cursor dashboard. It is stored in Windows Credential Manager and is not shown again.</p>
-          <button className="text-btn primary" onClick={() => void window.hermesDesk.openSettings()}>Open Settings</button>
-        </div>
-      )}
-      {status?.keySaved && <p className="meta">A Cursor key is saved.</p>}
+      {!status?.keySaved && <p>A cloud agent needs a Cursor key in Settings. The Cursor app on this computer does not.</p>}
       {note && <div className="banner">{note}</div>}
       <h3>Agents</h3>
       <button className="text-btn" onClick={refresh}>Refresh</button>

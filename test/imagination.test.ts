@@ -50,6 +50,16 @@ describe("your imagination", () => {
     expect(dockerfile).not.toContain("your imagination");
     expect(entry).toContain("import sageattention");
     expect(entry).toContain("import triton");
+    expect(entry).toContain("YI_MEDIA_HUB");
+    expect(entry).toContain("YI_DATA_DIR");
+    expect(entry).toContain("COMFY_MODELS");
+    expect(entry).toContain("YI_HOST");
+    expect(entry).not.toContain(".deps-ready");
+    expect(entry).toContain("import gguf");
+    expect(dockerfile).toContain("s/\\r$//");
+    expect(compose).toContain("YI_MEDIA_HUB");
+    expect(compose).toContain("custom_nodes");
+    expect(compose).not.toContain("mem_limit");
     expect(entry).toContain("--listen 0.0.0.0");
   });
 

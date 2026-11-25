@@ -31,13 +31,15 @@ import { Companion } from "./mobile-server";
 import { synthesizeEdge, synthesizePiper, transcribeLocal, windowsMicPrivacy } from "./voice-engine";
 import { createDesk, type Desk } from "../hermes/service";
 import { loadSettings } from "../hermes/settings";
-import { connectorById, connectorEndpoint } from "../shared/connectors";
+import { connectorById, connectorCredentialTarget, connectorEndpoint, pickConnectorAccount } from "../shared/connectors";
+import { callConnector } from "../hermes/connector-api";
+import { exchangeCredential, launchPowerShell } from "./credentials";
 import { endpointAllowed } from "../shared/registry";
 import { claudeDesktopConfigPath, claudeDesktopLaunch, writeClaudeDesktopConfig } from "../hermes/claude-desktop";
 import { ConnectorVault } from "../hermes/connector-store";
 import { handleMcp, mcpToolName } from "../hermes/mcp-server";
 import { startMcpHttp } from "../hermes/mcp-host";
-import { tokenFromResponse } from "../hermes/oauth-flow";
+import { googleOAuthServer, microsoftOAuthServer, packToken, revokeAccessToken, tokenFromResponse, unpackToken, type SavedToken } from "../hermes/oauth-flow";
 import { redact } from "../hermes/redact";
 import { createCursorAgent, cursorConversation, followCursorAgent, listCursorAgents, mergePullRequest, watchCursorAgent } from "../hermes/cursor-cloud";
 import { readCursorSession, writeCursorSession } from "../hermes/cursor-session";
@@ -45,6 +47,8 @@ import { runCommand } from "../hermes/tool-run";
 import { agentIdOk, asksToMerge, githubPull, progressNote, repoUrlAllowed, safeHttps } from "../shared/cursor";
 import { electronCipher } from "../hermes/secret-box";
 import { signInConnector } from "./oauth-session";
+import { describeDesktopLaunch, findDesktopApp } from "../shared/desktop-app";
+import { fixWsl, inspectWsl } from "./wsl-config";
 
 const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "My Bot");
 app.setPath("userData", dataDir);
@@ -461,13 +465,33 @@ function wireIpc(): void {
     const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
     return vault.views(probe);
   }));
-  ipcMain.handle("connectors:save-key", wrap((id: unknown, secret: unknown) => {
-    vault.savePlain(String(id ?? ""), typeof secret === "string" ? secret : "");
+  ipcMain.handle("connectors:save-key", wrap(async (id: unknown, secret: unknown) => {
+    const accountId = String(id ?? "");
+    const value = typeof secret === "string" ? secret : "";
+    vault.savePlain(accountId, value);
+    if (process.platform === "win32") {
+      await exchangeCredential("write", connectorCredentialTarget(accountId), value, launchPowerShell);
+    }
+    const account = vault.accounts().find((item) => item.id === accountId);
+    const def = account ? connectorById(account.connectorId) : undefined;
+    if (def?.id === "github") {
+      const identity = await accountIdentity("api-key", value.trim());
+      if (identity) vault.patchAccount(accountId, { identity, status: "", lastError: "" });
+    }
     return true;
   }));
-  ipcMain.handle("connectors:disconnect", wrap((id: unknown) => {
-    vault.disconnect(String(id ?? ""));
-    return true;
+  ipcMain.handle("connectors:disconnect", wrap(async (id: unknown) => {
+    const accountId = String(id ?? "");
+    const account = vault.accounts().find((item) => item.id === accountId);
+    const def = account ? connectorById(account.connectorId) : undefined;
+    const saved = vault.readToken(accountId);
+    if (def?.provider === "google" && saved?.token) await revokeAccessToken(saved.token);
+    vault.disconnect(accountId);
+    if (process.platform === "win32") {
+      await exchangeCredential("delete", connectorCredentialTarget(accountId), "", launchPowerShell).catch(() => undefined);
+    }
+    if (account) vault.patchAccount(accountId, { identity: "", status: "", lastError: "" });
+    return { revoked: def?.provider === "google" };
   }));
   ipcMain.handle("connectors:add", wrap((connectorId: unknown, label: unknown) => vault.addAccount(String(connectorId ?? ""), String(label ?? ""))));
   ipcMain.handle("connectors:tenant", wrap((id: unknown, tenant: unknown) => {
@@ -478,11 +502,41 @@ function wireIpc(): void {
     const accountId = String(id ?? "");
     const account = vault.accounts().find((item) => item.id === accountId);
     const def = account ? connectorById(account.connectorId) : undefined;
-    if (!account || !def || def.auth === "local") throw new Error("That service is detected on this computer.");
-    const endpoint = connectorEndpoint(def, account.tenant);
-    if (!endpoint) throw new Error(def.needsTenant ? "Paste the Microsoft tenant id first." : "That service has no sign-in page.");
-    const token = await signInConnector({ accountId, endpoint, parent: null });
-    vault.saveToken(accountId, token);
+    if (!account || !def || def.auth !== "oauth") throw new Error("That service uses an API key.");
+    const settings = desk.getSettings();
+    const clientId = def.provider === "google" ? (settings.googleClientId || "") : (settings.microsoftClientId || "");
+    if (!clientId.trim()) {
+      throw new Error(def.provider === "google"
+        ? "Add a Google client ID on the Connectors page first."
+        : "Add a Microsoft client ID on the Connectors page first.");
+    }
+    const server = def.provider === "google" ? googleOAuthServer() : microsoftOAuthServer(account.tenant || "common");
+    const token = await signInConnector({
+      clientId: clientId.trim(),
+      scopes: def.consent.scopes,
+      server,
+      extra: def.provider === "google" ? { access_type: "offline", prompt: "consent" } : {},
+      openBrowser: (url) => { void shell.openExternal(url); },
+    });
+    await storeConnectorToken(accountId, token);
+    const identity = await accountIdentity(def.provider, token.token);
+    vault.patchAccount(accountId, { identity, status: "", lastError: "" });
+    return true;
+  }));
+  ipcMain.handle("connectors:test", wrap(async (id: unknown) => {
+    const accountId = String(id ?? "");
+    const account = vault.accounts().find((item) => item.id === accountId);
+    if (!account) throw new Error("That account is not in the list.");
+    const token = await connectorSecret(accountId);
+    if (!token) throw new Error("Connect that account first.");
+    return callConnector({ connectorId: account.connectorId, action: "test", input: "", token });
+  }));
+  ipcMain.handle("connectors:patch", wrap((id: unknown, patch: unknown) => {
+    const body = patch && typeof patch === "object" ? patch as { label?: unknown; preferred?: unknown } : {};
+    vault.patchAccount(String(id ?? ""), {
+      label: typeof body.label === "string" ? body.label : undefined,
+      preferred: typeof body.preferred === "boolean" ? body.preferred : undefined,
+    });
     return true;
   }));
   ipcMain.handle("claude-desktop:connect", wrap(() => {
@@ -579,6 +633,18 @@ function wireIpc(): void {
   ipcMain.handle("imagination:status", () => imagination.status());
   ipcMain.handle("imagination:start", () => imagination.start());
   ipcMain.handle("imagination:stop", (_event, force?: boolean) => imagination.stop(force === true));
+  ipcMain.handle("imagination:wsl", () => inspectWsl());
+  ipcMain.handle("imagination:wsl-fix", wrap(() => fixWsl()));
+  ipcMain.handle("desktop:open", wrap((id: unknown) => {
+    const key = String(id ?? "");
+    const file = findDesktopApp(key, existsSync, process.env);
+    const plan = describeDesktopLaunch(key, file);
+    if (!plan.opened || !plan.file) return plan;
+    const child = spawn(plan.file, [], { detached: true, stdio: "ignore", windowsHide: false });
+    child.on("error", () => undefined);
+    child.unref();
+    return plan;
+  }));
   ipcMain.handle("tools:command", (_event, id: string, command: "back" | "forward" | "reload" | "external" | "home") => {
     const tool = liveTool(id);
     if (!tool || tool.hidden) return false;
@@ -773,7 +839,18 @@ app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
   mainWindow.focus();
 });
 
+async function storeConnectorToken(id: string, token: SavedToken): Promise<void> {
+  vault.saveToken(id, token);
+  if (process.platform !== "win32") return;
+  await exchangeCredential("write", connectorCredentialTarget(id), packToken(token), launchPowerShell);
+}
+
 async function connectorSecret(id: string): Promise<string> {
+  if (process.platform === "win32" && !vault.readToken(id)) {
+    const raw = await exchangeCredential("read", connectorCredentialTarget(id), "", launchPowerShell).catch(() => null);
+    const unpacked = raw ? unpackToken(raw) : null;
+    if (unpacked?.token) vault.saveToken(id, unpacked);
+  }
   const saved = vault.readToken(id);
   if (!saved?.token) return "";
   if (saved.expiresAt && saved.expiresAt < Date.now() + 60_000 && saved.refresh && endpointAllowed(saved.tokenEndpoint)) {
@@ -789,15 +866,53 @@ async function connectorSecret(id: string): Promise<string> {
       });
       const body = await response.json().catch(() => null);
       const next = tokenFromResponse(body, { tokenEndpoint: saved.tokenEndpoint, clientId: saved.clientId }, Date.now());
-      if (!response.ok || !next) return "";
+      if (!response.ok || !next) {
+        vault.patchAccount(id, { status: "needs-sign-in", lastError: "Sign in again." });
+        return "";
+      }
       if (!next.refresh) next.refresh = saved.refresh;
-      vault.saveToken(id, next);
+      await storeConnectorToken(id, next);
       return next.token;
     } catch {
+      vault.patchAccount(id, { status: "needs-sign-in", lastError: "Sign in again." });
       return "";
     }
   }
   return saved.token;
+}
+
+async function accountIdentity(provider: string, token: string): Promise<string> {
+  const headers = { authorization: `Bearer ${token}` };
+  try {
+    if (provider === "google") {
+      const response = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", { headers });
+      const body = await response.json() as { email?: unknown };
+      return typeof body.email === "string" ? body.email : "";
+    }
+    if (provider === "microsoft") {
+      const response = await fetch("https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName", { headers });
+      const body = await response.json() as { mail?: unknown; userPrincipalName?: unknown };
+      if (typeof body.mail === "string" && body.mail) return body.mail;
+      return typeof body.userPrincipalName === "string" ? body.userPrincipalName : "";
+    }
+    if (provider === "api-key") {
+      const response = await fetch("https://api.github.com/user", { headers: { ...headers, "user-agent": "My-Bot", accept: "application/vnd.github+json" } });
+      if (!response.ok) return "";
+      const body = await response.json() as { login?: unknown };
+      return typeof body.login === "string" ? body.login : "";
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+function allowedConnectorIds(): Set<string> {
+  const saved = desk.getSettings().bots["my-bot"]?.connectorAccounts;
+  const connected = vault.accounts().filter((account) => vault.hasSecret(account.id));
+  if (!Array.isArray(saved)) return new Set(connected.map((account) => account.id));
+  const allow = new Set(saved);
+  return new Set(connected.filter((account) => allow.has(account.id)).map((account) => account.id));
 }
 
 async function currentModels(): Promise<ModelAvailability> {
@@ -829,7 +944,7 @@ async function sessionMcpServers(): Promise<SessionMcpServer[]> {
   for (const account of vault.accounts()) {
     const def = connectorById(account.connectorId);
     if (!def || def.transport !== "mcp") continue;
-    const url = connectorEndpoint(def, account.tenant);
+    const url = connectorEndpoint(def);
     if (!url) continue;
     const token = await connectorSecret(account.id);
     if (!token) continue;
@@ -874,10 +989,26 @@ app.whenReady().then(async () => {
     env: process.env,
     readKey: () => readAnthropicKey(),
     readCursorKey: () => readCursorKey(),
-    readGithubToken: () => connectorSecret("github"),
+    readGithubToken: async () => {
+      const accounts = vault.accounts().filter((account) => account.connectorId === "github" && vault.hasSecret(account.id));
+      const picked = pickConnectorAccount(accounts, "");
+      if ("id" in picked) return connectorSecret(picked.id);
+      return accounts[0] ? connectorSecret(accounts[0].id) : Promise.resolve("");
+    },
     onCursorStarted: (watch) => beginCursorWatch(watch.agent.id),
-    listConnectors: () => vault.tools(),
+    listConnectors: () => {
+      const allowed = allowedConnectorIds();
+      const connectors = new Set(vault.accounts().filter((account) => allowed.has(account.id)).map((account) => account.connectorId));
+      return vault.tools().filter((tool) => connectors.has(tool.id));
+    },
     readConnectorSecret: connectorSecret,
+    resolveConnectorAccount: async (connectorId: string, requested: string) => {
+      const allowed = allowedConnectorIds();
+      const accounts = vault.accounts().filter((account) => account.connectorId === connectorId && allowed.has(account.id));
+      const picked = pickConnectorAccount(accounts, requested);
+      if ("ask" in picked) return `ask:${picked.ask}`;
+      return picked.id;
+    },
     modelAvailability: () => currentModels(),
     mcpServers: () => sessionMcpServers(),
     onExternalApproval: (pending) => { appContents?.send("approval:pending", pending); },
@@ -1030,6 +1161,15 @@ async function captureShots(contents: WebContents): Promise<void> {
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('main')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
   await save("main-window.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('cursor-toast')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await save("cursor-launch.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('cursor-menu')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await save("cursor-menu.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('tool-icon')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await save("imagination-icon.png");
   await save("side-rail.png");
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('picker')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -1100,6 +1240,20 @@ async function captureShots(contents: WebContents): Promise<void> {
   await openPage("Permissions", "settings-permissions.png");
   await openPage("Usage & Billing", "settings-usage.png");
   await openPage("Connectors", "settings-connectors.png");
+  await contents.executeJavaScript("window.__hermesConnectors && window.__hermesConnectors('consent')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await save("gmail-consent.png");
+  await contents.executeJavaScript("window.__hermesConnectors && window.__hermesConnectors('details')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await save("gmail-consent-details.png");
+  await contents.executeJavaScript("window.__hermesConnectors && window.__hermesConnectors('two')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await contents.executeJavaScript(`(() => {
+    const node = [...document.querySelectorAll("h3")].find((item) => (item.textContent || "") === "Gmail");
+    node?.scrollIntoView({ block: "start" });
+  })()`).catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await save("gmail-two-accounts.png");
   await openPage("Imagination", "settings-imagination.png");
   await openPage("Updates", "settings-updates.png");
   await contents.executeJavaScript("location.hash = ''");
