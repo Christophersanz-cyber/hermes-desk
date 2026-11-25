@@ -427,6 +427,9 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .reactions button.on { border-color: var(--line); background: var(--selected); color: var(--text); }
 .text-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .text-btn.danger { color: var(--danger); }
+.clear-actions .text-btn { color: #f5f5f5; border-color: #f5f5f5; }
+.clear-actions .text-btn.danger.fill { background: #c62828; border-color: #c62828; color: #f5f5f5; }
+.clear-actions .text-btn.danger.fill:hover { background: #b71c1c; color: #f5f5f5; }
 .working { display: flex; align-items: center; gap: 10px; color: #626262; font-size: 13px; padding: 4px 16px; }
 .dots-pill {
   display: inline-grid;
@@ -993,7 +996,9 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .imagine-card, .imagine-panel { color: #f5f5f5; background: #121212; }
 .imagine-panel .text-btn:disabled { color: #f5f5f5; border-color: #f5f5f5; opacity: 1; }
 .imagine-card { border: 1px solid #f5f5f5; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.imagine-card p, .imagine-panel p { color: #f5f5f5; margin: 0; }
+.imagine-card p, .imagine-panel p, .imagine-panel .imagine-error, .imagine-panel .imagine-warn, .imagine-panel .imagine-status { color: #f5f5f5; margin: 0; }
+.imagine-panel .row-actions { align-items: center; }
+.imagine-panel .imagine-error { flex: 1 1 160px; }
 .imagine-track { height: 8px; background: #2b2b2b; border-radius: 999px; overflow: hidden; }
 .imagine-fill { height: 8px; background: #f5f5f5; }
 .imagine-log {

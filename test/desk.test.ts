@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import { assertHermesArgs, HermesGuardError } from "../src/hermes/guard";
+import { saveMessages } from "../src/hermes/messages";
 import { createDesk } from "../src/hermes/service";
 import type { Runner } from "../src/hermes/runner";
 import { connectWebSocket, interruptFromDescribe } from "../src/hermes/gateway";
@@ -507,5 +508,70 @@ describe("skill paths, backups, and settings paths", () => {
     expect(calls.some((args) => args.includes("create"))).toBe(false);
     expect(interruptFromDescribe({ methods: ["session.interrupt"] })).toBe("session.interrupt");
     expect(interruptFromDescribe({ capabilities: ["other"] })).toBeNull();
+  });
+});
+
+describe("clear chat", () => {
+  it("wipes one bot's messages, stops the reply, and leaves the rest", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Front soul\n", "config.yaml": "model:\n  provider: nous\n" });
+    writeProfile(home, "mail", { "SOUL.md": "Mail soul\n" });
+    const memoryDir = path.join(home, "profiles", "front-desk", "memories");
+    mkdirSync(memoryDir, { recursive: true });
+    writeFileSync(path.join(memoryDir, "MEMORY.md"), "keep this memory\n");
+    writeFileSync(path.join(data, "orchestrator-memory.json"), "{\"entries\":[{\"id\":\"m\",\"label\":\"note\",\"text\":\"keep\"}]}\n");
+    writeFileSync(path.join(data, "kept.txt"), "a file on disk");
+    const note = {
+      id: "old",
+      role: "user" as const,
+      text: "older note",
+      createdAt: "2026-11-25T00:00:00.000Z",
+      parentId: null,
+      attachments: [{ name: "kept.txt", path: path.join(data, "kept.txt") }],
+      reactions: [],
+    };
+    saveMessages(data, "front-desk", [note]);
+    saveMessages(data, "mail", [{ ...note, id: "mail", text: "mail stays", attachments: [] }]);
+    saveMessages(data, "my-bot", [{ ...note, id: "bot", text: "my bot stays until cleared", attachments: [] }]);
+    let release: (value: { code: number; stdout: string; stderr: string }) => void = () => undefined;
+    const held = new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => { release = resolve; });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home, HERMES_BIN: path.join(home, "hermes") },
+      runner: {
+        async run(args) {
+          assertHermesArgs(args);
+          if (args.includes("attach")) return held;
+          return { code: 0, stdout: "", stderr: "" };
+        },
+      },
+    });
+    desk.updateSettings({
+      drafts: { "front-desk": "hold this" },
+      bots: { "front-desk": { privateChats: true, displayName: "Front Desk" } },
+      pinned: ["front-desk"],
+    });
+    const pending = desk.streamChat("front-desk", "still talking", []).next();
+    await Promise.resolve();
+    expect(desk.messages("front-desk").some((message) => message.text === "still talking")).toBe(true);
+    expect(desk.clearChat("front-desk")).toEqual([]);
+    release({ code: 0, stdout: "gateway is not running", stderr: "" });
+    await pending;
+    expect(desk.messages("front-desk")).toEqual([]);
+    expect(desk.messages("mail").map((message) => message.text)).toEqual(["mail stays"]);
+    expect(desk.messages("my-bot").map((message) => message.text)).toEqual(["my bot stays until cleared"]);
+    expect(desk.clearChat("my-bot")).toEqual([]);
+    expect(desk.messages("my-bot")).toEqual([]);
+    expect(desk.messages("mail")).toHaveLength(1);
+    expect(desk.getSettings().drafts["front-desk"]).toBe("hold this");
+    expect(desk.getSettings().bots["front-desk"]).toMatchObject({ privateChats: true, displayName: "Front Desk" });
+    expect(desk.getSettings().pinned).toEqual(["front-desk"]);
+    expect(readFileSync(path.join(home, "profiles", "front-desk", "SOUL.md"), "utf8")).toContain("Front soul");
+    expect(readFileSync(path.join(memoryDir, "MEMORY.md"), "utf8")).toContain("keep this memory");
+    expect(readFileSync(path.join(data, "orchestrator-memory.json"), "utf8")).toContain("keep");
+    expect(readFileSync(path.join(data, "kept.txt"), "utf8")).toBe("a file on disk");
+    expect(desk.listBots().find((bot) => bot.slug === "front-desk")?.preview).toBe("");
+    expect(desk.listBots().find((bot) => bot.slug === "mail")?.preview).toBe("mail stays");
+    expect(() => desk.clearChat("missing-bot")).toThrow(/not a Hermes profile/);
   });
 });

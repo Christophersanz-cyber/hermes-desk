@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
-import { imagineCard } from "../../shared/imagination";
+import { imagineCard, type ImaginationStatus } from "../../shared/imagination";
 import { isParameterError } from "../../shared/hermes-request";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
@@ -82,7 +82,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dragTool, setDragTool] = useState<string | null>(null);
-  const [rowMenu, setRowMenu] = useState<string | null>(null);
+  const [botMenu, setBotMenu] = useState<{ bot: BotSummary; x: number; y: number; row: boolean } | null>(null);
+  const [clearBot, setClearBot] = useState<BotSummary | null>(null);
   const [deleteSlug, setDeleteSlug] = useState<string | null>(null);
   const botsRef = useRef(bots);
   const [streaming, setStreaming] = useState("");
@@ -169,7 +170,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         const next = list[(index + step + list.length) % Math.max(list.length, 1)];
         if (next) setSelected(next.slug);
       }
-      if (event.key === "Escape") { setSwitcher(false); setCreating(false); setAccountOpen(false); setShortcutsOpen(false); setRowMenu(null); setDeleteSlug(null); if (window.location.hash.startsWith("#/settings")) window.location.hash = ""; }
+      if (event.key === "Escape") { setSwitcher(false); setCreating(false); setAccountOpen(false); setShortcutsOpen(false); setBotMenu(null); setClearBot(null); setDeleteSlug(null); if (window.location.hash.startsWith("#/settings")) window.location.hash = ""; }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -208,17 +209,62 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         setRightOpen(false);
         return;
       }
-      if (phase === "imagine") {
+      if (phase === "imagine" || phase === "imagine-starting" || phase === "imagine-refused") {
         setMode("tool");
         setToolId("your-imagination");
         setRightOpen(true);
         window.setTimeout(() => document.querySelector(".pin-cell.active, .bot-row.active")?.scrollIntoView({ block: "nearest" }), 60);
+        const preview = (window as Window & { __hermesImaginationPreview?: (next: ImaginationStatus | null) => void }).__hermesImaginationPreview;
+        if (phase === "imagine-starting") {
+          preview?.({
+            appUp: false,
+            comfyUp: false,
+            busy: false,
+            driveMessage: "",
+            detail: "Starting Your Imagination.",
+            error: "",
+            phase: "starting",
+            logs: ["Your Imagination is starting."],
+          });
+        }
+        if (phase === "imagine-refused") {
+          void window.hermesDesk.imaginationStart().then((next) => preview?.(next));
+        }
         return;
       }
       if (phase === "imagine-chat") {
         setMode("hermes");
         setSelected("my-bot");
         setRightOpen(false);
+        return;
+      }
+      if (phase === "clear-menu") {
+        setMode("hermes");
+        setSelected("my-bot");
+        setRightOpen(false);
+        setClearBot(null);
+        const mine = bots.find((item) => item.slug === "my-bot");
+        if (mine) setBotMenu({ bot: mine, x: 36, y: 132, row: false });
+        return;
+      }
+      if (phase === "clear-ask") {
+        setBotMenu(null);
+        setMode("hermes");
+        setSelected("my-bot");
+        setRightOpen(false);
+        const mine = bots.find((item) => item.slug === "my-bot");
+        if (mine) setClearBot(mine);
+        return;
+      }
+      if (phase === "clear-done") {
+        setBotMenu(null);
+        setClearBot(null);
+        setMode("hermes");
+        setSelected("my-bot");
+        setRightOpen(false);
+        setMessages([]);
+        setStreaming("");
+        setWorking(false);
         return;
       }
       const bot = bots.find((item) => item.slug === "front-desk") ?? bots[0];
@@ -449,6 +495,22 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     setDragTool(null);
     void window.hermesDesk.reorderTools(ids);
   }
+  async function confirmClear(target: BotSummary) {
+    setClearBot(null);
+    setBotMenu(null);
+    if (selectedRef.current === target.slug) {
+      requestRef.current = "";
+      setWorking(false);
+      setStreaming("");
+      setParentId(null);
+      setStatusLine("");
+      setMessages([]);
+    }
+    setPendingApproval((current) => current && current.id.startsWith(`${target.slug}:`) ? null : current);
+    await window.hermesDesk.clearChat(target.slug);
+    if (selectedRef.current === target.slug) setMessages([]);
+    await refreshBots();
+  }
   function shareLatest() {
     const text = [...messages].reverse().find((message) => message.role === "assistant")?.text ?? "";
     if (!text) return;
@@ -475,7 +537,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         <div className="sidebar-scroll">
           {loadError && <div className="error-list">{loadError}</div>}
           {orchestrator && (
-            <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected("my-bot"); }}>
+            <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected("my-bot"); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: orchestrator, x: event.clientX, y: event.clientY, row: false }); }}>
               <AvatarFace value={orchestrator.avatar} name={orchestrator.displayName} />
               <span>My Bot</span>
             </button>
@@ -503,7 +565,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 </div>
               ))}
               {pinned.map((item) => (
-                <button key={item.slug} className={mode === "hermes" && item.slug === selected ? "pin-cell active" : "pin-cell"} onClick={() => { setMode("hermes"); setSelected(item.slug); }}>
+                <button key={item.slug} className={mode === "hermes" && item.slug === selected ? "pin-cell active" : "pin-cell"} onClick={() => { setMode("hermes"); setSelected(item.slug); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: item, x: event.clientX, y: event.clientY, row: false }); }}>
                   <AvatarFace value={item.avatar} name={item.displayName} />
                   <span>{item.displayName}</span>
                 </button>
@@ -537,7 +599,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             </button>
           )}
           {loose.map((item) => (
-            <BotRow key={item.slug} bot={item} active={mode === "hermes" && item.slug === selected} menu={rowMenu === item.slug} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onMenu={setRowMenu} onPin={() => togglePin(item)} onDelete={() => { setRowMenu(null); setDeleteSlug(item.slug); }} />
+            <BotRow key={item.slug} bot={item} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
           ))}
         </div>
         <div className="account-wrap">
@@ -806,6 +868,30 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         />
       )}
       {shortcutsOpen && <Shortcuts sendWithCtrlEnter={settings.sendWithCtrlEnter} onClose={() => setShortcutsOpen(false)} />}
+      {botMenu && (
+        <BotMenu
+          bot={botMenu.bot}
+          x={botMenu.x}
+          y={botMenu.y}
+          row={botMenu.row}
+          onClose={() => setBotMenu(null)}
+          onClear={() => { setClearBot(botMenu.bot); setBotMenu(null); }}
+          onPin={() => { togglePin(botMenu.bot); setBotMenu(null); }}
+          onDelete={() => { setDeleteSlug(botMenu.bot.slug); setBotMenu(null); }}
+        />
+      )}
+      {clearBot && (
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="Clear chat">
+          <div className="modal">
+            <h2>Clear chat</h2>
+            <p>Clear all messages with {clearBot.displayName}? This can't be undone.</p>
+            <div className="row-actions clear-actions">
+              <button className="text-btn" onClick={() => setClearBot(null)}>Cancel</button>
+              <button className="text-btn danger fill" onClick={() => void confirmClear(clearBot)}>Clear</button>
+            </div>
+          </div>
+        </div>
+      )}
       {deleteSlug && (
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Delete bot">
           <div className="modal">
@@ -822,26 +908,20 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 function BotRow({
   bot,
   active,
-  menu,
   onSelect,
-  onMenu,
-  onPin,
-  onDelete,
+  onContext,
 }: {
   bot: BotSummary;
   active: boolean;
-  menu: boolean;
   onSelect: (slug: string) => void;
-  onMenu: (slug: string | null) => void;
-  onPin: () => void;
-  onDelete: () => void;
+  onContext: (x: number, y: number) => void;
 }) {
   return (
     <div style={{ position: "relative" }}>
       <button
         className={active ? `bot-row active${bot.unread ? " unread" : ""}` : `bot-row${bot.unread ? " unread" : ""}`}
         onClick={() => onSelect(bot.slug)}
-        onContextMenu={(event) => { event.preventDefault(); onMenu(menu ? null : bot.slug); }}
+        onContextMenu={(event) => { event.preventDefault(); onContext(event.clientX, event.clientY); }}
       >
         <AvatarFace value={bot.avatar} name={bot.displayName}>{bot.unread > 0 && <span className="unread" aria-label={`${bot.unread} unread`} />}</AvatarFace>
         <span className="bot-copy">
@@ -852,12 +932,45 @@ function BotRow({
           <span className="bot-preview">{bot.preview || "No messages yet"}</span>
         </span>
       </button>
-      {menu && (
-        <div className="menu" style={{ top: 8, left: 48, bottom: "auto" }} role="menu">
-          <button onClick={() => { onPin(); onMenu(null); }}>{bot.pinned ? "Unpin" : "Pin"}</button>
-          <button onClick={onDelete}>Delete</button>
-        </div>
-      )}
+    </div>
+  );
+}
+
+function BotMenu({
+  bot,
+  x,
+  y,
+  row,
+  onClose,
+  onClear,
+  onPin,
+  onDelete,
+}: {
+  bot: BotSummary;
+  x: number;
+  y: number;
+  row: boolean;
+  onClose: () => void;
+  onClear: () => void;
+  onPin: () => void;
+  onDelete: () => void;
+}) {
+  useEffect(() => {
+    const close = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".bot-menu")) return;
+      onClose();
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [onClose]);
+  const left = Math.max(8, Math.min(x, window.innerWidth - 236));
+  const top = Math.max(8, Math.min(y, window.innerHeight - 160));
+  return (
+    <div className="menu bot-menu" role="menu" aria-label={`${bot.displayName} actions`} style={{ position: "fixed", left, top, bottom: "auto", zIndex: 50 }}>
+      <button onClick={onClear}>Clear chat</button>
+      {row && <button onClick={onPin}>{bot.pinned ? "Unpin" : "Pin"}</button>}
+      {row && <button onClick={onDelete}>Delete</button>}
     </div>
   );
 }

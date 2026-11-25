@@ -106,6 +106,7 @@ const api: DeskApi = {
     return () => ipcRenderer.removeListener("chat:event", wrapped);
   },
   stopChat: (slug) => ipcRenderer.invoke("chat:stop", slug),
+  clearChat: (slug) => ipcRenderer.invoke("chat:clear", slug),
   answerApproval: (id, choice) => ipcRenderer.invoke("chat:approval", id, choice),
   gateway: () => ipcRenderer.invoke("gateway:status"),
   usage: () => ipcRenderer.invoke("usage:get"),
@@ -128,7 +129,7 @@ const api: DeskApi = {
   closeWindow: () => ipcRenderer.invoke("window:close"),
   imaginationStatus: () => ipcRenderer.invoke("imagination:status"),
   imaginationStart: () => ipcRenderer.invoke("imagination:start"),
-  imaginationStop: () => ipcRenderer.invoke("imagination:stop"),
+  imaginationStop: (force?: boolean) => ipcRenderer.invoke("imagination:stop", force === true),
   showTool: (id, bounds) => ipcRenderer.invoke("tools:show", id, bounds),
   hideTool: () => ipcRenderer.invoke("tools:hide"),
   commandTool: (id, command) => ipcRenderer.invoke("tools:command", id, command),

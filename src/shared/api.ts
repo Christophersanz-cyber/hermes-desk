@@ -193,6 +193,7 @@ export type DeskApi = {
   startChat: (payload: { requestId: string; slug: string; text: string; parentId: string | null; attachments: { name: string; path: string }[] }) => Promise<boolean>;
   onChat: (listener: (payload: { requestId: string; event: ChatEvent }) => void) => () => void;
   stopChat: (slug: string) => Promise<void>;
+  clearChat: (slug: string) => Promise<DeskMessage[]>;
   answerApproval: (id: string, choice: "once" | "deny") => Promise<boolean>;
   gateway: () => Promise<GatewaySnapshot>;
   usage: () => Promise<UsageReport>;
@@ -211,7 +212,7 @@ export type DeskApi = {
   closeWindow: () => Promise<void>;
   imaginationStatus: () => Promise<ImaginationStatus>;
   imaginationStart: () => Promise<ImaginationStatus>;
-  imaginationStop: () => Promise<ImaginationStatus>;
+  imaginationStop: (force?: boolean) => Promise<ImaginationStatus>;
   showTool: (id: string, bounds: { x: number; y: number; width: number; height: number }) => Promise<boolean>;
   hideTool: () => Promise<void>;
   commandTool: (id: string, command: "back" | "forward" | "reload" | "external" | "home") => Promise<boolean>;

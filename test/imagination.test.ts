@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createImaginationHost } from "../src/main/imagination-host";
 import { runImagination } from "../src/hermes/imagination-client";
@@ -30,14 +33,13 @@ describe("your imagination", () => {
     expect(mediaHubMessage("J:\\My Drive\\Comfyui Media Hub", () => true)).toBe("");
   });
 
-  it("does not start a second ComfyUI when the port is open", async () => {
+  it("does not relaunch when the app is already listening", async () => {
     const spawned: string[] = [];
     const host = createImaginationHost(
       () => settings,
       async (url) => {
         if (url.includes(":8188")) return new Response("ok");
         if (url.includes("/api/queue")) return json({ queue_running: [], queue_pending: [] });
-        if (url.includes("/api/progress")) return json({});
         if (url.includes(":7860")) return new Response("ok");
         throw new Error(url);
       },
@@ -45,23 +47,151 @@ describe("your imagination", () => {
         spawned.push(exe);
         return { stdout: null, stderr: null, killed: false, kill() { return true; }, on() { return this; } };
       }) as never,
+      { platform: "win32", exists: () => false },
     );
     const status = await host.start();
     expect(spawned).toEqual([]);
     expect(status.logs.join("\n")).toContain("did not start a second");
     expect(status.driveMessage).toContain("J: is not mounted");
+    expect(status.error).toBe("");
   });
 
-  it("refuses to stop while a job is running", async () => {
+  it("refuses to start when the hub drive is missing", async () => {
+    const spawned: string[] = [];
+    const host = createImaginationHost(
+      () => settings,
+      async () => { throw new Error("down"); },
+      ((exe: string) => {
+        spawned.push(exe);
+        return { stdout: null, stderr: null, killed: false, kill() { return true; }, on() { return this; } };
+      }) as never,
+      { platform: "win32", exists: () => false },
+    );
+    const status = await host.start();
+    expect(spawned).toEqual([]);
+    expect(status.error).toContain("J: is not mounted");
+    expect(status.driveMessage).toContain("J: is not mounted");
+    expect(status.detail).not.toContain("J:");
+  });
+
+  it("runs start-windows.bat and waits until both ports are up", async () => {
+    const spawned: { exe: string; args: string[]; cwd?: string; windowsHide?: boolean; detached?: boolean; hidden?: string }[] = [];
+    let ticks = 0;
+    const host = createImaginationHost(
+      () => settings,
+      async (url) => {
+        ticks += 1;
+        const up = ticks > 4;
+        if (!up) throw new Error("down");
+        if (url.includes("/api/queue") || url.endsWith("/queue")) return json({ queue_running: [], queue_pending: [] });
+        return new Response("ok");
+      },
+      ((exe: string, args: readonly string[], init?: { cwd?: string; windowsHide?: boolean; detached?: boolean; env?: NodeJS.ProcessEnv }) => {
+        spawned.push({ exe, args: [...args], cwd: init?.cwd, windowsHide: init?.windowsHide, detached: init?.detached, hidden: init?.env?.YI_HIDDEN });
+        return { stdout: null, stderr: null, killed: false, kill() { return true; }, on() { return this; }, unref() { return undefined; } };
+      }) as never,
+      {
+        platform: "win32",
+        exists: (file) => file.endsWith("start-windows.bat") || file.startsWith("J:"),
+        timeoutMs: 5_000,
+        pollMs: 0,
+      },
+    );
+    const status = await host.start();
+    expect(spawned).toEqual([{
+      exe: "cmd.exe",
+      args: ["/d", "/c", "start-windows.bat"],
+      cwd: settings.appPath,
+      windowsHide: true,
+      detached: true,
+      hidden: "1",
+    }]);
+    expect(status.phase).toBe("idle");
+    expect(status.appUp).toBe(true);
+    expect(status.comfyUp).toBe(true);
+    expect(status.error).toBe("");
+    expect(JSON.stringify(spawned)).not.toContain("--start");
+  });
+
+  it("says when the bat file does not come up", async () => {
+    const host = createImaginationHost(
+      () => settings,
+      async () => { throw new Error("down"); },
+      (() => ({ stdout: null, stderr: null, killed: false, kill() { return true; }, on() { return this; }, unref() { return undefined; } })) as never,
+      {
+        platform: "win32",
+        exists: (file) => file.endsWith("start-windows.bat") || file.startsWith("J:"),
+        timeoutMs: 0,
+        pollMs: 0,
+      },
+    );
+    const status = await host.start();
+    expect(status.error).toBe("Your Imagination did not come up in time.");
+    expect(status.phase).toBe("idle");
+  });
+
+  it("is not busy from a stale progress snapshot", async () => {
     const host = createImaginationHost(() => settings, async (url) => {
-      if (url.includes("/api/queue")) return json({ queue_running: [{}], queue_pending: [] });
+      if (url.includes(":8188")) throw new Error("down");
       if (url.includes("/api/progress")) return json({ prompt_id: "job-1", pct: 40 });
+      if (url.includes("/api/queue")) return json({ queue_running: [{}], queue_pending: [] });
       if (url.includes(":7860")) return new Response("ok");
-      throw new Error("down");
+      throw new Error(url);
     });
-    const status = await host.stop();
-    expect(status.busy).toBe(true);
-    expect(status.logs.join("\n")).toContain("A job is running");
+    const status = await host.status();
+    expect(status.busy).toBe(false);
+  });
+
+  it("stops through the app when the queue is idle and can force a stuck job", async () => {
+    const calls: string[] = [];
+    let stopped = false;
+    const host = createImaginationHost(() => settings, async (url, init) => {
+      calls.push(`${init?.method || "GET"} ${url}`);
+      if (url.endsWith("/api/shutdown")) {
+        stopped = true;
+        return json({ ok: true });
+      }
+      if (stopped) throw new Error("down");
+      if (url.includes("/api/queue") || url.endsWith("/queue")) return json({ queue_running: [], queue_pending: [] });
+      return new Response("ok");
+    }, undefined, { timeoutMs: 0, pollMs: 0, exists: () => true });
+    const idle = await host.stop();
+    expect(idle.busy).toBe(false);
+    expect(calls.some((line) => line.startsWith("POST ") && line.includes("/api/shutdown"))).toBe(true);
+    expect(idle.logs.join("\n")).toContain("Your Imagination stopped.");
+    expect(idle.appUp).toBe(false);
+    expect(idle.comfyUp).toBe(false);
+
+    let running = true;
+    const stuck = createImaginationHost(() => settings, async (url, init) => {
+      if (url.endsWith("/api/shutdown")) {
+        running = false;
+        return json({ ok: true });
+      }
+      if (!running) throw new Error("down");
+      if (url.includes("/api/queue")) return json({ queue_running: [{}], queue_pending: [] });
+      if (init?.method === "POST") throw new Error(url);
+      return new Response("ok");
+    }, undefined, { timeoutMs: 0, pollMs: 0, exists: () => true });
+    const held = await stuck.stop();
+    expect(held.busy).toBe(true);
+    expect(held.error).toBe("A job is running.");
+    const forced = await stuck.stop(true);
+    expect(forced.appUp).toBe(false);
+    expect(forced.logs.join("\n")).toContain("Shutdown was sent.");
+  });
+
+  it("keeps three imagination logs", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "yi-log-"));
+    const host = createImaginationHost(() => settings, async () => { throw new Error("down"); }, undefined, { logDir: dir, maxLogBytes: 40 });
+    host.log("one");
+    host.log("two");
+    host.log("three");
+    host.log("four");
+    const names = readdirSync(dir).sort();
+    expect(names).toContain("imagination.log");
+    expect(names.filter((name) => name.startsWith("imagination.log")).length).toBeLessThanOrEqual(3);
+    expect(readFileSync(path.join(dir, "imagination.log"), "utf8")).toContain("four");
   });
 
   it("polls the job id and returns that job's paths", async () => {

@@ -22,6 +22,8 @@ export type ImaginationStatus = {
   busy: boolean;
   driveMessage: string;
   detail: string;
+  error: string;
+  phase: "idle" | "starting" | "stopping";
   logs: string[];
 };
 

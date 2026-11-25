@@ -109,25 +109,65 @@ export function ToolForm({
 
 function ImaginationControls() {
   const [status, setStatus] = useState<ImaginationStatus | null>(null);
+  const [localPhase, setLocalPhase] = useState<ImaginationStatus["phase"]>("idle");
+  const [force, setForce] = useState(false);
+  const preview = useRef<ImaginationStatus | null>(null);
   const refresh = () => {
-    void window.hermesDesk.imaginationStatus().then(setStatus).catch(() => undefined);
+    if (preview.current) return;
+    void window.hermesDesk.imaginationStatus().then((next) => { if (!preview.current) setStatus(next); }).catch(() => undefined);
   };
   useEffect(() => {
+    const apply = (next: ImaginationStatus | null) => {
+      preview.current = next;
+      if (next) setStatus(next);
+      else refresh();
+    };
+    (window as Window & { __hermesImaginationPreview?: (next: ImaginationStatus | null) => void }).__hermesImaginationPreview = apply;
     refresh();
     const timer = window.setInterval(refresh, 2000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      delete (window as Window & { __hermesImaginationPreview?: (next: ImaginationStatus | null) => void }).__hermesImaginationPreview;
+    };
   }, []);
+  const phase = status?.phase && status.phase !== "idle" ? status.phase : localPhase;
   const busy = status?.busy === true;
+  const pending = phase === "starting" || phase === "stopping";
   return (
     <section className="card imagine-panel">
       <h3>Your Imagination</h3>
-      {status?.driveMessage ? <p>{status.driveMessage}</p> : <p>{status?.detail || "Checking this computer."}</p>}
+      <p className="imagine-status">{status?.detail || "Checking this computer."}</p>
+      {status?.driveMessage && <p className="imagine-warn">{status.driveMessage}</p>}
       <div className="row-actions">
-        <button className="text-btn primary" type="button" onClick={() => void window.hermesDesk.imaginationStart().then(setStatus)}>Start</button>
-        <button className="text-btn danger" type="button" disabled={busy} title={busy ? "A job is running." : "Stop"} onClick={() => void window.hermesDesk.imaginationStop().then(setStatus)}>Stop</button>
+        <button className="text-btn primary" type="button" disabled={pending} aria-busy={phase === "starting"} onClick={() => {
+          setLocalPhase("starting");
+          void window.hermesDesk.imaginationStart().then((next) => { setStatus(next); setLocalPhase("idle"); }).catch(() => setLocalPhase("idle"));
+        }}>{phase === "starting" ? "Starting…" : "Start"}</button>
+        <button className="text-btn" type="button" disabled={busy || pending} title={busy ? "A job is running." : "Stop"} aria-busy={phase === "stopping"} onClick={() => {
+          setLocalPhase("stopping");
+          void window.hermesDesk.imaginationStop().then((next) => { setStatus(next); setLocalPhase("idle"); }).catch(() => setLocalPhase("idle"));
+        }}>{phase === "stopping" ? "Stopping…" : "Stop"}</button>
+        {busy && <button className="text-btn" type="button" onClick={() => setForce(true)}>Force stop</button>}
+        {status?.error && <p className="imagine-error">{status.error}</p>}
       </div>
       {busy && <p>A job is running.</p>}
       <pre className="imagine-log">{status?.logs.length ? status.logs.join("\n") : "No log lines yet."}</pre>
+      {force && (
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="Force stop">
+          <div className="modal">
+            <h2>Force stop</h2>
+            <p>Shut down Your Imagination and ComfyUI even though a job is running?</p>
+            <div className="row-actions clear-actions">
+              <button className="text-btn" type="button" onClick={() => setForce(false)}>Cancel</button>
+              <button className="text-btn danger fill" type="button" onClick={() => {
+                setForce(false);
+                setLocalPhase("stopping");
+                void window.hermesDesk.imaginationStop(true).then((next) => { setStatus(next); setLocalPhase("idle"); }).catch(() => setLocalPhase("idle"));
+              }}>Force stop</button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

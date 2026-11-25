@@ -103,6 +103,7 @@ export function createDesk(options: {
   const approvals = new Map<string, (choice: "once" | "deny") => void>();
   const stops = new Map<string, AbortController>();
   const taskStops = new Map<string, AbortController>();
+  const chatEpoch = new Map<string, number>();
 
   const commands = (): CommandRunner => options.commands ?? spawnCommand;
 
@@ -740,6 +741,8 @@ export function createDesk(options: {
       requestId: string = randomUUID(),
     ): AsyncGenerator<ChatEvent> {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      const startedEpoch = chatEpoch.get(slug) ?? 0;
+      const live = () => (chatEpoch.get(slug) ?? 0) === startedEpoch;
       const body = text.trim();
       if (!body && attachments.length === 0) throw new Error("Write a message before sending.");
       const prior = parentId ? loadMessages(options.dataDir, slug).find((message) => message.id === parentId) : null;
@@ -780,6 +783,7 @@ export function createDesk(options: {
       const assistantId = randomUUID();
       let assistant = "";
       const remember = (message: DeskMessage) => {
+        if (!live()) return;
         const stored = loadMessages(options.dataDir, slug);
         stored.push(message);
         saveMessages(options.dataDir, slug, stored);
@@ -1010,6 +1014,10 @@ export function createDesk(options: {
                 });
               },
             });
+            if (!live()) {
+              finishQueue();
+              return;
+            }
             const stored = loadMessages(options.dataDir, slug);
             const spoken = readModelConfig(requireProfile(slug)).model || "";
             stored.push({
@@ -1040,6 +1048,10 @@ export function createDesk(options: {
         const message = last instanceof ProtectedProfileError || last instanceof HermesGuardError || last instanceof HermesRequestError
           ? last.message
           : readableHermesError(redact(last.message));
+        if (!live()) {
+          finishQueue();
+          return;
+        }
         const stored = loadMessages(options.dataDir, slug);
         if (assistant.trim() && !isBareProviderCode(assistant)) {
           stored.push({
@@ -1065,7 +1077,7 @@ export function createDesk(options: {
         push({ type: "error", text: message });
         finishQueue();
       })().finally(() => {
-        stops.delete(slug);
+        if (stops.get(slug) === controller) stops.delete(slug);
       });
 
       while (!ended || queue.length) {
@@ -1079,6 +1091,18 @@ export function createDesk(options: {
     },
     stop(slug: string) {
       stops.get(slug)?.abort();
+    },
+    clearChat(slug: string) {
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      chatEpoch.set(slug, (chatEpoch.get(slug) ?? 0) + 1);
+      stops.get(slug)?.abort();
+      for (const [id, resolve] of [...approvals]) {
+        if (!id.startsWith(`${slug}:`)) continue;
+        approvals.delete(id);
+        resolve("deny");
+      }
+      saveMessages(options.dataDir, slug, []);
+      return [];
     },
     answerApproval(id: string, choice: "once" | "deny") {
       const resolve = approvals.get(id);
