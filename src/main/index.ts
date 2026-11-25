@@ -1009,6 +1009,9 @@ async function captureShots(contents: WebContents): Promise<void> {
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('picker')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 3000));
   await save("model-picker.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('closed')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await save("pane-closed.png");
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('info')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
   await save("info-pane.png");

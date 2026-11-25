@@ -77,9 +77,7 @@ export function ConnectorsPage() {
 
   return (
     <section className="set-group">
-      <h2>Connectors</h2>
       <div className="set-card">
-        <p>Services stay on this page. They are not on the side rail. My Bot and the other bots can still use a connected service. Risky actions wait for Approve.</p>
         {items.map((item) => {
           const title = item.label ? `${item.name} (${item.label})` : item.name;
           const connected = item.status === "connected";

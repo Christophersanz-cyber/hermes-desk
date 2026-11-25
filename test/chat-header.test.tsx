@@ -64,6 +64,8 @@ describe("chat header", () => {
     const css = readFileSync("src/renderer/styles.css", "utf8");
     expect(css).toMatch(/\.chat-top button[\s\S]*-webkit-app-region:\s*no-drag/);
     expect(css).toContain("html[data-platform=\"win32\"] .shell { padding-top: 40px; }");
+    expect(css).toContain(".shell:has(.info.closed) .chat-top.space-bar");
+    expect(css).toContain("padding-right: var(--caption-width)");
     const top = Number(/\.chat-top \{[^}]*z-index:\s*(\d+)/.exec(css)?.[1]);
     const strip = Number(/\.drag-strip \{[^}]*z-index:\s*(\d+)/.exec(css)?.[1]);
     expect(top).toBeGreaterThan(strip);

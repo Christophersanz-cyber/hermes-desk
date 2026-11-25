@@ -118,8 +118,11 @@ describe("side rail", () => {
   it("does not list service connectors", () => {
     const rail = readFileSync("src/renderer/components/DeskScreen.tsx", "utf8");
     const settings = readFileSync("src/renderer/components/SettingsScreen.tsx", "utf8");
+    const connectors = readFileSync("src/renderer/components/ConnectorPane.tsx", "utf8");
     expect(rail).not.toContain("connector-label");
     expect(rail).not.toContain("Services");
     expect(settings).toContain("Connectors");
+    expect(connectors).not.toContain("They are not on the side rail");
+    expect(connectors).not.toContain("<h2>Connectors</h2>");
   });
 });

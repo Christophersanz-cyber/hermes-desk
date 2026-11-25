@@ -49,9 +49,10 @@ export function ModelPicker({
         <div className="model-menu" role="menu">
           <button type="button" className={choice.mode === "auto" ? "on" : ""} onClick={() => { onChange({ ...choice, mode: "auto" }); onOpenChange(false); }}>Auto</button>
           {(groups ?? []).map((group) => (
-            <div key={group.id} className={group.connected ? "model-group" : "model-group off"}>
+            <div key={group.id} className="model-group">
               <div className="model-group-head">
                 <strong>{group.label}</strong>
+                {!group.connected && <span>Not connected</span>}
                 {!group.connected && <button type="button" className="text-btn" onClick={() => connect(group.connect)}>Connect</button>}
               </div>
               {group.connected && group.models.map((model) => (
@@ -62,7 +63,6 @@ export function ModelPicker({
                   onClick={() => pick(group.id, model.id)}
                 >{model.label}</button>
               ))}
-              {!group.connected && <p className="meta">Not connected</p>}
             </div>
           ))}
           {groups === null && <p className="meta">Reading connected models…</p>}

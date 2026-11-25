@@ -175,6 +175,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         if (other) setSelected(other.slug);
         return;
       }
+      if (phase === "closed") {
+        setMode("hermes");
+        setSelected("my-bot");
+        setRightOpen(false);
+        return;
+      }
       const bot = bots.find((item) => item.slug === "front-desk") ?? bots[0];
       if (bot && phase !== "tool") setSelected(bot.slug);
       setRightOpen(true);

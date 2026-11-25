@@ -298,6 +298,9 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   display: grid;
   grid-template-columns: 1fr auto 1fr;
 }
+.shell:has(.info.closed) .chat-top.space-bar {
+  padding-right: var(--caption-width);
+}
 .space-side { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .space-side.right { justify-content: flex-end; }
 .space-title {
@@ -531,7 +534,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   background: #121212;
   color: #f5f5f5;
 }
-.model-menu button, .model-group-head {
+.model-menu button {
   display: flex;
   width: 100%;
   align-items: center;
@@ -546,8 +549,26 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   color: #f5f5f5;
   text-align: left;
 }
+.model-group-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 0;
+  padding: 4px 8px;
+  color: #f5f5f5;
+  white-space: nowrap;
+}
+.model-group-head .text-btn {
+  width: auto;
+  flex: none;
+  margin-left: auto;
+  min-height: 28px;
+  padding: 0 10px;
+  color: #f5f5f5;
+}
 .model-menu button.on { background: #f5f5f5; color: #121212; }
-.model-group.off { opacity: 0.72; }
 .model-group .meta, .model-menu .meta { color: #f5f5f5; margin: 0 8px 8px; }
 .model-stamp { margin: 4px 0 0; color: #f5f5f5; font-size: 12px; }
 .thread-chip, .file-chip, .banner, .lock, .error-list {
@@ -736,7 +757,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .window-controls button:hover { background: rgba(255, 255, 255, 0.08); }
 .window-controls button.close:hover { background: #e81123; color: white; }
-.drag-strip { position: absolute; top: 0; left: 0; right: 140px; height: 8px; -webkit-app-region: drag; z-index: 25; }
+.drag-strip { position: absolute; top: 0; left: 0; right: var(--caption-width); height: 8px; -webkit-app-region: drag; z-index: 25; }
 .tabs button {
   flex: 0 0 auto;
   border: 1px solid #f5f5f5;

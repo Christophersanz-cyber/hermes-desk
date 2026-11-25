@@ -3,7 +3,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.7.1";
+export const APP_VERSION = "0.7.2";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
