@@ -83,6 +83,24 @@ export function InfoPane({
       <div className="info-scroll">
         {tab === "activity" && (
           <>
+            {bot.slug !== "my-bot" && (
+              <section className="card">
+                <div className="card-row">
+                  <span className="grow">
+                    <strong>Private</strong>
+                    <span>{settings.bots[bot.slug]?.privateChats ? "On. My Bot cannot read this chat." : "Off. My Bot can read this chat."}</span>
+                  </span>
+                  <button
+                    className={settings.bots[bot.slug]?.privateChats ? "toggle on" : "toggle"}
+                    aria-label="Private"
+                    aria-pressed={settings.bots[bot.slug]?.privateChats === true}
+                    onClick={() => void window.hermesDesk.updateSettings({
+                      bots: { [bot.slug]: { privateChats: settings.bots[bot.slug]?.privateChats !== true } },
+                    })}
+                  ><i /></button>
+                </div>
+              </section>
+            )}
             <h3 className="pane-label">Coding</h3>
             <section className="card">
               {messages.some((message) => message.role === "tool") ? messages.filter((message) => message.role === "tool").slice(-6).map((message) => (

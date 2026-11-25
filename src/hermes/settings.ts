@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { brainAllowed, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
+import { cleanChatModels, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE } from "../shared/models";
 import type { RegistryTool } from "../shared/registry";
 import { commandAllowed, endpointAllowed } from "../shared/registry";
 import type { BotAppearance, DeskSettings } from "../shared/types";
@@ -44,6 +45,9 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     lastProfile: null,
     brain: "claude",
     claudeModel: DEFAULT_CLAUDE_MODEL,
+    modelDefault: DEFAULT_MODEL_CHOICE,
+    chatModels: {},
+    routeTable: DEFAULT_ROUTE_TABLE,
     disabledTools: [],
     customCapabilities: [],
   };
@@ -104,6 +108,9 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       whisperDevice: parsed.whisperDevice === "gpu" ? "gpu" : "cpu",
       brain: brainAllowed(String(parsed.brain ?? "")) ? parsed.brain : "claude",
       claudeModel: typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL,
+      modelDefault: cleanModelChoice(parsed.modelDefault) ?? DEFAULT_MODEL_CHOICE,
+      chatModels: cleanChatModels(parsed.chatModels),
+      routeTable: cleanRouteTable(parsed.routeTable),
       disabledTools: Array.isArray(parsed.disabledTools) ? parsed.disabledTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) : [],
       customCapabilities: cleanCapabilities(parsed.customCapabilities),
     };
@@ -180,6 +187,7 @@ function mergeBots(current: Record<string, BotAppearance>, patch: Record<string,
     if (typeof value.title === "string") merged.title = value.title.slice(0, 80);
     if (typeof value.avatar === "string") merged.avatar = value.avatar;
     if (typeof value.notifications === "boolean") merged.notifications = value.notifications;
+    if (typeof value.privateChats === "boolean") merged.privateChats = value.privateChats;
     if (value.speakReplies === null) delete merged.speakReplies;
     else if (typeof value.speakReplies === "boolean") merged.speakReplies = value.speakReplies;
     next[slug] = merged;
@@ -227,6 +235,12 @@ export function patchSettings(
   if (patch.window && typeof patch.window === "object") next.window = { ...current.window, ...patch.window };
   if (typeof patch.brain === "string" && brainAllowed(patch.brain)) next.brain = patch.brain;
   if (typeof patch.claudeModel === "string" && claudeModelAllowed(patch.claudeModel)) next.claudeModel = patch.claudeModel.trim();
+  const modelDefault = cleanModelChoice(patch.modelDefault);
+  if (modelDefault) next.modelDefault = modelDefault;
+  if (patch.chatModels && typeof patch.chatModels === "object") {
+    next.chatModels = { ...current.chatModels, ...cleanChatModels(patch.chatModels) };
+  }
+  if (patch.routeTable && typeof patch.routeTable === "object") next.routeTable = cleanRouteTable(patch.routeTable);
   if (Array.isArray(patch.disabledTools)) {
     next.disabledTools = patch.disabledTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id));
   }

@@ -16,7 +16,9 @@ import type {
   SkillSummary,
   UsageReport,
 } from "../shared/types";
-import { DEFAULT_CLAUDE_MODEL, fallbackOrder, pickClaudeModel, type BrainId } from "../shared/brain";
+import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
+import { chooseModel, choiceLabel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, type ModelAvailability, type ModelChoice, type ModelProvider } from "../shared/models";
+import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, riskIn, summarizeInput, type PlanStep } from "../shared/planner";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyProbe, type HostProbe, type RegistryTool } from "../shared/registry";
@@ -24,6 +26,7 @@ import { claudeWithFallbackModel } from "./claude";
 import { ollamaChat, ollamaModels } from "./ollama";
 import { orchestrate } from "./orchestrator";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
+import { otherChatDigest } from "./chat-digest";
 import { callRemoteMcp, callX } from "./mcp-client";
 import { postTool, runCommand } from "./tool-run";
 import { runCursorTurn } from "./cursor-cloud";
@@ -89,6 +92,8 @@ export function createDesk(options: {
   listConnectors?: () => RegistryTool[];
   readConnectorSecret?: (id: string) => Promise<string>;
   onExternalApproval?: (pending: { id: string; title: string; detail: string }) => void;
+  modelAvailability?: () => Promise<ModelAvailability>;
+  mcpServers?: () => Promise<SessionMcpServer[]>;
 }) {
   const env = options.env ?? process.env;
   let settings = loadSettings(options.dataDir, env);
@@ -247,22 +252,92 @@ export function createDesk(options: {
           });
         }
       }
-      return runCommand(tool.command, tool.command.toLowerCase().includes("claude") ? (settings.claudeModel || DEFAULT_CLAUDE_MODEL) : "", step.input, signal);
+      const share = base === "claude" || base === "codex" || base === "cursor-agent";
+      const servers = share ? await (options.mcpServers?.() ?? Promise.resolve([])) : [];
+      const model = base === "claude" ? (settings.claudeModel || DEFAULT_CLAUDE_MODEL) : "";
+      return runCommand(tool.command, model, step.input, signal, servers);
     }
     if (tool.invoke === "http" || tool.invoke === "mcp") {
       const secret = options.readConnectorSecret ? await options.readConnectorSecret(tool.id) : "";
       if (tool.invoke === "mcp") {
         if (secret) return callRemoteMcp({ endpoint: tool.endpoint, token: secret, input: step.input, signal });
         if (tool.custom) return postTool(tool.endpoint, "mcp", step.input, signal);
-        return "Connect that service in the side rail first.";
+        return "Connect that service in Settings, on the Connectors page.";
       }
       if (isXEndpoint(tool.endpoint)) {
-        if (!secret) return "Connect X in the side rail first. My Bot does not use an xAI key.";
+        if (!secret) return "Connect X in Settings, on the Connectors page. My Bot does not use an xAI key.";
         return callX({ token: secret, input: step.input, signal });
       }
       return postTool(tool.endpoint, "http", step.input, signal);
     }
     return "That tool has no runner.";
+  };
+
+  const chatChoice = (slug: string): ModelChoice =>
+    cleanModelChoice(settings.chatModels?.[slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
+
+  const availability = async (): Promise<ModelAvailability> => {
+    if (options.modelAvailability) return options.modelAvailability();
+    const listed = await ollamaModels();
+    return {
+      claude: true,
+      claudeModels: [settings.claudeModel || DEFAULT_CLAUDE_MODEL],
+      chatgpt: true,
+      chatgptModels: ["chatgpt"],
+      nous: Boolean(profileFor("")),
+      ollama: listed.installed,
+      ollamaModels: listed.models.map((item) => item.name),
+    };
+  };
+
+  const askBrain = async (
+    brain: ModelProvider,
+    model: string,
+    prompt: string,
+    signal: AbortSignal,
+  ): Promise<{ ok: true; text: string; model: string } | { ok: false; error: string }> => {
+    if (signal.aborted) return { ok: false, error: "Stopped." };
+    if (brain === "claude") {
+      const preferred = model || settings.claudeModel || DEFAULT_CLAUDE_MODEL;
+      const key = (await options.readKey?.())?.trim() || "";
+      if (key) {
+        const reply = await claudeWithFallbackModel({ key, preferred, prompt });
+        return reply.ok
+          ? { ok: true, text: reply.text, model: choiceLabel("claude", reply.model || preferred) }
+          : { ok: false, error: reply.error };
+      }
+      try {
+        const textOut = await runCommand("claude", preferred, prompt, signal, await (options.mcpServers?.() ?? Promise.resolve([])));
+        return { ok: true, text: textOut, model: choiceLabel("claude", preferred) };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : "Claude is not signed in." };
+      }
+    }
+    if (brain === "nous" || brain === "chatgpt") {
+      const profile = profileFor("");
+      if (!profile) return { ok: false, error: "Hermes has no profile on this computer." };
+      try {
+        const reply = await runGatewayTurn({
+          profile,
+          text: prompt,
+          provider: brain === "chatgpt" ? "openai-codex" : "nous",
+          runner: runner(),
+          connect: options.connect,
+          signal,
+          timeoutMs: 90_000,
+          onEvent: () => undefined,
+          onApproval: async () => "deny",
+        });
+        return { ok: true, text: reply.text, model: choiceLabel(brain, model || brain) };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : "Hermes did not answer." };
+      }
+    }
+    const listed = await ollamaModels();
+    const name = model && listed.models.some((item) => item.name === model) ? model : listed.models[0]?.name;
+    if (!name) return { ok: false, error: "Ollama is not running on this computer." };
+    const reply = await ollamaChat(name, prompt, 8000);
+    return reply.ok ? { ok: true, text: reply.text, model: choiceLabel("ollama", name) } : { ok: false, error: reply.text };
   };
 
   return {
@@ -415,6 +490,16 @@ export function createDesk(options: {
       return { ...saveComputer(requireProfile(slug), slug, draft), protected: isProtectedProfile(slug) };
     },
     computerStatus(slug: string): Promise<ComputerStatus> {
+      if (slug === ORCHESTRATOR_ID) {
+        return Promise.resolve({
+          installed: false,
+          detail: "My Bot does not run a container.",
+          installUrl: null,
+          state: "missing",
+          disk: null,
+          volume: "",
+        });
+      }
       requireProfile(slug);
       return readComputerStatus(slug, commands());
     },
@@ -607,21 +692,21 @@ export function createDesk(options: {
       if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not update the job.");
     },
     messages(slug: string) {
-      requireProfile(slug);
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       return loadMessages(options.dataDir, slug);
     },
     markRead(slug: string) {
-      requireProfile(slug);
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       const messages = loadMessages(options.dataDir, slug);
       const newest = messages.at(-1)?.createdAt ?? new Date().toISOString();
       persist(patchSettings(settings, { readAt: { [slug]: newest }, lastProfile: slug }));
     },
     setDraft(slug: string, draft: string) {
-      requireProfile(slug);
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       persist(patchSettings(settings, { drafts: { [slug]: draft } }));
     },
     setReaction(slug: string, messageId: string, emoji: string) {
-      requireProfile(slug);
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       const allowed = ["👍", "👎", "♥", "✔", "?"];
       if (!allowed.includes(emoji)) throw new Error("That reaction is not available.");
       const messages = loadMessages(options.dataDir, slug).map((message) => {
@@ -691,57 +776,73 @@ export function createDesk(options: {
       if (primary !== "openai-codex") providers.push("openai-codex");
       const executeTool = (step: PlanStep, signal: AbortSignal) => runTool(step, signal);
       void (async () => {
+        const selection = chatChoice(slug);
+        if (slug !== ORCHESTRATOR_ID && slug !== "mail" && selection.mode === "manual") {
+          try {
+            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability());
+            if (!decision.provider) throw new Error(decision.reason);
+            const reply = await askBrain(decision.provider, decision.model, note, controller.signal);
+            if (!reply.ok) throw new Error(reply.error);
+            remember({
+              id: assistantId,
+              role: "assistant",
+              text: reply.text,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+              model: reply.model,
+              modelReason: decision.reason,
+            });
+            push({ type: "done", text: reply.text });
+          } catch (error) {
+            const message = error instanceof Error ? readableHermesError(redact(error.message)) : "That model could not answer. Try again.";
+            remember({
+              id: randomUUID(),
+              role: "error",
+              text: message,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+            });
+            push({ type: "error", text: message });
+          }
+          finishQueue();
+          return;
+        }
         if (slug === ORCHESTRATOR_ID) {
           try {
-            const memory = readOrchestratorMemory(options.dataDir).entries.map((entry) => `${entry.label}: ${entry.text}`).join("\n");
-            const order = fallbackOrder((settings.brain || "claude") as BrainId);
+            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability());
+            if (!decision.provider || !decision.order.length) {
+              const offline = decision.reason.includes("computer");
+              const textOut = offline
+                ? "Ollama is not running, and this request stays on this computer."
+                : decision.reason || "No connected model can answer that.";
+              remember({
+                id: assistantId,
+                role: "assistant",
+                text: textOut,
+                createdAt: new Date().toISOString(),
+                parentId: userMessage.id,
+                attachments: [],
+                reactions: [],
+                model: decision.label,
+                modelReason: decision.reason,
+              });
+              push({ type: "done", text: textOut });
+              finishQueue();
+              return;
+            }
+            const saved = readOrchestratorMemory(options.dataDir).entries.map((entry) => `${entry.label}: ${entry.text}`).join("\n");
+            const digest = otherChatDigest(options.dataDir, settings);
+            const memory = [saved, digest ? `Other chats:\n${digest}` : ""].filter(Boolean).join("\n");
             const result = await orchestrate({
               text: note,
               memory,
               tools: capabilityList(),
-              order,
-              ask: async (brain, prompt) => {
-                if (controller.signal.aborted) return { ok: false, error: "Stopped." };
-                if (brain === "claude") {
-                  const key = (await options.readKey?.())?.trim() || "";
-                  const preferred = settings.claudeModel || DEFAULT_CLAUDE_MODEL;
-                  if (key) {
-                    const reply = await claudeWithFallbackModel({ key, preferred, prompt });
-                    return reply.ok ? { ok: true, text: reply.text, model: reply.model } : { ok: false, error: reply.error };
-                  }
-                  try {
-                    const textOut = await runCommand("claude", preferred, prompt, controller.signal);
-                    return { ok: true, text: textOut, model: preferred };
-                  } catch (error) {
-                    return { ok: false, error: error instanceof Error ? error.message : "Claude is not signed in." };
-                  }
-                }
-                if (brain === "nous" || brain === "chatgpt") {
-                  const profile = profileFor("");
-                  if (!profile) return { ok: false, error: "Hermes has no profile on this computer." };
-                  try {
-                    const reply = await runGatewayTurn({
-                      profile,
-                      text: prompt,
-                      provider: brain === "chatgpt" ? "openai-codex" : "nous",
-                      runner: runner(),
-                      connect: options.connect,
-                      signal: controller.signal,
-                      timeoutMs: 90_000,
-                      onEvent: () => undefined,
-                      onApproval: async () => "deny",
-                    });
-                    return { ok: true, text: reply.text, model: brain === "chatgpt" ? "ChatGPT" : "Nous" };
-                  } catch (error) {
-                    return { ok: false, error: error instanceof Error ? error.message : "Hermes did not answer." };
-                  }
-                }
-                const listed = await ollamaModels();
-                const name = listed.models[0]?.name;
-                if (!name) return { ok: false, error: "Ollama is not running on this computer." };
-                const reply = await ollamaChat(name, prompt, 8000);
-                return reply.ok ? { ok: true, text: reply.text, model: name } : { ok: false, error: reply.text };
-              },
+              order: decision.order,
+              ask: (brain, prompt) => askBrain(brain, brain === decision.provider ? decision.model : "", prompt, controller.signal),
               invoke: (step) => executeTool(step, controller.signal),
               approve: (step) => new Promise((resolve) => {
                 const key = `${slug}:${requestId}:${step.id}`;
@@ -814,6 +915,8 @@ export function createDesk(options: {
               parentId: userMessage.id,
               attachments: [],
               reactions: [],
+              model: result.model || decision.label,
+              modelReason: decision.reason,
             });
             push({ type: "done", text: result.text });
           } catch (error) {
@@ -895,6 +998,7 @@ export function createDesk(options: {
               },
             });
             const stored = loadMessages(options.dataDir, slug);
+            const spoken = readModelConfig(requireProfile(slug)).model || "";
             stored.push({
               id: assistantId,
               role: "assistant",
@@ -903,6 +1007,8 @@ export function createDesk(options: {
               parentId: userMessage.id,
               attachments: [],
               reactions: [],
+              model: spoken || undefined,
+              modelReason: spoken ? "This bot's model." : undefined,
             });
             saveMessages(options.dataDir, slug, stored);
             push({ type: "done", text: result.text });

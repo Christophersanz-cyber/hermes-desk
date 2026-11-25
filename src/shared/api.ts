@@ -18,6 +18,7 @@ import type { AccountProfile } from "./profile";
 import type { ToolDraft, ToolSpec } from "./tools";
 import type { UpdateView } from "./updates";
 import type { ConnectorView } from "./connectors";
+import type { ModelGroupView } from "./models";
 import type { CursorAgentView, CursorWatch } from "./cursor";
 import type { Connection, RegistryTool, Risk, ToolKind } from "./registry";
 import type { MicPrivacy } from "./voice";
@@ -72,6 +73,7 @@ export type OrchestratorStatus = {
   substituted: boolean;
   preferred: string;
   keySaved: boolean;
+  openaiKeySaved?: boolean;
   tools: OrchestratorTool[];
 };
 
@@ -129,6 +131,9 @@ export type DeskApi = {
   orchestratorStatus: () => Promise<OrchestratorStatus>;
   saveAnthropicKey: (secret: string) => Promise<boolean>;
   clearAnthropicKey: () => Promise<boolean>;
+  saveOpenAIKey: (secret: string) => Promise<boolean>;
+  clearOpenAIKey: () => Promise<boolean>;
+  modelCatalog: () => Promise<ModelGroupView[]>;
   cursorStatus: () => Promise<CursorStatus>;
   saveCursorKey: (secret: string) => Promise<boolean>;
   clearCursorKey: () => Promise<boolean>;

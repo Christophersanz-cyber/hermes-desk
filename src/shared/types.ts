@@ -1,8 +1,9 @@
 import type { BrainId } from "./brain";
+import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.7.0";
+export const APP_VERSION = "0.7.1";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -12,6 +13,7 @@ export type BotAppearance = {
   avatar?: string;
   notifications?: boolean;
   speakReplies?: boolean | null;
+  privateChats?: boolean;
 };
 
 export type DeskSection = {
@@ -63,6 +65,9 @@ export type DeskSettings = {
   lastProfile: string | null;
   brain?: BrainId;
   claudeModel?: string;
+  modelDefault?: ModelChoice;
+  chatModels?: Record<string, ModelChoice>;
+  routeTable?: RouteTable;
   disabledTools?: string[];
   customCapabilities?: RegistryTool[];
 };
@@ -100,6 +105,8 @@ export type DeskMessage = {
   reactions: string[];
   approvalState?: "pending" | "once" | "deny";
   step?: { tool: string; input: string; result: string; state: "running" | "done" | "denied" };
+  model?: string;
+  modelReason?: string;
 };
 
 export type SkillFile = {

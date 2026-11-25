@@ -7,6 +7,7 @@ import type { BotSummary, DeskSettings, GatewaySnapshot, UsageReport } from "../
 import { ACCENT_PRESETS } from "../../shared/types";
 import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
+import { ConnectorsPage } from "./ConnectorPane";
 import { OrchestratorSettings } from "./OrchestratorSettings";
 import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ComputerPane } from "./ComputerPane";
@@ -15,7 +16,7 @@ import { SkillEditor } from "./SkillEditor";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
 
-const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Memory", "Skills", "Mobile", "Usage", "Updates"] as const;
+const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates"] as const;
 type Page = (typeof PAGES)[number];
 
 const ICONS = {
@@ -24,6 +25,7 @@ const ICONS = {
   Permissions: ShieldIcon,
   Vault: VaultIcon,
   Tools: ToolsIcon,
+  Connectors: LinkIcon,
   Memory: MemoryIcon,
   Skills: SkillIcon,
   Mobile: PhoneIcon,
@@ -122,7 +124,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? update?.current ?? "0.7.0";
+  const version = boot?.version ?? update?.current ?? "0.7.1";
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
@@ -423,6 +425,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               </div>
             </Group>
           )}
+          {page === "Connectors" && <ConnectorsPage />}
           {page === "Tools" && (
             <>
               <OrchestratorSettings settings={settings} save={save} />

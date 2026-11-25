@@ -9,15 +9,18 @@ import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadlin
 import { handoverDecision, incomingVersion, retryLock } from "../shared/instance";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
-import { clearAnthropicKey, clearCursorKey, readAnthropicKey, readCursorKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeUpdateToken } from "./credentials";
+import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
 import { type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
 import { AccountStore } from "../hermes/account-store";
-import { pickClaudeModel } from "../shared/brain";
+import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
+import { modelAllowed, modelGroups, type ModelAvailability } from "../shared/models";
+import type { SessionMcpServer } from "../shared/session-mcp";
 import { listClaudeModels } from "../hermes/claude";
+import { listOpenAIModels } from "../hermes/openai";
 import { spawnCommand } from "../hermes/computer";
 import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
 import { probeHost } from "../hermes/probe";
@@ -345,8 +348,20 @@ function wireIpc(): void {
     const models = key ? await listClaudeModels(key).catch(() => []) : [];
     const view = await desk.registry({ ...probe, anthropicKey: Boolean(key), cursorKey: Boolean(cursorKey) });
     const active = pickClaudeModel(view.preferred, models);
-    return { ...view, model: active.id, label: active.label, substituted: active.substituted, keySaved: Boolean(key) };
+    const openai = await readOpenAIKey();
+    return { ...view, model: active.id, label: active.label, substituted: active.substituted, keySaved: Boolean(key), openaiKeySaved: Boolean(openai) };
   }));
+  ipcMain.handle("orchestrator:openai-key", wrap(async (secret: unknown) => {
+    const value = typeof secret === "string" ? secret.trim() : "";
+    if (!value) throw new Error("Paste the OpenAI key first.");
+    await writeOpenAIKey(value);
+    return true;
+  }));
+  ipcMain.handle("orchestrator:openai-key-clear", wrap(async () => {
+    await clearOpenAIKey();
+    return true;
+  }));
+  ipcMain.handle("models:catalog", wrap(async () => modelGroups(await currentModels())));
   ipcMain.handle("orchestrator:key", wrap(async (secret: unknown) => {
     const value = typeof secret === "string" ? secret.trim() : "";
     if (!value) throw new Error("Paste the Anthropic key first.");
@@ -773,6 +788,44 @@ async function connectorSecret(id: string): Promise<string> {
   return saved.token;
 }
 
+async function currentModels(): Promise<ModelAvailability> {
+  const settings = desk.getSettings();
+  const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
+  const key = (await readAnthropicKey())?.trim() || "";
+  const openai = (await readOpenAIKey())?.trim() || "";
+  const claudeListed = key ? (await listClaudeModels(key).catch(() => [])).filter(modelAllowed) : [];
+  const openaiListed = openai ? (await listOpenAIModels(openai).catch(() => [])).filter(modelAllowed) : [];
+  const local = await ollamaModels().catch(() => ({ installed: false, models: [] as { name: string }[] }));
+  const claudeOn = probe.claudeCli || Boolean(key);
+  const chatgptOn = probe.codexCli || Boolean(openai);
+  const claudeModels = claudeOn
+    ? [...new Set([DEFAULT_CLAUDE_MODEL, ...(claudeListed.length ? claudeListed : ["claude-sonnet-5-5", "claude-haiku-4-5"])])].filter(modelAllowed)
+    : [];
+  return {
+    claude: claudeOn,
+    claudeModels,
+    chatgpt: chatgptOn,
+    chatgptModels: chatgptOn ? (openaiListed.length ? openaiListed : ["chatgpt"]) : [],
+    nous: probe.hermes,
+    ollama: local.installed,
+    ollamaModels: local.models.map((item) => item.name).filter(modelAllowed),
+  };
+}
+
+async function sessionMcpServers(): Promise<SessionMcpServer[]> {
+  const list: SessionMcpServer[] = [];
+  for (const account of vault.accounts()) {
+    const def = connectorById(account.connectorId);
+    if (!def || def.transport !== "mcp") continue;
+    const url = connectorEndpoint(def, account.tenant);
+    if (!url) continue;
+    const token = await connectorSecret(account.id);
+    if (!token) continue;
+    list.push({ id: account.id, url, token });
+  }
+  return list;
+}
+
 app.whenReady().then(async () => {
   if (mcpStdio) {
     const { runStdioBridge } = await import("../hermes/stdio-bridge");
@@ -803,6 +856,8 @@ app.whenReady().then(async () => {
     onCursorStarted: (watch) => beginCursorWatch(watch.agent.id),
     listConnectors: () => vault.tools(),
     readConnectorSecret: connectorSecret,
+    modelAvailability: () => currentModels(),
+    mcpServers: () => sessionMcpServers(),
     onExternalApproval: (pending) => { appContents?.send("approval:pending", pending); },
     onTaskDone: (text) => {
       if (!Notification.isSupported()) return;
@@ -943,13 +998,20 @@ async function captureShots(contents: WebContents): Promise<void> {
   if (contents.isLoading()) {
     await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
   }
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  await new Promise((resolve) => setTimeout(resolve, 1200));
   const save = async (name: string) => {
     writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
   };
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('main')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
   await save("main-window.png");
+  await save("side-rail.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('picker')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  await save("model-picker.png");
+  await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('info')").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await save("info-pane.png");
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('skills')").catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
   await save("skill-editor.png");
@@ -980,6 +1042,7 @@ async function captureShots(contents: WebContents): Promise<void> {
   await openPage("Computer", "settings-computer.png");
   await openPage("Permissions", "settings-permissions.png");
   await openPage("Usage & Billing", "settings-usage.png");
+  await openPage("Connectors", "settings-connectors.png");
   await openPage("Updates", "settings-updates.png");
   await contents.executeJavaScript("location.hash = ''");
   await contents.executeJavaScript("window.__hermesCapture && window.__hermesCapture('main')");

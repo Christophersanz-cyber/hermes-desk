@@ -115,12 +115,12 @@ export async function callRemoteMcp(options: {
 }): Promise<string> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const token = options.token.trim();
-  if (!token) return "Connect that service in the side rail first.";
+  if (!token) return "Connect that service in Settings, on the Connectors page.";
   await postJson(options.endpoint, token, {
     jsonrpc: "2.0",
     id: 1,
     method: "initialize",
-    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "My Bot", version: "0.7.0" } },
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "My Bot", version: "0.7.1" } },
   }, fetchImpl, options.signal);
   const listed = await postJson(options.endpoint, token, {
     jsonrpc: "2.0",
@@ -149,7 +149,7 @@ export async function callX(options: {
 }): Promise<string> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const token = options.token.trim();
-  if (!token) return "Connect X in the side rail first. My Bot does not use an xAI key.";
+  if (!token) return "Connect X in Settings, on the Connectors page. My Bot does not use an xAI key.";
   const sending = /\b(post|tweet|send)\b/i.test(options.input);
   const path = sending ? "/tweets" : "/users/me";
   const controller = new AbortController();

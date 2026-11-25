@@ -1,24 +1,41 @@
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { endpointAllowed } from "../shared/registry";
+import { claudeMcpConfig, codexMcpLaunch, usableMcpServers, type SessionMcpServer } from "../shared/session-mcp";
 import { redact } from "./redact";
 
-export function cliInvocation(command: string, model: string, text: string): { file: string; args: string[]; input: string } {
+export function cliInvocation(command: string, model: string, text: string, mcpFile = ""): { file: string; args: string[]; input: string } {
   const base = command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
   const task = text.slice(0, 8000);
+  const config = mcpFile && !mcpFile.includes("\0") ? ["--mcp-config", mcpFile] : [];
   if (base === "claude") {
-    const args = ["-p", "--output-format", "text"];
+    const args = ["-p", "--output-format", "text", ...config];
     if (model) args.push("--model", model);
     return { file: command, args, input: task };
   }
   if (base === "codex") return { file: command, args: ["exec", task], input: "" };
-  if (base === "cursor-agent") return { file: command, args: ["-p", task], input: "" };
+  if (base === "cursor-agent") return { file: command, args: [...config, "-p", task], input: "" };
   return { file: command, args: [task], input: "" };
 }
 
-export function runCommand(command: string, model: string, text: string, signal?: AbortSignal): Promise<string> {
-  const call = cliInvocation(command, model, text);
+export function runCommand(command: string, model: string, text: string, signal?: AbortSignal, servers: SessionMcpServer[] = []): Promise<string> {
+  const base = command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+  const usable = usableMcpServers(servers);
+  const codex = base === "codex" ? codexMcpLaunch(usable) : { args: [], env: {} };
+  const dir = usable.length && base !== "codex" ? mkdtempSync(path.join(tmpdir(), "mybot-mcp-")) : "";
+  const mcpFile = dir ? path.join(dir, "mcp.json") : "";
+  if (mcpFile) writeFileSync(mcpFile, claudeMcpConfig(servers), { mode: 0o600 });
+  const call = cliInvocation(command, model, text, mcpFile);
+  if (base === "codex" && codex.args.length) call.args = ["exec", ...codex.args, text.slice(0, 8000)];
   return new Promise((resolve, reject) => {
-    const child = spawn(call.file, call.args, { shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(call.file, call.args, {
+      shell: false,
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, ...codex.env },
+    });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
@@ -35,14 +52,19 @@ export function runCommand(command: string, model: string, text: string, signal?
     child.stderr.on("data", (chunk: Buffer) => {
       if (stderr.length < 40_000) stderr += chunk.toString("utf8");
     });
+    const cleanup = () => {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    };
     child.on("error", () => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", stop);
+      cleanup();
       reject(new Error("That program is not installed."));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", stop);
+      cleanup();
       if (signal?.aborted) {
         reject(new Error("Cancelled."));
         return;

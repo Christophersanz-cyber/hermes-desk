@@ -1,12 +1,25 @@
 import { useEffect, useState } from "react";
 import type { OrchestratorStatus } from "../../shared/api";
+import { cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, ROUTE_TAGS, type RouteTag } from "../../shared/models";
 import type { DeskSettings } from "../../shared/types";
 import { TOOL_KINDS, type Risk, type ToolKind } from "../../shared/registry";
+import { ModelPicker } from "./ModelPicker";
+
+const TAG_LABEL: Record<RouteTag, string> = {
+  coding: "Coding",
+  reasoning: "Reasoning",
+  quick: "Quick question",
+  search: "Web search",
+  long: "Long document",
+  private: "Private / offline",
+};
 
 export function OrchestratorSettings({ settings, save }: { settings: DeskSettings; save: (patch: Partial<DeskSettings>) => void }) {
   const [status, setStatus] = useState<OrchestratorStatus | null>(null);
   const [key, setKey] = useState("");
+  const [openAiKey, setOpenAiKey] = useState("");
   const [cursorKey, setCursorKey] = useState("");
+  const [defaultOpen, setDefaultOpen] = useState(false);
   const [cursorSaved, setCursorSaved] = useState(false);
   const [notice, setNotice] = useState("");
   const [name, setName] = useState("");
@@ -47,7 +60,19 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
               <option value="ollama">Ollama</option>
             </select>
           </label>
-          <p className="meta">Starts with the brain you pick, then continues through Claude, Nous, ChatGPT, and Ollama. My Bot does not use an xAI key.</p>
+          <p className="meta">Auto in the composer uses the routing table. A manual pick stays on that model. My Bot does not use an xAI key.</p>
+          <div className="set-row">
+            <div className="grow">
+              <strong>Default model</strong>
+              <p>Used when a chat has not picked its own model.</p>
+            </div>
+            <ModelPicker
+              choice={cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE}
+              open={defaultOpen}
+              onOpenChange={setDefaultOpen}
+              onChange={(next) => save({ modelDefault: next })}
+            />
+          </div>
           <label className="field">
             <span>Claude model</span>
             <input aria-label="Claude model" value={modelDraft} onChange={(event) => setModelDraft(event.target.value)} onBlur={() => {
@@ -61,6 +86,19 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             <input aria-label="Anthropic key" type="password" value={key} autoComplete="off" onChange={(event) => setKey(event.target.value)} />
           </label>
           <p className="meta">{status?.keySaved ? "A key is saved in Windows Credential Manager." : "No key saved. Claude Code’s login is used when the key is empty."}</p>
+          <label className="field">
+            <span>OpenAI key</span>
+            <input aria-label="OpenAI key" type="password" value={openAiKey} autoComplete="off" onChange={(event) => setOpenAiKey(event.target.value)} />
+          </label>
+          <p className="meta">{status?.openaiKeySaved ? "An OpenAI key is saved in Windows Credential Manager." : "No OpenAI key saved. Codex CLI login lists ChatGPT when the key is empty."}</p>
+          <div className="row-actions">
+            <button className="text-btn primary" onClick={() => {
+              void window.hermesDesk.saveOpenAIKey(openAiKey).then(() => { setOpenAiKey(""); setNotice("Saved the OpenAI key."); reload(); }).catch((error: Error) => setNotice(error.message));
+            }}>Save OpenAI key</button>
+            <button className="text-btn" onClick={() => {
+              void window.hermesDesk.clearOpenAIKey().then(() => { setNotice("Removed the OpenAI key."); reload(); }).catch((error: Error) => setNotice(error.message));
+            }}>Remove OpenAI key</button>
+          </div>
           <div className="row-actions">
             <button className="text-btn primary" onClick={() => {
               void window.hermesDesk.saveAnthropicKey(key).then(() => { setKey(""); setNotice("Saved the Anthropic key."); reload(); }).catch((error: Error) => setNotice(error.message));
@@ -88,6 +126,42 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
               void window.hermesDesk.clearCursorKey().then(() => { setNotice("Removed the Cursor key."); reload(); }).catch((error: Error) => setNotice(error.message));
             }}>Remove Cursor key</button>
           </div>
+        </div>
+      </section>
+      <section className="set-group">
+        <h2>Auto routing</h2>
+        <div className="set-card">
+          <p className="meta">Auto tags a message on this computer. It does not send the text out just to label it. Private stays on Ollama and does not fall back to a cloud model.</p>
+          {ROUTE_TAGS.map((tag) => {
+            const table = cleanRouteTable(settings.routeTable);
+            const row = table[tag];
+            if (tag === "private") {
+              return (
+                <div key={tag} className="set-row">
+                  <div className="grow">
+                    <strong>{TAG_LABEL[tag]}</strong>
+                    <p>Ollama on this computer.</p>
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div key={tag} className="set-row">
+                <div className="grow"><strong>{TAG_LABEL[tag]}</strong></div>
+                <select aria-label={`${TAG_LABEL[tag]} provider`} value={row.provider} onChange={(event) => {
+                  const provider = event.target.value;
+                  if (provider !== "claude" && provider !== "chatgpt" && provider !== "nous" && provider !== "ollama") return;
+                  save({ routeTable: { ...table, [tag]: { ...row, provider } } });
+                }}>
+                  <option value="claude">Claude</option>
+                  <option value="chatgpt">ChatGPT</option>
+                  <option value="nous">Nous</option>
+                  <option value="ollama">Ollama</option>
+                </select>
+                <input aria-label={`${TAG_LABEL[tag]} model`} value={row.model} onChange={(event) => save({ routeTable: { ...table, [tag]: { ...row, model: event.target.value } } })} />
+              </div>
+            );
+          })}
         </div>
       </section>
       <section className="set-group">

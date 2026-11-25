@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ConnectorView } from "../../shared/connectors";
 
 export function ConnectorPane({ item, onChanged }: { item: ConnectorView; onChanged: () => void }) {
@@ -61,5 +61,57 @@ export function ConnectorPane({ item, onChanged }: { item: ConnectorView; onChan
       )}
       {notice && <p role="status">{notice}</p>}
     </div>
+  );
+}
+
+export function ConnectorsPage() {
+  const [items, setItems] = useState<ConnectorView[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+
+  function reload() {
+    void window.hermesDesk.connectors().then(setItems).catch((error: Error) => setNotice(error.message));
+  }
+
+  useEffect(() => { reload(); }, []);
+
+  return (
+    <section className="set-group">
+      <h2>Connectors</h2>
+      <div className="set-card">
+        <p>Services stay on this page. They are not on the side rail. My Bot and the other bots can still use a connected service. Risky actions wait for Approve.</p>
+        {items.map((item) => {
+          const title = item.label ? `${item.name} (${item.label})` : item.name;
+          const connected = item.status === "connected";
+          return (
+            <div key={item.id}>
+              <div className="set-row">
+                <div className="grow">
+                  <strong>{title}</strong>
+                  <p>{connected ? "Connected" : "Not connected"}</p>
+                </div>
+                {item.auth === "oauth" && !connected && (
+                  <button className="text-btn primary" onClick={() => {
+                    void window.hermesDesk.connectConnector(item.id).then(() => { setNotice(`Connected ${item.name}.`); reload(); }).catch((error: Error) => setNotice(error.message));
+                  }}>Connect</button>
+                )}
+                {item.auth === "api-key" && !connected && (
+                  <button className="text-btn primary" onClick={() => setOpen(item.id)}>Connect</button>
+                )}
+                {item.auth !== "local" && connected && (
+                  <button className="text-btn" onClick={() => {
+                    void window.hermesDesk.disconnectConnector(item.id).then(() => { setNotice(`Disconnected ${item.name}.`); reload(); }).catch((error: Error) => setNotice(error.message));
+                  }}>Disconnect</button>
+                )}
+                <button className="text-btn" onClick={() => setOpen(open === item.id ? null : item.id)}>{open === item.id ? "Hide" : "Accounts"}</button>
+              </div>
+              {open === item.id && <ConnectorPane item={item} onChanged={reload} />}
+            </div>
+          );
+        })}
+        {!items.length && <p className="meta">No connectors are listed yet.</p>}
+        {notice && <p role="status">{notice}</p>}
+      </div>
+    </section>
   );
 }

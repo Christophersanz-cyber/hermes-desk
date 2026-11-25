@@ -166,3 +166,24 @@ export async function clearCursorKey(): Promise<void> {
   if (process.platform !== "win32") return;
   await exchangeCredential("delete", CURSOR_TARGET, "", launchPowerShell);
 }
+
+export const OPENAI_TARGET = "My Bot OpenAI";
+
+export async function readOpenAIKey(): Promise<string | null> {
+  if (process.platform !== "win32") return null;
+  try {
+    return await exchangeCredential("read", OPENAI_TARGET, "", launchPowerShell);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeOpenAIKey(secret: string): Promise<void> {
+  if (process.platform !== "win32") throw new Error("The OpenAI key is stored in Windows Credential Manager.");
+  await exchangeCredential("write", OPENAI_TARGET, secret, launchPowerShell);
+}
+
+export async function clearOpenAIKey(): Promise<void> {
+  if (process.platform !== "win32") return;
+  await exchangeCredential("delete", OPENAI_TARGET, "", launchPowerShell);
+}

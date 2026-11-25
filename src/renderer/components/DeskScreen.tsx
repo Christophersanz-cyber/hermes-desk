@@ -4,9 +4,9 @@ import { isParameterError } from "../../shared/hermes-request";
 import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
 import { AVATAR_CHOICES } from "../../shared/types";
-import type { ConnectorView } from "../../shared/connectors";
+import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
 import type { ToolSpec } from "../../shared/tools";
-import { ConnectorPane } from "./ConnectorPane";
+import { ModelPicker } from "./ModelPicker";
 import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
 import { ChatHeader } from "./ChatHeader";
@@ -37,9 +37,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(settings.window.rightOpen);
   const [tab, setTab] = useState<"activity" | "library" | "skills" | "memory">("activity");
-  const [mode, setMode] = useState<"hermes" | "tool" | "connector">("hermes");
-  const [connectors, setConnectors] = useState<ConnectorView[]>([]);
-  const [connectorId, setConnectorId] = useState<string | null>(null);
+  const [mode, setMode] = useState<"hermes" | "tool">("hermes");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingApproval, setPendingApproval] = useState<{ id: string; title: string; detail: string } | null>(null);
   const [cursorLive, setCursorLive] = useState<CursorWatch | null>(null);
   const [toolId, setToolId] = useState<string | null>(null);
@@ -84,10 +83,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     }
   }, []);
 
-  const refreshConnectors = useCallback(() => {
-    void window.hermesDesk.connectors().then(setConnectors).catch(() => setConnectors([]));
-  }, []);
-  useEffect(() => { void refreshBots(); void window.hermesDesk.gateway().then(setGateway); refreshConnectors(); }, [refreshBots, refreshConnectors, settings.hermesHome, settings.hermesBin]);
+  useEffect(() => { void refreshBots(); void window.hermesDesk.gateway().then(setGateway); }, [refreshBots, settings.hermesHome, settings.hermesBin]);
   useEffect(() => window.hermesDesk.onApproval(setPendingApproval), []);
   useEffect(() => window.hermesDesk.onCursor((watch) => {
     setCursorLive(watch);
@@ -160,15 +156,43 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   useEffect(() => {
     const capture = (phase: string) => {
+      setPickerOpen(false);
       if (phase === "skills") { setMode("hermes"); setTab("skills"); }
       if (phase === "main") { setMode("hermes"); setTab("activity"); }
       if (phase === "tool") { setMode("tool"); setToolId("cursor"); setTab("activity"); }
+      if (phase === "picker") {
+        setMode("hermes");
+        setSelected("my-bot");
+        setRightOpen(false);
+        setPickerOpen(true);
+        return;
+      }
+      if (phase === "info") {
+        setMode("hermes");
+        setTab("activity");
+        setRightOpen(true);
+        const other = bots.find((item) => item.slug !== "my-bot") ?? bots[0];
+        if (other) setSelected(other.slug);
+        return;
+      }
       const bot = bots.find((item) => item.slug === "front-desk") ?? bots[0];
       if (bot && phase !== "tool") setSelected(bot.slug);
       setRightOpen(true);
     };
     (window as Window & { __hermesCapture?: (phase: string) => void }).__hermesCapture = capture;
   }, [bots]);
+
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (id !== "ollama" && id !== "nous") return;
+      setMode("tool");
+      setToolId(id);
+      setSelected(null);
+    };
+    window.addEventListener("mybot-open", onOpen);
+    return () => window.removeEventListener("mybot-open", onOpen);
+  }, []);
 
   useEffect(() => {
     if (mode !== "tool" || !toolId || toolId === "ollama" || toolId === "cursor" || window.location.hash.startsWith("#/settings")) {
@@ -410,16 +434,6 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               <span>My Bot</span>
             </button>
           )}
-          {connectors.length > 0 && <div className="connector-label">Services</div>}
-          {connectors.map((item) => (
-            <button key={item.id} className={mode === "connector" && connectorId === item.id ? "bot-row active" : "bot-row"} onClick={() => { setMode("connector"); setConnectorId(item.id); }}>
-              <span className="avatar" aria-hidden="true">{item.name.slice(0, 1)}</span>
-              <span className="bot-copy">
-                <span className="bot-name">{item.label ? `${item.name} (${item.label})` : item.name}</span>
-                <span className="bot-preview connector-status">{item.status === "connected" ? "Connected" : "Not connected"}</span>
-              </span>
-            </button>
-          ))}
           {!rail.length && !loadError && (
             <div className="empty">No Hermes profiles were found in {settings.hermesHome}. My Bot did not invent any bots.</div>
           )}
@@ -507,9 +521,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             </div>
           </div>
         )}
-        {mode === "connector" && connectors.find((item) => item.id === connectorId) ? (
-          <ConnectorPane item={connectors.find((item) => item.id === connectorId)!} onChanged={refreshConnectors} />
-        ) : mode === "tool" && activeTool?.id === "ollama" ? (
+        {mode === "tool" && activeTool?.id === "ollama" ? (
           <OllamaPane />
         ) : mode === "tool" && activeTool?.id === "cursor" ? (
           <CursorPane />
@@ -603,6 +615,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     {message.role === "user" && <AvatarFace value={account.avatar} name={account.displayName || accountName} small />}
                     </div>
                   )}
+                  {message.role === "assistant" && (message.model || message.modelReason) && (
+                    <p className="model-stamp">{[message.model, message.modelReason].filter(Boolean).join(" · ")}</p>
+                  )}
                   {message.role !== "tool" && message.role !== "approval" && message.role !== "error" && (
                     <div className="stamp">{timeLabel(message.createdAt)} <button className="text-btn" onClick={() => setParentId(message.id)}>Reply</button></div>
                   )}
@@ -683,6 +698,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     if (command && event.key.toLowerCase() === "d") { event.preventDefault(); voice.toggleMic(); }
                   }}
                 />
+                {bot.slug !== "mail" && (
+                  <ModelPicker
+                    choice={cleanModelChoice(settings.chatModels?.[bot.slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE}
+                    open={pickerOpen}
+                    onOpenChange={setPickerOpen}
+                    onChange={(next) => { void window.hermesDesk.updateSettings({ chatModels: { [bot.slug]: next } }); }}
+                  />
+                )}
                 <button className="icon-btn" aria-label="Microphone" aria-pressed={voice.phase === "listening"} title="Tap to talk, tap again to stop" onClick={voice.toggleMic}><MicIcon /></button>
                 <button className="icon-btn" aria-label="Voice conversation" aria-pressed={voice.conversation} title="Listen, send, and speak the reply" onClick={voice.toggleConversation}><WaveIcon /></button>
                 {working
