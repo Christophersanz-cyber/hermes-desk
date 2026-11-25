@@ -28,17 +28,27 @@ function timeLabel(iso: string | null): string {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+function castLabel(cast: string): string {
+  const names = cast.split(",").map((name) => name.trim()).filter(Boolean);
+  if (names.length < 2) return names[0] || "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 function ImagineProgress({ result, preview }: { result: string; preview: boolean }) {
   const card = imagineCard(result);
   if (!card) return null;
-  const picture = preview && card.file && !card.file.includes(",");
+  const picture = preview && card.file && !card.file.includes(",") && !card.file.includes("\\") && !card.file.includes("/");
+  const people = castLabel(card.cast);
   return (
     <div className="imagine-card">
       <strong>Your Imagination</strong>
-      <p>{card.status}{card.promptId ? ` · ${card.promptId}` : ""}</p>
+      <p>{card.status}{card.promptId ? ` · ${card.promptId}` : ""}{people ? ` · ${people}` : ""}</p>
       <div className="imagine-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={card.pct} aria-label="Job progress">
         <div className="imagine-fill" style={{ width: `${card.pct}%` }} />
       </div>
+      {card.error && <p>{card.error}</p>}
+      {card.note && <p>{card.note}</p>}
       {picture && <img className="imagine-preview" alt="" src={`http://127.0.0.1:7860/api/view?filename=${encodeURIComponent(card.file)}`} />}
     </div>
   );

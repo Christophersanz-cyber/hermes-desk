@@ -12,7 +12,9 @@ export type ImaginationSettings = {
   shareMedia: boolean;
 };
 
-export type ImagineAction = "library" | "generate" | "film" | "progress" | "interrupt" | "clear";
+export type ImagineAction = "library" | "generate" | "film" | "progress" | "interrupt" | "clear" | "cast";
+
+export type CastCard = { name: string; aliases?: string[] };
 
 export type ImaginationStatus = {
   appUp: boolean;
@@ -139,32 +141,64 @@ export function imagineAction(action: string, input: string): ImagineAction {
   if (verb === "interrupt" || verb === "delete" || verb === "remove") return "interrupt";
   if (verb === "library") return "library";
   if (verb === "progress") return "progress";
+  if (verb === "cast" || verb === "list-cast" || verb === "list_cast") return "cast";
   if (verb === "film" || /\b(storyboard|film clip|film job)\b/i.test(input)) return "film";
+  if (/\b(list|show|who).{0,24}\bcast\b|\bcast cards\b/i.test(input)) return "cast";
   return "generate";
 }
 
-export function imagineMode(input: string): "t2i" | "video" | "edit" {
+export function imagineMode(input: string): "still" | "video" | "film" {
+  if (/\b(film|storyboard)\b/i.test(input)) return "film";
   if (/\bvideo\b/i.test(input)) return "video";
-  if (/\bedit\b/i.test(input)) return "edit";
-  return "t2i";
+  return "still";
 }
 
-export function imagineMetadata(fields: { promptId?: string; status: string; pct?: number; file?: string }): string {
+export function castNames(input: string, cards: readonly CastCard[]): string[] {
+  const found: string[] = [];
+  for (const card of cards) {
+    const labels = [card.name, ...(card.aliases ?? [])].filter((label) => label.trim().length > 0);
+    const hit = labels.some((label) => new RegExp(`\\b${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(input));
+    if (hit && !found.includes(card.name)) found.push(card.name);
+  }
+  return found;
+}
+
+export function imagineMetadata(fields: {
+  promptId?: string;
+  jobId?: string;
+  status: string;
+  pct?: number;
+  file?: string;
+  paths?: string;
+  cast?: string;
+  note?: string;
+  error?: string;
+}): string {
   const parts = [`status=${fields.status}`];
-  if (fields.promptId) parts.push(`prompt_id=${fields.promptId}`);
+  if (fields.jobId) parts.push(`id=${fields.jobId.replace(/[\r\n\s]/g, "")}`);
+  if (fields.promptId) parts.push(`prompt_id=${fields.promptId.replace(/[\r\n\s]/g, "")}`);
   if (typeof fields.pct === "number" && Number.isFinite(fields.pct)) parts.push(`pct=${Math.max(0, Math.min(100, Math.round(fields.pct)))}`);
-  if (fields.file) parts.push(`file=${fields.file.replace(/[\r\n]/g, " ").slice(0, 120)}`);
-  return parts.join(" ");
+  if (fields.file) parts.push(`file=${fields.file.replace(/[\r\n\s]/g, "").slice(0, 180)}`);
+  if (fields.cast) parts.push(`cast=${fields.cast.replace(/[\r\n\s]/g, "").slice(0, 180)}`);
+  const lines = [parts.join(" ")];
+  if (fields.paths) lines.push(`paths=${fields.paths.replace(/[\r\n]/g, " ").slice(0, 500)}`);
+  if (fields.note) lines.push(`note=${fields.note.replace(/[\r\n]/g, " ").slice(0, 240)}`);
+  if (fields.error) lines.push(`error=${fields.error.replace(/[\r\n]/g, " ").slice(0, 240)}`);
+  return lines.join("\n");
 }
 
-export function imagineCard(text: string): { status: string; pct: number; promptId: string; file: string } | null {
+export function imagineCard(text: string): { status: string; pct: number; promptId: string; file: string; cast: string; note: string; error: string } | null {
   if (!/\bstatus=/.test(text) && !/\bpct=/.test(text)) return null;
   const read = (key: string) => new RegExp(`(?:^|\\s)${key}=([^\\s]+)`).exec(text)?.[1] ?? "";
+  const line = (key: string) => new RegExp(`(?:^|\\n)${key}=([^\\n]+)`).exec(text)?.[1]?.trim() ?? "";
   const pct = Number(read("pct"));
   return {
     status: read("status") || "running",
     pct: Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0,
-    promptId: read("prompt_id"),
+    promptId: read("prompt_id") || read("id"),
     file: read("file"),
+    cast: read("cast"),
+    note: line("note"),
+    error: line("error"),
   };
 }

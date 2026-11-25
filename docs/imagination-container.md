@@ -1,6 +1,6 @@
 # Your Imagination in the bot computer
 
-Phase 1 runs Your Imagination and ComfyUI on the Windows host. This note is the Phase 2 design. Do not build the container until 0.7.3 is verified.
+Phase 1 runs Your Imagination and ComfyUI on the Windows host. 0.7.4 starts image and film work with POST /api/jobs and polls that job id. This note is the Phase 2 design. Do not build the container until that host path is verified.
 
 ## Goal
 
@@ -34,4 +34,4 @@ My Bot itself stays on the host. The side-rail web view still loads `http://127.
 
 ## What this phase does not include
 
-No Dockerfile, compose file, or image build is part of 0.7.3. The computer settings already describe a Docker backend for a bot. This container is the next use of that backend, after the host integration is verified.
+No Dockerfile, compose file, or image build is part of 0.7.4. The computer settings already describe a Docker backend for a bot. This container is the next use of that backend, after the host integration is verified.

@@ -54,17 +54,19 @@ function backgroundFor(tool: RegistryTool, action: string): boolean {
 }
 
 function stepFor(tool: RegistryTool, action: string, input: string, index: number): PlanStep {
-  const imagineStop = tool.id === "imagine" && /^(interrupt|clear)$/.test(action);
-  const risk = imagineStop ? "delete" : (riskIn(`${action} ${input}`, tool) ?? (tool.risks.includes(action as Risk) ? action as Risk : null));
+  const act = tool.id === "imagine" && (action === "delete" || action === "remove") ? "interrupt" : action;
+  const imagineClear = tool.id === "imagine" && act === "clear";
+  const imagineInterrupt = tool.id === "imagine" && act === "interrupt";
+  const risk = imagineClear ? "delete" : imagineInterrupt ? null : (riskIn(`${act} ${input}`, tool) ?? (tool.risks.includes(act as Risk) ? act as Risk : null));
   return {
     id: `step-${index + 1}`,
     toolId: tool.id,
     name: tool.name,
-    action,
+    action: act,
     input,
     risky: risk !== null,
     risk,
-    background: risk === null && backgroundFor(tool, action),
+    background: risk === null && backgroundFor(tool, act),
   };
 }
 
@@ -127,11 +129,15 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
   if (wants(text, /\b(your imagination|comfyui|storyboard|generate an image|generate a video|make an image|make a video)\b/i)) {
     const action = /\b(storyboard|film clip|film job)\b/i.test(text)
       ? "film"
-      : /\b(interrupt|clear the queue)\b/i.test(text) || (/\b(delete|remove)\b/i.test(text) && /\byour imagination\b/i.test(text))
-        ? "interrupt"
-        : /\blibrary\b/i.test(text)
-          ? "library"
-          : "generate";
+      : /\bclear the queue\b/i.test(text)
+        ? "clear"
+        : /\binterrupt\b/i.test(text) || (/\b(delete|remove)\b/i.test(text) && /\byour imagination\b/i.test(text))
+          ? "interrupt"
+          : /\b(list|show|who).{0,24}\bcast\b|\bcast cards\b/i.test(text)
+            ? "cast"
+            : /\blibrary\b/i.test(text)
+              ? "library"
+              : "generate";
     add(find("imagine"), action, text);
   }
   if (wants(text, /\bfront desk\b/i)) add(find("front-desk"), "ask", text);
