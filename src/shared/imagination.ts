@@ -3,6 +3,11 @@ import type { ToolSpec } from "./tools";
 export const IMAGINATION_TOOL_ID = "your-imagination";
 export const IMAGINE_CAPABILITY_ID = "imagine";
 
+export type ImaginationRuntime = "windows" | "docker";
+
+export const IMAGINATION_CONTAINER = "mybot-imagination";
+export const IMAGINATION_IMAGE = "mybot-imagination:local";
+
 export type ImaginationSettings = {
   appPath: string;
   comfyPath: string;
@@ -10,6 +15,9 @@ export type ImaginationSettings = {
   comfyPort: number;
   mediaHub: string;
   shareMedia: boolean;
+  runtime: ImaginationRuntime;
+  stagingPath: string;
+  castPath: string;
 };
 
 export type ImagineAction = "library" | "generate" | "film" | "progress" | "interrupt" | "clear" | "cast";
@@ -25,6 +33,8 @@ export type ImaginationStatus = {
   error: string;
   phase: "idle" | "starting" | "stopping";
   logs: string[];
+  runtime: ImaginationRuntime;
+  container: string;
 };
 
 export const DEFAULT_IMAGINATION: ImaginationSettings = {
@@ -34,6 +44,9 @@ export const DEFAULT_IMAGINATION: ImaginationSettings = {
   comfyPort: 8188,
   mediaHub: "J:\\My Drive\\Comfyui Media Hub",
   shareMedia: false,
+  runtime: "docker",
+  stagingPath: "C:\\ProgramData\\MyBot\\imagination-staging",
+  castPath: "C:\\Project\\Your Imagination Cast",
 };
 
 function cleanPath(value: unknown, fallback: string): string {
@@ -58,6 +71,9 @@ export function cleanImagination(value: unknown): ImaginationSettings {
     comfyPort: cleanPort(row.comfyPort, DEFAULT_IMAGINATION.comfyPort),
     mediaHub: cleanPath(row.mediaHub, DEFAULT_IMAGINATION.mediaHub),
     shareMedia: row.shareMedia === true,
+    runtime: row.runtime === "windows" ? "windows" : "docker",
+    stagingPath: cleanPath(row.stagingPath, DEFAULT_IMAGINATION.stagingPath),
+    castPath: cleanPath(row.castPath, DEFAULT_IMAGINATION.castPath),
   };
 }
 
@@ -110,6 +126,29 @@ export function mediaHubMessage(hub: string, mounted: (letter: string) => boolea
   if (!match) return "";
   if (mounted(match[1].toUpperCase())) return "";
   return `${match[1].toUpperCase()}: is not mounted. Your Imagination needs the media hub at ${hub}.`;
+}
+
+export function containerComfyArguments(port: number, hub = "/hub", sage = false, fast = false): string[] {
+  const args = [
+    "ComfyUI/main.py",
+    "--listen",
+    "0.0.0.0",
+    "--port",
+    String(port),
+    "--lowvram",
+    "--preview-method",
+    "auto",
+    "--disable-auto-launch",
+    "--input-directory",
+    `${hub}/input`,
+    "--output-directory",
+    `${hub}/output`,
+    "--temp-directory",
+    "/var/lib/mybot/tmp",
+  ];
+  if (fast) args.push("--fast", "fp16_accumulation");
+  if (sage) args.push("--use-sage-attention");
+  return args;
 }
 
 export function comfyArguments(settings: ImaginationSettings): string[] {

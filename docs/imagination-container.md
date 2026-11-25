@@ -1,37 +1,49 @@
-# Your Imagination in the bot computer
+# Your Imagination in the Docker computer
 
-Phase 1 runs Your Imagination and ComfyUI on the Windows host. 0.7.4 starts image and film work with POST /api/jobs and polls that job id. This note is the Phase 2 design. Do not build the container until that host path is verified.
+0.7.6 runs Your Imagination and ComfyUI in one Docker container so neither opens a console on the desktop. My Bot stays on the host. The side-rail page still loads `http://127.0.0.1:7860`.
 
-## Goal
+## Where it runs
 
-Run ComfyUI and the Your Imagination Flask app inside the per-bot Docker computer on Christopher's laptop. Nothing from that stack opens a window on the desktop. The media hub stays the files he already uses.
+Settings, Imagination, "Run Your Imagination in" is `Docker computer` or `Windows`. Docker is the default. Start and Stop in Docker mode run `docker compose up -d` and `docker compose down` for `docker/imagination/docker-compose.yml`. The Windows choice still runs `start-windows.bat`.
 
-## Machine
+The container is `mybot-imagination`. Only one ComfyUI runs. If port 8188 is already taken by something that is not that container, Start refuses.
 
-- Docker Desktop on WSL2.
-- NVIDIA GPU passthrough for the RTX 5050 (8GB). One container gets the GPU.
-- About 16GB RAM. The container limit should leave room for Windows and My Bot.
-- Media hub mount: `J:\My Drive\Comfyui Media Hub` to the same input and output folders ComfyUI uses today.
-- Your Imagination listens on `127.0.0.1:7860` inside the container and is published only to the host loopback.
-- ComfyUI listens on `127.0.0.1:8188` inside the container and is published only to the host loopback.
+Stop does nothing while the queue has a running or pending item. Force stop asks first, then uses the same shutdown.
 
-## One ComfyUI
+## What is mounted
 
-The laptop has 8GB of VRAM. Two ComfyUI processes will not fit.
+The image does not contain the app or ComfyUI.
 
-Before a start, My Bot checks both places:
+- `C:\Project\your imagination` is read-only at `/opt/your-imagination`.
+- `C:\Project\ComfyUI_windows_portable` is read-only at `/opt/comfy`. The models stay there.
+- `C:\ProgramData\MyBot\imagination-staging` is read-write at `/hub`. ComfyUI writes input and output there.
+- `C:\Project\Your Imagination Cast` is read-only at `/cast`.
+- A Docker volume at `/var/lib/mybot` holds the installed Python packages and temp files.
 
-- Host port `8188` is already accepting connections.
-- A container started by My Bot is already running ComfyUI.
+J: is not visible inside Docker or WSL. The container never mounts it. My Bot copies finished files from the staging folder to `J:\My Drive\Comfyui Media Hub`, keeping the same subfolders. It checks the size and the SHA-256, and only then deletes the staged copy. If J: is offline, the files stay in staging and the next pass tries again. A failed check does not delete the staged file. The mover only deletes files inside the staging folder. Needed files from the hub's `input` folder are copied into `staging\input` when a job names them. That copy does not delete the hub original.
 
-If either one is up, My Bot refuses to start the other and says which one is running. Stop does not kill a ComfyUI My Bot did not start, and it does not stop either one while `/api/queue` or `/api/progress` shows a running or pending job.
+Ports are published only on the host loopback: `127.0.0.1:7860` and `127.0.0.1:8188`. Inside the container, ComfyUI and the Flask app listen on `0.0.0.0` so the published ports can reach them. The memory limit is 8 GB, leaving the rest of the 15.3 GB for Windows and My Bot. The compose file requests `gpus: all`.
 
-The host launcher from 0.7.3 and this container launcher share that check. Turning the container on while the portable ComfyUI is already listening is a refused start, not a second process.
+SageAttention and Triton are optional. If either import fails, the entrypoint starts ComfyUI without that flag.
 
-## What stays outside the container
+## Build the image on the laptop
 
-My Bot itself stays on the host. The side-rail web view still loads `http://127.0.0.1:7860`. The imagine tool still talks to that loopback address. Prompts, references, and image bytes stay on the computer. The model still receives job id, status, and file name only.
+Docker Desktop 29 with the NVIDIA runtime is already installed. From the My Bot repo:
 
-## What this phase does not include
+```
+cd docker\imagination
+docker build -t mybot-imagination:local .
+```
 
-No Dockerfile, compose file, or image build is part of 0.7.4. The computer settings already describe a Docker backend for a bot. This container is the next use of that backend, after the host integration is verified.
+The first build downloads the CUDA image and the PyTorch CUDA 12.8 wheels. Then open My Bot, Settings, Imagination, choose Docker computer, and press Save. Start on the Your Imagination panel runs compose. The first start installs the mounted `requirements.txt` files into the data volume, so that start needs a network and can take a while. Later starts reuse that volume.
+
+My Bot passes these compose variables. They are Docker Desktop paths, not Windows paths:
+
+- `YI_APP` = `/c/Project/your imagination`
+- `YI_COMFY` = `/c/Project/ComfyUI_windows_portable`
+- `YI_STAGING` = `/c/ProgramData/MyBot/imagination-staging`
+- `YI_CAST` = `/c/Project/Your Imagination Cast`
+- `YI_APP_PORT` = `7860`
+- `YI_COMFY_PORT` = `8188`
+
+The Flask app is started as `python backend/server.py --host 0.0.0.0 --port 7860`. The cast folder is `YI_CAST` (`/cast` inside the container).

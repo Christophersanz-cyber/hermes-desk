@@ -92,6 +92,8 @@ export function createDesk(options: {
   onCursorStarted?: (watch: CursorWatch) => void;
   onTaskDone?: (text: string) => void;
   ensureImagination?: () => Promise<void>;
+  prepareImagination?: (names: string[]) => Promise<void> | void;
+  settleImagination?: () => Promise<void> | void;
   listConnectors?: () => RegistryTool[];
   readConnectorSecret?: (id: string) => Promise<string>;
   onExternalApproval?: (pending: { id: string; title: string; detail: string }) => void;
@@ -263,13 +265,16 @@ export function createDesk(options: {
     }
     if (tool.id === "imagine") {
       await options.ensureImagination?.().catch(() => undefined);
-      return runImagination({
+      const result = await runImagination({
         settings: cleanImagination(settings.imagination),
         action: step.action,
         input: step.input,
         signal,
         approved: true,
+        prepareInputs: (names) => options.prepareImagination?.(names),
       });
+      await Promise.resolve(options.settleImagination?.()).catch(() => undefined);
+      return result;
     }
     if (tool.invoke === "http" || tool.invoke === "mcp") {
       const secret = options.readConnectorSecret ? await options.readConnectorSecret(tool.id) : "";

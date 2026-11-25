@@ -11,6 +11,8 @@ files:
 extraResources:
   - from: public/icon.png
     to: icon.png
+  - from: docker/imagination
+    to: docker/imagination
 extraMetadata:
   main: dist/main/index.js
 asar: true

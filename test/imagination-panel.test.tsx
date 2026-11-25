@@ -30,6 +30,8 @@ const idle: ImaginationStatus = {
   error: "",
   phase: "idle",
   logs: [],
+  runtime: "docker",
+  container: "Not running",
 };
 
 let root: Root | null = null;
@@ -72,21 +74,27 @@ describe("imagination panel", () => {
     });
     await act(async () => { await Promise.resolve(); });
     expect(document.body.textContent).toContain("Starting…");
+    const warning = "J: is not mounted. Your Imagination needs the media hub at J:\\My Drive\\Comfyui Media Hub.";
     current = {
       ...idle,
       busy: true,
       appUp: true,
       comfyUp: true,
-      detail: "Your Imagination is listening.",
-      driveMessage: "J: is not mounted. Your Imagination needs the media hub at J:\\My Drive\\Comfyui Media Hub.",
-      error: "J: is not mounted. Your Imagination needs the media hub at J:\\My Drive\\Comfyui Media Hub.",
+      detail: warning,
+      driveMessage: warning,
+      error: warning,
+      logs: [warning, "Docker computer is healthy."],
       phase: "idle",
+      runtime: "docker",
+      container: "Healthy",
     };
     (window as Window & { __hermesImaginationPreview?: (next: ImaginationStatus | null) => void }).__hermesImaginationPreview?.(current);
     await act(async () => { await Promise.resolve(); });
-    expect(document.querySelector(".imagine-status")?.textContent).toBe("Your Imagination is listening.");
+    expect(document.querySelector(".imagine-status")?.textContent).toBe("Docker computer is not running.");
     expect(document.querySelector(".imagine-warn")?.textContent).toContain("J: is not mounted");
-    expect(document.querySelector(".imagine-error")?.textContent).toContain("J: is not mounted");
+    expect(document.querySelector(".imagine-error")).toBeNull();
+    expect(document.querySelector(".imagine-log")?.textContent).not.toContain("J:");
+    expect((document.querySelector(".imagine-panel")?.textContent ?? "").split("J: is not mounted").length - 1).toBe(1);
     expect(document.body.textContent).toContain("Force stop");
     const stop = [...document.querySelectorAll("button")].find((item) => item.textContent === "Stop");
     expect(stop?.hasAttribute("disabled")).toBe(true);

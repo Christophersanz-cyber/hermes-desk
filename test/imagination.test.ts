@@ -7,12 +7,15 @@ import { runImagination } from "../src/hermes/imagination-client";
 import { assembleRegistry } from "../src/shared/registry";
 import { parsePlan, routeRequest } from "../src/shared/planner";
 import {
+  cleanImagination,
   comfyArguments,
+  containerComfyArguments,
   DEFAULT_IMAGINATION,
   mediaHubMessage,
 } from "../src/shared/imagination";
+import { dockerSource } from "../src/hermes/computer";
 
-const settings = { ...DEFAULT_IMAGINATION };
+const settings = { ...DEFAULT_IMAGINATION, runtime: "windows" as const };
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -26,6 +29,28 @@ describe("your imagination", () => {
     expect(args).toContain("fp16_accumulation");
     expect(args).toContain("8188");
     expect(args).not.toContain("--start");
+  });
+
+  it("drops SageAttention in the container when it is missing", () => {
+    const plain = containerComfyArguments(8188);
+    expect(plain).toContain("0.0.0.0");
+    expect(plain).toContain("--lowvram");
+    expect(plain).not.toContain("--use-sage-attention");
+    expect(plain).not.toContain("--windows-standalone-build");
+    expect(plain.join(" ")).not.toContain("--start");
+    expect(containerComfyArguments(8188, "/hub", true, true)).toContain("--use-sage-attention");
+    expect(cleanImagination({}).runtime).toBe("docker");
+    const compose = readFileSync("docker/imagination/docker-compose.yml", "utf8");
+    const dockerfile = readFileSync("docker/imagination/Dockerfile", "utf8");
+    const entry = readFileSync("docker/imagination/entrypoint.sh", "utf8");
+    expect(compose).toContain("127.0.0.1:");
+    expect(compose).not.toMatch(/0\.0\.0\.0:\d/);
+    expect(compose).toContain("read_only: true");
+    expect(compose).toContain("gpus: all");
+    expect(dockerfile).not.toContain("your imagination");
+    expect(entry).toContain("import sageattention");
+    expect(entry).toContain("import triton");
+    expect(entry).toContain("--listen 0.0.0.0");
   });
 
   it("says when the media hub drive is missing", () => {
@@ -69,9 +94,10 @@ describe("your imagination", () => {
     );
     const status = await host.start();
     expect(spawned).toEqual([]);
-    expect(status.error).toContain("J: is not mounted");
+    expect(status.error).toBe("");
     expect(status.driveMessage).toContain("J: is not mounted");
     expect(status.detail).not.toContain("J:");
+    expect(status.logs.join("\n")).not.toContain("is not mounted");
   });
 
   it("runs start-windows.bat and waits until both ports are up", async () => {
@@ -192,6 +218,106 @@ describe("your imagination", () => {
     expect(names).toContain("imagination.log");
     expect(names.filter((name) => name.startsWith("imagination.log")).length).toBeLessThanOrEqual(3);
     expect(readFileSync(path.join(dir, "imagination.log"), "utf8")).toContain("four");
+  });
+
+  it("starts the docker computer and will not start a second ComfyUI", async () => {
+    const docker = { ...DEFAULT_IMAGINATION, runtime: "docker" as const };
+    const calls: { args: string[]; app?: string }[] = [];
+    let up = false;
+    const host = createImaginationHost(
+      () => docker,
+      async (url) => {
+        if (!up) throw new Error("down");
+        if (url.includes("/api/queue") || url.endsWith("/queue")) return json({ queue_running: [], queue_pending: [] });
+        return new Response("ok");
+      },
+      undefined,
+      {
+        composeFile: "/repo/docker/imagination/docker-compose.yml",
+        timeoutMs: 5_000,
+        pollMs: 0,
+        exists: () => false,
+        run: async (_file, args, init) => {
+          calls.push({ args: [...args], app: init?.env?.YI_APP });
+          if (args[0] === "ps") return { code: 0, stdout: up ? "mybot-imagination 127.0.0.1:8188->8188/tcp" : "", stderr: "" };
+          if (args[0] === "inspect") return { code: up ? 0 : 1, stdout: up ? "healthy" : "", stderr: "" };
+          if (args.includes("up")) {
+            up = true;
+            return { code: 0, stdout: "", stderr: "" };
+          }
+          return { code: 0, stdout: "", stderr: "" };
+        },
+      },
+    );
+    const started = await host.start();
+    expect(calls.some((call) => call.args.includes("up") && call.args.includes("-d"))).toBe(true);
+    expect(calls.find((call) => call.args.includes("up"))?.app).toBe(dockerSource(docker.appPath));
+    expect(started.detail).toBe("Docker computer is healthy.");
+    expect(started.driveMessage).toContain("J: is not mounted");
+    expect(started.error).toBe("");
+    expect(started.logs.join("\n")).not.toContain("is not mounted");
+    const again = await host.start();
+    expect(again.logs.join("\n")).toContain("did not start a second");
+    expect(calls.filter((call) => call.args.includes("up"))).toHaveLength(1);
+
+    let blocked = false;
+    const hostComfy = createImaginationHost(
+      () => docker,
+      async (url) => {
+        if (url.includes(":8188")) return new Response("ok");
+        if (url.includes("/api/queue")) return json({ queue_running: [], queue_pending: [] });
+        throw new Error("down");
+      },
+      undefined,
+      {
+        composeFile: "/repo/docker/imagination/docker-compose.yml",
+        run: async (_file, args) => {
+          if (args.includes("up")) blocked = true;
+          if (args[0] === "ps") return { code: 0, stdout: "", stderr: "" };
+          return { code: 0, stdout: "", stderr: "" };
+        },
+      },
+    );
+    const refused = await hostComfy.start();
+    expect(blocked).toBe(false);
+    expect(refused.error).toContain("already running");
+  });
+
+  it("stops the docker computer only when the queue is idle", async () => {
+    const docker = { ...DEFAULT_IMAGINATION, runtime: "docker" as const };
+    const calls: string[] = [];
+    let running = true;
+    let stopped = false;
+    const host = createImaginationHost(
+      () => docker,
+      async (url) => {
+        if (stopped) throw new Error("down");
+        if (url.includes("/api/queue")) return json({ queue_running: running ? [{}] : [], queue_pending: [] });
+        return new Response("ok");
+      },
+      undefined,
+      {
+        composeFile: "/repo/docker/imagination/docker-compose.yml",
+        timeoutMs: 0,
+        pollMs: 0,
+        exists: () => true,
+        run: async (_file, args) => {
+          calls.push(args.join(" "));
+          if (args.includes("down")) stopped = true;
+          if (args[0] === "ps") return { code: 0, stdout: "mybot-imagination", stderr: "" };
+          if (args[0] === "inspect") return { code: 0, stdout: "healthy", stderr: "" };
+          return { code: 0, stdout: "", stderr: "" };
+        },
+      },
+    );
+    const held = await host.stop();
+    expect(held.busy).toBe(true);
+    expect(calls.some((line) => line.includes("down"))).toBe(false);
+    running = false;
+    const done = await host.stop();
+    expect(calls.some((line) => line.includes("down"))).toBe(true);
+    expect(done.logs.join("\n")).toContain("Docker computer stopped");
+    expect(done.appUp).toBe(false);
   });
 
   it("polls the job id and returns that job's paths", async () => {

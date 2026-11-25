@@ -1,0 +1,52 @@
+name: mybot-imagination
+
+services:
+  imagination:
+    image: mybot-imagination:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mybot-imagination
+    gpus: all
+    mem_limit: 8g
+    restart: "no"
+    ports:
+      - "127.0.0.1:${YI_APP_PORT:-7860}:${YI_APP_PORT:-7860}"
+      - "127.0.0.1:${YI_COMFY_PORT:-8188}:${YI_COMFY_PORT:-8188}"
+    environment:
+      YI_APP_PORT: ${YI_APP_PORT:-7860}
+      YI_COMFY_PORT: ${YI_COMFY_PORT:-8188}
+      YI_HUB: /hub
+      YI_APP_DIR: /opt/your-imagination
+      YI_COMFY_DIR: /opt/comfy
+      YI_DATA: /var/lib/mybot
+      YI_CAST_DIR: /cast
+      NVIDIA_VISIBLE_DEVICES: all
+    volumes:
+      - type: bind
+        source: ${YI_APP:?}
+        target: /opt/your-imagination
+        read_only: true
+      - type: bind
+        source: ${YI_COMFY:?}
+        target: /opt/comfy
+        read_only: true
+      - type: bind
+        source: ${YI_STAGING:?}
+        target: /hub
+      - type: bind
+        source: ${YI_CAST:?}
+        target: /cast
+        read_only: true
+      - type: volume
+        source: mybot-imagination-data
+        target: /var/lib/mybot
+    healthcheck:
+      test: ["CMD", "/opt/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 40s
+
+volumes:
+  mybot-imagination-data:

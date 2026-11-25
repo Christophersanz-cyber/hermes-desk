@@ -859,11 +859,15 @@ app.whenReady().then(async () => {
     }
   }
   vault = new ConnectorVault(dataDir, electronCipher(safeStorage));
+  const packagedCompose = path.join(process.resourcesPath, "docker", "imagination", "docker-compose.yml");
+  const composeFile = existsSync(packagedCompose)
+    ? packagedCompose
+    : path.join(app.getAppPath(), "docker", "imagination", "docker-compose.yml");
   imagination = createImaginationHost(
     () => cleanImagination(desk.getSettings().imagination),
     fetch,
     spawn,
-    { logDir: path.join(dataDir, "logs") },
+    { logDir: path.join(dataDir, "logs"), composeFile },
   );
   desk = createDesk({
     dataDir,
@@ -883,6 +887,8 @@ app.whenReady().then(async () => {
       note.show();
     },
     ensureImagination: () => imagination.start().then(() => undefined),
+    prepareImagination: (names) => imagination.stageInputs(names),
+    settleImagination: () => imagination.settle(),
   });
   const sessionToken = randomBytes(32).toString("hex");
   const mcpHost = await startMcpHttp({

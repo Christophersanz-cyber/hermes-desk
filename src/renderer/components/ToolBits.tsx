@@ -133,11 +133,19 @@ function ImaginationControls() {
   const phase = status?.phase && status.phase !== "idle" ? status.phase : localPhase;
   const busy = status?.busy === true;
   const pending = phase === "starting" || phase === "stopping";
+  const warning = status?.driveMessage ?? "";
+  const detail = !status?.detail
+    ? "Checking this computer."
+    : warning && (status.detail === warning || status.detail.includes("is not mounted"))
+      ? (status.runtime === "docker" ? "Docker computer is not running." : "Your Imagination is not running.")
+      : status.detail;
+  const error = status?.error && (!warning || !status.error.includes(warning)) ? status.error : "";
+  const lines = (status?.logs ?? []).filter((line) => !warning || !line.includes(warning));
   return (
     <section className="card imagine-panel">
       <h3>Your Imagination</h3>
-      <p className="imagine-status">{status?.detail || "Checking this computer."}</p>
-      {status?.driveMessage && <p className="imagine-warn">{status.driveMessage}</p>}
+      <p className="imagine-status">{detail}</p>
+      {warning && <p className="imagine-warn">{warning}</p>}
       <div className="row-actions">
         <button className="text-btn primary" type="button" disabled={pending} aria-busy={phase === "starting"} onClick={() => {
           setLocalPhase("starting");
@@ -148,10 +156,10 @@ function ImaginationControls() {
           void window.hermesDesk.imaginationStop().then((next) => { setStatus(next); setLocalPhase("idle"); }).catch(() => setLocalPhase("idle"));
         }}>{phase === "stopping" ? "Stopping…" : "Stop"}</button>
         {busy && <button className="text-btn" type="button" onClick={() => setForce(true)}>Force stop</button>}
-        {status?.error && <p className="imagine-error">{status.error}</p>}
+        {error && <p className="imagine-error">{error}</p>}
       </div>
       {busy && <p>A job is running.</p>}
-      <pre className="imagine-log">{status?.logs.length ? status.logs.join("\n") : "No log lines yet."}</pre>
+      <pre className="imagine-log">{lines.length ? lines.join("\n") : "No log lines yet."}</pre>
       {force && (
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Force stop">
           <div className="modal">

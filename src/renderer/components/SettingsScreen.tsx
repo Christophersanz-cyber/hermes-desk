@@ -54,17 +54,26 @@ function ImaginationSettings({ settings, save }: { settings: DeskSettings; save:
   const set = (patch: Partial<ImaginationSettings>) => setDraft((current) => ({ ...current, ...patch }));
   return (
     <Group label="Your Imagination">
-      <div className="set-card">
+      <div className="set-card imagine-settings">
+        <label className="field">
+          <span>Run Your Imagination in</span>
+          <select aria-label="Run Your Imagination in" value={draft.runtime} onChange={(event) => set({ runtime: event.target.value === "windows" ? "windows" : "docker" })}>
+            <option value="docker">Docker computer</option>
+            <option value="windows">Windows</option>
+          </select>
+        </label>
         <label className="field"><span>App folder</span><input aria-label="App folder" value={draft.appPath} onChange={(event) => set({ appPath: event.target.value })} /></label>
         <label className="field"><span>ComfyUI folder</span><input aria-label="ComfyUI folder" value={draft.comfyPath} onChange={(event) => set({ comfyPath: event.target.value })} /></label>
         <label className="field"><span>App port</span><input aria-label="App port" value={String(draft.appPort)} onChange={(event) => set({ appPort: Number(event.target.value) })} /></label>
         <label className="field"><span>ComfyUI port</span><input aria-label="ComfyUI port" value={String(draft.comfyPort)} onChange={(event) => set({ comfyPort: Number(event.target.value) })} /></label>
         <label className="field"><span>Media hub</span><input aria-label="Media hub" value={draft.mediaHub} onChange={(event) => set({ mediaHub: event.target.value })} /></label>
+        <label className="field"><span>Staging folder</span><input aria-label="Staging folder" value={draft.stagingPath} onChange={(event) => set({ stagingPath: event.target.value })} /></label>
+        <label className="field"><span>Cast folder</span><input aria-label="Cast folder" value={draft.castPath} onChange={(event) => set({ castPath: event.target.value })} /></label>
         <div className="set-row">
           <div className="grow"><strong>Show finished pictures in this chat</strong></div>
           <button className={draft.shareMedia ? "toggle on" : "toggle"} type="button" aria-label="Show finished pictures in this chat" aria-pressed={draft.shareMedia} onClick={() => set({ shareMedia: !draft.shareMedia })}><i /></button>
         </div>
-        <p className="meta">Pictures stay on this computer.</p>
+        <p className="meta">Docker computer keeps ComfyUI and the app off the desktop. Finished files move to the media hub after the size and hash match. Pictures stay on this computer.</p>
         <button className="text-btn primary" type="button" onClick={() => void save({ imagination: cleanImagination(draft) })}>Save</button>
       </div>
     </Group>
@@ -149,7 +158,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? update?.current ?? "0.7.5";
+  const version = boot?.version ?? update?.current ?? "0.7.6";
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>

@@ -225,10 +225,24 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             error: "",
             phase: "starting",
             logs: ["Your Imagination is starting."],
+            runtime: "docker",
+            container: "Starting",
           });
         }
         if (phase === "imagine-refused") {
-          void window.hermesDesk.imaginationStart().then((next) => preview?.(next));
+          const warning = "J: is not mounted. Your Imagination needs the media hub at J:\\My Drive\\Comfyui Media Hub.";
+          preview?.({
+            appUp: false,
+            comfyUp: false,
+            busy: false,
+            driveMessage: warning,
+            detail: "Docker computer is not running.",
+            error: warning,
+            phase: "idle",
+            logs: [warning, "Finished files wait in staging until the media hub is mounted."],
+            runtime: "docker",
+            container: "Not running",
+          });
         }
         return;
       }

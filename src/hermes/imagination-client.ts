@@ -187,6 +187,7 @@ export async function runImagination(options: {
   fetchImpl?: FetchLike;
   approved?: boolean;
   delayMs?: number;
+  prepareInputs?: (names: string[]) => Promise<void> | void;
 }): Promise<string> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const origin = imaginationOrigin(options.settings);
@@ -233,6 +234,12 @@ export async function runImagination(options: {
     let cast: string[] = [];
     const listed = await readJson(fetchImpl, localUrl(origin, "/api/cast"), { signal: options.signal });
     if (listed.status >= 200 && listed.status < 300) cast = castNames(options.input, castCards(listed.body));
+    const named = options.input.match(/[A-Za-z0-9][\w .()-]{0,80}\.(?:png|jpe?g|webp|mp4|mov)/gi) ?? [];
+    try {
+      await options.prepareInputs?.([...cast, ...named]);
+    } catch {
+      /* A missing input stays on the hub. The job still starts. */
+    }
     const mode = kind === "film" ? "film" : imagineMode(options.input);
     const prompt = options.input.slice(0, 2000);
     const started = await readJson(fetchImpl, localUrl(origin, "/api/jobs"), postJson({
