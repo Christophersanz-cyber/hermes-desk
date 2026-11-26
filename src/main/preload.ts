@@ -4,6 +4,7 @@ import type { ChatEvent, DeskSettings } from "../shared/types";
 import type { DeskApi } from "../shared/api";
 import type { UpdateView } from "../shared/updates";
 import type { CursorWatch } from "../shared/cursor";
+import type { CloudBridge, CloudWorkerStatus } from "../shared/cloud";
 
 const api: DeskApi = {
   boot: () => ipcRenderer.invoke("boot"),
@@ -194,3 +195,18 @@ const api: DeskApi = {
 };
 
 contextBridge.exposeInMainWorld("hermesDesk", api);
+
+const cloud: CloudBridge = {
+  status: () => ipcRenderer.invoke("cloud:status"),
+  link: (url, code) => ipcRenderer.invoke("cloud:link", url, code),
+  unlink: () => ipcRenderer.invoke("cloud:unlink"),
+  addFolder: () => ipcRenderer.invoke("cloud:add-folder"),
+  removeFolder: (folder) => ipcRenderer.invoke("cloud:remove-folder", folder),
+  onStatus: (listener) => {
+    const wrapped = (_event: unknown, status: CloudWorkerStatus) => listener(status);
+    ipcRenderer.on("cloud:changed", wrapped);
+    return () => ipcRenderer.removeListener("cloud:changed", wrapped);
+  },
+};
+
+contextBridge.exposeInMainWorld("myBotCloud", cloud);

@@ -55,6 +55,7 @@ import { electronCipher } from "../hermes/secret-box";
 import { signInConnector } from "./oauth-session";
 import { describeDesktopLaunch, findDesktopApp } from "../shared/desktop-app";
 import { fixWsl, inspectWsl } from "./wsl-config";
+import { startCloudWorker } from "../worker/desktop";
 
 const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "My Bot");
 app.setPath("userData", dataDir);
@@ -1234,6 +1235,8 @@ app.whenReady().then(async () => {
       iconData: tool.iconData,
     })),
   });
+  // My Bot Cloud laptop worker: outbound HTTPS only, starts only once the laptop is linked.
+  startCloudWorker({ dataDir, desk, imagination, contents: () => appContents });
   seedPreviews();
   Menu.setApplicationMenu(null);
   const packaged = app.isPackaged;

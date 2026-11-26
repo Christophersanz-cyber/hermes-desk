@@ -18,6 +18,7 @@ import { SkillEditor } from "./SkillEditor";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
 import { reviewLines } from "../../shared/review";
+import type { CloudBridge, CloudWorkerStatus } from "../../shared/cloud";
 
 const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Imagination", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates"] as const;
 type Page = (typeof PAGES)[number];
@@ -581,6 +582,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
           )}
           {page === "Mobile" && (
             <>
+              <CloudSettings />
               <Group label="Mobile">
                 <div className="set-card">
                   <Row title="Phone companion" sub="Off until you turn it on. The phone reaches this computer through Tailscale. My Bot does not open it to the public internet.">
@@ -706,6 +708,87 @@ function Row({ title, sub, children }: { title: string; sub?: string; children?:
       </div>
       {children}
     </div>
+  );
+}
+
+function cloudBridge(): CloudBridge | null {
+  return (window as unknown as { myBotCloud?: CloudBridge }).myBotCloud ?? null;
+}
+
+export function CloudSettings() {
+  const bridge = cloudBridge();
+  const [status, setStatus] = useState<CloudWorkerStatus | null>(null);
+  const [url, setUrl] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!bridge) return undefined;
+    let stop = false;
+    void bridge.status().then((next) => {
+      if (stop) return;
+      setStatus(next);
+      setUrl((current) => current || next.url);
+    }).catch(() => undefined);
+    const off = bridge.onStatus((next) => { if (!stop) setStatus(next); });
+    const timer = window.setInterval(() => { void bridge.status().then((next) => { if (!stop) setStatus(next); }).catch(() => undefined); }, 10_000);
+    return () => { stop = true; off(); window.clearInterval(timer); };
+  }, [bridge]);
+
+  async function act(run: () => Promise<CloudWorkerStatus>): Promise<boolean> {
+    setBusy(true);
+    setError("");
+    try {
+      setStatus(await run());
+      return true;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : "My Bot could not do that.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!bridge) return null;
+  const connected = status?.state === "Connected";
+  return (
+    <Group label="Cloud">
+      <div className="set-card">
+        <Row title="My Bot Cloud" sub="The phone can chat with your bots when this laptop is off. When it is on, this laptop dials out to the cloud and adds Ollama, Your Imagination, Hermes profiles, and shared folders. Nothing on this laptop is opened to the internet.">
+          <span className={connected ? "status-pill on" : "status-pill"} aria-label="Cloud status">{connected ? "Connected" : "Not connected"}</span>
+        </Row>
+        <Row title="Last heartbeat" sub={status?.lastHeartbeatAt ? new Date(status.lastHeartbeatAt).toLocaleString() : "None yet"} />
+        {status?.note && <p role="status">{status.note}</p>}
+        {error && <p className="banner" role="alert">{error}</p>}
+        {!status?.linked && (
+          <>
+            <label className="field"><span>Cloud address</span><input aria-label="Cloud address" value={url} placeholder="https://" onChange={(event) => setUrl(event.target.value)} /></label>
+            <label className="field"><span>Link code</span><input aria-label="Link code" value={code} placeholder="ABCD-EFGH" autoComplete="off" spellCheck={false} onChange={(event) => setCode(event.target.value)} /></label>
+            <p className="meta">Get a link code from the phone app (Settings, Link my laptop) or the web app. It works once, for 10 minutes.</p>
+            <div className="set-row">
+              <button className="pill" disabled={busy || !url.trim() || !code.trim()} onClick={() => void act(() => bridge.link(url, code)).then((ok) => { if (ok) setCode(""); })}>Link with code</button>
+            </div>
+          </>
+        )}
+        {status?.linked && (
+          <Row title={status.label || "This laptop"} sub={status.url}>
+            <button className="pill" disabled={busy} onClick={() => void act(() => bridge.unlink())}>Unlink</button>
+          </Row>
+        )}
+      </div>
+      <div className="set-card">
+        <Row title="Folders the cloud may read" sub="Only files inside these folders can be read from the phone. Nothing else on this laptop is shared.">
+          <button className="pill" disabled={busy} onClick={() => void act(() => bridge.addFolder())}>Add folder</button>
+        </Row>
+        {(status?.folders.length ?? 0) === 0 && <p>No folders are shared.</p>}
+        {status?.folders.map((folder) => (
+          <Row key={folder} title={folder}>
+            <button className="pill" disabled={busy} onClick={() => void act(() => bridge.removeFolder(folder))}>Remove</button>
+          </Row>
+        ))}
+      </div>
+    </Group>
   );
 }
 
