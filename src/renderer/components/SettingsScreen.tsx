@@ -596,7 +596,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   <div className="set-card">
                     {mobile.qrDataUrl
                       ? <img src={mobile.qrDataUrl} alt="Pairing code" width={220} height={220} />
-                      : <p>A code appears here after Tailscale serve has a private address.</p>}
+                      : <p>A code appears here once My Bot has a private address on your tailnet.</p>}
                     {mobile.pairingUrl && <p className="meta">{mobile.pairingUrl}</p>}
                     <p className="meta">The code works once, for about 10 minutes. Scan it with the phone's camera. The phone needs Tailscale too.</p>
                   </div>

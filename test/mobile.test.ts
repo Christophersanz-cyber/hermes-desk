@@ -4,11 +4,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { MobileStore, newSecret } from "../src/hermes/mobile-store";
 import { Companion } from "../src/main/mobile-server";
-import { serveArgs, serveOffArgs, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
+import { isTailscaleAddress, serveArgs, serveNotEnabled, serveOffArgs, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
 
 describe("mobile companion", () => {
   it("keeps Tailscale on the tailnet", () => {
-    const args = [...serveArgs(43123).flat(), ...serveOffArgs()];
+    const args = [...serveArgs(43123).flat(), ...serveOffArgs().flat()];
     expect(args.some((arg) => arg.includes("funnel"))).toBe(false);
     expect(serveArgs(43123)[0]).toContain("serve");
     expect(usablePort(3847)).toBe(false);
@@ -90,5 +90,22 @@ describe("mobile companion", () => {
     expect(new MobileStore(dir).findToken(token)?.name).toBe("Phone");
     expect(newSecret()).not.toBe(token);
     await companion.shutdown();
+  });
+});
+
+describe("tailnet fallback addresses", () => {
+  it("accepts Tailscale client addresses and rejects LAN", () => {
+    expect(isTailscaleAddress("100.102.23.124")).toBe(true);
+    expect(isTailscaleAddress("::ffff:100.64.0.1")).toBe(true);
+    expect(isTailscaleAddress("127.0.0.1")).toBe(false);
+    expect(isTailscaleAddress("192.168.1.20")).toBe(false);
+    expect(isTailscaleAddress("10.0.0.5")).toBe(false);
+  });
+
+  it("builds a tailnet-only http URL from MagicDNS or the tailnet IP", () => {
+    expect(tailnetHttpUrl("elevation-hfc.example.ts.net.", "100.102.23.124", 43123)).toBe("http://elevation-hfc.example.ts.net:43123/");
+    expect(tailnetHttpUrl("", "100.102.23.124", 43123)).toBe("http://100.102.23.124:43123/");
+    expect(tailnetHttpUrl("", "192.168.1.20", 43123)).toBeNull();
+    expect(tailnetHttpUrl("", "100.102.23.124", 3847)).toBeNull();
   });
 });

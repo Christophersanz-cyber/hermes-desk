@@ -4,7 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import type { MobileStatus } from "../shared/api";
-import { RateGate, serveArgs, serveOffArgs, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
+import { RateGate, isTailscaleAddress, serveArgs, serveNotEnabled, serveOffArgs, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
 import type { ChatEvent, DeskMessage, SaveResult, SkillSummary } from "../shared/types";
 import { hashSecret, MobileStore, newSecret, secretsMatch } from "../hermes/mobile-store";
 
@@ -44,6 +44,10 @@ function loopback(address: string | undefined): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
 }
 
+function allowedClient(address: string | undefined): boolean {
+  return loopback(address) || isTailscaleAddress(address);
+}
+
 function findTailscale(): string | null {
   const named = process.platform === "win32" ? "tailscale.exe" : "tailscale";
   const extra = process.platform === "win32"
@@ -60,32 +64,48 @@ function findTailscale(): string | null {
   return null;
 }
 
-function runCommand(bin: string, args: string[]): Promise<{ code: number; stdout: string }> {
+function runCommand(bin: string, args: string[], timeoutMs = 8_000): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     let child;
     try {
       child = spawn(bin, args, { shell: false, windowsHide: true });
     } catch {
-      resolve({ code: 1, stdout: "" });
+      resolve({ code: 1, stdout: "", stderr: "" });
       return;
     }
-    const chunks: Buffer[] = [];
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
     let size = 0;
-    const timer = setTimeout(() => child.kill(), 20_000);
-    child.stdout?.on("data", (chunk: Buffer) => {
+    const take = (chunk: Buffer, into: Buffer[]) => {
       size += chunk.length;
-      if (size < 200_000) chunks.push(chunk);
-    });
-    child.stderr?.on("data", () => undefined);
+      if (size < 200_000) into.push(chunk);
+    };
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stdout?.on("data", (chunk: Buffer) => take(chunk, out));
+    child.stderr?.on("data", (chunk: Buffer) => take(chunk, err));
     child.on("error", () => {
       clearTimeout(timer);
-      resolve({ code: 1, stdout: "" });
+      resolve({ code: 1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout: Buffer.concat(chunks).toString("utf8") });
+      resolve({ code: code ?? 1, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
     });
   });
+}
+
+async function tailscaleHost(bin: string): Promise<{ ip: string; dns: string }> {
+  const ipRun = await runCommand(bin, ["ip", "-4"], 5_000);
+  const ip = (ipRun.stdout || "").trim().split(/\s+/)[0] || "";
+  const status = await runCommand(bin, ["status", "--json"], 8_000);
+  let dns = "";
+  try {
+    const parsed = JSON.parse(status.stdout) as { Self?: { DNSName?: string; TailscaleIPs?: string[] } };
+    dns = String(parsed.Self?.DNSName || "").trim();
+  } catch {
+    dns = "";
+  }
+  return { ip, dns };
 }
 
 function deviceLabel(header: string | undefined): string {
@@ -153,6 +173,7 @@ async function qrImage(text: string): Promise<string | null> {
 
 export class Companion {
   private server: http.Server | null = null;
+  private tailnetServer: http.Server | null = null;
   private port: number | null = null;
   private tailscaleUrl: string | null = null;
   private note: string | null = null;
@@ -227,14 +248,19 @@ export class Companion {
     this.tailscaleUrl = null;
     if (this.serveStarted) {
       const bin = findTailscale();
-      if (bin) await runCommand(bin, serveOffArgs());
+      if (bin) {
+        for (const args of serveOffArgs()) {
+          await runCommand(bin, args, 5_000);
+        }
+      }
       this.serveStarted = false;
     }
-    const server = this.server;
+    const servers = [this.server, this.tailnetServer].filter(Boolean) as http.Server[];
     this.server = null;
+    this.tailnetServer = null;
     this.port = null;
-    if (!server) return;
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (!servers.length) return;
+    await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
   }
 
   private async listen(): Promise<void> {
@@ -263,6 +289,29 @@ export class Companion {
         }
         this.server = server;
         this.port = port;
+        const bin = findTailscale();
+        if (bin) {
+          const { ip } = await tailscaleHost(bin);
+          if (isTailscaleAddress(ip)) {
+            const extra = http.createServer((req, res) => {
+              void this.handle(req, res).catch(() => {
+                if (!res.headersSent) send(res, 500, { error: "My Bot could not do that." });
+                else res.end();
+              });
+            });
+            extra.requestTimeout = 0;
+            extra.headersTimeout = 20_000;
+            try {
+              await new Promise<void>((resolve, reject) => {
+                extra.once("error", reject);
+                extra.listen(port, ip, () => resolve());
+              });
+              this.tailnetServer = extra;
+            } catch {
+              try { extra.close(); } catch { /* The extra port was not taken. */ }
+            }
+          }
+        }
         return;
       } catch {
         await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -280,25 +329,38 @@ export class Companion {
       this.note = NO_CLI;
       return;
     }
+    // Prefer tailscale serve (HTTPS on the tailnet) when the tailnet allows it.
+    // If Serve is not enabled, do not hang: fall back to a tailnet-only HTTP
+    // address on this computer's Tailscale IP. Never use funnel.
     for (const args of serveArgs(port)) {
-      const started = await runCommand(bin, args);
-      if (started.code !== 0) continue;
-      const status = await runCommand(bin, ["serve", "status", "--json"]);
+      const started = await runCommand(bin, args, 6_000);
+      const text = `${started.stdout}\n${started.stderr}`;
+      if (serveNotEnabled(text)) break;
+      if (started.code !== 0 && !started.stdout && !started.stderr) continue;
+      const status = await runCommand(bin, ["serve", "status", "--json"], 5_000);
       const url = tailscaleHttpsUrl(status.stdout, port);
-      if (url) {
+      if (url && !url.toLowerCase().includes("funnel")) {
         this.tailscaleUrl = url;
         this.note = "The phone must be on your tailnet. This address is not on the public internet.";
         this.serveStarted = true;
         return;
       }
     }
+    const host = await tailscaleHost(bin);
+    const fallback = tailnetHttpUrl(host.dns, host.ip, port);
+    if (fallback) {
+      this.tailscaleUrl = fallback;
+      this.serveStarted = false;
+      this.note = "The phone must be on your tailnet. Install Tailscale on the phone and sign in with the same account. This address stays on your tailnet; it is not on the public internet.";
+      return;
+    }
     this.tailscaleUrl = null;
     this.note = SERVE_FAILED;
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    if (!loopback(req.socket.remoteAddress)) {
-      send(res, 403, { error: "My Bot only answers on this computer." });
+    if (!allowedClient(req.socket.remoteAddress)) {
+      send(res, 403, { error: "My Bot only answers on this computer and your tailnet." });
       return;
     }
     if (!this.gate.allow("all", 240, 60_000)) {
@@ -446,8 +508,13 @@ export class Companion {
   }
 
   private serveFile(res: http.ServerResponse, file: { name: string; type: string }): void {
-    const full = path.join(this.options.staticDir, file.name);
-    if (!existsSync(full) || !full.startsWith(this.options.staticDir)) {
+    const root = path.resolve(this.options.staticDir);
+    const full = path.resolve(root, file.name);
+    const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+    const inside = process.platform === "win32"
+      ? full.toLowerCase().startsWith(prefix.toLowerCase())
+      : full.startsWith(prefix);
+    if (!inside || !existsSync(full)) {
       send(res, 404, { error: "Not found." });
       return;
     }
