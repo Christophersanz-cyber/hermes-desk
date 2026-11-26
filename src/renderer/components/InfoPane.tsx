@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BotSummary, CronSnapshot, DeskMessage, DeskPage, DeskSettings, LibraryEntry, SkillSummary } from "../../shared/types";
+import type { BotSummary, CronSnapshot, DeskMessage, DeskPage, DeskRoutine, DeskSettings, LibraryEntry, SkillSummary } from "../../shared/types";
 import { AvatarFace } from "./AvatarFace";
 import { CloseIcon, GearIcon } from "../icons";
 import { BotEditDialog } from "./BotEditDialog";
@@ -32,6 +32,11 @@ export function InfoPane({
   className?: string;
 }) {
   const [cron, setCron] = useState<CronSnapshot | null>(null);
+  const [routines, setRoutines] = useState<DeskRoutine[]>([]);
+  const [routineId, setRoutineId] = useState("");
+  const [routineName, setRoutineName] = useState("");
+  const [routineMatch, setRoutineMatch] = useState("");
+  const [routinePrompt, setRoutinePrompt] = useState("");
   const [notice, setNotice] = useState("");
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [suggestHidden, setSuggestHidden] = useState(false);
@@ -44,6 +49,9 @@ export function InfoPane({
   useEffect(() => {
     if (tab === "activity") {
       void window.hermesDesk.cron(bot.slug).then(setCron);
+      if (typeof window.hermesDesk.routines === "function") {
+        void window.hermesDesk.routines(bot.slug).then(setRoutines).catch(() => setRoutines([]));
+      }
     }
     if (tab === "library") {
       void window.hermesDesk.skills(bot.slug).then((result) => setSkills(result.skills)).catch(() => setSkills([]));
@@ -133,6 +141,45 @@ export function InfoPane({
                   ><i /></button>
                 </div>
               ))}
+            </section>
+            <h3 className="pane-label">When a message matches</h3>
+            <section className="card" aria-label="Event routines">
+              <p className="meta">This runs when a message in this chat contains the text. It does not run while My Bot is closed.</p>
+              {routines.map((item) => (
+                <div key={item.id} className="card-row">
+                  <span className="grow">
+                    <strong>{item.name}</strong>
+                    <span>When a message contains {item.match}</span>
+                  </span>
+                  <button className="text-btn" type="button" onClick={() => {
+                    setRoutineId(item.id);
+                    setRoutineName(item.name);
+                    setRoutineMatch(item.match);
+                    setRoutinePrompt(item.prompt);
+                  }}>Edit</button>
+                  <button className="text-btn danger" type="button" onClick={() => {
+                    void window.hermesDesk.deleteRoutine(bot.slug, item.id).then(() => window.hermesDesk.routines(bot.slug).then(setRoutines)).catch((error: Error) => setNotice(error.message));
+                  }}>Delete</button>
+                </div>
+              ))}
+              {!routines.length && <div className="empty">No event routines.</div>}
+              <label className="field"><span>Name</span><input aria-label="Routine name" value={routineName} onChange={(event) => setRoutineName(event.target.value)} /></label>
+              <label className="field"><span>When a message contains</span><input aria-label="Routine match" value={routineMatch} onChange={(event) => setRoutineMatch(event.target.value)} /></label>
+              <label className="field"><span>Instruction</span><textarea aria-label="Routine instruction" rows={3} value={routinePrompt} onChange={(event) => setRoutinePrompt(event.target.value)} /></label>
+              <button className="text-btn primary" type="button" onClick={() => {
+                void window.hermesDesk.saveRoutine(bot.slug, {
+                  id: routineId || undefined,
+                  name: routineName,
+                  match: routineMatch,
+                  prompt: routinePrompt,
+                }).then(() => {
+                  setRoutineId("");
+                  setRoutineName("");
+                  setRoutineMatch("");
+                  setRoutinePrompt("");
+                  return window.hermesDesk.routines(bot.slug);
+                }).then(setRoutines).catch((error: Error) => setNotice(error.message));
+              }}>{routineId ? "Save routine" : "Add routine"}</button>
             </section>
             {!suggestHidden && (
               <>

@@ -10,6 +10,9 @@ import type {
   ChatEvent,
   CronSnapshot,
   DeskMessage,
+  DeskRoutine,
+  VaultStatus,
+  ChannelView,
   DeskSettings,
   GatewaySnapshot,
   NewBotInput,
@@ -67,6 +70,10 @@ import {
   terminalPlans,
 } from "./computer";
 import { inspectScreen } from "./screen";
+import { deleteRoutine, listRoutines, matchingRoutines, routineNote, saveRoutine } from "./routines";
+import { listVault, putVault, removeVault, vaultProtectionLabel, vaultRequest } from "./password-vault";
+import { channelViews, clearChannelToken, saveChannelToken } from "./channels";
+import type { Cipher } from "./secret-box";
 import { addMemory, changeMemory, listMemories } from "./memory";
 import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
 import { fileRequest, listLibrary, pageRequest, readPage, saveLibraryText, writePage } from "./library";
@@ -132,6 +139,8 @@ export function createDesk(options: {
   readConnectorSecret?: (id: string) => Promise<string>;
   resolveConnectorAccount?: (connectorId: string, requested: string) => Promise<string>;
   onExternalApproval?: (pending: { id: string; title: string; detail: string }) => void;
+  cipher?: Cipher;
+  vaultPlatform?: string;
   modelAvailability?: () => Promise<ModelAvailability>;
   mcpServers?: () => Promise<SessionMcpServer[]>;
 }) {
@@ -942,6 +951,58 @@ export function createDesk(options: {
       const result = await runner().run(["-p", slug, "cron", verb, jobId], 20000);
       if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not update the job.");
     },
+    routines(slug: string): DeskRoutine[] {
+      assertChat(slug);
+      return listRoutines(options.dataDir, slug);
+    },
+    saveRoutine(slug: string, input: { id?: string; name: string; match: string; prompt: string; enabled?: boolean }) {
+      assertChat(slug);
+      return saveRoutine(options.dataDir, slug, input);
+    },
+    deleteRoutine(slug: string, id: string) {
+      assertChat(slug);
+      deleteRoutine(options.dataDir, slug, id);
+    },
+    vaultStatus(): VaultStatus {
+      return {
+        protection: vaultProtectionLabel(options.vaultPlatform ?? process.platform, Boolean(options.cipher)),
+        entries: listVault(options.dataDir),
+      };
+    },
+    saveVault(name: string, secret: string): VaultStatus {
+      if (!options.cipher) throw new Error("This computer cannot encrypt secrets. Nothing was saved.");
+      putVault(options.dataDir, options.cipher, name, secret);
+      return this.vaultStatus();
+    },
+    removeVault(id: string): VaultStatus {
+      removeVault(options.dataDir, id);
+      return this.vaultStatus();
+    },
+    submitVault(slug: string, messageId: string, secret: string) {
+      assertChat(slug);
+      const current = loadMessages(options.dataDir, slug).find((message) => message.id === messageId);
+      if (!current?.secretForm || current.secretForm.state !== "open") throw new Error("That vault form is not open.");
+      if (!options.cipher) throw new Error("This computer cannot encrypt secrets. Nothing was saved.");
+      putVault(options.dataDir, options.cipher, current.secretForm.name, secret);
+      this.updateMessage(slug, messageId, {
+        text: `Saved in the vault as ${current.secretForm.name}. The value is not shown here.`,
+        secretForm: { name: current.secretForm.name, state: "saved" },
+      });
+    },
+    channels(): Promise<ChannelView[]> {
+      return channelViews(options.dataDir, options.cipher ?? null, options.fetchImpl ?? fetch);
+    },
+    async saveChannel(id: string, token: string): Promise<ChannelView[]> {
+      if (id !== "slack" && id !== "teams") throw new Error("That channel is not signed in.");
+      if (!options.cipher) throw new Error("This computer cannot encrypt secrets. Nothing was saved.");
+      saveChannelToken(options.dataDir, options.cipher, id, token);
+      return this.channels();
+    },
+    async clearChannel(id: string): Promise<ChannelView[]> {
+      if (id !== "slack" && id !== "teams") throw new Error("That channel is not signed in.");
+      clearChannelToken(options.dataDir, id);
+      return this.channels();
+    },
     messages(slug: string) {
       assertChat(slug);
       return loadMessages(options.dataDir, slug);
@@ -1040,6 +1101,7 @@ export function createDesk(options: {
       const live = () => (chatEpoch.get(slug) ?? 0) === startedEpoch;
       const body = text.trim();
       if (!body && attachments.length === 0) throw new Error("Write a message before sending.");
+      const vault = vaultRequest(body);
       const prior = parentId ? loadMessages(options.dataDir, slug).find((message) => message.id === parentId) : null;
       const quoted = prior ? `Replying to:\n${prior.text.slice(0, 1200)}\n\n` : "";
       const note = `${quoted}${body}${attachments.length ? `\n\nAttached on this computer:\n${attachments.map((file) => `- ${file.path}`).join("\n")}` : ""}`;
@@ -1047,7 +1109,7 @@ export function createDesk(options: {
       const userMessage: DeskMessage = {
         id: randomUUID(),
         role: "user",
-        text: body || "(attachment)",
+        text: vault ? `Save a vault entry named ${vault.name}.` : (body || "(attachment)"),
         createdAt: new Date().toISOString(),
         parentId,
         attachments,
@@ -1114,7 +1176,7 @@ export function createDesk(options: {
         const history = loadMessages(options.dataDir, slug).slice(-12).map((message) => `${message.model || message.role}: ${message.text}`).join("\n");
         const prompt = `Group ${group.name}. Members: ${group.members.join(", ")}.\nReply only as yourself. Do not invent replies for anyone else.\n\n${history}\n\nNew message:\n${body}`;
         const shared = sharedMemoryBlock(listSharedMemory(options.dataDir));
-        const modelNote = shared ? `${shared}\n\n${prompt}` : prompt;
+        const modelNote = [shared, prompt].filter(Boolean).join("\n\n");
         for (const member of group.members) {
           const name = displayName(member);
           push({ type: "status", text: `${name} is working.` });
@@ -1248,6 +1310,33 @@ export function createDesk(options: {
           finishQueue();
           return;
         }
+        if (vault) {
+          let textOut = `Enter the value for ${vault.name}. It is not shown in the chat.`;
+          let form: DeskMessage["secretForm"] = { name: vault.name, state: "open" };
+          if (vault.secret) {
+            if (!options.cipher) textOut = "This computer cannot encrypt secrets. Nothing was saved.";
+            else {
+              putVault(options.dataDir, options.cipher, vault.name, vault.secret);
+              textOut = `Saved in the vault as ${vault.name}. The value is not shown here.`;
+              form = { name: vault.name, state: "saved" };
+            }
+          }
+          if (live()) {
+            remember({
+              id: assistantId,
+              role: "assistant",
+              text: textOut,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+              secretForm: form,
+            });
+            push({ type: "done", text: textOut });
+          }
+          finishQueue();
+          return;
+        }
         const mailDraft = outgoingMail(body);
         if (mailDraft) {
           if (live()) {
@@ -1297,7 +1386,22 @@ export function createDesk(options: {
           return;
         }
         const shared = sharedMemoryBlock(listSharedMemory(options.dataDir));
-        const modelNote = shared ? `${shared}\n\n${note}` : note;
+        const matched = matchingRoutines(listRoutines(options.dataDir, slug), body);
+        const routine = routineNote(matched);
+        if (matched.length && live()) {
+          const names = matched.map((item) => item.name).join(", ");
+          remember({
+            id: randomUUID(),
+            role: "status",
+            text: `Routine ${names} matched.`,
+            createdAt: new Date().toISOString(),
+            parentId: userMessage.id,
+            attachments: [],
+            reactions: [],
+            notice: true,
+          });
+        }
+        const modelNote = [shared, routine, note].filter(Boolean).join("\n\n");
         const selection = chatChoice(slug);
         if (slug !== ORCHESTRATOR_ID && slug !== "mail" && selection.mode === "manual") {
           try {

@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.9.3";
+export const APP_VERSION = "0.9.4";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -134,6 +134,7 @@ export type DeskMessage = {
   notice?: boolean;
   draft?: DeskDraft;
   question?: DeskQuestion;
+  secretForm?: { name: string; state: "open" | "saved" };
 };
 
 export type SkillFile = {
@@ -171,6 +172,26 @@ export type ComputerStatus = {
   state: "missing" | "running" | "stopped";
   disk: string | null;
   volume: string;
+};
+
+export type DeskRoutine = {
+  id: string;
+  slug: string;
+  name: string;
+  match: string;
+  prompt: string;
+  enabled: boolean;
+};
+
+export type VaultEntry = { id: string; name: string };
+
+export type VaultStatus = { protection: string; entries: VaultEntry[] };
+
+export type ChannelView = {
+  id: "slack" | "teams" | "email";
+  name: string;
+  state: "connected" | "not-connected";
+  detail: string;
 };
 
 export type ScreenStatus = {

@@ -4,7 +4,7 @@ import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api"
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
-import { APP_VERSION, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport, type UsageRow } from "../../shared/types";
+import { APP_VERSION, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport, type UsageRow, type VaultStatus } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
 import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
@@ -515,13 +515,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               </div>
             </>
           )}
-          {page === "Vault" && (
-            <Group label="Vault">
-              <div className="set-card">
-                <p>My Bot does not store passwords. Logins stay in Hermes on this computer, and each tool bot keeps its own browser session.</p>
-              </div>
-            </Group>
-          )}
+          {page === "Vault" && <VaultPage />}
           {page === "Connectors" && <ConnectorsPage settings={settings} save={save} />}
           {page === "Imagination" && <ImaginationSettings settings={settings} save={save} />}
           {page === "Tools" && (
@@ -712,6 +706,53 @@ function Row({ title, sub, children }: { title: string; sub?: string; children?:
       </div>
       {children}
     </div>
+  );
+}
+
+function VaultPage() {
+  const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [name, setName] = useState("");
+  const [secret, setSecret] = useState("");
+  const [notice, setNotice] = useState("");
+
+  function reload() {
+    if (typeof window.hermesDesk.vaultStatus !== "function") return;
+    void window.hermesDesk.vaultStatus().then(setStatus).catch((error: unknown) => {
+      setNotice(error instanceof Error ? error.message : "The vault could not be read.");
+    });
+  }
+
+  useEffect(() => { reload(); }, []);
+
+  return (
+    <Group label="Vault">
+      <div className="set-card" aria-label="Vault">
+        <p>{status?.protection || "Checking how this computer stores secrets…"}</p>
+        {!status?.entries.length && <p className="meta">No vault entries yet. Names are listed here. Values are not.</p>}
+        {status?.entries.map((entry) => (
+          <div key={entry.id} className="set-row">
+            <div className="grow"><strong>{entry.name}</strong><p>Saved. The value is not shown.</p></div>
+            <button className="text-btn danger" type="button" onClick={() => {
+              void window.hermesDesk.removeVault(entry.id).then(setStatus).catch((error: unknown) => {
+                setNotice(error instanceof Error ? error.message : "That entry was not removed.");
+              });
+            }}>Delete</button>
+          </div>
+        ))}
+        <label className="field"><span>Name</span><input aria-label="Vault name" value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label className="field"><span>Value</span><input aria-label="Vault value" type="password" autoComplete="new-password" value={secret} onChange={(event) => setSecret(event.target.value)} /></label>
+        <button className="text-btn primary" type="button" onClick={() => {
+          const value = secret;
+          setSecret("");
+          void window.hermesDesk.saveVault(name, value).then((next) => {
+            setName("");
+            setStatus(next);
+            setNotice("Saved in the vault. The value is not shown.");
+          }).catch((error: unknown) => setNotice(error instanceof Error ? error.message : "The vault entry was not saved."));
+        }}>Save in the vault</button>
+        {notice && <p role="status">{notice}</p>}
+      </div>
+    </Group>
   );
 }
 

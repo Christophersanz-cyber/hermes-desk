@@ -15,6 +15,9 @@ import type {
   SkillSummary,
   UsageReport,
   DeskGroup,
+  DeskRoutine,
+  VaultStatus,
+  ChannelView,
   SharedFact,
   LibraryEntry,
   DeskPage,
@@ -201,6 +204,16 @@ export type DeskApi = {
   cron: (slug: string) => Promise<CronSnapshot>;
   createCron: (slug: string, input: { name: string; schedule: string; prompt: string }) => Promise<void>;
   setCronPaused: (slug: string, jobId: string, paused: boolean) => Promise<void>;
+  routines: (slug: string) => Promise<DeskRoutine[]>;
+  saveRoutine: (slug: string, input: { id?: string; name: string; match: string; prompt: string; enabled?: boolean }) => Promise<DeskRoutine>;
+  deleteRoutine: (slug: string, id: string) => Promise<void>;
+  vaultStatus: () => Promise<VaultStatus>;
+  saveVault: (name: string, secret: string) => Promise<VaultStatus>;
+  removeVault: (id: string) => Promise<VaultStatus>;
+  submitVault: (slug: string, messageId: string, secret: string) => Promise<void>;
+  channels: () => Promise<ChannelView[]>;
+  saveChannel: (id: string, token: string) => Promise<ChannelView[]>;
+  clearChannel: (id: string) => Promise<ChannelView[]>;
   messages: (slug: string) => Promise<DeskMessage[]>;
   markRead: (slug: string) => Promise<void>;
   markAllRead: () => Promise<void>;

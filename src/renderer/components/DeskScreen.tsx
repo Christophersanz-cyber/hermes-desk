@@ -60,6 +60,33 @@ function DraftCard({ slug, message, onDone }: { slug: string; message: DeskMessa
   );
 }
 
+function SecretCard({ slug, message, onDone }: { slug: string; message: DeskMessage; onDone: () => void }) {
+  const form = message.secretForm;
+  const [value, setValue] = useState("");
+  const [note, setNote] = useState("");
+  if (!form || form.state !== "open") return null;
+  return (
+    <form className="draft-card" aria-label="Vault entry" onSubmit={(event) => {
+      event.preventDefault();
+      const secret = value;
+      setValue("");
+      void window.hermesDesk.submitVault(slug, message.id, secret).then(() => {
+        setNote("Saved in the vault. The value is not shown here.");
+        onDone();
+      }).catch((error: unknown) => setNote(error instanceof Error ? error.message : "The vault entry was not saved."));
+    }}>
+      <strong>Vault</strong>
+      <p>Value for {form.name}. It stays on this computer and is not shown in the chat.</p>
+      <label className="field">
+        <span>Value</span>
+        <input aria-label="Vault value" type="password" autoComplete="new-password" value={value} onChange={(event) => setValue(event.target.value)} />
+      </label>
+      <button className="text-btn primary" type="submit">Save in the vault</button>
+      {note && <p role="status">{note}</p>}
+    </form>
+  );
+}
+
 function QuestionCard({ slug, message, onPick }: { slug: string; message: DeskMessage; onPick: (option: string) => void }) {
   const question = message.question;
   if (!question?.options.length) return null;
@@ -887,6 +914,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     </div>
                   )}
                   {message.draft && <DraftCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
+                  {message.secretForm?.state === "open" && <SecretCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
                   {message.question && <QuestionCard slug={bot.slug} message={message} onPick={(option) => { void send(option); }} />}
                   {message.role === "assistant" && (message.model || message.modelReason) && (
                     <p className="model-stamp">{[message.model, message.modelReason].filter(Boolean).join(" · ")}</p>

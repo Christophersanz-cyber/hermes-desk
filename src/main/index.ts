@@ -664,6 +664,16 @@ function wireIpc(): void {
   ipcMain.handle("cron:list", wrap((slug) => desk.cron(slug as string)));
   ipcMain.handle("cron:create", wrap((slug, input) => desk.createCron(slug as string, input as never)));
   ipcMain.handle("cron:pause", wrap((slug, jobId, paused) => desk.setCronPaused(slug as string, jobId as string, Boolean(paused))));
+  ipcMain.handle("routines:list", wrap((slug) => desk.routines(slug as string)));
+  ipcMain.handle("routines:save", wrap((slug, input) => desk.saveRoutine(slug as string, input as never)));
+  ipcMain.handle("routines:delete", wrap((slug, id) => desk.deleteRoutine(slug as string, id as string)));
+  ipcMain.handle("vault:status", wrap(() => desk.vaultStatus()));
+  ipcMain.handle("vault:save", wrap((name, secret) => desk.saveVault(name as string, secret as string)));
+  ipcMain.handle("vault:remove", wrap((id) => desk.removeVault(id as string)));
+  ipcMain.handle("vault:submit", wrap((slug, messageId, secret) => desk.submitVault(slug as string, messageId as string, secret as string)));
+  ipcMain.handle("channels:list", wrap(() => desk.channels()));
+  ipcMain.handle("channels:save", wrap((id, token) => desk.saveChannel(id as string, token as string)));
+  ipcMain.handle("channels:clear", wrap((id) => desk.clearChannel(id as string)));
   ipcMain.handle("messages:list", wrap((slug) => desk.messages(slug as string)));
   ipcMain.handle("messages:read", wrap((slug) => desk.markRead(slug as string)));
   ipcMain.handle("messages:read-all", wrap(() => desk.markAllRead()));
@@ -1137,6 +1147,8 @@ app.whenReady().then(async () => {
     modelAvailability: () => currentModels(),
     mcpServers: () => sessionMcpServers(),
     onExternalApproval: (pending) => { appContents?.send("approval:pending", pending); },
+    cipher: safeStorage.isEncryptionAvailable() ? electronCipher(safeStorage) : undefined,
+    vaultPlatform: process.platform,
     onTaskDone: (text) => {
       if (!Notification.isSupported()) return;
       const note = new Notification({ title: "My Bot", body: text });
@@ -1277,6 +1289,67 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "094") {
+    desk.saveRoutine("my-bot", {
+      name: "Standup",
+      match: "standup",
+      prompt: "List today's work. Sample routine on this test VM.",
+    });
+    try {
+      desk.saveVault("Sample login", "sample-value-not-shown");
+    } catch {
+      // The shot shows the real protection line when this computer cannot encrypt.
+    }
+    saveMessages(dataDir, "my-bot", [
+      {
+        id: "vault-ask",
+        role: "assistant",
+        text: "Enter the value for Sample login. It is not shown in the chat.",
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+        secretForm: { name: "Sample login", state: "open" },
+      },
+    ]);
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Vault entry']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "vault-form.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Event routines']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "routines.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("nav button")].find((node) => (node.textContent || "").trim() === "Vault");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    writeFileSync(path.join(out, "vault.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("nav button")].find((node) => (node.textContent || "").includes("Connectors"));
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Channels']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "channels.png"), (await contents.capturePage()).toPNG());
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "093") {
     const home = process.env.HERMES_HOME;
     if (home) {
