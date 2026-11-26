@@ -79,7 +79,9 @@ describe("chat header", () => {
         bots={bots}
         messages={messages}
         alertsOn
+        icon="logo"
         sidebarOpen
+        onMarkAllRead={() => calls.push("read")}
         onHome={() => calls.push("home")}
         onToggleSidebar={() => calls.push("sidebar")}
         onOpenBot={(slug) => calls.push(`bot:${slug}`)}
@@ -93,8 +95,13 @@ describe("chat header", () => {
     expect(calls).toEqual(["home"]);
     await act(async () => { button("Toggle sidebar").click(); });
     expect(calls).toContain("sidebar");
+    expect(document.querySelector(".badge")).toBeTruthy();
+    expect(document.querySelector(".app-mark")).toBeTruthy();
     await act(async () => { button("Notifications").click(); });
+    expect(calls).toContain("read");
+    expect(document.querySelector(".badge")).toBeNull();
     expect(document.querySelector('[role="region"][aria-label="Notifications"]')?.textContent).toContain("The notes are ready.");
+    expect(document.body.textContent).toContain("Mark all read");
     await act(async () => {
       const hit = [...document.querySelectorAll("button")].find((node) => node.textContent?.includes("The notes are ready."));
       hit?.click();
@@ -172,6 +179,7 @@ describe("chat header", () => {
       onCursor: () => () => undefined,
       messages: async () => messages,
       markRead: async () => undefined,
+      markAllRead: async () => undefined,
       onChat: () => () => undefined,
       updateSettings: async () => desk,
       hideTool: async () => undefined,

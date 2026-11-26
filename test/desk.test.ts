@@ -574,4 +574,34 @@ describe("clear chat", () => {
     expect(desk.listBots().find((bot) => bot.slug === "mail")?.preview).toBe("mail stays");
     expect(() => desk.clearChat("missing-bot")).toThrow(/not a Hermes profile/);
   });
+
+  it("clears notification dots and keeps them cleared after a restart", () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "default", { "SOUL.md": "Default\n" });
+    const env = { HERMES_HOME: home, HERMES_BIN: path.join(home, "missing-hermes") };
+    const note = {
+      id: "a1",
+      role: "assistant" as const,
+      text: "The notes are ready.",
+      createdAt: "2026-11-26T12:00:00.000Z",
+      parentId: null,
+      attachments: [],
+      reactions: [],
+    };
+    saveMessages(data, "my-bot", [note]);
+    saveMessages(data, "default", [note]);
+    const desk = createDesk({ dataDir: data, env, runner: scripted(() => ({ stdout: "" })) });
+    expect(desk.listBots().filter((bot) => bot.unread > 0).map((bot) => bot.slug).sort()).toEqual(["default", "my-bot"]);
+    desk.markAllRead();
+    expect(desk.listBots().every((bot) => bot.unread === 0)).toBe(true);
+    const restarted = createDesk({ dataDir: data, env, runner: scripted(() => ({ stdout: "" })) });
+    expect(restarted.listBots().every((bot) => bot.unread === 0)).toBe(true);
+    saveMessages(data, "my-bot", [note, { ...note, id: "a2", createdAt: "2026-11-26T13:00:00.000Z" }]);
+    expect(restarted.listBots().find((bot) => bot.slug === "my-bot")?.unread).toBe(1);
+    restarted.markRead("my-bot");
+    const afterRead = createDesk({ dataDir: data, env, runner: scripted(() => ({ stdout: "" })) });
+    expect(afterRead.listBots().every((bot) => bot.unread === 0)).toBe(true);
+    expect(afterRead.updateSettings({ headerIcon: "bell" }).headerIcon).toBe("bell");
+    expect(createDesk({ dataDir: data, env, runner: scripted(() => ({ stdout: "" })) }).getSettings().headerIcon).toBe("bell");
+  });
 });

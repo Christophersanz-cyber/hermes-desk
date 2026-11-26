@@ -92,6 +92,14 @@ const DEFAULT_SOUL = "You are Hermes Agent, built by Nous Research.";
 
 export type Desk = ReturnType<typeof createDesk>;
 
+function newestMessageAt(dataDir: string, slug: string): string {
+  let newest = "";
+  for (const message of loadMessages(dataDir, slug)) {
+    if (message.createdAt > newest) newest = message.createdAt;
+  }
+  return newest || new Date().toISOString();
+}
+
 export function createDesk(options: {
   dataDir: string;
   env?: NodeJS.ProcessEnv;
@@ -813,9 +821,16 @@ export function createDesk(options: {
     },
     markRead(slug: string) {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
-      const messages = loadMessages(options.dataDir, slug);
-      const newest = messages.at(-1)?.createdAt ?? new Date().toISOString();
-      persist(patchSettings(settings, { readAt: { [slug]: newest }, lastProfile: slug }));
+      persist(patchSettings(settings, { readAt: { [slug]: newestMessageAt(options.dataDir, slug) }, lastProfile: slug }));
+    },
+    markAllRead() {
+      const readAt: Record<string, string> = { ...settings.readAt, [ORCHESTRATOR_ID]: newestMessageAt(options.dataDir, ORCHESTRATOR_ID) };
+      if (existsSync(settings.hermesHome)) {
+        for (const profile of listProfileLocations(settings.hermesHome)) {
+          readAt[profile.slug] = newestMessageAt(options.dataDir, profile.slug);
+        }
+      }
+      persist(patchSettings(settings, { readAt }));
     },
     setDraft(slug: string, draft: string) {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);

@@ -328,6 +328,48 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   border-radius: 999px;
   background: #116dd2;
 }
+.icon-btn .app-mark,
+.icon-choice .app-mark {
+  width: 16px;
+  height: 16px;
+  display: block;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.header-panel .panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.header-panel .mark-read {
+  color: #f5f5f5;
+  border: 1px solid #f5f5f5;
+  background: #121212;
+  font-weight: 600;
+}
+.icon-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 8px;
+}
+.icon-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #f5f5f5;
+  background: #121212;
+  color: #f5f5f5;
+  font-weight: 600;
+}
+.icon-choice.on {
+  background: #f5f5f5;
+  color: #121212;
+}
 .header-panel {
   position: absolute;
   top: 48px;

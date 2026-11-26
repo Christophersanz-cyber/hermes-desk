@@ -18,6 +18,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     accent: "#116dd2",
     language: "en",
     notifications: true,
+    headerIcon: "logo",
     sounds: true,
     hardwareAcceleration: true,
     openAtLogin: false,
@@ -103,6 +104,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       bots: { ...base.bots, ...(parsed.bots ?? {}) },
       drafts: { ...base.drafts, ...(parsed.drafts ?? {}) },
       readAt: { ...(parsed.readAt ?? {}) },
+      headerIcon: parsed.headerIcon === "bell" || parsed.headerIcon === "mic" ? parsed.headerIcon : "logo",
       window: { ...base.window, ...(parsed.window ?? {}) },
       sections: Array.isArray(parsed.sections) ? parsed.sections : [],
       pinned: Array.isArray(parsed.pinned) ? parsed.pinned.map(String) : [],
@@ -220,6 +222,7 @@ export function patchSettings(
   if (patch.theme === "light" || patch.theme === "dark" || patch.theme === "system") next.theme = patch.theme;
   if (typeof patch.accent === "string") next.accent = patch.accent;
   if (typeof patch.notifications === "boolean") next.notifications = patch.notifications;
+  if (patch.headerIcon === "logo" || patch.headerIcon === "bell" || patch.headerIcon === "mic") next.headerIcon = patch.headerIcon;
   if (typeof patch.sounds === "boolean") next.sounds = patch.sounds;
   if (typeof patch.hardwareAcceleration === "boolean") next.hardwareAcceleration = patch.hardwareAcceleration;
   if (typeof patch.openAtLogin === "boolean") next.openAtLogin = patch.openAtLogin;

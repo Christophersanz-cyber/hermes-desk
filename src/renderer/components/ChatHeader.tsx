@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import type { BotSummary, DeskMessage } from "../../shared/types";
-import { BellIcon, HomeIcon, PanelIcon, SearchIcon } from "../icons";
+import type { BotSummary, DeskMessage, HeaderIconChoice } from "../../shared/types";
+import { HeaderButtonIcon, HomeIcon, PanelIcon, SearchIcon } from "../icons";
 
 export function ChatHeader({
   title,
   bots,
   messages,
   alertsOn,
+  icon,
   sidebarOpen,
+  onMarkAllRead,
   onHome,
   onToggleSidebar,
   onOpenBot,
@@ -19,7 +21,9 @@ export function ChatHeader({
   bots: BotSummary[];
   messages: DeskMessage[];
   alertsOn: boolean;
+  icon: HeaderIconChoice;
   sidebarOpen: boolean;
+  onMarkAllRead: () => void;
   onHome: () => void;
   onToggleSidebar: () => void;
   onOpenBot: (slug: string) => void;
@@ -29,7 +33,10 @@ export function ChatHeader({
 }) {
   const [panel, setPanel] = useState<null | "notifications" | "search">(null);
   const [query, setQuery] = useState("");
+  const [opened, setOpened] = useState<BotSummary[]>([]);
+  const [acked, setAcked] = useState<number | null>(null);
   const notices = bots.filter((bot) => bot.unread > 0);
+  const listed = notices.length ? notices : opened;
   const needle = query.trim().toLowerCase();
   const messageHits = needle
     ? messages.filter((message) => message.role !== "tool" && message.role !== "approval" && message.text.toLowerCase().includes(needle)).slice(0, 8)
@@ -46,10 +53,27 @@ export function ChatHeader({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  function toggle(next: "notifications" | "search") {
-    setPanel((current) => current === next ? null : next);
-    if (next === "search") setQuery("");
+  useEffect(() => {
+    if (acked !== null && notices.length === 0) setAcked(null);
+  }, [acked, notices.length]);
+
+  function acknowledge() {
+    setAcked(notices.length);
+    setOpened([]);
+    onMarkAllRead();
   }
+
+  function toggle(next: "notifications" | "search") {
+    if (next === "search") setQuery("");
+    if (next === "notifications" && panel !== "notifications") {
+      setOpened(notices);
+      setAcked(notices.length);
+      onMarkAllRead();
+    }
+    setPanel((current) => current === next ? null : next);
+  }
+
+  const showBadge = notices.length > 0 && (acked === null || notices.length > acked);
 
   return (
     <div className="chat-top space-bar">
@@ -60,23 +84,26 @@ export function ChatHeader({
       <div className="space-side right">
         <button className="share-pill" type="button" aria-label="Share" onClick={onShare}>Share</button>
         <button className="icon-btn" type="button" aria-label="Notifications" aria-expanded={panel === "notifications"} onClick={() => toggle("notifications")}>
-          <BellIcon />
-          {notices.length > 0 && <span className="badge" aria-label={`${notices.length} unread`} />}
+          <HeaderButtonIcon choice={icon} />
+          {showBadge && <span className="badge" aria-label={`${notices.length} unread`} />}
         </button>
         <button className="icon-btn" type="button" aria-label="Search" aria-expanded={panel === "search"} onClick={() => toggle("search")}><SearchIcon /></button>
         <button className="icon-btn" type="button" aria-label="Toggle sidebar" aria-pressed={sidebarOpen} onClick={onToggleSidebar}><PanelIcon /></button>
       </div>
       {panel === "notifications" && (
         <div className="header-panel" role="region" aria-label="Notifications">
-          <strong>Notifications</strong>
+          <div className="panel-head">
+            <strong>Notifications</strong>
+            <button className="text-btn mark-read" type="button" onClick={acknowledge}>Mark all read</button>
+          </div>
           {!alertsOn && <p className="meta">Desktop alerts are off. <button className="text-btn" type="button" onClick={onOpenSettings}>Notification settings</button></p>}
-          {notices.map((bot) => (
+          {listed.map((bot) => (
             <button key={bot.slug} className="header-hit" type="button" onClick={() => { setPanel(null); onOpenBot(bot.slug); }}>
               <span>{bot.displayName}</span>
               <span className="meta">{bot.preview || "New reply"} · {bot.unread} unread</span>
             </button>
           ))}
-          {!notices.length && <p className="meta">No notifications.</p>}
+          {!listed.length && <p className="meta">No notifications.</p>}
         </div>
       )}
       {panel === "search" && (

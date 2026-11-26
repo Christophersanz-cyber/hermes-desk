@@ -99,6 +99,7 @@ const api: DeskApi = {
   setCronPaused: (slug, jobId, paused) => ipcRenderer.invoke("cron:pause", slug, jobId, paused),
   messages: (slug) => ipcRenderer.invoke("messages:list", slug),
   markRead: (slug) => ipcRenderer.invoke("messages:read", slug),
+  markAllRead: () => ipcRenderer.invoke("messages:read-all"),
   setDraft: (slug, draft) => ipcRenderer.invoke("messages:draft", slug, draft),
   setReaction: (slug, messageId, emoji) => ipcRenderer.invoke("messages:react", slug, messageId, emoji),
   startChat: (payload) => ipcRenderer.invoke("chat:start", payload),

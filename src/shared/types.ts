@@ -4,7 +4,9 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.8.2";
+export const APP_VERSION = "0.8.3";
+
+export type HeaderIconChoice = "logo" | "bell" | "mic";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -39,6 +41,7 @@ export type DeskSettings = {
   accent: string;
   language: "en";
   notifications: boolean;
+  headerIcon?: HeaderIconChoice;
   sounds: boolean;
   hardwareAcceleration: boolean;
   openAtLogin: boolean;

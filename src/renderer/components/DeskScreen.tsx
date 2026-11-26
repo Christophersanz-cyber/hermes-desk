@@ -428,7 +428,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       setWorking(false);
       setStreaming("");
       const slug = selectedRef.current;
-      if (slug) void window.hermesDesk.messages(slug).then(setMessages).then(refreshBots);
+      if (slug) {
+        void window.hermesDesk.markRead(slug)
+          .then(() => window.hermesDesk.messages(slug))
+          .then(setMessages)
+          .then(refreshBots);
+      }
       if (event.type === "done" && settings.sounds && !document.hasFocus()) void beep();
     }
   }
@@ -720,6 +725,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               bots={bots}
               messages={messages}
               alertsOn={settings.notifications}
+              icon={settings.headerIcon === "bell" || settings.headerIcon === "mic" ? settings.headerIcon : "logo"}
+              onMarkAllRead={() => { void window.hermesDesk.markAllRead().then(refreshBots); }}
               sidebarOpen={rightOpen}
               onHome={() => {
                 setMode("hermes");

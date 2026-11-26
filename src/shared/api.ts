@@ -192,6 +192,7 @@ export type DeskApi = {
   setCronPaused: (slug: string, jobId: string, paused: boolean) => Promise<void>;
   messages: (slug: string) => Promise<DeskMessage[]>;
   markRead: (slug: string) => Promise<void>;
+  markAllRead: () => Promise<void>;
   setDraft: (slug: string, draft: string) => Promise<void>;
   setReaction: (slug: string, messageId: string, emoji: string) => Promise<DeskMessage[]>;
   startChat: (payload: { requestId: string; slug: string; text: string; parentId: string | null; attachments: { name: string; path: string }[] }) => Promise<boolean>;

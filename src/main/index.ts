@@ -32,6 +32,7 @@ import { ToolCatalog } from "../hermes/tool-store";
 import { Companion } from "./mobile-server";
 import { synthesizeEdge, synthesizePiper, transcribeLocal, windowsMicPrivacy } from "./voice-engine";
 import { createDesk, type Desk } from "../hermes/service";
+import { saveMessages } from "../hermes/messages";
 import { loadSettings } from "../hermes/settings";
 import { connectorById, connectorCredentialTarget, connectorEndpoint, pickConnectorAccount } from "../shared/connectors";
 import { callConnector } from "../hermes/connector-api";
@@ -632,6 +633,7 @@ function wireIpc(): void {
   ipcMain.handle("cron:pause", wrap((slug, jobId, paused) => desk.setCronPaused(slug as string, jobId as string, Boolean(paused))));
   ipcMain.handle("messages:list", wrap((slug) => desk.messages(slug as string)));
   ipcMain.handle("messages:read", wrap((slug) => desk.markRead(slug as string)));
+  ipcMain.handle("messages:read-all", wrap(() => desk.markAllRead()));
   ipcMain.handle("messages:draft", wrap((slug, draft) => desk.setDraft(slug as string, draft as string)));
   ipcMain.handle("messages:react", wrap((slug, messageId, emoji) => desk.setReaction(slug as string, messageId as string, emoji as string)));
   ipcMain.handle("chat:stop", wrap((slug) => desk.stop(slug as string)));
@@ -1213,6 +1215,38 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "083") {
+    saveMessages(dataDir, "my-bot", [{
+      id: "note-1",
+      role: "assistant",
+      text: "The notes are ready.",
+      createdAt: new Date().toISOString(),
+      parentId: null,
+      attachments: [],
+      reactions: [],
+    }]);
+    desk.markAllRead();
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await contents.executeJavaScript(`(() => {
+      const button = document.querySelector("[aria-label='Notifications']");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "header-cleared.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Notifications button icon']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "icon-picker.png"), (await contents.capturePage()).toPNG());
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "082") {
     if (contents.isLoading()) {
       await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });

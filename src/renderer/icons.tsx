@@ -1,4 +1,11 @@
+import type { HeaderIconChoice } from "../shared/types";
+import appIcon from "../../public/icon.png";
+
 type IconProps = { size?: number };
+
+export function AppLogo({ size = 16 }: IconProps) {
+  return <img className="app-mark" src={appIcon} width={size} height={size} alt="" />;
+}
 
 function stroke(size: number) {
   return {
@@ -111,6 +118,12 @@ export function BellIcon({ size = 16 }: IconProps) {
       <path d="M5.5 16.5h13" />
     </svg>
   );
+}
+
+export function HeaderButtonIcon({ choice, size = 16 }: { choice: HeaderIconChoice; size?: number }) {
+  if (choice === "bell") return <BellIcon size={size} />;
+  if (choice === "mic") return <MicIcon size={size} />;
+  return <AppLogo size={size} />;
 }
 
 export function PanelIcon({ size = 16 }: IconProps) {

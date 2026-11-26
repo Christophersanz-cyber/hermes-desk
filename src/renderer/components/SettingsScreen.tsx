@@ -4,13 +4,13 @@ import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api"
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
-import { APP_VERSION, type BotSummary, type DeskSettings, type GatewaySnapshot, type UsageReport } from "../../shared/types";
+import { APP_VERSION, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
 import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
 import { ConnectorsPage } from "./ConnectorPane";
 import { OrchestratorSettings } from "./OrchestratorSettings";
-import { ChartIcon, CloseIcon, GearIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
+import { ChartIcon, CloseIcon, GearIcon, HeaderButtonIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ComputerPane } from "./ComputerPane";
 import { MemoryPane } from "./MemoryPane";
 import { SkillEditor } from "./SkillEditor";
@@ -213,6 +213,31 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   </div>
                   <p>Bots run on Hermes on this laptop. The model comes from each Hermes profile. The usual setup is Nous first, with ChatGPT as the fallback. My Bot does not change that unless you save a different provider on that bot.</p>
                   <p>Tool bots keep their own website logins. My Bot does not sign in to xAI.</p>
+                </div>
+              </Group>
+              <Group label="Notifications button">
+                <div className="set-card">
+                  <div className="set-row">
+                    <div className="grow">
+                      <strong>Icon next to Share</strong>
+                      <p>This is the round notifications button. Opening it clears the blue dot. My Bot is the same logo as the window and the taskbar.</p>
+                    </div>
+                  </div>
+                  <div className="icon-choices" role="radiogroup" aria-label="Notifications button icon">
+                    {([
+                      ["logo", "My Bot"],
+                      ["bell", "Bell"],
+                      ["mic", "Mic"],
+                    ] as const).map(([choice, label]) => {
+                      const selected = (settings.headerIcon ?? "logo") === choice;
+                      return (
+                        <button key={choice} type="button" role="radio" aria-checked={selected} className={selected ? "icon-choice on" : "icon-choice"} onClick={() => void save({ headerIcon: choice satisfies HeaderIconChoice })}>
+                          <HeaderButtonIcon choice={choice} />
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </Group>
               <Group label="Connections">
