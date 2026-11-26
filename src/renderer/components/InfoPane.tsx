@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BotSummary, CronSnapshot, DeskMessage, DeskSettings, SkillSummary } from "../../shared/types";
+import type { BotSummary, CronSnapshot, DeskMessage, DeskPage, DeskSettings, LibraryEntry, SkillSummary } from "../../shared/types";
 import { AvatarFace } from "./AvatarFace";
 import { CloseIcon, GearIcon } from "../icons";
 import { BotEditDialog } from "./BotEditDialog";
@@ -18,6 +18,7 @@ export function InfoPane({
   onTab,
   onChanged,
   onClose,
+  onOpenPage,
   className = "",
 }: {
   bot: BotSummary;
@@ -27,6 +28,7 @@ export function InfoPane({
   onTab: (tab: Tab) => void;
   onChanged: () => void;
   onClose: () => void;
+  onOpenPage: (page: DeskPage) => void;
   className?: string;
 }) {
   const [cron, setCron] = useState<CronSnapshot | null>(null);
@@ -37,6 +39,7 @@ export function InfoPane({
   const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
   const [showMore, setShowMore] = useState(false);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
+  const [created, setCreated] = useState<LibraryEntry[]>([]);
 
   useEffect(() => {
     if (tab === "activity") {
@@ -44,6 +47,7 @@ export function InfoPane({
     }
     if (tab === "library") {
       void window.hermesDesk.skills(bot.slug).then((result) => setSkills(result.skills)).catch(() => setSkills([]));
+      void window.hermesDesk.library(bot.slug).then(setCreated).catch(() => setCreated([]));
     }
   }, [tab, bot.slug]);
 
@@ -190,9 +194,10 @@ export function InfoPane({
               filter={libraryFilter}
               showMore={showMore}
               onShowMore={() => setShowMore(true)}
-              items={libraryItems(files, skills)}
+              items={libraryItems(files, skills, created)}
               previews={previews}
               onOpenSkills={() => onTab("skills")}
+              onOpenPage={(id) => { void window.hermesDesk.page(id).then(onOpenPage).catch((error: Error) => setNotice(error.message)); }}
             />
           </>
         )}
@@ -221,12 +226,22 @@ type LibraryItem = {
   kind: "page" | "media" | "file";
   path?: string;
   skill?: boolean;
+  pageId?: string;
 };
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MEDIA_NAME = /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i;
 
-function libraryItems(files: { name: string; path: string; at: string }[], skills: SkillSummary[]): LibraryItem[] {
+function libraryItems(files: { name: string; path: string; at: string }[], skills: SkillSummary[], created: LibraryEntry[]): LibraryItem[] {
+  const made = created.map((entry) => ({
+    id: entry.id,
+    name: entry.name,
+    detail: entry.kind === "page" ? "Page" : "Created by this bot",
+    at: entry.createdAt,
+    kind: entry.kind,
+    path: entry.relativePath,
+    pageId: entry.pageId,
+  }));
   const attached = files.map((file) => ({
     id: `${file.path}-${file.at}`,
     name: file.name,
@@ -243,7 +258,7 @@ function libraryItems(files: { name: string; path: string; at: string }[], skill
     kind: "file" as const,
     skill: true,
   }));
-  return [...attached, ...skillRows];
+  return [...made, ...attached, ...skillRows];
 }
 
 function LibraryList({
@@ -253,6 +268,7 @@ function LibraryList({
   onShowMore,
   previews,
   onOpenSkills,
+  onOpenPage,
 }: {
   items: LibraryItem[];
   filter: "all" | "pages" | "media" | "files";
@@ -260,6 +276,7 @@ function LibraryList({
   onShowMore: () => void;
   previews: Record<string, string>;
   onOpenSkills: () => void;
+  onOpenPage: (id: string) => void;
 }) {
   const visible = items.filter((item) => filter === "all" || (filter === "pages" ? item.kind === "page" : filter === "media" ? item.kind === "media" : item.kind === "file"));
   const now = Date.now();
@@ -277,8 +294,8 @@ function LibraryList({
         <section key={group.label}>
           <h3 className="library-label">{group.label}</h3>
           {group.rows.map((item) => (
-            <button key={item.id} className="library-row" onClick={() => { if (item.skill) onOpenSkills(); }}>
-              <span className="file-glyph" aria-hidden="true">{item.kind === "media" ? "▣" : item.skill ? "✦" : "▤"}</span>
+            <button key={item.id} className="library-row" aria-label={item.kind === "page" ? `Open page ${item.name}` : item.name} onClick={() => { if (item.pageId) onOpenPage(item.pageId); else if (item.skill) onOpenSkills(); }}>
+              <span className="file-glyph" aria-hidden="true">{item.kind === "page" ? "▤" : item.kind === "media" ? "▣" : item.skill ? "✦" : "▤"}</span>
               <span className="grow">
                 <strong>{item.name}</strong>
                 <span>{item.detail}</span>

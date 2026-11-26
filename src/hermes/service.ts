@@ -66,6 +66,8 @@ import {
   terminalPlans,
 } from "./computer";
 import { addMemory, changeMemory, listMemories } from "./memory";
+import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
+import { fileRequest, listLibrary, pageRequest, readPage, saveLibraryText, writePage } from "./library";
 import { loadMessages, lastPreview, saveMessages } from "./messages";
 import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
 import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
@@ -672,6 +674,35 @@ export function createDesk(options: {
       }
       changeMemory(requireProfile(slug), slug, id, null);
     },
+    sharedMemories() {
+      return listSharedMemory(options.dataDir);
+    },
+    addSharedMemory(text: string) {
+      return addSharedFact(options.dataDir, text);
+    },
+    editSharedMemory(id: string, text: string) {
+      editSharedFact(options.dataDir, id, text);
+    },
+    removeSharedMemory(id: string) {
+      removeSharedFact(options.dataDir, id);
+    },
+    library(slug: string) {
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      return listLibrary(options.dataDir, slug);
+    },
+    page(id: string) {
+      const found = readPage(options.dataDir, id);
+      if (!found) throw new Error("That page is not on this computer.");
+      return found;
+    },
+    writePage(slug: string, title: string, body: string) {
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      return writePage(options.dataDir, slug, title, body);
+    },
+    saveOutput(slug: string, name: string, body: string) {
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      return saveLibraryText(options.dataDir, slug, name, body);
+    },
     tasks(): TaskRecord[] {
       return readTasks(options.dataDir);
     },
@@ -1051,12 +1082,44 @@ export function createDesk(options: {
           finishQueue();
           return;
         }
+        const page = pageRequest(body);
+        const file = fileRequest(body);
+        if (page || file) {
+          let textOut = page ? "Add the page text after the title." : "Add the file text after the name.";
+          try {
+            if (page?.body) {
+              const made = writePage(options.dataDir, slug, page.title, page.body);
+              textOut = `Wrote the page ${made.title}. Open it from Library, Pages.`;
+            } else if (file?.body) {
+              const made = saveLibraryText(options.dataDir, slug, file.name, file.body);
+              textOut = `Saved ${made.name} in this bot’s library.`;
+            }
+          } catch (error) {
+            textOut = error instanceof Error ? error.message : "That could not be saved.";
+          }
+          if (live()) {
+            remember({
+              id: assistantId,
+              role: "assistant",
+              text: textOut,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+            });
+            push({ type: "done", text: textOut });
+          }
+          finishQueue();
+          return;
+        }
+        const shared = sharedMemoryBlock(listSharedMemory(options.dataDir));
+        const modelNote = shared ? `${shared}\n\n${note}` : note;
         const selection = chatChoice(slug);
         if (slug !== ORCHESTRATOR_ID && slug !== "mail" && selection.mode === "manual") {
           try {
-            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability());
+            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability());
             if (!decision.provider) throw new Error(decision.reason);
-            const reply = await askBrain(decision.provider, decision.model, note, controller.signal, slug);
+            const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, slug);
             if (!reply.ok) throw new Error(reply.error);
             remember({
               id: assistantId,
@@ -1088,7 +1151,7 @@ export function createDesk(options: {
         }
         if (slug === ORCHESTRATOR_ID) {
           try {
-            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability());
+            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability());
             if (!decision.provider || !decision.order.length) {
               const offline = decision.reason.includes("computer");
               const textOut = offline
@@ -1113,7 +1176,7 @@ export function createDesk(options: {
             const digest = otherChatDigest(options.dataDir, settings);
             const memory = [saved, digest ? `Other chats:\n${digest}` : ""].filter(Boolean).join("\n");
             const result = await orchestrate({
-              text: note,
+              text: modelNote,
               memory,
               tools: capabilityList(),
               order: decision.order,
@@ -1219,7 +1282,7 @@ export function createDesk(options: {
           try {
             const result = await runGatewayTurn({
               profile: slug,
-              text: note,
+              text: modelNote,
               provider: providers[attempt],
               runner: runner(),
               connect: options.connect,

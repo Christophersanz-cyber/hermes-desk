@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.9.0";
+export const APP_VERSION = "0.9.1";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -178,6 +178,33 @@ export type MemoryEntry = {
   file: string;
   label: string;
   text: string;
+};
+
+export type SharedFact = {
+  id: string;
+  text: string;
+  updatedAt: string;
+};
+
+export type LibraryKind = "page" | "media" | "file";
+
+export type LibraryEntry = {
+  id: string;
+  slug: string;
+  name: string;
+  kind: LibraryKind;
+  createdAt: string;
+  pageId: string;
+  relativePath: string;
+};
+
+export type DeskPage = {
+  id: string;
+  slug: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type MemorySnapshot = {

@@ -13,6 +13,9 @@ import type {
   MemorySnapshot,
   SkillSummary,
   UsageReport,
+  SharedFact,
+  LibraryEntry,
+  DeskPage,
 } from "./types";
 import type { AccountProfile } from "./profile";
 import type { ToolDraft, ToolSpec } from "./tools";
@@ -208,6 +211,12 @@ export type DeskApi = {
   answerApproval: (id: string, choice: "once" | "deny") => Promise<boolean>;
   gateway: () => Promise<GatewaySnapshot>;
   usage: () => Promise<UsageReport>;
+  sharedMemories: () => Promise<SharedFact[]>;
+  addSharedMemory: (text: string) => Promise<SharedFact>;
+  editSharedMemory: (id: string, text: string) => Promise<void>;
+  removeSharedMemory: (id: string) => Promise<void>;
+  library: (slug: string) => Promise<LibraryEntry[]>;
+  page: (id: string) => Promise<DeskPage>;
   pickFiles: () => Promise<{ name: string; path: string }[]>;
   openSettings: () => Promise<void>;
   openExternal: (url: string) => Promise<boolean>;

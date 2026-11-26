@@ -678,4 +678,87 @@ describe("clear chat", () => {
     desk.discardOutgoing("front-desk", draft?.id ?? "");
     expect(desk.messages("front-desk").find((message) => message.id === draft?.id)?.draft?.state).toBe("discarded");
   });
+
+  it("stores a page and a file from chat and does not invent missing text", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      runner: () => { throw new Error("gateway should not run"); },
+    });
+    const empty = [];
+    for await (const event of desk.streamChat("front-desk", "write a page called Weekly note", [])) empty.push(event);
+    expect(empty.find((event) => event.type === "done") && (empty.find((event) => event.type === "done") as { text: string }).text).toBe("Add the page text after the title.");
+    expect(desk.library("front-desk")).toEqual([]);
+    const wrote = [];
+    for await (const event of desk.streamChat("front-desk", "write a page called Weekly note: The build is green.", [])) wrote.push(event);
+    const done = wrote.find((event) => event.type === "done");
+    expect(done && done.type === "done" ? done.text : "").toContain("Weekly note");
+    const pages = desk.library("front-desk").filter((item) => item.kind === "page");
+    expect(pages).toHaveLength(1);
+    expect(desk.page(pages[0].pageId).body).toBe("The build is green.");
+    const saved = [];
+    for await (const event of desk.streamChat("my-bot", "save a file named notes.txt: Sample line from My Bot.", [])) saved.push(event);
+    expect(saved.some((event) => event.type === "done" && event.text.includes("notes.txt"))).toBe(true);
+    expect(desk.library("my-bot").some((item) => item.kind === "file" && item.name === "notes.txt")).toBe(true);
+    expect(desk.messages("front-desk")[0]?.text).toBe("write a page called Weekly note");
+  });
+
+  it("keeps one shared memory for every bot and includes it in the Hermes prompt", async () => {
+    const http = createServer();
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const address = http.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const wss = new WebSocketServer({
+      server: http,
+      handleProtocols: (protocols) => (protocols.has("hermes-gateway-v1") ? "hermes-gateway-v1" : false),
+    });
+    servers.push(wss);
+    const prompts: string[] = [];
+    wss.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const msg = JSON.parse(String(raw)) as { id?: string; method?: string; params?: { text?: string } };
+        if (msg.method === "runtime.describe") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { methods: [] } }));
+          return;
+        }
+        if (msg.method === "session.create") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { session_id: "sess-shared" } }));
+          return;
+        }
+        if (msg.method === "prompt.submit") {
+          prompts.push(msg.params?.text ?? "");
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { status: "queued" } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.complete", payload: { text: "Noted." } } }));
+        }
+      });
+    });
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      connect: connectWebSocket,
+      runner: scripted((args) => {
+        if (args.includes("attach")) {
+          return { stdout: JSON.stringify({ url: `ws://127.0.0.1:${address.port}/api/ws`, protocols: ["hermes-gateway-v1"] }) };
+        }
+        return { stdout: "" };
+      }),
+    });
+    const fact = desk.addSharedMemory("The office is closed Friday.");
+    expect(createDesk({ dataDir: data, env: { HERMES_HOME: home }, runner: scripted(() => ({ stdout: "" })) }).sharedMemories()).toEqual([fact]);
+    desk.editSharedMemory(fact.id, "The office is closed Friday and Monday.");
+    const events = [];
+    for await (const event of desk.streamChat("front-desk", "What day is the office closed?", [])) events.push(event);
+    expect(events.some((event) => event.type === "done" && event.text === "Noted.")).toBe(true);
+    expect(prompts[0]).toContain("Shared memory, the same for every bot:");
+    expect(prompts[0]).toContain("The office is closed Friday and Monday.");
+    expect(prompts[0]).toContain("What day is the office closed?");
+    expect(desk.messages("front-desk").find((message) => message.role === "user")?.text).toBe("What day is the office closed?");
+    desk.removeSharedMemory(fact.id);
+    expect(desk.sharedMemories()).toEqual([]);
+    http.close();
+  });
 });

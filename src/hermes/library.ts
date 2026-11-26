@@ -1,0 +1,128 @@
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import type { DeskPage, LibraryEntry } from "../shared/types";
+import { atomicWrite } from "./atomic";
+
+export type { DeskPage, LibraryEntry };
+
+type LibraryFile = { entries: LibraryEntry[] };
+type PageFile = { pages: DeskPage[] };
+
+const MEDIA = /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i;
+
+function libraryPath(dataDir: string): string {
+  return path.join(dataDir, "library.json");
+}
+
+function pagePath(dataDir: string): string {
+  return path.join(dataDir, "pages.json");
+}
+
+function readJson<T>(file: string, fallback: T): T {
+  if (!existsSync(file)) return fallback;
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as T;
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(file: string, value: unknown): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  atomicWrite(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+export function safeLibraryName(value: string): string {
+  const name = value.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!name || name === "." || name === ".." || name.includes("..")) throw new Error("Use a short file name.");
+  return name;
+}
+
+function cleanBody(value: string): string {
+  const text = value.replace(/\0/g, "").replace(/\r\n/g, "\n").trim();
+  if (!text) throw new Error("Write the page or file text first.");
+  if (text.length > 20000) throw new Error("That is longer than 20000 characters.");
+  return text;
+}
+
+function entries(dataDir: string): LibraryEntry[] {
+  const file = readJson<LibraryFile>(libraryPath(dataDir), { entries: [] });
+  if (!Array.isArray(file.entries)) return [];
+  return file.entries.filter((entry) => entry && typeof entry.id === "string" && typeof entry.slug === "string").slice(0, 400);
+}
+
+function pages(dataDir: string): DeskPage[] {
+  const file = readJson<PageFile>(pagePath(dataDir), { pages: [] });
+  if (!Array.isArray(file.pages)) return [];
+  return file.pages.filter((page) => page && typeof page.id === "string").slice(0, 200);
+}
+
+export function listLibrary(dataDir: string, slug: string): LibraryEntry[] {
+  return entries(dataDir).filter((entry) => entry.slug === slug);
+}
+
+export function readPage(dataDir: string, id: string): DeskPage | null {
+  return pages(dataDir).find((page) => page.id === id) ?? null;
+}
+
+export function writePage(dataDir: string, slug: string, title: string, body: string): DeskPage {
+  const name = safeLibraryName(title);
+  const text = cleanBody(body);
+  const now = new Date().toISOString();
+  const page: DeskPage = { id: randomUUID(), slug, title: name, body: text, createdAt: now, updatedAt: now };
+  writeJson(pagePath(dataDir), { pages: [page, ...pages(dataDir)].slice(0, 200) });
+  const entry: LibraryEntry = {
+    id: randomUUID(),
+    slug,
+    name,
+    kind: "page",
+    createdAt: now,
+    pageId: page.id,
+    relativePath: "",
+  };
+  writeJson(libraryPath(dataDir), { entries: [entry, ...entries(dataDir)].slice(0, 400) });
+  return page;
+}
+
+export function saveLibraryText(dataDir: string, slug: string, name: string, body: string): LibraryEntry {
+  const fileName = safeLibraryName(name);
+  const text = cleanBody(body);
+  const id = randomUUID();
+  const relativePath = path.join("library", slug, `${id}-${fileName}`);
+  const full = path.join(dataDir, relativePath);
+  mkdirSync(path.dirname(full), { recursive: true });
+  atomicWrite(full, text.endsWith("\n") ? text : `${text}\n`);
+  const entry: LibraryEntry = {
+    id,
+    slug,
+    name: fileName,
+    kind: MEDIA.test(fileName) ? "media" : "file",
+    createdAt: new Date().toISOString(),
+    pageId: "",
+    relativePath,
+  };
+  writeJson(libraryPath(dataDir), { entries: [entry, ...entries(dataDir)].slice(0, 400) });
+  return entry;
+}
+
+export function libraryFilePath(dataDir: string, entry: LibraryEntry): string {
+  if (!entry.relativePath || entry.relativePath.includes("..")) return "";
+  const full = path.resolve(dataDir, entry.relativePath);
+  const root = path.resolve(dataDir, "library");
+  if (!full.startsWith(`${root}${path.sep}`)) return "";
+  return existsSync(full) ? full : "";
+}
+
+export function pageRequest(text: string): { title: string; body: string } | null {
+  const match = text.match(/^\s*(?:write|make|create)\s+a\s+page\s+(?:called|named)\s+([^\n:]{1,80})(?:\s*[:\n]\s*([\s\S]+))?\s*$/i);
+  if (!match) return null;
+  return { title: match[1].trim(), body: (match[2] ?? "").trim() };
+}
+
+export function fileRequest(text: string): { name: string; body: string } | null {
+  const match = text.match(/^\s*save\s+a\s+file\s+named\s+([^\n:]{1,80})(?:\s*[:\n]\s*([\s\S]+))?\s*$/i);
+  if (!match) return null;
+  return { name: match[1].trim(), body: (match[2] ?? "").trim() };
+}

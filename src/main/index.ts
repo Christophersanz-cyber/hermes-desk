@@ -655,6 +655,12 @@ function wireIpc(): void {
   ipcMain.handle("chat:approval", wrap((id, choice) => desk.answerApproval(id as string, choice === "once" ? "once" : "deny")));
   ipcMain.handle("gateway:status", wrap(() => desk.gateway()));
   ipcMain.handle("usage:get", wrap(() => desk.usage()));
+  ipcMain.handle("memory:shared", wrap(() => desk.sharedMemories()));
+  ipcMain.handle("memory:shared-add", wrap((text) => desk.addSharedMemory(String(text ?? ""))));
+  ipcMain.handle("memory:shared-edit", wrap((id, text) => desk.editSharedMemory(String(id ?? ""), String(text ?? ""))));
+  ipcMain.handle("memory:shared-remove", wrap((id) => desk.removeSharedMemory(String(id ?? ""))));
+  ipcMain.handle("library:list", wrap((slug) => desk.library(String(slug ?? ""))));
+  ipcMain.handle("pages:get", wrap((id) => desk.page(String(id ?? ""))));
   ipcMain.handle("window:settings", () => showSettings());
   ipcMain.handle("window:minimize", () => mainWindow?.minimize());
   ipcMain.handle("window:maximize", () => {
@@ -1229,6 +1235,50 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "091") {
+    desk.addSharedMemory("The office is closed Friday. Sample fact on this test VM.");
+    desk.addMemory("my-bot", "memory", "Sample note for My Bot only.");
+    desk.writePage("my-bot", "Weekly note", "The build is green.\n\nSample page on this test VM.");
+    desk.saveOutput("my-bot", "notes.txt", "Sample file written by My Bot.");
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await contents.executeJavaScript(`(() => {
+      const toggle = document.querySelector("[aria-label='Toggle sidebar']");
+      if (toggle && toggle.getAttribute("aria-pressed") !== "true") toggle.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("button")].find((node) => (node.textContent || "").trim() === "Library");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    writeFileSync(path.join(out, "library.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript(`(() => {
+      const button = document.querySelector("[aria-label='Open page Weekly note']");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    writeFileSync(path.join(out, "page.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("nav button")].find((node) => (node.textContent || "").includes("Memory"));
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Shared memory']")?.scrollIntoView({ block: "start" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "shared-memory.png"), (await contents.capturePage()).toPNG());
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "090") {
     saveMessages(dataDir, "my-bot", [
       {

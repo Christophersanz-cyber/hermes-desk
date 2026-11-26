@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import { imagineCard, type ImaginationStatus } from "../../shared/imagination";
 import { isParameterError } from "../../shared/hermes-request";
-import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot } from "../../shared/types";
+import type { BotSummary, ChatEvent, DeskMessage, DeskPage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
@@ -133,6 +133,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [switcher, setSwitcher] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [openPage, setOpenPage] = useState<DeskPage | null>(null);
   const [compact, setCompact] = useState(false);
   const [accountName, setAccountName] = useState("Account");
   const [account, setAccount] = useState<AccountProfile>({ schema: 1, displayName: "Account", avatar: "" });
@@ -797,6 +798,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               onShare={shareLatest}
             />
             {gateway && !gateway.reachable && bot.slug !== "my-bot" && <div className="banner">{gateway.detail}</div>}
+            {openPage && openPage.slug === bot.slug && (
+              <section className="page-view" aria-label={openPage.title}>
+                <button className="text-btn" type="button" onClick={() => setOpenPage(null)}>Back to chat</button>
+                <h2>{openPage.title}</h2>
+                <p className="meta">Written by {bot.displayName}. Stored on this computer.</p>
+                <MarkdownView text={openPage.body} />
+              </section>
+            )}
             <div className="messages" ref={scroller}>
               {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
               {messages.map((message, index) => (
@@ -966,6 +975,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           onTab={setTab}
           onClose={() => setRightOpen(false)}
           onChanged={() => void refreshBots()}
+          onOpenPage={(page) => setOpenPage(page)}
         />
       )}
       {mode === "tool" && activeTool && (

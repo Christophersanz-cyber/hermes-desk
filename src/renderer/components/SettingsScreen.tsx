@@ -13,6 +13,7 @@ import { OrchestratorSettings } from "./OrchestratorSettings";
 import { ChartIcon, CloseIcon, GearIcon, HeaderButtonIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ComputerPane } from "./ComputerPane";
 import { MemoryPane } from "./MemoryPane";
+import { SharedMemory } from "./SharedMemory";
 import { SkillEditor } from "./SkillEditor";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
@@ -650,6 +651,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
           )}
           {(page === "Memory" || page === "Skills") && (
             <>
+              {page === "Memory" && <SharedMemory />}
               <label className="field">
                 <span>Bot</span>
                 <select aria-label="Bot" value={profileSlug ?? ""} onChange={(event) => setProfileSlug(event.target.value)}>
