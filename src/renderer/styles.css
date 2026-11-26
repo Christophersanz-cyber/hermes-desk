@@ -412,6 +412,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   padding: 7px 12px;
 }
 .msg.status .bubble { color: var(--text-soft); font-size: var(--fs-meta); }
+.msg.status.notice .bubble { color: #f5f5f5; background: #121212; border: 1px solid #f5f5f5; }
 .stamp { display: flex; gap: var(--space-2); align-items: center; color: #626262; font-size: 12px; opacity: 0; }
 .msg:hover .stamp, .msg:focus-within .stamp { opacity: 1; }
 .reactions { display: flex; gap: 4px; opacity: 0; transition: opacity var(--dur) var(--ease); }

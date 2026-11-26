@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
-import { handoverDecision, incomingVersion, retryLock } from "../shared/instance";
+import { handoverDecision, incomingVersion, retryLock, runningWindowActions, secondLaunch } from "../shared/instance";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
 import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
@@ -104,7 +104,36 @@ const previewPaths = new Set<string>();
 const capture = process.env.HERMES_DESK_CAPTURE === "1";
 
 const mcpStdio = process.argv.includes("--mcp-stdio");
-let holdingLock = mcpStdio ? true : app.requestSingleInstanceLock({ version: APP_VERSION });
+
+function instancePath(): string {
+  return path.join(dataDir, "instance.json");
+}
+
+function rememberInstance(): void {
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(instancePath(), `${JSON.stringify({ version: APP_VERSION, execPath: process.execPath })}\n`);
+  } catch {
+    /* A second launch can still tell a newer installer from a missing record. */
+  }
+}
+
+function heldInstance(): { version: string; execPath: string } | null {
+  try {
+    const parsed = JSON.parse(readFileSync(instancePath(), "utf8")) as { version?: unknown; execPath?: unknown };
+    if (typeof parsed.version !== "string" || !parsed.version.trim()) return null;
+    return { version: parsed.version.trim(), execPath: typeof parsed.execPath === "string" ? parsed.execPath : "" };
+  } catch {
+    return null;
+  }
+}
+
+let holdingLock = false;
+if (mcpStdio) holdingLock = true;
+else {
+  holdingLock = app.requestSingleInstanceLock({ version: APP_VERSION });
+  if (holdingLock) rememberInstance();
+}
 
 function rendererIndex(): string {
   return path.join(__dirname, "../renderer/index.html");
@@ -828,6 +857,16 @@ function wireIpc(): void {
   });
 }
 
+function revealMainWindow(): void {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+  for (const action of runningWindowActions({ minimized: win.isMinimized(), visible: win.isVisible() })) {
+    if (action === "restore") win.restore();
+    if (action === "show") win.show();
+    if (action === "focus") win.focus();
+  }
+}
+
 app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
   if (handoverDecision(APP_VERSION, incomingVersion(additionalData)) === "yield") {
     holdingLock = false;
@@ -835,9 +874,7 @@ app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
     app.quit();
     return;
   }
-  if (!mainWindow) return;
-  mainWindow.show();
-  mainWindow.focus();
+  revealMainWindow();
 });
 
 async function storeConnectorToken(id: string, token: SavedToken): Promise<void> {
@@ -967,12 +1004,18 @@ app.whenReady().then(async () => {
   }
   grantMicrophone();
   if (!holdingLock) {
+    const plan = secondLaunch({ version: APP_VERSION, execPath: process.execPath }, heldInstance());
+    if (plan === "quit") {
+      app.quit();
+      return;
+    }
     holdingLock = await retryLock(() => app.requestSingleInstanceLock({ version: APP_VERSION }), (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     if (!holdingLock) {
       dialog.showErrorBox("My Bot is already open", "Close the other My Bot window once, then open this version again.");
       app.quit();
       return;
     }
+    rememberInstance();
   }
   vault = new ConnectorVault(dataDir, electronCipher(safeStorage));
   const packagedCompose = path.join(process.resourcesPath, "docker", "imagination", "docker-compose.yml");
@@ -989,6 +1032,7 @@ app.whenReady().then(async () => {
     dataDir,
     env: process.env,
     readKey: () => readAnthropicKey(),
+    readOpenAIKey: () => readOpenAIKey(),
     readCursorKey: () => readCursorKey(),
     readGithubToken: async () => {
       const accounts = vault.accounts().filter((account) => account.connectorId === "github" && vault.hasSecret(account.id));
@@ -1153,6 +1197,31 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "subscription") {
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("button")].find((node) => (node.textContent || "").trim() === "Tools");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await contents.executeJavaScript(`(() => {
+      const node = document.querySelector("[aria-label='Use my subscription for Claude']");
+      node?.closest(".set-row")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save("settings-subscription.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (contents.isLoading()) {
     await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
   }

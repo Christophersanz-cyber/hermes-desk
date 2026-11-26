@@ -25,6 +25,16 @@ import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyProbe, type HostProbe, type RegistryTool } from "../shared/registry";
 import { claudeWithFallbackModel } from "./claude";
 import { ollamaChat, ollamaModels } from "./ollama";
+import { openaiChat } from "./openai";
+import {
+  earlierTranscript,
+  readSubscriptionSession,
+  runSubscriptionTurn,
+  spawnCli,
+  subscriptionNotice,
+  writeSubscriptionSession,
+  type CliRun,
+} from "./subscription-cli";
 import { orchestrate } from "./orchestrator";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
 import { otherChatDigest } from "./chat-digest";
@@ -89,6 +99,9 @@ export function createDesk(options: {
   commands?: CommandRunner;
   connect?: Connector;
   readKey?: () => Promise<string | null>;
+  readOpenAIKey?: () => Promise<string | null>;
+  fetchImpl?: typeof fetch;
+  runCli?: CliRun;
   readCursorKey?: () => Promise<string | null>;
   readGithubToken?: () => Promise<string>;
   cursorFetch?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -107,6 +120,7 @@ export function createDesk(options: {
   const env = options.env ?? process.env;
   let settings = loadSettings(options.dataDir, env);
   const approvals = new Map<string, (choice: "once" | "deny") => void>();
+  const notices = new Map<string, (text: string) => void>();
   const stops = new Map<string, AbortController>();
   const taskStops = new Map<string, AbortController>();
   const chatEpoch = new Map<string, number>();
@@ -331,32 +345,95 @@ export function createDesk(options: {
     model: string,
     prompt: string,
     signal: AbortSignal,
+    slug: string,
   ): Promise<{ ok: true; text: string; model: string } | { ok: false; error: string }> => {
     if (signal.aborted) return { ok: false, error: "Stopped." };
+    const history = earlierTranscript(loadMessages(options.dataDir, slug));
+    const withHistory = history ? `Earlier messages:\n${history}\n\n${prompt}` : prompt;
     if (brain === "claude") {
       const preferred = model || settings.claudeModel || DEFAULT_CLAUDE_MODEL;
       const key = (await options.readKey?.())?.trim() || "";
-      if (key) {
-        const reply = await claudeWithFallbackModel({ key, preferred, prompt });
-        return reply.ok
-          ? { ok: true, text: reply.text, model: choiceLabel("claude", reply.model || preferred) }
-          : { ok: false, error: reply.error };
+      const sessionKey = `${slug}:claude`;
+      if (settings.useClaudeSubscription !== false) {
+        const ran = await runSubscriptionTurn({
+          provider: "claude",
+          command: "claude",
+          model: preferred,
+          prompt,
+          history,
+          sessionId: readSubscriptionSession(options.dataDir, sessionKey),
+          signal,
+          run: options.runCli ?? spawnCli,
+          forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+        });
+        if (signal.aborted) return { ok: false, error: "Stopped." };
+        if (ran.ok) {
+          if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
+          return { ok: true, text: ran.text, model: choiceLabel("claude", preferred) };
+        }
+        if (ran.reason === "missing" || ran.reason === "signed-out" || ran.reason === "limit") {
+          notices.get(slug)?.(subscriptionNotice("claude", ran.reason, Boolean(key)));
+          if (key) {
+            const reply = await claudeWithFallbackModel({ key, preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
+            return reply.ok
+              ? { ok: true, text: reply.text, model: choiceLabel("claude", reply.model || preferred) }
+              : { ok: false, error: reply.error };
+          }
+        }
+        return { ok: false, error: "Claude Code did not answer." };
       }
-      try {
-        const textOut = await runCommand("claude", preferred, prompt, signal, await (options.mcpServers?.() ?? Promise.resolve([])));
-        return { ok: true, text: textOut, model: choiceLabel("claude", preferred) };
-      } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : "Claude is not signed in." };
-      }
+      if (!key) return { ok: false, error: "No Anthropic key is saved." };
+      const reply = await claudeWithFallbackModel({ key, preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
+      return reply.ok
+        ? { ok: true, text: reply.text, model: choiceLabel("claude", reply.model || preferred) }
+        : { ok: false, error: reply.error };
     }
-    if (brain === "nous" || brain === "chatgpt") {
+    if (brain === "chatgpt") {
+      const preferred = model || "chatgpt";
+      const key = (await options.readOpenAIKey?.())?.trim() || "";
+      const sessionKey = `${slug}:chatgpt`;
+      if (settings.useChatgptSubscription !== false) {
+        const ran = await runSubscriptionTurn({
+          provider: "chatgpt",
+          command: "codex",
+          model: preferred,
+          prompt,
+          history,
+          sessionId: readSubscriptionSession(options.dataDir, sessionKey),
+          signal,
+          run: options.runCli ?? spawnCli,
+          forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+        });
+        if (signal.aborted) return { ok: false, error: "Stopped." };
+        if (ran.ok) {
+          if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
+          return { ok: true, text: ran.text, model: choiceLabel("chatgpt", preferred) };
+        }
+        if (ran.reason === "missing" || ran.reason === "signed-out" || ran.reason === "limit") {
+          notices.get(slug)?.(subscriptionNotice("chatgpt", ran.reason, Boolean(key)));
+          if (key) {
+            const reply = await openaiChat({ key, model: preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
+            return reply.ok
+              ? { ok: true, text: reply.text, model: choiceLabel("chatgpt", reply.model) }
+              : { ok: false, error: reply.error };
+          }
+        }
+        return { ok: false, error: "Codex did not answer." };
+      }
+      if (!key) return { ok: false, error: "No OpenAI key is saved." };
+      const reply = await openaiChat({ key, model: preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
+      return reply.ok
+        ? { ok: true, text: reply.text, model: choiceLabel("chatgpt", reply.model) }
+        : { ok: false, error: reply.error };
+    }
+    if (brain === "nous") {
       const profile = profileFor("");
       if (!profile) return { ok: false, error: "Hermes has no profile on this computer." };
       try {
         const reply = await runGatewayTurn({
           profile,
           text: prompt,
-          provider: brain === "chatgpt" ? "openai-codex" : "nous",
+          provider: "nous",
           runner: runner(),
           connect: options.connect,
           signal,
@@ -796,6 +873,7 @@ export function createDesk(options: {
         } else queue.push(event);
       };
       const finishQueue = () => {
+        notices.delete(slug);
         ended = true;
         if (waiting) {
           const resolve = waiting;
@@ -813,6 +891,22 @@ export function createDesk(options: {
         stored.push(message);
         saveMessages(options.dataDir, slug, stored);
       };
+      const seenNotices = new Set<string>();
+      notices.set(slug, (text) => {
+        if (seenNotices.has(text)) return;
+        seenNotices.add(text);
+        remember({
+          id: randomUUID(),
+          role: "status",
+          text,
+          createdAt: new Date().toISOString(),
+          parentId: userMessage.id,
+          attachments: [],
+          reactions: [],
+          notice: true,
+        });
+        push({ type: "status", text, notice: true });
+      });
       const primary = slug === ORCHESTRATOR_ID ? null : readModelConfig(requireProfile(slug)).provider;
       const providers: Array<string | null> = [null];
       if (primary !== "openai-codex") providers.push("openai-codex");
@@ -823,7 +917,7 @@ export function createDesk(options: {
           try {
             const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability());
             if (!decision.provider) throw new Error(decision.reason);
-            const reply = await askBrain(decision.provider, decision.model, note, controller.signal);
+            const reply = await askBrain(decision.provider, decision.model, note, controller.signal, slug);
             if (!reply.ok) throw new Error(reply.error);
             remember({
               id: assistantId,
@@ -884,7 +978,7 @@ export function createDesk(options: {
               memory,
               tools: capabilityList(),
               order: decision.order,
-              ask: (brain, prompt) => askBrain(brain, brain === decision.provider ? decision.model : "", prompt, controller.signal),
+              ask: (brain, prompt) => askBrain(brain, brain === decision.provider ? decision.model : "", prompt, controller.signal, slug),
               invoke: (step) => executeTool(step, controller.signal),
               approve: (step) => new Promise((resolve) => {
                 const key = `${slug}:${requestId}:${step.id}`;

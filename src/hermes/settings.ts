@@ -46,6 +46,8 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     lastProfile: null,
     brain: "claude",
     claudeModel: DEFAULT_CLAUDE_MODEL,
+    useClaudeSubscription: true,
+    useChatgptSubscription: true,
     modelDefault: DEFAULT_MODEL_CHOICE,
     chatModels: {},
     routeTable: DEFAULT_ROUTE_TABLE,
@@ -116,6 +118,8 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       whisperDevice: parsed.whisperDevice === "gpu" ? "gpu" : "cpu",
       brain: brainAllowed(String(parsed.brain ?? "")) ? parsed.brain : "claude",
       claudeModel: typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL,
+      useClaudeSubscription: parsed.useClaudeSubscription !== false,
+      useChatgptSubscription: parsed.useChatgptSubscription !== false,
       modelDefault: cleanModelChoice(parsed.modelDefault) ?? DEFAULT_MODEL_CHOICE,
       chatModels: cleanChatModels(parsed.chatModels),
       routeTable: cleanRouteTable(parsed.routeTable),
@@ -247,6 +251,8 @@ export function patchSettings(
   if (patch.window && typeof patch.window === "object") next.window = { ...current.window, ...patch.window };
   if (typeof patch.brain === "string" && brainAllowed(patch.brain)) next.brain = patch.brain;
   if (typeof patch.claudeModel === "string" && claudeModelAllowed(patch.claudeModel)) next.claudeModel = patch.claudeModel.trim();
+  if (typeof patch.useClaudeSubscription === "boolean") next.useClaudeSubscription = patch.useClaudeSubscription;
+  if (typeof patch.useChatgptSubscription === "boolean") next.useChatgptSubscription = patch.useChatgptSubscription;
   const modelDefault = cleanModelChoice(patch.modelDefault);
   if (modelDefault) next.modelDefault = modelDefault;
   if (patch.chatModels && typeof patch.chatModels === "object") {

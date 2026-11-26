@@ -37,6 +37,8 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
   useEffect(() => { reload(); }, []);
 
   const brain = settings.brain || "claude";
+  const claudeSub = settings.useClaudeSubscription !== false;
+  const chatgptSub = settings.useChatgptSubscription !== false;
   const active = status
     ? status.substituted
       ? `${status.label} (${status.model}). ${status.preferred} is not available on this account.`
@@ -48,6 +50,20 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
       <section className="set-group">
         <h2>Orchestrator</h2>
         <div className="set-card">
+          <div className="set-row">
+            <div className="grow">
+              <strong>Use my subscription</strong>
+              <p>Claude Code on this computer answers Claude chats. The Anthropic key is the fallback.</p>
+            </div>
+            <button type="button" className={claudeSub ? "toggle on" : "toggle"} aria-label="Use my subscription for Claude" aria-pressed={claudeSub} onClick={() => save({ useClaudeSubscription: !claudeSub })}><i /></button>
+          </div>
+          <div className="set-row">
+            <div className="grow">
+              <strong>Use my subscription</strong>
+              <p>Codex on this computer answers ChatGPT chats. The OpenAI key is the fallback.</p>
+            </div>
+            <button type="button" className={chatgptSub ? "toggle on" : "toggle"} aria-label="Use my subscription for ChatGPT" aria-pressed={chatgptSub} onClick={() => save({ useChatgptSubscription: !chatgptSub })}><i /></button>
+          </div>
           <label className="field">
             <span>Brain</span>
             <select aria-label="Brain" value={brain} onChange={(event) => {
@@ -85,12 +101,12 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             <span>Anthropic key</span>
             <input aria-label="Anthropic key" type="password" value={key} autoComplete="off" onChange={(event) => setKey(event.target.value)} />
           </label>
-          <p className="meta">{status?.keySaved ? "A key is saved in Windows Credential Manager." : "No key saved. Claude Code’s login is used when the key is empty."}</p>
+          <p className="meta">{status?.keySaved ? "A key is saved in Windows Credential Manager. It is used when Claude Code is missing, signed out, or at its plan limit." : "No key saved. Claude chats use Claude Code until a key is saved."}</p>
           <label className="field">
             <span>OpenAI key</span>
             <input aria-label="OpenAI key" type="password" value={openAiKey} autoComplete="off" onChange={(event) => setOpenAiKey(event.target.value)} />
           </label>
-          <p className="meta">{status?.openaiKeySaved ? "An OpenAI key is saved in Windows Credential Manager." : "No OpenAI key saved. Codex CLI login lists ChatGPT when the key is empty."}</p>
+          <p className="meta">{status?.openaiKeySaved ? "An OpenAI key is saved in Windows Credential Manager. It is used when Codex is missing, signed out, or at its plan limit." : "No OpenAI key saved. ChatGPT chats use Codex until a key is saved."}</p>
           <div className="row-actions">
             <button className="text-btn primary" onClick={() => {
               void window.hermesDesk.saveOpenAIKey(openAiKey).then(() => { setOpenAiKey(""); setNotice("Saved the OpenAI key."); reload(); }).catch((error: Error) => setNotice(error.message));

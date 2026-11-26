@@ -18,6 +18,24 @@ export function handoverDecision(current: string, incoming: string | null): "yie
   return compareVersions(incoming, current) > 0 ? "yield" : "focus";
 }
 
+export type RunningInstance = { version: string; execPath: string };
+
+export function secondLaunch(current: RunningInstance, holder: RunningInstance | null): "quit" | "retry" {
+  if (!holder?.version) return "retry";
+  if (holder.version === current.version) return "quit";
+  const sameInstall = holder.execPath !== "" && holder.execPath === current.execPath;
+  if (sameInstall && compareVersions(current.version, holder.version) <= 0) return "quit";
+  if (compareVersions(current.version, holder.version) > 0) return "retry";
+  return "quit";
+}
+
+export function runningWindowActions(state: { minimized: boolean; visible: boolean }): Array<"restore" | "show" | "focus"> {
+  const actions: Array<"restore" | "show" | "focus"> = [];
+  if (state.minimized || !state.visible) actions.push("restore");
+  actions.push("show", "focus");
+  return actions;
+}
+
 export function incomingVersion(data: unknown): string | null {
   if (!data || typeof data !== "object") return null;
   const version = (data as { version?: unknown }).version;

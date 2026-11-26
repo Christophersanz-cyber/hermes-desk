@@ -420,6 +420,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         parentId: null,
         attachments: [],
         reactions: [],
+        notice: event.notice === true,
       }]);
     }
     if (event.type === "done") setReply((current) => ({ ...current, text: event.text || current.text, final: true }));
@@ -743,7 +744,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <div className="messages" ref={scroller}>
               {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
               {messages.map((message, index) => (
-                <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
+                <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${message.notice ? " notice" : ""}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
                   {message.role === "tool" && message.step && imagineCard(message.step.result) && (
                     <ImagineProgress result={message.step.result} preview={settings.imagination?.shareMedia === true} />
                   )}

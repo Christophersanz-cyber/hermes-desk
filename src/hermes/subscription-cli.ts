@@ -1,0 +1,238 @@
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+export type CliRequest = { file: string; args: string[]; input: string; signal?: AbortSignal };
+
+export type CliResult = {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  missing?: boolean;
+  aborted?: boolean;
+};
+
+export type CliRun = (request: CliRequest) => Promise<CliResult>;
+
+export type SubscriptionReason = "missing" | "signed-out" | "limit" | "failed";
+
+export type SubscriptionTurn =
+  | { ok: true; text: string; sessionId: string | null }
+  | { ok: false; reason: SubscriptionReason };
+
+const SESSION_ID = /^[A-Za-z0-9_-]{8,80}$/;
+
+export function claudePrintArgs(model: string, sessionId: string | null): string[] {
+  const args = ["-p", "--output-format", "stream-json", "--verbose"];
+  if (model.trim()) args.push("--model", model.trim());
+  if (sessionId) args.push("--resume", sessionId);
+  return args;
+}
+
+export function codexExecArgs(model: string, sessionId: string | null): string[] {
+  const args = sessionId
+    ? ["exec", "resume", sessionId, "--json", "--skip-git-repo-check", "--color", "never"]
+    : ["exec", "--json", "--skip-git-repo-check", "--color", "never"];
+  const name = model.trim();
+  if (name && name !== "chatgpt") args.push("--model", name);
+  return args;
+}
+
+export function subscriptionInput(prompt: string, history: string, resume: boolean): string {
+  if (resume || !history.trim()) return prompt;
+  return `Earlier messages:\n${history.trim()}\n\n${prompt}`;
+}
+
+export function earlierTranscript(messages: { role: string; text: string }[]): string {
+  const turns = messages.filter((message) => (message.role === "user" || message.role === "assistant") && message.text.trim());
+  return turns.slice(0, -1).slice(-8).map((message) => {
+    const who = message.role === "user" ? "User" : "My Bot";
+    return `${who}: ${message.text.trim().slice(0, 2000)}`;
+  }).join("\n");
+}
+
+export function subscriptionNotice(provider: "claude" | "chatgpt", reason: "missing" | "signed-out" | "limit", hasKey: boolean): string {
+  const app = provider === "claude" ? "Claude Code" : "Codex";
+  const key = provider === "claude" ? "Anthropic key" : "OpenAI key";
+  const why = reason === "missing" ? "is not installed" : reason === "signed-out" ? "is not signed in" : "hit its plan limit";
+  const next = hasKey ? `Using the ${key}.` : `No ${key} is saved.`;
+  return `${app} ${why}. ${next}`;
+}
+
+export function failureKind(result: CliResult): SubscriptionReason | null {
+  if (result.aborted) return "failed";
+  if (result.missing) return "missing";
+  const text = `${result.stderr}\n${result.stdout}`;
+  if (/usage limit|rate limit|hit your|plan limit|quota|too many requests|\b429\b|extra usage/i.test(text)) return "limit";
+  if (/not logged in|not signed in|\/login|please log in|sign in to|authentication required|unauthorized|\b401\b/i.test(text)) return "signed-out";
+  return null;
+}
+
+function cleanSession(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const id = value.trim();
+  return SESSION_ID.test(id) ? id : null;
+}
+
+function readJsonLines(stdout: string): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (parsed && typeof parsed === "object") rows.push(parsed as Record<string, unknown>);
+    } catch {
+      /* A partial line is not a result. */
+    }
+  }
+  return rows;
+}
+
+export function claudeStreamText(stdout: string): { text: string; sessionId: string | null } {
+  let text = "";
+  let sessionId: string | null = null;
+  for (const row of readJsonLines(stdout)) {
+    sessionId = cleanSession(row.session_id) ?? sessionId;
+    if (row.type === "result" && typeof row.result === "string") text = row.result;
+  }
+  if (!text) {
+    for (const row of readJsonLines(stdout)) {
+      if (row.type !== "assistant" || !row.message || typeof row.message !== "object") continue;
+      const content = (row.message as { content?: unknown }).content;
+      if (!Array.isArray(content)) continue;
+      const chunk = content.flatMap((block) => {
+        if (!block || typeof block !== "object") return [];
+        const part = block as { type?: unknown; text?: unknown };
+        return part.type === "text" && typeof part.text === "string" ? [part.text] : [];
+      }).join("");
+      if (chunk.trim()) text = chunk;
+    }
+  }
+  return { text: text.trim(), sessionId };
+}
+
+export function codexStreamText(stdout: string): { text: string; sessionId: string | null } {
+  const parts: string[] = [];
+  let sessionId: string | null = null;
+  for (const row of readJsonLines(stdout)) {
+    sessionId = cleanSession(row.thread_id) ?? sessionId;
+    if (row.type !== "item.completed" || !row.item || typeof row.item !== "object") continue;
+    const item = row.item as { type?: unknown; text?: unknown };
+    if (item.type === "agent_message" && typeof item.text === "string" && item.text.trim()) parts.push(item.text.trim());
+  }
+  return { text: parts.join("\n").trim(), sessionId };
+}
+
+function sessionsPath(dataDir: string): string {
+  return path.join(dataDir, "subscription-sessions.json");
+}
+
+export function readSubscriptionSession(dataDir: string, key: string): string | null {
+  try {
+    const parsed = JSON.parse(readFileSync(sessionsPath(dataDir), "utf8")) as Record<string, unknown>;
+    return cleanSession(parsed[key]);
+  } catch {
+    return null;
+  }
+}
+
+export function writeSubscriptionSession(dataDir: string, key: string, sessionId: string | null): void {
+  mkdirSync(dataDir, { recursive: true });
+  let current: Record<string, string> = {};
+  try {
+    const parsed = JSON.parse(readFileSync(sessionsPath(dataDir), "utf8")) as Record<string, unknown>;
+    for (const [name, value] of Object.entries(parsed)) {
+      const clean = cleanSession(value);
+      if (clean) current[name] = clean;
+    }
+  } catch {
+    current = {};
+  }
+  const clean = cleanSession(sessionId);
+  if (clean) current[key] = clean;
+  else delete current[key];
+  writeFileSync(sessionsPath(dataDir), `${JSON.stringify(current)}\n`, { mode: 0o600 });
+}
+
+export async function runSubscriptionTurn(options: {
+  provider: "claude" | "chatgpt";
+  command: string;
+  model: string;
+  prompt: string;
+  history: string;
+  sessionId: string | null;
+  signal?: AbortSignal;
+  run: CliRun;
+  forgetSession?: () => void;
+}): Promise<SubscriptionTurn> {
+  const parse = options.provider === "claude" ? claudeStreamText : codexStreamText;
+  const once = async (sessionId: string | null) => {
+    const args = options.provider === "claude" ? claudePrintArgs(options.model, sessionId) : codexExecArgs(options.model, sessionId);
+    const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId));
+    const result = await options.run({ file: options.command, args, input, signal: options.signal });
+    return { result, parsed: parse(result.stdout) };
+  };
+  let { result, parsed } = await once(options.sessionId);
+  if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed" };
+  let kind = failureKind(result);
+  const unusable = Boolean(kind) || !parsed.text;
+  if (options.sessionId && unusable && kind !== "missing" && kind !== "signed-out" && kind !== "limit") {
+    options.forgetSession?.();
+    ({ result, parsed } = await once(null));
+    if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed" };
+    kind = failureKind(result);
+  }
+  if (kind === "missing" || kind === "signed-out" || kind === "limit") return { ok: false, reason: kind };
+  if (!parsed.text) return { ok: false, reason: "failed" };
+  return { ok: true, text: parsed.text, sessionId: parsed.sessionId };
+}
+
+export function spawnCli(request: CliRequest): Promise<CliResult> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(request.file, request.args, {
+        shell: false,
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    } catch {
+      resolve({ code: null, stdout: "", stderr: "", missing: true });
+      return;
+    }
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (result: CliResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      request.signal?.removeEventListener("abort", stop);
+      resolve(result);
+    };
+    const stop = () => {
+      child.kill();
+      finish({ code: null, stdout, stderr, aborted: true });
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      finish({ code: null, stdout, stderr });
+    }, 120_000);
+    request.signal?.addEventListener("abort", stop);
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (stdout.length < 200_000) stdout += chunk.toString("utf8");
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (stderr.length < 20_000) stderr += chunk.toString("utf8");
+    });
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      finish({ code: null, stdout, stderr, missing: error.code === "ENOENT" });
+    });
+    child.on("close", (code) => {
+      finish({ code, stdout, stderr });
+    });
+    if (request.input) child.stdin?.write(request.input);
+    child.stdin?.end();
+  });
+}

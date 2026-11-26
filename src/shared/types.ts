@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.8.0";
+export const APP_VERSION = "0.8.1";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -67,6 +67,8 @@ export type DeskSettings = {
   lastProfile: string | null;
   brain?: BrainId;
   claudeModel?: string;
+  useClaudeSubscription?: boolean;
+  useChatgptSubscription?: boolean;
   modelDefault?: ModelChoice;
   chatModels?: Record<string, ModelChoice>;
   routeTable?: RouteTable;
@@ -112,6 +114,7 @@ export type DeskMessage = {
   step?: { tool: string; input: string; result: string; state: "running" | "done" | "denied" };
   model?: string;
   modelReason?: string;
+  notice?: boolean;
 };
 
 export type SkillFile = {
@@ -226,7 +229,7 @@ export type GatewaySnapshot = {
 };
 
 export type ChatEvent =
-  | { type: "status"; text: string }
+  | { type: "status"; text: string; notice?: boolean }
   | { type: "delta"; text: string }
   | { type: "approval"; id: string; text: string }
   | { type: "tool"; name: string }
