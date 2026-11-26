@@ -8,7 +8,6 @@ import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.mybot.android.BuildConfig
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.CompanionClient
@@ -45,7 +44,7 @@ data class DeskUiState(
     val speakReplies: Boolean = true,
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = BuildConfig.VERSION_NAME,
+    val version: String = "1.0.1",
     val desktopVersion: String = "",
 )
 
