@@ -31,6 +31,7 @@ import { otherChatDigest } from "./chat-digest";
 import { callConnector } from "./connector-api";
 import { callRemoteMcp, callX } from "./mcp-client";
 import { cleanImagination } from "../shared/imagination";
+import { isDashboardTool } from "../shared/tools";
 import { runImagination } from "./imagination-client";
 import { postTool, runCommand } from "./tool-run";
 import { runCursorTurn } from "./cursor-cloud";
@@ -218,7 +219,10 @@ export function createDesk(options: {
   const runTool = async (step: PlanStep, signal: AbortSignal): Promise<string> => {
     const tool = capabilityList().find((item) => item.id === step.toolId);
     if (!tool || !tool.enabled || !tool.runnable) return "That tool is turned off.";
-    if (tool.invoke === "webview") return `${tool.name} opens in the side rail. Sign in there. My Bot does not call an API for it.`;
+    if (tool.invoke === "webview") {
+      const place = isDashboardTool(tool.id) ? "Settings, in Dashboards" : "the side rail";
+      return `${tool.name} opens in ${place}. Sign in there. My Bot does not call an API for it.`;
+    }
     if (tool.invoke === "ollama") {
       const listed = await ollamaModels();
       const name = listed.models[0]?.name;

@@ -1,5 +1,5 @@
 import { BaseWindow, session, WebContentsView, shell, type WebContents } from "electron";
-import { navigationAllowed, oauthRedirectPolicy, SIGN_IN_REDIRECT_MESSAGE, type ToolSpec } from "../shared/tools";
+import { navigationAllowed, oauthRedirectPolicy, SIGN_IN_REDIRECT_MESSAGE, toolSessionPartition, type ToolSpec } from "../shared/tools";
 
 const views = new Map<string, WebContentsView>();
 const specs = new Map<string, ToolSpec>();
@@ -23,7 +23,7 @@ function showSignInHold(contents: WebContents): void {
 }
 
 function partitionFor(id: string): string {
-  return `persist:mybot-${id}`;
+  return toolSessionPartition(id);
 }
 
 function preferences(id: string) {

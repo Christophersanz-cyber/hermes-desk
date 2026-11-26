@@ -4,7 +4,7 @@ import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api"
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
-import type { BotSummary, DeskSettings, GatewaySnapshot, UsageReport } from "../../shared/types";
+import { APP_VERSION, type BotSummary, type DeskSettings, type GatewaySnapshot, type UsageReport } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
 import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
@@ -177,7 +177,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
-  const version = boot?.version ?? update?.current ?? "0.7.9";
+  const version = boot?.version ?? update?.current ?? APP_VERSION;
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
@@ -510,6 +510,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                         <p>{tool.url}</p>
                       </div>
                       {tool.id === "cursor" && <button className="pill" onClick={() => { window.dispatchEvent(new CustomEvent("mybot-open", { detail: "cursor-cloud" })); window.location.hash = ""; }}>Cloud agents</button>}
+                      {tool.id === "ollama" && <button className="pill" onClick={() => { window.dispatchEvent(new CustomEvent("mybot-open", { detail: "ollama" })); window.location.hash = ""; }}>Open</button>}
                       <button className="pill" onClick={(event) => setToolMenu({ tool, x: event.clientX, y: event.clientY })}>Edit</button>
                     </div>
                   ))}

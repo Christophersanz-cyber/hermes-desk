@@ -616,6 +616,20 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .connector-card { border: 1px solid #f5f5f5; padding: 12px; margin: 0 0 12px; }
 .connector-card h3, .connector-card p, .connector-card li, .consent-sheet p, .consent-sheet li { color: #f5f5f5; }
 .connector-card button, .consent-sheet button { color: #f5f5f5; border: 1px solid #f5f5f5; background: #121212; }
+.dashboard-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.dashboard-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 96px;
+  padding: 12px 8px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+.dashboard-open span, .dashboard-open .avatar { color: #f5f5f5; }
+.dashboard-open .avatar { width: 44px; height: 44px; background: #1f1f1f; }
 .connector-card .text-btn.primary, .consent-sheet .text-btn.primary { background: #f5f5f5; color: #121212; }
 .connector-account { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .check-row { display: flex; gap: 8px; align-items: center; color: #f5f5f5; }

@@ -5,15 +5,19 @@ import { describe, expect, it } from "vitest";
 import { ToolCatalog } from "../src/hermes/tool-store";
 import {
   BUILTIN_TOOLS,
+  DASHBOARD_TOOL_IDS,
   defaultToolsDocument,
   hideOrRemoveTool,
   navigationAllowed,
   oauthRedirectPolicy,
+  onSideRail,
+  RAIL_TOOL_IDS,
   SIGN_IN_REDIRECT_MESSAGE,
   normalizeCustomTool,
   resolveTools,
   restoreDefaultTools,
   saveToolDraft,
+  toolSessionPartition,
 } from "../src/shared/tools";
 
 describe("tool navigation", () => {
@@ -106,5 +110,22 @@ describe("tool navigation", () => {
     again.restoreDefaults();
     expect(again.find("supabase")?.hidden).toBe(false);
     expect(again.find(notes.id)?.name).toBe("Notes");
+  });
+
+  it("keeps dashboards off the side rail and on the same session partition", () => {
+    const tools = resolveTools(defaultToolsDocument());
+    expect(tools.filter((tool) => onSideRail(tool.id)).map((tool) => tool.id)).toEqual([...RAIL_TOOL_IDS]);
+    expect(DASHBOARD_TOOL_IDS.every((id) => !onSideRail(id))).toBe(true);
+    expect(onSideRail("ollama")).toBe(false);
+    expect(tools.filter((tool) => !onSideRail(tool.id)).map((tool) => tool.id)).toEqual([...DASHBOARD_TOOL_IDS, "ollama"]);
+    for (const id of DASHBOARD_TOOL_IDS) {
+      expect(toolSessionPartition(id)).toBe(`persist:mybot-${id}`);
+    }
+    expect(toolSessionPartition("cursor")).toBe("persist:mybot-cursor");
+    const hidden = hideOrRemoveTool(defaultToolsDocument(), "supabase");
+    expect(resolveTools(hidden).find((tool) => tool.id === "supabase")).toMatchObject({
+      url: "https://supabase.com/dashboard",
+      hidden: true,
+    });
   });
 });

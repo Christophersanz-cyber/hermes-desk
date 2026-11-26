@@ -13,7 +13,7 @@ import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, re
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
 import { applyImaginationTool, cleanImagination } from "../shared/imagination";
-import { type ToolDraft } from "../shared/tools";
+import { isDashboardTool, type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { createImaginationHost } from "./imagination-host";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
@@ -623,7 +623,8 @@ function wireIpc(): void {
   ipcMain.handle("tools:show", (_event, id: string, bounds: ToolBounds) => {
     if (id === "ollama") return false;
     const tool = liveTool(id);
-    if (!tool || tool.hidden || !mainWindow) return false;
+    if (!tool || !mainWindow) return false;
+    if (tool.hidden && !isDashboardTool(tool.id)) return false;
     showToolView(mainWindow, tool, bounds);
     return true;
   });

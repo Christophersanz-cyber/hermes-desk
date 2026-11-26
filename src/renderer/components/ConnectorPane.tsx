@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { connectorById, connectorDisconnect, connectorStorage, type ConnectorView } from "../../shared/connectors";
 import type { DeskSettings } from "../../shared/types";
 import { plainError } from "../../shared/errors";
+import { builtinTool, DASHBOARD_TOOL_IDS, type ToolSpec } from "../../shared/tools";
+import { ToolFace } from "./ToolBits";
 
 function statusLabel(status: ConnectorView["status"]): string {
   return status === "connected" ? "Connected" : "Not connected";
@@ -57,8 +59,27 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
     groups.set(item.connectorId, list);
   }
 
+  const dashboards = DASHBOARD_TOOL_IDS.map((id) => settings.tools.find((tool) => tool.id === id) ?? builtinTool(id)).filter((tool): tool is ToolSpec => Boolean(tool));
+
+  function openDashboard(id: string) {
+    window.dispatchEvent(new CustomEvent("mybot-open", { detail: id }));
+    window.location.hash = "";
+  }
+
   return (
     <section className="connector-page">
+      <section className="connector-card" aria-label="Dashboards">
+        <h3>Dashboards</h3>
+        <p>These open the same signed-in view. The login stays with that view.</p>
+        <div className="dashboard-grid">
+          {dashboards.map((tool) => (
+            <button key={tool.id} className="dashboard-open" type="button" onClick={() => openDashboard(tool.id)}>
+              <ToolFace tool={tool} />
+              <span>{tool.name}</span>
+            </button>
+          ))}
+        </div>
+      </section>
       <div className="connector-card">
         <h3>Connected accounts</h3>
         {connected.length === 0 && <p>No accounts are connected yet.</p>}

@@ -54,6 +54,22 @@ export type ToolsDocument = {
 const TOOL_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const ICON_DATA = /^data:image\/(png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/]+={0,2}$/i;
 const ORIGINAL_IDS = new Set(["cursor", "claude", "chatgpt", "grok"]);
+
+export const RAIL_TOOL_IDS = ["cursor", "claude", "chatgpt", "grok", "your-imagination"] as const;
+export const DASHBOARD_TOOL_IDS = ["supabase", "vercel", "resend", "tailscale", "nous"] as const;
+
+export function isDashboardTool(id: string): boolean {
+  return (DASHBOARD_TOOL_IDS as readonly string[]).includes(id);
+}
+
+export function onSideRail(id: string): boolean {
+  if ((RAIL_TOOL_IDS as readonly string[]).includes(id)) return true;
+  return !builtinTool(id);
+}
+
+export function toolSessionPartition(id: string): string {
+  return `persist:mybot-${id}`;
+}
 export const MAX_CUSTOM_TOOLS = 24;
 
 export const BUILTIN_TOOLS: ToolSpec[] = [

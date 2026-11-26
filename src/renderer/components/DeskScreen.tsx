@@ -6,7 +6,7 @@ import type { BotSummary, ChatEvent, DeskMessage, DeskSettings, GatewaySnapshot 
 import { repliesSpoken } from "../../shared/voice";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
-import type { ToolSpec } from "../../shared/tools";
+import { isDashboardTool, onSideRail, type ToolSpec } from "../../shared/tools";
 import { ModelPicker } from "./ModelPicker";
 import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
@@ -318,7 +318,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         setSelected(null);
         return;
       }
-      if (id !== "ollama" && id !== "nous") return;
+      if (id !== "ollama" && !isDashboardTool(id)) return;
       setCursorCloud(false);
       setMode("tool");
       setToolId(id);
@@ -434,7 +434,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   botsRef.current = bots;
   const bot = bots.find((item) => item.slug === selected) ?? null;
-  const tools = useMemo(() => settings.tools.filter((tool) => !tool.hidden).map((tool) => (
+  const tools = useMemo(() => settings.tools.filter((tool) => !tool.hidden || isDashboardTool(tool.id)).map((tool) => (
     tool.id === "your-imagination" && iconPreview ? { ...tool, iconData: iconPreview, pinned: true } : tool
   )), [settings.tools, iconPreview]);
   const toolsRef = useRef(tools);
@@ -457,8 +457,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const loose = rail.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug));
   const toolQuery = filter.trim().toLowerCase();
   const toolMatches = (tool: ToolSpec) => !toolQuery || tool.name.toLowerCase().includes(toolQuery);
-  const pinnedToolItems = tools.filter((tool) => tool.pinned && toolMatches(tool));
-  const looseTools = tools.filter((tool) => !tool.pinned && toolMatches(tool));
+  const railTools = tools.filter((tool) => !tool.hidden && onSideRail(tool.id));
+  const pinnedToolItems = railTools.filter((tool) => tool.pinned && toolMatches(tool));
+  const looseTools = railTools.filter((tool) => !tool.pinned && toolMatches(tool));
   function openToolMenu(tool: ToolSpec, x: number, y: number) {
     setToolMenu({ tool, x, y });
   }

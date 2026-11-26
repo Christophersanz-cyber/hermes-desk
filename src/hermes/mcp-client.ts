@@ -1,4 +1,5 @@
 import { endpointAllowed } from "../shared/registry";
+import { APP_VERSION } from "../shared/types";
 import { redact } from "./redact";
 
 type FetchLike = typeof fetch;
@@ -120,7 +121,7 @@ export async function callRemoteMcp(options: {
     jsonrpc: "2.0",
     id: 1,
     method: "initialize",
-    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "My Bot", version: "0.7.9" } },
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "My Bot", version: APP_VERSION } },
   }, fetchImpl, options.signal);
   const listed = await postJson(options.endpoint, token, {
     jsonrpc: "2.0",
