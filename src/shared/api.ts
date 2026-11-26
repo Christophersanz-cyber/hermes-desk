@@ -10,6 +10,7 @@ import type {
   SaveResult,
   ComputerConfig,
   ComputerStatus,
+  ScreenStatus,
   MemorySnapshot,
   SkillSummary,
   UsageReport,
@@ -173,6 +174,9 @@ export type DeskApi = {
   computer: (slug: string) => Promise<ComputerConfig>;
   saveComputer: (slug: string, draft: { mode: "laptop" | "container"; image: string; cpus: number; memoryMb: number; sharedFolder: string }) => Promise<ComputerConfig>;
   computerStatus: (slug: string) => Promise<ComputerStatus>;
+  screenStatus: (slug: string) => Promise<ScreenStatus>;
+  openScreen: (slug: string) => Promise<ScreenStatus>;
+  closeScreen: (slug: string) => Promise<void>;
   startComputer: (slug: string) => Promise<ComputerStatus>;
   stopComputer: (slug: string) => Promise<ComputerStatus>;
   resetComputer: (slug: string, confirmation: string) => Promise<ComputerStatus>;

@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.9.2";
+export const APP_VERSION = "0.9.3";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -171,6 +171,12 @@ export type ComputerStatus = {
   state: "missing" | "running" | "stopped";
   disk: string | null;
   volume: string;
+};
+
+export type ScreenStatus = {
+  available: boolean;
+  detail: string;
+  endpoint: string | null;
 };
 
 export type MemoryEntry = {

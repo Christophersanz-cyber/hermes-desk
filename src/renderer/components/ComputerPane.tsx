@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import type { ComputerConfig, ComputerStatus } from "../../shared/types";
+import { useEffect, useRef, useState } from "react";
+import type { ComputerConfig, ComputerStatus, ScreenStatus } from "../../shared/types";
 
 export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }) {
   const [config, setConfig] = useState<ComputerConfig | null>(null);
@@ -11,6 +11,7 @@ export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }
   const [shared, setShared] = useState("");
   const [confirm, setConfirm] = useState("");
   const [notice, setNotice] = useState("");
+  const [screenView, setScreenView] = useState<ScreenStatus | null>(null);
 
   async function reload() {
     const [next, live] = await Promise.all([
@@ -19,6 +20,9 @@ export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }
     ]);
     setConfig(next);
     setStatus(live);
+    if (typeof window.hermesDesk.screenStatus === "function") {
+      setScreenView(await window.hermesDesk.screenStatus(slug));
+    }
     setMode(next.mode);
     setImage(next.image);
     setCpus(String(next.cpus));
@@ -38,6 +42,9 @@ export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }
         if (cancel) return;
         setConfig(next);
         setStatus(live);
+        if (typeof window.hermesDesk.screenStatus === "function") {
+          setScreenView(await window.hermesDesk.screenStatus(slug));
+        }
         setMode(next.mode);
         setImage(next.image);
         setCpus(String(next.cpus));
@@ -79,6 +86,25 @@ export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }
           </label>
           <button className="text-btn" disabled={locked} onClick={() => void window.hermesDesk.pickFolder().then((folder) => { if (folder) setShared(folder); })}>Choose folder</button>
           <p className="meta">Nothing from this laptop is mounted until you set a shared folder. The default is none. No ports are published. Files stay in the volume {config?.volume}.</p>
+          <section className="card" aria-label="Computer screen">
+            <h3 className="pane-label">Screen</h3>
+            <p>{screenView?.detail || "Checking the image for a desktop…"}</p>
+            <div className="row-actions">
+              <button
+                className="text-btn primary"
+                disabled={!screenView?.available}
+                onClick={() => {
+                  void window.hermesDesk.openScreen(slug).then(setScreenView).catch(fail);
+                }}
+              >View screen</button>
+              {screenView?.endpoint && (
+                <button className="text-btn" onClick={() => {
+                  void window.hermesDesk.closeScreen(slug).then(() => setScreenView((current) => current ? { ...current, endpoint: null } : current));
+                }}>Close screen</button>
+              )}
+            </div>
+            {screenView?.endpoint && <ScreenCanvas endpoint={screenView.endpoint} />}
+          </section>
         </>
       )}
       <button className="text-btn primary" disabled={locked} onClick={() => {
@@ -117,6 +143,36 @@ export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }
         </section>
       )}
       {notice && <div className="banner">{notice}</div>}
+    </div>
+  );
+}
+
+function ScreenCanvas({ endpoint }: { endpoint: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    const node = host.current;
+    if (!node) return undefined;
+    let closed = false;
+    let client: { disconnect: () => void } | null = null;
+    void import("@novnc/novnc/core/rfb.js").then((mod) => {
+      if (closed || !host.current) return;
+      const RFB = mod.default as new (target: HTMLElement, url: string) => { disconnect: () => void };
+      client = new RFB(host.current, endpoint);
+    }).catch(() => {
+      if (!closed) setProblem("The screen viewer could not load.");
+    });
+    return () => {
+      closed = true;
+      client?.disconnect();
+    };
+  }, [endpoint]);
+
+  return (
+    <div className="screen-view" aria-label="Docker screen">
+      <div ref={host} className="screen-canvas" />
+      {problem && <p className="meta">{problem}</p>}
     </div>
   );
 }

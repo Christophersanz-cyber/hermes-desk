@@ -23,7 +23,9 @@ import { modelAllowed, modelGroups, type ModelAvailability } from "../shared/mod
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { listClaudeModels } from "../hermes/claude";
 import { listOpenAIModels } from "../hermes/openai";
-import { spawnCommand } from "../hermes/computer";
+import { containerName, spawnCommand } from "../hermes/computer";
+import { START_SHELL } from "../hermes/screen";
+import { openScreenBridge } from "./screen-bridge";
 import { readSubscriptionAuth, spawnCli, whereCommandOutput } from "../hermes/subscription-cli";
 import { loginTerminalPlans } from "../shared/subscription-auth";
 import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
@@ -64,6 +66,7 @@ const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
+const screenBridges = new Map<string, { close: () => void }>();
 let imagination: ReturnType<typeof createImaginationHost>;
 let beginCursorWatch: (id: string) => void = () => undefined;
 let vault: ConnectorVault;
@@ -600,6 +603,24 @@ function wireIpc(): void {
   ipcMain.handle("computer:get", wrap((slug) => desk.computer(slug as string)));
   ipcMain.handle("computer:save", wrap((slug, draft) => desk.saveComputer(slug as string, draft as never)));
   ipcMain.handle("computer:status", wrap((slug) => desk.computerStatus(slug as string)));
+  ipcMain.handle("screen:status", wrap((slug) => desk.screenStatus(slug as string)));
+  ipcMain.handle("screen:close", wrap((slug) => {
+    screenBridges.get(String(slug))?.close();
+    screenBridges.delete(String(slug));
+  }));
+  ipcMain.handle("screen:open", wrap(async (slug) => {
+    const name = String(slug);
+    const report = await desk.screenStatus(name);
+    if (!report.available) return report;
+    screenBridges.get(name)?.close();
+    const started = await spawnCommand("docker", ["exec", containerName(name), "sh", "-c", START_SHELL], 20000);
+    if (!started.stdout.includes("yes")) {
+      return { available: false, detail: "Xvnc did not start inside the container. No port was published.", endpoint: null };
+    }
+    const bridge = await openScreenBridge(containerName(name));
+    screenBridges.set(name, bridge);
+    return { available: true, detail: report.detail, endpoint: bridge.url };
+  }));
   ipcMain.handle("computer:start", wrap((slug) => desk.startComputer(slug as string)));
   ipcMain.handle("computer:stop", wrap((slug) => desk.stopComputer(slug as string)));
   ipcMain.handle("computer:reset", wrap((slug, confirmation) => desk.resetComputer(slug as string, confirmation as string)));
@@ -1256,6 +1277,52 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "093") {
+    const home = process.env.HERMES_HOME;
+    if (home) {
+      const dir = path.join(home, "profiles", "research");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "SOUL.md"), "Sample persona on this test VM.\n");
+      writeFileSync(path.join(dir, "config.yaml"), "model:\n  provider: nous\nterminal:\n  backend: docker\n");
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("nav button")].find((node) => (node.textContent || "").includes("Computer"));
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await contents.executeJavaScript(`(() => {
+      const select = document.querySelector("[aria-label='Bot computer']");
+      if (!select) return;
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+      setter?.call(select, "research");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Computer screen']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "screen.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript("location.hash = '#/'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const button = document.querySelector("[aria-label='Voice conversation']");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    writeFileSync(path.join(out, "voice.png"), (await contents.capturePage()).toPNG());
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "092") {
     const group = desk.addGroup("Morning", ["my-bot"]);
     saveMessages(dataDir, `group-${group.id}`, [

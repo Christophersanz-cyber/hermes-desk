@@ -4,6 +4,7 @@ import {
   downsample,
   encodeWav,
   heardAudio,
+  liveSpeechEngine,
   microphoneMessage,
   pendingSpeech,
   rms,
@@ -151,7 +152,8 @@ export function useVoice(options: {
       const privacy = name === "NotAllowedError" || name === "NotReadableError" || name === "SecurityError"
         ? await window.hermesDesk.voicePrivacy().catch(() => "unknown" as const)
         : "unknown";
-      setNote(microphoneMessage(name, privacy));
+      const local = mode === "conversation" ? " Live voice stays on this computer." : "";
+      setNote(`${microphoneMessage(name, privacy)}${local}`);
       setPhase("idle");
       if (mode === "conversation") {
         conversationRef.current = false;
@@ -207,7 +209,10 @@ export function useVoice(options: {
   finishRef.current = finish;
 
   const speakOne = useCallback(async (sentence: string) => {
-    const { engine, voice, rate } = optionsRef.current;
+    const picked = optionsRef.current;
+    const engine = conversationRef.current ? liveSpeechEngine(picked.engine).engine : picked.engine;
+    const voice = picked.voice;
+    const rate = picked.rate;
     const windows = () => new Promise<void>((resolve) => {
       const synth = window.speechSynthesis;
       if (!synth) {
@@ -342,6 +347,7 @@ export function useVoice(options: {
     conversationRef.current = true;
     setConversation(true);
     misses.current = 0;
+    setNote(liveSpeechEngine(optionsRef.current.engine).note);
     void beginRef.current("conversation");
   }, [stopSpeaking]);
 

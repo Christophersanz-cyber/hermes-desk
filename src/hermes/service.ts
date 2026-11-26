@@ -5,6 +5,7 @@ import type {
   BotSummary,
   ComputerConfig,
   ComputerStatus,
+  ScreenStatus,
   MemorySnapshot,
   ChatEvent,
   CronSnapshot,
@@ -65,6 +66,7 @@ import {
   stopContainer,
   terminalPlans,
 } from "./computer";
+import { inspectScreen } from "./screen";
 import { addMemory, changeMemory, listMemories } from "./memory";
 import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
 import { fileRequest, listLibrary, pageRequest, readPage, saveLibraryText, writePage } from "./library";
@@ -698,6 +700,16 @@ export function createDesk(options: {
     },
     saveComputer(slug: string, draft: ComputerDraft): ComputerConfig {
       return { ...saveComputer(requireProfile(slug), slug, draft), protected: isProtectedProfile(slug) };
+    },
+    screenStatus(slug: string): Promise<ScreenStatus> {
+      if (slug === ORCHESTRATOR_ID) {
+        return Promise.resolve({
+          available: false,
+          detail: "My Bot does not run a container, so it has no remote screen.",
+          endpoint: null,
+        });
+      }
+      return inspectScreen(slug, requireProfile(slug), commands());
     },
     computerStatus(slug: string): Promise<ComputerStatus> {
       if (slug === ORCHESTRATOR_ID) {

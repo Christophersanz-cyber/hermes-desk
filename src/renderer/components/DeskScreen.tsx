@@ -925,21 +925,21 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               {voice.note && <div className="voice-alert" role="alert">{voice.note}</div>}
               {voice.progress && <div className="voice-live" role="status">{voice.progress}</div>}
               {(voice.phase === "listening" || voice.phase === "transcribing") && (
-                <div className="voice-live" role="status">
-                  <span>{voice.phase === "listening" ? "Listening" : "Transcribing"}</span>
+                <div className="voice-live" role="status" aria-label="Live voice">
+                  <span>{voice.conversation ? "Live voice · on this computer · " : ""}{voice.phase === "listening" ? "Listening" : "Transcribing"}</span>
                   <span className="meter" aria-label="Microphone level"><i style={{ width: `${Math.round(voice.level * 100)}%` }} /></span>
                   <button type="button" onClick={voice.toggleMic}>Stop</button>
                 </div>
               )}
               {voice.speaking && voice.phase === "idle" && (
-                <div className="voice-live" role="status">
-                  <span>Speaking</span>
+                <div className="voice-live" role="status" aria-label="Live voice">
+                  <span>{voice.conversation ? "Live voice · on this computer · Speaking" : "Speaking"}</span>
                   <button type="button" onClick={voice.stopSpeaking}>Stop speaking</button>
                 </div>
               )}
               {voice.conversation && voice.phase === "idle" && !voice.speaking && (
-                <div className="voice-live" role="status">
-                  <span>Voice conversation</span>
+                <div className="voice-live" role="status" aria-label="Live voice">
+                  <span>Live voice · on this computer</span>
                   <button type="button" onClick={voice.toggleConversation}>Stop</button>
                 </div>
               )}

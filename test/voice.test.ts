@@ -13,6 +13,7 @@ import {
   microphoneMessage,
   pendingSpeech,
   privacyFromRegistry,
+  liveSpeechEngine,
   repliesSpoken,
   silenceStop,
   speakableText,
@@ -26,6 +27,15 @@ import {
 } from "../src/shared/voice";
 
 describe("voice", () => {
+  it("keeps the live loop on this computer", () => {
+    expect(liveSpeechEngine("windows")).toEqual({ engine: "windows", note: "Live voice stays on this computer." });
+    expect(liveSpeechEngine("piper").engine).toBe("piper");
+    expect(liveSpeechEngine("edge")).toEqual({
+      engine: "windows",
+      note: "Live voice stays on this computer. Edge is not used for the loop.",
+    });
+  });
+
   it("names the microphone problem", () => {
     expect(microphoneMessage("NotFoundError", "unknown")).toBe(VOICE_NO_MIC);
     expect(microphoneMessage("NotAllowedError", "unknown")).toBe(VOICE_DENIED);

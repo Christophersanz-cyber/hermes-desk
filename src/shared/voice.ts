@@ -79,6 +79,13 @@ export function privacyFromRegistry(text: string): MicPrivacy {
   return "unknown";
 }
 
+export function liveSpeechEngine(engine: SpeechEngine): { engine: SpeechEngine; note: string } {
+  if (engine === "edge") {
+    return { engine: "windows", note: "Live voice stays on this computer. Edge is not used for the loop." };
+  }
+  return { engine, note: "Live voice stays on this computer." };
+}
+
 export function repliesSpoken(
   settings: { speakReplies: boolean; bots: Record<string, { speakReplies?: boolean | null } | undefined> },
   slug: string,
