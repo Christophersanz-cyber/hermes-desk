@@ -57,6 +57,7 @@ export type MobileStatus = {
   tailscaleUrl: string | null;
   note: string | null;
   pairingUrl: string | null;
+  pairingCode: string | null;
   qrDataUrl: string | null;
   pairingExpiresAt: string | null;
   devices: MobileDevice[];

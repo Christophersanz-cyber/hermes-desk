@@ -597,8 +597,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     {mobile.qrDataUrl
                       ? <img src={mobile.qrDataUrl} alt="Pairing code" width={220} height={220} />
                       : <p>A code appears here once My Bot has a private address on your tailnet.</p>}
-                    {mobile.pairingUrl && <p className="meta">{mobile.pairingUrl}</p>}
-                    <p className="meta">The code works once, for about 10 minutes. Scan it with the phone's camera. The phone needs Tailscale too.</p>
+                    {mobile.pairingCode && <p className="pairing-code" style={{ fontSize: 28, fontWeight: 700, letterSpacing: "0.12em", color: "#ffffff", margin: "12px 0 4px" }}>{mobile.pairingCode}</p>}
+                    <p className="meta">Scan the code in the My Bot app, or type the short code there. You do not have to be next to this computer. The code works once, for about 10 minutes. The phone needs Tailscale and this computer must stay on.</p>
                   </div>
                 </Group>
               )}

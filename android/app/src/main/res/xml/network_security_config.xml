@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Companion may use HTTP on the tailnet when Tailscale Serve is off. Never public. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

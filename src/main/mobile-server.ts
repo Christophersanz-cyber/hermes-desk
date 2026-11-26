@@ -4,9 +4,9 @@ import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import type { MobileStatus } from "../shared/api";
-import { RateGate, isTailscaleAddress, serveArgs, serveNotEnabled, serveOffArgs, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
+import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
 import type { ChatEvent, DeskMessage, SaveResult, SkillSummary } from "../shared/types";
-import { hashSecret, MobileStore, newSecret, secretsMatch } from "../hermes/mobile-store";
+import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
 export type CompanionDesk = {
   listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number }[];
@@ -177,7 +177,7 @@ export class Companion {
   private port: number | null = null;
   private tailscaleUrl: string | null = null;
   private note: string | null = null;
-  private pairing: { hash: string; expires: number; url: string } | null = null;
+  private pairing: { hash: string; code: string; expires: number; url: string } | null = null;
   private qrDataUrl: string | null = null;
   private serveStarted = false;
   private readonly gate = new RateGate();
@@ -206,6 +206,7 @@ export class Companion {
       tailscaleUrl: this.tailscaleUrl,
       note: this.note,
       pairingUrl: this.pairing && this.pairing.expires > Date.now() ? this.pairing.url : null,
+      pairingCode: this.pairing && this.pairing.expires > Date.now() ? this.pairing.code : null,
       qrDataUrl: this.pairing && this.pairing.expires > Date.now() ? this.qrDataUrl : null,
       pairingExpiresAt: this.pairing ? new Date(this.pairing.expires).toISOString() : null,
       devices: this.store.list().map(({ id, name, createdAt, lastSeen }) => ({ id, name, createdAt, lastSeen })),
@@ -236,9 +237,10 @@ export class Companion {
   }
 
   async openPairing(baseUrl: string): Promise<void> {
-    const secret = newSecret();
-    const url = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}pair=${secret}`;
-    this.pairing = { hash: hashSecret(secret), expires: Date.now() + 10 * 60 * 1000, url };
+    const code = newPairingCode();
+    const normal = normalizePairingCode(code);
+    const url = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}pair=${normal}`;
+    this.pairing = { hash: hashSecret(normal), code: formatPairingCode(normal), expires: Date.now() + 10 * 60 * 1000, url };
     this.qrDataUrl = await qrImage(url);
   }
 
@@ -277,7 +279,12 @@ export class Companion {
       try {
         const port = await new Promise<number>((resolve, reject) => {
           server.once("error", reject);
-          server.listen(0, "127.0.0.1", () => {
+          const wanted = preferredMobilePort(this.store.preferredPort()) + attempt;
+          if (!usablePort(wanted)) {
+            reject(new Error("forbidden port"));
+            return;
+          }
+          server.listen(wanted, "127.0.0.1", () => {
             const address = server.address();
             if (!address || typeof address === "string") reject(new Error("no port"));
             else resolve(address.port);
@@ -289,6 +296,7 @@ export class Companion {
         }
         this.server = server;
         this.port = port;
+        this.store.setPreferredPort(port);
         const bin = findTailscale();
         if (bin) {
           const { ip } = await tailscaleHost(bin);
@@ -379,6 +387,10 @@ export class Companion {
     }
     if (req.method === "POST" && pathname === "/api/pair") {
       await this.pair(req, res);
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/health") {
+      send(res, 200, { ok: true, version: this.options.version });
       return;
     }
     const header = req.headers.authorization ?? "";
@@ -539,7 +551,7 @@ export class Companion {
     }
     const body = await this.jsonBody(req, res);
     if (!body) return;
-    const code = String(body.code ?? "");
+    const code = normalizePairingCode(String(body.code ?? ""));
     const current = this.pairing;
     if (!current || current.expires < Date.now() || !code || !secretsMatch(code, current.hash)) {
       send(res, 401, { error: "That pairing code is not valid." });

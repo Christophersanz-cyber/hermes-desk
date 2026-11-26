@@ -1,0 +1,3 @@
+-keep class app.mybot.android.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

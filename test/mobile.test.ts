@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { MobileStore, newSecret } from "../src/hermes/mobile-store";
 import { Companion } from "../src/main/mobile-server";
-import { isTailscaleAddress, serveArgs, serveNotEnabled, serveOffArgs, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
+import { DEFAULT_MOBILE_PORT, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
 
 describe("mobile companion", () => {
   it("keeps Tailscale on the tailnet", () => {
@@ -114,5 +114,22 @@ describe("tailnet fallback addresses", () => {
     expect(serveNotEnabled("Serve isn't enabled on your tailnet.")).toBe(true);
     expect(serveNotEnabled("Funnel is not enabled on your tailnet.")).toBe(true);
     expect(serveNotEnabled("Available on your tailnet:")).toBe(false);
+  });
+
+  it("keeps a stable companion port and skips the reserved Hermes ports", () => {
+    expect(DEFAULT_MOBILE_PORT).toBe(18791);
+    expect(usablePort(DEFAULT_MOBILE_PORT)).toBe(true);
+    expect(preferredMobilePort(null)).toBe(18791);
+    expect(preferredMobilePort(18791)).toBe(18791);
+    expect(preferredMobilePort(18792)).toBe(18792);
+    expect(preferredMobilePort(3847)).toBe(18791);
+    expect(preferredMobilePort(8791)).toBe(18791);
+  });
+
+  it("normalizes a typable pairing code without changing a valid code", () => {
+    expect(normalizePairingCode("k7p3-qd2m")).toBe("K7P3QD2M");
+    expect(normalizePairingCode("K7P3QD2M")).toBe("K7P3QD2M");
+    expect(formatPairingCode("k7p3qd2m")).toBe("K7P3-QD2M");
+    expect(normalizePairingCode(" K7P3-QD2M ")).toBe("K7P3QD2M");
   });
 });

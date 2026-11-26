@@ -1,0 +1,170 @@
+package app.mybot.android.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+class CompanionException(message: String, val code: Int = 0) : IOException(message)
+
+class CompanionClient(
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build(),
+) {
+    suspend fun health(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url(baseUrl, "/api/health")).get().build()
+        http.newCall(request).execute().use { it.isSuccessful }
+    }
+
+    suspend fun pair(baseUrl: String, code: String): String = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("code", code).toString()
+        val request = Request.Builder()
+            .url(url(baseUrl, "/api/pair"))
+            .post(body.toRequestBody(JSON))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val json = response.json()
+            if (!response.isSuccessful) throw CompanionException(json.optString("error", "That pairing code is not valid."), response.code)
+            json.optString("token").ifBlank { throw CompanionException("My Bot did not return a pairing token.") }
+        }
+    }
+
+    suspend fun session(baseUrl: String, token: String): JSONObject = authed(baseUrl, token, "/api/session")
+
+    suspend fun bots(baseUrl: String, token: String): List<Bot> = withContext(Dispatchers.IO) {
+        val json = authed(baseUrl, token, "/api/bots")
+        val array = json.optJSONArray("bots") ?: JSONArray()
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(
+                    Bot(
+                        slug = item.optString("slug"),
+                        displayName = item.optString("displayName"),
+                        title = item.optString("title"),
+                        avatar = item.optString("avatar"),
+                        pinned = item.optBoolean("pinned"),
+                        preview = item.optString("preview"),
+                        protected = item.optBoolean("protected"),
+                        unread = item.optInt("unread"),
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun messages(baseUrl: String, token: String, slug: String): List<ChatMessage> = withContext(Dispatchers.IO) {
+        val json = authed(baseUrl, token, "/api/messages?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
+        val array = json.optJSONArray("messages") ?: JSONArray()
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(
+                    ChatMessage(
+                        id = item.optString("id"),
+                        role = item.optString("role"),
+                        text = item.optString("text"),
+                        createdAt = item.optString("createdAt"),
+                        approvalState = item.optString("approvalState").ifBlank { null },
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun sendChat(
+        baseUrl: String,
+        token: String,
+        slug: String,
+        text: String,
+        onEvent: (type: String, payload: JSONObject) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("slug", slug).put("text", text).toString()
+        val request = Request.Builder()
+            .url(url(baseUrl, "/api/chat"))
+            .header("Authorization", "Bearer $token")
+            .post(body.toRequestBody(JSON))
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (response.code == 401) throw CompanionException("This phone is not paired.", 401)
+            if (!response.isSuccessful) {
+                val error = runCatching { response.body?.string().orEmpty() }.getOrDefault("")
+                throw CompanionException(error.ifBlank { "My Bot could not send that." }, response.code)
+            }
+            val source = response.body?.source() ?: return@use
+            val event = StringBuilder()
+            val data = StringBuilder()
+            while (!source.exhausted()) {
+                val line = source.readUtf8Line() ?: break
+                when {
+                    line.startsWith("event:") -> {
+                        event.clear()
+                        event.append(line.substring(6).trim())
+                    }
+                    line.startsWith("data:") -> data.append(line.substring(5).trim())
+                    line.isEmpty() && (event.isNotEmpty() || data.isNotEmpty()) -> {
+                        val payload = runCatching { JSONObject(data.toString().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                        val type = event.toString().ifBlank { payload.optString("type") }
+                        onEvent(type, payload)
+                        event.clear()
+                        data.clear()
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun stop(baseUrl: String, token: String, slug: String) {
+        authedPost(baseUrl, token, "/api/stop", JSONObject().put("slug", slug))
+    }
+
+    private suspend fun authed(baseUrl: String, token: String, path: String): JSONObject = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url(baseUrl, path))
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        http.newCall(request).execute().use { it.requireJson(token) }
+    }
+
+    private suspend fun authedPost(baseUrl: String, token: String, path: String, json: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url(baseUrl, path))
+            .header("Authorization", "Bearer $token")
+            .post(json.toString().toRequestBody(JSON))
+            .build()
+        http.newCall(request).execute().use { it.requireJson(token) }
+    }
+
+    private fun Response.requireJson(token: String): JSONObject {
+        val json = json()
+        if (code == 401) throw CompanionException("This phone is not paired.", 401)
+        if (!isSuccessful) throw CompanionException(json.optString("error", "My Bot could not do that."), code)
+        return json
+    }
+
+    private fun Response.json(): JSONObject {
+        val raw = body?.string().orEmpty()
+        return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+    }
+
+    private fun url(baseUrl: String, path: String): String {
+        val base = baseUrl.trimEnd('/')
+        val suffix = if (path.startsWith("/")) path else "/$path"
+        return base + suffix
+    }
+
+    companion object {
+        private val JSON = "application/json; charset=utf-8".toMediaType()
+    }
+}

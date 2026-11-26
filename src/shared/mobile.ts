@@ -1,7 +1,32 @@
 export const FORBIDDEN_PORTS = new Set([3847, 8791]);
 
+/** Fixed companion port. Persisted in mobile.json so the phone can keep using one address. */
+export const DEFAULT_MOBILE_PORT = 18791;
+
+export const PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function normalizePairingCode(value: string): string {
+  return String(value || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .split("")
+    .filter((ch) => PAIRING_ALPHABET.includes(ch))
+    .join("");
+}
+
+export function formatPairingCode(code: string): string {
+  const normal = normalizePairingCode(code);
+  if (normal.length === 8) return `${normal.slice(0, 4)}-${normal.slice(4)}`;
+  return normal;
+}
+
 export function usablePort(port: number): boolean {
   return Number.isInteger(port) && port > 0 && port < 65536 && !FORBIDDEN_PORTS.has(port);
+}
+
+export function preferredMobilePort(stored: number | null | undefined): number {
+  if (typeof stored === "number" && usablePort(stored)) return stored;
+  return DEFAULT_MOBILE_PORT;
 }
 
 export function serveArgs(port: number): string[][] {

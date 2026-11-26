@@ -99,6 +99,7 @@ function idleMobile() {
     tailscaleUrl: null,
     note: null,
     pairingUrl: null,
+    pairingCode: null,
     qrDataUrl: null,
     pairingExpiresAt: null,
     devices: [],

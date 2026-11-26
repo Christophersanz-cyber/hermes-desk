@@ -38,6 +38,47 @@ jobs:
             release/latest.yml
           if-no-files-found: error
 
+
+  package-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Write upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set +x
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${ANDROID_KEY_ALIAS}" ] || [ -z "${ANDROID_KEY_PASSWORD}" ]; then
+            echo "Android signing secrets are not set."
+            exit 1
+          fi
+          python3 -c "import os,base64,pathlib; pathlib.Path('upload.jks').write_bytes(base64.b64decode(os.environ['ANDROID_KEYSTORE_BASE64'])); pathlib.Path('keystore.properties').write_text('storeFile=upload.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' % (os.environ['ANDROID_KEYSTORE_PASSWORD'], os.environ['ANDROID_KEY_ALIAS'], os.environ['ANDROID_KEY_PASSWORD']))"
+      - name: Test and assemble release
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon test assembleRelease
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/MyBot-1.0.0.apk
+          sha256sum out/MyBot-1.0.0.apk
+      - name: Remove signing files
+        if: always()
+        run: rm -f upload.jks keystore.properties
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyBot-android
+          path: android/out/MyBot-1.0.0.apk
+          if-no-files-found: error
+
   publish:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: package-win

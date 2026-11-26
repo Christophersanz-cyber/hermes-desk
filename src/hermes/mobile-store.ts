@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "./atomic";
+import { DEFAULT_MOBILE_PORT, PAIRING_ALPHABET, formatPairingCode, usablePort } from "../shared/mobile";
 
 export type StoredDevice = {
   id: string;
@@ -14,6 +15,7 @@ export type StoredDevice = {
 type MobileFile = {
   schema: 1;
   enabled: boolean;
+  port?: number;
   devices: StoredDevice[];
 };
 
@@ -21,6 +23,13 @@ const HASH = /^[a-f0-9]{64}$/;
 
 export function newSecret(): string {
   return randomBytes(32).toString("base64url");
+}
+
+export function newPairingCode(): string {
+  const bytes = randomBytes(8);
+  let code = "";
+  for (const byte of bytes) code += PAIRING_ALPHABET[byte % PAIRING_ALPHABET.length];
+  return formatPairingCode(code);
 }
 
 export function hashSecret(secret: string): string {
@@ -47,6 +56,7 @@ function cleanDevice(value: unknown): StoredDevice | null {
 
 export class MobileStore {
   private enabled = false;
+  private port = DEFAULT_MOBILE_PORT;
   private devices: StoredDevice[] = [];
 
   constructor(private readonly dataDir: string) {
@@ -55,6 +65,7 @@ export class MobileStore {
     try {
       const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<MobileFile>;
       this.enabled = parsed.enabled === true;
+      this.port = typeof parsed.port === "number" && usablePort(parsed.port) ? parsed.port : DEFAULT_MOBILE_PORT;
       this.devices = Array.isArray(parsed.devices)
         ? parsed.devices.map(cleanDevice).filter((device): device is StoredDevice => device !== null).slice(0, 24)
         : [];
@@ -70,6 +81,16 @@ export class MobileStore {
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+    this.persist();
+  }
+
+  preferredPort(): number {
+    return this.port;
+  }
+
+  setPreferredPort(port: number): void {
+    if (!usablePort(port) || this.port === port) return;
+    this.port = port;
     this.persist();
   }
 
@@ -117,7 +138,7 @@ export class MobileStore {
   }
 
   private persist(): void {
-    const body: MobileFile = { schema: 1, enabled: this.enabled, devices: this.devices };
+    const body: MobileFile = { schema: 1, enabled: this.enabled, port: this.port, devices: this.devices };
     atomicWrite(this.file(), `${JSON.stringify(body, null, 2)}\n`);
   }
 }
