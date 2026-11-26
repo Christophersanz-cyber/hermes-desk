@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.ts", "test/**/*.test.tsx"],
+    exclude: ["cloud/**", "node_modules/**", "dist/**"],
     testTimeout: 20000,
   },
 });

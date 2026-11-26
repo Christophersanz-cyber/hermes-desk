@@ -16,5 +16,6 @@
     "noUnusedParameters": true,
     "types": ["vite/client"]
   },
-  "include": ["src/renderer", "src/shared"]
+  "include": ["src/renderer", "src/shared"],
+  "exclude": ["cloud/**", "node_modules", "dist"]
 }

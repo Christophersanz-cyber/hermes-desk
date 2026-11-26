@@ -5,7 +5,7 @@ import globals from "globals";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "release/**", "node_modules/**", "public/**"],
+    ignores: ["dist/**", "release/**", "node_modules/**", "public/**", "cloud/**", "android/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -19,7 +19,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/main/**/*.ts", "src/hermes/**/*.ts", "test/**/*.ts", "scripts/**/*.mjs"],
+    files: ["src/main/**/*.ts", "src/hermes/**/*.ts", "src/worker/**/*.ts", "test/**/*.ts", "scripts/**/*.mjs"],
     languageOptions: { globals: { ...globals.node } },
   },
   {
