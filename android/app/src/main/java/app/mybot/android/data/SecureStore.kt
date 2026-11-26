@@ -45,6 +45,42 @@ class SecureStore(context: Context) {
         prefs.edit().remove("token").remove("baseUrl").apply()
     }
 
+    // My Bot Cloud (encrypted like the pairing token)
+
+    var cloudUrl: String?
+        get() = prefs.getString("cloudUrl", null)
+        set(value) { prefs.edit().putString("cloudUrl", value).apply() }
+
+    var cloudDeviceId: String?
+        get() = prefs.getString("cloudDeviceId", null)
+        set(value) { prefs.edit().putString("cloudDeviceId", value).apply() }
+
+    /** Held only between opening the Google sign-in page and the auth-callback. */
+    var pkceVerifier: String?
+        get() = prefs.getString("pkceVerifier", null)
+        set(value) { prefs.edit().putString("pkceVerifier", value).apply() }
+
+    var cloudSession: CloudSession?
+        get() {
+            val access = prefs.getString("cloudAccess", null) ?: return null
+            val refresh = prefs.getString("cloudRefresh", null) ?: return null
+            return CloudSession(access, refresh, prefs.getLong("cloudExpiresAt", 0L), prefs.getString("cloudEmail", "") ?: "")
+        }
+        set(value) {
+            val edit = prefs.edit()
+            if (value == null) {
+                edit.remove("cloudAccess").remove("cloudRefresh").remove("cloudExpiresAt").remove("cloudEmail")
+            } else {
+                edit.putString("cloudAccess", value.accessToken)
+                    .putString("cloudRefresh", value.refreshToken)
+                    .putLong("cloudExpiresAt", value.expiresAtMs)
+                    .putString("cloudEmail", value.email)
+            }
+            edit.apply()
+        }
+
+    fun isSignedIn(): Boolean = cloudSession != null && !cloudUrl.isNullOrBlank()
+
     fun loadQueue(): List<QueuedMessage> {
         val raw = prefs.getString("queue", "[]") ?: "[]"
         val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()

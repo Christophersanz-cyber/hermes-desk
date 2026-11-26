@@ -57,6 +57,8 @@ class CompanionClient(
                         preview = item.optString("preview"),
                         protected = item.optBoolean("protected"),
                         unread = item.optInt("unread"),
+                        needsLaptop = item.optBoolean("needsLaptop", false),
+                        available = item.optBoolean("available", true),
                     )
                 )
             }
@@ -87,9 +89,12 @@ class CompanionClient(
         token: String,
         slug: String,
         text: String,
+        clientId: String? = null,
         onEvent: (type: String, payload: JSONObject) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("slug", slug).put("text", text).toString()
+        val json = JSONObject().put("slug", slug).put("text", text)
+        if (!clientId.isNullOrBlank()) json.put("clientId", clientId)
+        val body = json.toString()
         val request = Request.Builder()
             .url(url(baseUrl, "/api/chat"))
             .header("Authorization", "Bearer $token")

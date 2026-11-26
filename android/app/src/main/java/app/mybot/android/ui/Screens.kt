@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -54,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -61,11 +64,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mybot.android.DeskUiState
+import app.mybot.android.data.ActiveLink
 import app.mybot.android.data.Bot
+import app.mybot.android.data.LAPTOP_OFFLINE
+import app.mybot.android.data.connectorLabel
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.label
@@ -84,6 +92,7 @@ fun DeskRoot(
     onVoiceSpeed: (Float) -> Unit,
     onSpeakReplies: (Boolean) -> Unit,
     onForget: () -> Unit,
+    auth: AuthActions = AuthActions(),
 ) {
     Box(
         Modifier
@@ -93,12 +102,20 @@ fun DeskRoot(
             .navigationBarsPadding()
             .imePadding(),
     ) {
+        val noLink = !state.signedIn && !state.paired && state.selected == null && !state.showSettings
         when {
-            state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings ->
-                PairScreen(state, onPair, onScan)
+            state.showPairing -> {
+                BackHandler { auth.onShowPairing(false) }
+                PairScreen(state, onPair, onScan, onBack = { auth.onShowPairing(false) })
+            }
+            state.showSignIn && !state.signedIn -> {
+                BackHandler { auth.onShowSignIn(false) }
+                SignInScreen(state, auth)
+            }
+            noLink -> SignInScreen(state, auth)
             state.showSettings -> {
                 BackHandler { onOpenSettings(false) }
-                SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale)
+                SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, auth)
             }
             state.selected != null -> {
                 BackHandler { onSelect(null) }
@@ -131,15 +148,80 @@ fun StatusPill(status: LinkStatus, modifier: Modifier = Modifier) {
     }
 }
 
+/** Sign-in and cloud actions, grouped so DeskRoot keeps a short parameter list. */
+data class AuthActions(
+    val onCloudUrl: (String) -> Unit = {},
+    val onSignIn: (email: String, password: String) -> Unit = { _, _ -> },
+    val onCreateAccount: (email: String, password: String) -> Unit = { _, _ -> },
+    val onGoogle: () -> Unit = {},
+    val onShowPairing: (Boolean) -> Unit = {},
+    val onShowSignIn: (Boolean) -> Unit = {},
+    val onSignOut: () -> Unit = {},
+    val onLinkLaptop: () -> Unit = {},
+)
+
+@Composable
+fun SignInScreen(state: DeskUiState, auth: AuthActions) {
+    var email by remember { mutableStateOf(state.accountEmail) }
+    var password by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("My Bot", color = Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Text("Sign in to chat with your bots, even when the laptop is off.", color = TextSoft, fontSize = 16.sp)
+        Field(value = state.cloudUrl, onValueChange = auth.onCloudUrl, label = "Cloud address", hint = "https://")
+        Field(value = email, onValueChange = { email = it }, label = "Email", hint = "you@example.com", keyboard = KeyboardType.Email)
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Password") },
+            colors = fieldColors(),
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { auth.onSignIn(email, password) }),
+        )
+        Button(
+            onClick = { auth.onSignIn(email, password) },
+            enabled = !state.authBusy,
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text(if (state.authBusy) "Signing in…" else "Sign in", fontWeight = FontWeight.SemiBold) }
+        Button(
+            onClick = auth.onGoogle,
+            enabled = !state.authBusy,
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text("Continue with Google", fontWeight = FontWeight.SemiBold) }
+        Button(
+            onClick = { auth.onCreateAccount(email, password) },
+            enabled = !state.authBusy,
+            colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = Text),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text("Create account", fontWeight = FontWeight.SemiBold) }
+        state.authNotice?.let { Text(it, color = Danger, fontSize = 15.sp) }
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = { auth.onShowPairing(true) }) {
+            Text("Pair with laptop over Tailscale", color = Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
 @Composable
 fun PairScreen(
     state: DeskUiState,
     onPair: (String, String, String) -> Unit,
     onScan: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     var host by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to sign in", tint = Text, modifier = Modifier.size(24.dp)) }
+        }
         Text("My Bot", color = Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
         Text("Pair once with your laptop over Tailscale. After that, the app reconnects on its own, even if you are not nearby.", color = TextSoft, fontSize = 16.sp)
         StatusPill(state.status)
@@ -180,7 +262,13 @@ fun BotListScreen(
             }
         }
         if (state.status == LinkStatus.LaptopOffline || state.status == LinkStatus.Reconnecting) {
-            Banner("Your laptop is not reachable right now. Messages you send will wait and go out when it is back.")
+            Banner(
+                if (state.signedIn) "My Bot Cloud is not reachable right now. Messages you send will wait and go out when it is back."
+                else "Your laptop is not reachable right now. Messages you send will wait and go out when it is back."
+            )
+        }
+        if (state.activeLink == ActiveLink.Cloud && state.laptop?.online == false && state.bots.any { !it.available }) {
+            Banner("Your laptop is off. Bots that need it show $LAPTOP_OFFLINE. The others keep working.")
         }
         state.notice?.let { Banner(it) }
         val pinned = state.bots.filter { it.pinned }
@@ -194,14 +282,16 @@ fun BotListScreen(
         LazyColumn {
             items(state.bots, key = { it.slug }) { bot ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { onSelect(bot) }.padding(horizontal = 20.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().clickable { onSelect(bot) }.padding(horizontal = 20.dp, vertical = 12.dp)
+                        .alpha(if (bot.available) 1f else 0.6f),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Avatar(bot)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(bot.displayName, color = Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        if (bot.preview.isNotBlank()) Text(bot.preview, color = TextSoft, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!bot.available) Text(LAPTOP_OFFLINE, color = Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        else if (bot.preview.isNotBlank()) Text(bot.preview, color = TextSoft, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (bot.unread > 0) {
                         Box(Modifier.size(22.dp).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
@@ -235,7 +325,8 @@ fun ChatScreen(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(bot.displayName, color = Text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                StatusPill(state.status)
+                if (!bot.available) Text(LAPTOP_OFFLINE, color = Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                else StatusPill(state.status)
             }
         }
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -272,14 +363,54 @@ fun SettingsScreen(
     onSpeakReplies: (Boolean) -> Unit,
     onForget: () -> Unit,
     onOpenTailscale: () -> Unit,
+    auth: AuthActions = AuthActions(),
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onOpenSettings(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Text, modifier = Modifier.size(24.dp)) }
             Text("Settings", color = Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(12.dp))
         StatusPill(state.status)
+        Spacer(Modifier.height(20.dp))
+        Label("Active link")
+        Text(state.activeLink.label(), color = Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(20.dp))
+        Label("Account")
+        if (state.signedIn) {
+            Text(state.accountEmail.ifBlank { "Signed in" }, color = Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (state.cloudUrl.isNotBlank()) Text(state.cloudUrl, color = TextSoft, fontSize = 14.sp)
+            state.laptop?.let { laptop ->
+                Text(
+                    "Laptop: ${connectorLabel(laptop.online)}${laptop.label?.let { " · $it" } ?: ""}",
+                    color = TextSoft,
+                    fontSize = 14.sp,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = auth.onLinkLaptop, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black), modifier = Modifier.fillMaxWidth()) {
+                Text("Link my laptop", fontWeight = FontWeight.SemiBold)
+            }
+            state.linkCode?.let { link ->
+                Text(link.code, color = Text, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 10.dp))
+                Text("On the laptop, open My Bot, Settings, Mobile, Cloud, and type this code. It works once, for 10 minutes.", color = TextSoft, fontSize = 14.sp)
+            }
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = auth.onSignOut) { Text("Sign out", color = Danger, fontSize = 16.sp) }
+        } else {
+            Text("Not signed in", color = Text, fontSize = 16.sp)
+            TextButton(onClick = { auth.onShowSignIn(true) }) { Text("Sign in", color = Accent, fontSize = 16.sp) }
+        }
+        if (state.signedIn && state.connectors.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Label("Connectors")
+            state.connectors.forEach { connector ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(connector.name, color = Text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text(connectorLabel(connector.connected), color = if (connector.connected) Good else TextSoft, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         Spacer(Modifier.height(20.dp))
         Label("Voice speed")
         Text("${"%.1f".format(state.voiceSpeed)}×", color = Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -298,9 +429,17 @@ fun SettingsScreen(
         Text("My Bot ${state.version}", color = Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         if (state.desktopVersion.isNotBlank()) Text("Laptop ${state.desktopVersion}", color = TextSoft, fontSize = 15.sp)
         Spacer(Modifier.height(20.dp))
+        Label("Laptop over Tailscale")
+        Text(if (state.paired) "Paired" else "Not paired", color = Text, fontSize = 16.sp)
+        Spacer(Modifier.height(8.dp))
         Button(onClick = onOpenTailscale, colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = Text), modifier = Modifier.fillMaxWidth()) { Text("Open Tailscale") }
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onForget) { Text("Forget this laptop", color = Danger) }
+        if (state.paired) {
+            TextButton(onClick = onForget) { Text("Forget this laptop", color = Danger) }
+        } else {
+            TextButton(onClick = { onOpenSettings(false); auth.onShowPairing(true) }) { Text("Pair with laptop over Tailscale", color = Accent) }
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -322,10 +461,14 @@ private fun Banner(text: String, action: (@Composable () -> Unit)? = null) {
 
 @Composable
 private fun Pin(bot: Bot, onClick: () -> Unit) {
-    Column(Modifier.width(76.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.width(76.dp).clickable(onClick = onClick).alpha(if (bot.available) 1f else 0.6f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Avatar(bot, large = true)
         Spacer(Modifier.height(6.dp))
         Text(bot.displayName, color = Text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!bot.available) Text(LAPTOP_OFFLINE, color = Text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -351,8 +494,17 @@ private fun Bubble(message: ChatMessage) {
 }
 
 @Composable
-private fun Field(value: String, onValueChange: (String) -> Unit, label: String, hint: String) {
-    OutlinedTextField(value, onValueChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = { Text(hint) }, colors = fieldColors(), singleLine = true)
+private fun Field(value: String, onValueChange: (String) -> Unit, label: String, hint: String, keyboard: KeyboardType = KeyboardType.Text) {
+    OutlinedTextField(
+        value,
+        onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        placeholder = { Text(hint) },
+        colors = fieldColors(),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+    )
 }
 
 @Composable

@@ -9,6 +9,8 @@ data class Bot(
     val preview: String = "",
     val protected: Boolean = false,
     val unread: Int = 0,
+    val needsLaptop: Boolean = false,
+    val available: Boolean = true,
 )
 
 data class ChatMessage(
@@ -34,10 +36,5 @@ enum class LinkStatus {
     Unpaired,
 }
 
-fun LinkStatus.label(): String = when (this) {
-    LinkStatus.Connected -> "Connected"
-    LinkStatus.Reconnecting -> "Reconnecting"
-    LinkStatus.LaptopOffline -> "Laptop offline"
-    LinkStatus.TailscaleOff -> "Tailscale off"
-    LinkStatus.Unpaired -> "Not paired"
-}
+/** Link labels are only ever "Connected" or "Not connected". Banners explain the reason. */
+fun LinkStatus.label(): String = if (this == LinkStatus.Connected) "Connected" else "Not connected"

@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import app.mybot.android.DeskUiState
+import app.mybot.android.data.ActiveLink
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.LinkStatus
@@ -15,8 +16,20 @@ private val sampleBots = listOf(
     Bot("my-bot", "My Bot", avatar = "M", pinned = true, preview = "You're talking to Claude Opus 5.5"),
     Bot("front-desk", "Front Desk", avatar = "F", pinned = true, preview = "No messages yet"),
     Bot("claude", "Claude", avatar = "C", pinned = true, preview = "Ready when you are"),
-    Bot("grok", "Grok", avatar = "G"),
+    Bot("imagine", "Your Imagination", avatar = "Y", needsLaptop = true, available = false),
 )
+
+// Previews only. None of this sample data is shown in the app.
+
+@Preview(name = "Sign in", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewSignIn() {
+    MyBotTheme {
+        Box(Modifier.fillMaxSize().background(Ink)) {
+            SignInScreen(DeskUiState(cloudUrl = "https://"), AuthActions())
+        }
+    }
+}
 
 @Preview(name = "Pair", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
 @Composable
@@ -78,8 +91,11 @@ fun PreviewSettings() {
             SettingsScreen(
                 DeskUiState(
                     status = LinkStatus.Connected,
-                    version = "1.0.1",
-                    desktopVersion = "0.9.6",
+                    version = "1.1.0",
+                    desktopVersion = "0.10.0",
+                    signedIn = true,
+                    accountEmail = "you@example.com",
+                    activeLink = ActiveLink.Cloud,
                     voiceSpeed = 1.0f,
                     speakReplies = true,
                 ),

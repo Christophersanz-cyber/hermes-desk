@@ -1,6 +1,7 @@
 package app.mybot.android
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,6 +11,8 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import app.mybot.android.data.AUTH_REDIRECT
+import app.mybot.android.ui.AuthActions
 import app.mybot.android.ui.DeskRoot
 import app.mybot.android.ui.MyBotTheme
 import io.github.g00fy2.quickie.QRResult
@@ -28,6 +31,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleAuthIntent(intent)
+        val auth = AuthActions(
+            onCloudUrl = { model.setCloudUrl(it) },
+            onSignIn = { email, password -> model.signIn(email, password) },
+            onCreateAccount = { email, password -> model.createAccount(email, password) },
+            onGoogle = { model.startGoogle() },
+            onShowPairing = { model.showPairing(it) },
+            onShowSignIn = { model.showSignIn(it) },
+            onSignOut = { model.signOut() },
+            onLinkLaptop = { model.requestLinkCode() },
+        )
         setContent {
             val state by model.state.collectAsState()
             MyBotTheme {
@@ -44,9 +58,22 @@ class MainActivity : ComponentActivity() {
                     onVoiceSpeed = { model.setVoiceSpeed(it) },
                     onSpeakReplies = { model.setSpeakReplies(it) },
                     onForget = { model.forget() },
+                    auth = auth,
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthIntent(intent)
+    }
+
+    /** Google sign-in comes back as app.mybot.android://auth-callback?code=... */
+    private fun handleAuthIntent(intent: Intent?) {
+        val data = intent?.dataString ?: return
+        if (intent.action == Intent.ACTION_VIEW && data.startsWith(AUTH_REDIRECT)) model.finishGoogle(data)
     }
 
     private fun requestTalk() {

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">My Bot</string>
+    <!-- My Bot Cloud address. Empty until the cloud is deployed (plan milestone M5); the sign-in screen lets you type it. -->
+    <string name="mybot_cloud_url" translatable="false"></string>
 </resources>
