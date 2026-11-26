@@ -30,8 +30,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
@@ -171,7 +171,7 @@ fun BotListScreen(
             Text("My Bot", color = Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             StatusPill(state.status)
             IconButton(onClick = { onOpenSettings(true) }, modifier = Modifier.semantics { contentDescription = "Settings" }) {
-                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Text)
+                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Text, modifier = Modifier.size(24.dp))
             }
         }
         if (state.status == LinkStatus.TailscaleOff) {
@@ -230,7 +230,7 @@ fun ChatScreen(
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onSelect(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Text) }
+            IconButton(onClick = { onSelect(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Text, modifier = Modifier.size(24.dp)) }
             Avatar(bot)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -255,10 +255,10 @@ fun ChatScreen(
             )
             Spacer(Modifier.width(8.dp))
             IconButton(onClick = onTalk, modifier = Modifier.size(48.dp).clip(CircleShape).background(if (state.listening) Danger else Elevated)) {
-                Icon(if (state.listening) Icons.Filled.Stop else Icons.Filled.Mic, contentDescription = if (state.listening) "Stop talking" else "Tap to talk", tint = Text)
+                Icon(if (state.listening) Icons.Filled.Stop else Icons.Filled.Mic, contentDescription = if (state.listening) "Stop talking" else "Tap to talk", tint = Text, modifier = Modifier.size(24.dp))
             }
             IconButton(onClick = onSend, modifier = Modifier.size(48.dp).clip(CircleShape).background(Accent)) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.Black)
+                Icon(Icons.Filled.Send, contentDescription = "Send", tint = Color.Black, modifier = Modifier.size(24.dp))
             }
         }
     }
@@ -275,7 +275,7 @@ fun SettingsScreen(
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onOpenSettings(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Text) }
+            IconButton(onClick = { onOpenSettings(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Text, modifier = Modifier.size(24.dp)) }
             Text("Settings", color = Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(12.dp))
