@@ -4,7 +4,7 @@ import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api"
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
-import { APP_VERSION, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport } from "../../shared/types";
+import { APP_VERSION, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport, type UsageRow } from "../../shared/types";
 import { ACCENT_PRESETS } from "../../shared/types";
 import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
@@ -645,7 +645,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     <button className={usageSplit === "bot" ? "on" : ""} onClick={() => setUsageSplit("bot")}>By bot</button>
                   </div>
                 </div>
-                <p>You, Routines, and Bot-to-Bot were not reported separately.</p>
+                <UsageSplit rows={usageSplit === "source" ? usage?.local?.byProvider ?? [] : usage?.local?.byBot ?? []} empty={usageSplit === "source" ? "No provider has a completed turn in the local log." : "No bot has a completed turn in the local log."} />
               </div>
             </>
           )}
@@ -674,6 +674,19 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
         </div>
       </div>
     </div>
+  );
+}
+
+function UsageSplit({ rows, empty }: { rows: UsageRow[]; empty: string }) {
+  if (!rows.length) return <p>{empty}</p>;
+  return (
+    <>
+      {rows.map((row) => (
+        <Row key={row.label} title={row.label} sub={`${row.requests} request${row.requests === 1 ? "" : "s"}`}>
+          <span className="set-value">{row.inputTokens == null && row.outputTokens == null ? "Tokens were not reported." : `In ${formatCount(row.inputTokens)} · Out ${formatCount(row.outputTokens)}`}</span>
+        </Row>
+      ))}
+    </>
   );
 }
 

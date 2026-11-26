@@ -13,6 +13,7 @@ import type {
   MemorySnapshot,
   SkillSummary,
   UsageReport,
+  DeskGroup,
   SharedFact,
   LibraryEntry,
   DeskPage,
@@ -217,6 +218,11 @@ export type DeskApi = {
   removeSharedMemory: (id: string) => Promise<void>;
   library: (slug: string) => Promise<LibraryEntry[]>;
   page: (id: string) => Promise<DeskPage>;
+  groups: () => Promise<DeskGroup[]>;
+  addGroup: (name: string, members: string[]) => Promise<DeskGroup>;
+  deleteGroup: (id: string) => Promise<void>;
+  exportTemplate: (slug: string) => Promise<{ ok: boolean; message: string }>;
+  importTemplate: () => Promise<{ ok: boolean; message: string; slug: string }>;
   pickFiles: () => Promise<{ name: string; path: string }[]>;
   openSettings: () => Promise<void>;
   openExternal: (url: string) => Promise<boolean>;

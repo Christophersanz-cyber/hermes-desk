@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.9.1";
+export const APP_VERSION = "0.9.2";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -249,6 +249,13 @@ export type CronSnapshot = {
   runs: CronRun[];
 };
 
+export type UsageRow = {
+  label: string;
+  requests: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+};
+
 export type UsageReport = {
   available: boolean;
   error: string | null;
@@ -258,6 +265,24 @@ export type UsageReport = {
   apiCalls: number | null;
   model: string | null;
   provider: string | null;
+  local: { byProvider: UsageRow[]; byBot: UsageRow[] };
+};
+
+export type DeskGroup = {
+  id: string;
+  name: string;
+  members: string[];
+};
+
+export type BotTemplate = {
+  kind: "my-bot-template";
+  displayName: string;
+  title: string;
+  description: string;
+  avatar: string;
+  soul: string;
+  provider: string;
+  model: string;
 };
 
 export type GatewaySnapshot = {

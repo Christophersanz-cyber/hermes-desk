@@ -33,6 +33,7 @@ import { Companion } from "./mobile-server";
 import { synthesizeEdge, synthesizePiper, transcribeLocal, windowsMicPrivacy } from "./voice-engine";
 import { createDesk, type Desk } from "../hermes/service";
 import { saveMessages } from "../hermes/messages";
+import { recordUsage } from "../hermes/usage-log";
 import { loadSettings } from "../hermes/settings";
 import { connectorById, connectorCredentialTarget, connectorEndpoint, pickConnectorAccount } from "../shared/connectors";
 import { callConnector } from "../hermes/connector-api";
@@ -661,6 +662,26 @@ function wireIpc(): void {
   ipcMain.handle("memory:shared-remove", wrap((id) => desk.removeSharedMemory(String(id ?? ""))));
   ipcMain.handle("library:list", wrap((slug) => desk.library(String(slug ?? ""))));
   ipcMain.handle("pages:get", wrap((id) => desk.page(String(id ?? ""))));
+  ipcMain.handle("groups:list", wrap(() => desk.groups()));
+  ipcMain.handle("groups:add", wrap((name, members) => desk.addGroup(String(name ?? ""), Array.isArray(members) ? members.map(String) : [])));
+  ipcMain.handle("groups:delete", wrap((id) => desk.deleteGroup(String(id ?? ""))));
+  ipcMain.handle("templates:export", wrap(async (slug) => {
+    const doc = desk.exportTemplate(String(slug ?? ""));
+    const options = { defaultPath: `${String(slug ?? "bot")}.mybot.json`, filters: [{ name: "My Bot template", extensions: ["json"] }] };
+    const parent = BrowserWindow.getFocusedWindow();
+    const picked = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
+    if (picked.canceled || !picked.filePath) return { ok: false, message: "Export was cancelled." };
+    writeFileSync(picked.filePath, `${JSON.stringify(doc, null, 2)}\n`);
+    return { ok: true, message: "Saved the template. It has the setup and no keys." };
+  }));
+  ipcMain.handle("templates:import", wrap(async () => {
+    const options = { properties: ["openFile" as const], filters: [{ name: "My Bot template", extensions: ["json"] }] };
+    const parent = BrowserWindow.getFocusedWindow();
+    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    if (picked.canceled || !picked.filePaths[0]) return { ok: false, message: "Import was cancelled.", slug: "" };
+    const slug = await desk.importTemplate(readFileSync(picked.filePaths[0], "utf8"));
+    return { ok: true, message: `Imported ${slug}.`, slug };
+  }));
   ipcMain.handle("window:settings", () => showSettings());
   ipcMain.handle("window:minimize", () => mainWindow?.minimize());
   ipcMain.handle("window:maximize", () => {
@@ -1235,6 +1256,66 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "092") {
+    const group = desk.addGroup("Morning", ["my-bot"]);
+    saveMessages(dataDir, `group-${group.id}`, [
+      {
+        id: "user-1",
+        role: "user",
+        text: "Who is in? Sample message on this test VM.",
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+      },
+      {
+        id: "reply-1",
+        role: "assistant",
+        text: "Sample reply. No model was called for this capture.",
+        createdAt: new Date().toISOString(),
+        parentId: "user-1",
+        attachments: [],
+        reactions: [],
+        model: "My Bot",
+      },
+    ]);
+    recordUsage(dataDir, {
+      at: new Date().toISOString(),
+      slug: "my-bot",
+      provider: "hermes",
+      model: "hermes",
+      requests: 1,
+      inputTokens: null,
+      outputTokens: null,
+    });
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("button")].find((node) => (node.textContent || "").trim() === "Morning");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    writeFileSync(path.join(out, "group.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("nav button")].find((node) => (node.textContent || "").includes("Usage"));
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Usage breakdown']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "usage.png"), (await contents.capturePage()).toPNG());
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "091") {
     desk.addSharedMemory("The office is closed Friday. Sample fact on this test VM.");
     desk.addMemory("my-bot", "memory", "Sample note for My Bot only.");

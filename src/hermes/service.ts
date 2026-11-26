@@ -68,6 +68,9 @@ import {
 import { addMemory, changeMemory, listMemories } from "./memory";
 import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
 import { fileRequest, listLibrary, pageRequest, readPage, saveLibraryText, writePage } from "./library";
+import { createGroup, groupIdFromSlug, listGroups, removeGroup } from "./groups";
+import { parseTemplate, templateDocument } from "./templates";
+import { recordUsage, usageBreakdown } from "./usage-log";
 import { loadMessages, lastPreview, saveMessages } from "./messages";
 import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
 import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
@@ -154,6 +157,25 @@ export function createDesk(options: {
     const directory = profileDirectory(settings.hermesHome, slug);
     if (!directory) throw new Error("That bot is not a Hermes profile on this computer.");
     return directory;
+  };
+
+  const groupChat = (slug: string) => groupIdFromSlug(slug);
+
+  const assertChat = (slug: string) => {
+    if (slug === ORCHESTRATOR_ID || groupChat(slug)) return;
+    requireProfile(slug);
+  };
+
+  const logTurn = (slug: string, provider: string, model: string, inputTokens: number | null, outputTokens: number | null) => {
+    recordUsage(options.dataDir, {
+      at: new Date().toISOString(),
+      slug,
+      provider: provider || "hermes",
+      model,
+      requests: 1,
+      inputTokens,
+      outputTokens,
+    });
   };
 
   const displayName = (slug: string) => {
@@ -545,6 +567,64 @@ export function createDesk(options: {
       }));
       return slug;
     },
+    groups() {
+      return listGroups(options.dataDir);
+    },
+    addGroup(name: string, members: string[]) {
+      const unique = [...new Set(members.map((slug) => slug.trim()))];
+      if (!unique.length) throw new Error("Choose at least one bot.");
+      for (const slug of unique) {
+        if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      }
+      return createGroup(options.dataDir, name, unique);
+    },
+    deleteGroup(id: string) {
+      removeGroup(options.dataDir, id);
+    },
+    exportTemplate(slug: string) {
+      const directory = requireProfile(slug);
+      const meta = readProfileMeta(directory);
+      const model = readModelConfig(directory);
+      const choice = cleanModelChoice(settings.chatModels?.[slug]);
+      const appearance = settings.bots[slug];
+      const soulFile = path.join(directory, "SOUL.md");
+      const soul = existsSync(soulFile) ? readFileSync(soulFile, "utf8") : "";
+      return templateDocument({
+        displayName: appearance?.displayName || displayName(slug),
+        title: appearance?.title || meta.title,
+        description: meta.description,
+        avatar: appearance?.avatar || slug.slice(0, 1).toUpperCase(),
+        soul,
+        provider: choice?.provider || model.provider || "",
+        model: choice?.model || model.model || "",
+      });
+    },
+    async importTemplate(raw: string) {
+      const template = parseTemplate(raw);
+      const base = template.displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24);
+      const stem = (/^[a-z]/.test(base) ? base : `bot${base ? `-${base}` : ""}`).slice(0, 24);
+      let slug = stem;
+      let n = 2;
+      while (profileDirectory(settings.hermesHome, slug)) {
+        slug = `${stem}-${n}`.slice(0, 32);
+        n += 1;
+        if (n > 20) throw new Error("Choose a different name. The imported names are already in use.");
+      }
+      await this.createBot({
+        slug,
+        displayName: template.displayName,
+        title: template.title,
+        description: template.description,
+        avatar: template.avatar,
+      });
+      const directory = requireProfile(slug);
+      if (template.soul.trim()) saveProfileFile(directory, slug, "SOUL.md", template.soul, "persona");
+      if (template.provider) {
+        const choice: ModelChoice = { mode: "manual", provider: template.provider, model: template.model };
+        persist(patchSettings(settings, { chatModels: { [slug]: choice } }));
+      }
+      return slug;
+    },
     setAppearance(slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean; connectorAccounts?: string[] }) {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       const current = { ...settings.bots[slug] };
@@ -851,11 +931,11 @@ export function createDesk(options: {
       if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not update the job.");
     },
     messages(slug: string) {
-      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      assertChat(slug);
       return loadMessages(options.dataDir, slug);
     },
     markRead(slug: string) {
-      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      assertChat(slug);
       persist(patchSettings(settings, { readAt: { [slug]: newestMessageAt(options.dataDir, slug) }, lastProfile: slug }));
     },
     markAllRead() {
@@ -868,7 +948,7 @@ export function createDesk(options: {
       persist(patchSettings(settings, { readAt }));
     },
     setDraft(slug: string, draft: string) {
-      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      assertChat(slug);
       persist(patchSettings(settings, { drafts: { [slug]: draft } }));
     },
     updateMessage(slug: string, messageId: string, patch: Partial<DeskMessage>): DeskMessage | null {
@@ -943,7 +1023,7 @@ export function createDesk(options: {
       parentId: string | null = null,
       requestId: string = randomUUID(),
     ): AsyncGenerator<ChatEvent> {
-      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      assertChat(slug);
       const startedEpoch = chatEpoch.get(slug) ?? 0;
       const live = () => (chatEpoch.get(slug) ?? 0) === startedEpoch;
       const body = text.trim();
@@ -1008,14 +1088,106 @@ export function createDesk(options: {
         });
         push({ type: "status", text, notice: true });
       });
-      const primary = slug === ORCHESTRATOR_ID ? null : readModelConfig(requireProfile(slug)).provider;
+      const primary = slug === ORCHESTRATOR_ID || groupChat(slug) ? null : readModelConfig(requireProfile(slug)).provider;
       const providers: Array<string | null> = [null];
       if (primary !== "openai-codex") providers.push("openai-codex");
       const executeTool = (step: PlanStep, signal: AbortSignal) => {
         notices.get(slug)?.(`${step.name} is working. ${summarizeInput(step.input)}`);
         return runTool(step, signal);
       };
+      const answerGroup = async () => {
+        const id = groupChat(slug);
+        const group = id ? listGroups(options.dataDir).find((item) => item.id === id) : null;
+        if (!group) throw new Error("That group is not on this computer.");
+        const history = loadMessages(options.dataDir, slug).slice(-12).map((message) => `${message.model || message.role}: ${message.text}`).join("\n");
+        const prompt = `Group ${group.name}. Members: ${group.members.join(", ")}.\nReply only as yourself. Do not invent replies for anyone else.\n\n${history}\n\nNew message:\n${body}`;
+        const shared = sharedMemoryBlock(listSharedMemory(options.dataDir));
+        const modelNote = shared ? `${shared}\n\n${prompt}` : prompt;
+        for (const member of group.members) {
+          const name = displayName(member);
+          push({ type: "status", text: `${name} is working.` });
+          try {
+            if (member === ORCHESTRATOR_ID) {
+              const selection = chatChoice(member);
+              const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability());
+              if (!decision.provider) throw new Error(decision.reason || "No connected model can answer that.");
+              const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, member);
+              if (!reply.ok) throw new Error(reply.error);
+              logTurn(member, decision.provider, reply.model, null, null);
+              remember({
+                id: randomUUID(),
+                role: "assistant",
+                text: reply.text,
+                createdAt: new Date().toISOString(),
+                parentId: userMessage.id,
+                attachments: [],
+                reactions: [],
+                model: name,
+              });
+              push({ type: "done", text: reply.text });
+            } else {
+              const configured = readModelConfig(requireProfile(member));
+              const result = await runGatewayTurn({
+                profile: member,
+                text: modelNote,
+                provider: configured.provider,
+                runner: runner(),
+                connect: options.connect,
+                signal: controller.signal,
+                onEvent: (event) => {
+                  if (event.type === "tool") push({ type: "status", text: `${name} is working on ${event.name}.` });
+                },
+                onApproval: () => Promise.resolve("deny"),
+              });
+              logTurn(member, configured.provider || "hermes", configured.model || "hermes", result.inputTokens, result.outputTokens);
+              remember({
+                id: randomUUID(),
+                role: "assistant",
+                text: result.text,
+                createdAt: new Date().toISOString(),
+                parentId: userMessage.id,
+                attachments: [],
+                reactions: [],
+                model: name,
+              });
+              push({ type: "done", text: result.text });
+            }
+          } catch (error) {
+            const message = error instanceof Error ? readableHermesError(redact(error.message)) : "That bot could not answer.";
+            remember({
+              id: randomUUID(),
+              role: "error",
+              text: `${name}: ${message}`,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+              model: name,
+            });
+            push({ type: "error", text: `${name}: ${message}` });
+          }
+        }
+      };
       void (async () => {
+        if (groupChat(slug)) {
+          try {
+            await answerGroup();
+          } catch (error) {
+            const message = error instanceof Error ? readableHermesError(redact(error.message)) : "That group could not answer.";
+            remember({
+              id: randomUUID(),
+              role: "error",
+              text: message,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+            });
+            push({ type: "error", text: message });
+          }
+          finishQueue();
+          return;
+        }
         const activeCursor = readCursorSession(options.dataDir);
         if (wantsCursorCloud(body, activeCursor?.id ?? "")) {
           const key = (await options.readCursorKey?.())?.trim() || "";
@@ -1121,6 +1293,7 @@ export function createDesk(options: {
             if (!decision.provider) throw new Error(decision.reason);
             const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, slug);
             if (!reply.ok) throw new Error(reply.error);
+            logTurn(slug, decision.provider, reply.model, null, null);
             remember({
               id: assistantId,
               role: "assistant",
@@ -1248,6 +1421,7 @@ export function createDesk(options: {
                 }).finally(() => taskStops.delete(id));
               },
             });
+            logTurn(slug, decision.provider || "hermes", result.model || decision.label, null, null);
             remember({
               id: assistantId,
               role: "assistant",
@@ -1348,6 +1522,7 @@ export function createDesk(options: {
             }
             const stored = loadMessages(options.dataDir, slug);
             const spoken = readModelConfig(requireProfile(slug)).model || "";
+            logTurn(slug, providers[attempt] || "hermes", spoken || "hermes", result.inputTokens, result.outputTokens);
             stored.push({
               id: assistantId,
               role: "assistant",
@@ -1421,7 +1596,7 @@ export function createDesk(options: {
       stops.get(slug)?.abort();
     },
     clearChat(slug: string) {
-      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      assertChat(slug);
       chatEpoch.set(slug, (chatEpoch.get(slug) ?? 0) + 1);
       stops.get(slug)?.abort();
       for (const [id, resolve] of [...approvals]) {
@@ -1578,7 +1753,23 @@ export function createDesk(options: {
       return redact(await runTool(step, AbortSignal.timeout(120_000)));
     },
     async usage(): Promise<UsageReport> {
-      const result = await runner().run(["usage", "--json"], 20000);
+      const local = usageBreakdown(options.dataDir);
+      let result: { code: number; stdout: string; stderr: string };
+      try {
+        result = await runner().run(["usage", "--json"], 20000);
+      } catch (error) {
+        return {
+          available: false,
+          error: error instanceof Error ? redact(error.message) : "Hermes did not report usage.",
+          inputTokens: null,
+          outputTokens: null,
+          totalTokens: null,
+          apiCalls: null,
+          model: null,
+          provider: null,
+          local,
+        };
+      }
       const parsed = parseUsage(result.stdout);
       if (!parsed) {
         return {
@@ -1590,9 +1781,10 @@ export function createDesk(options: {
           apiCalls: null,
           model: null,
           provider: null,
+          local,
         };
       }
-      return { available: true, error: null, ...parsed };
+      return { available: true, error: null, ...parsed, local };
     },
   };
 }

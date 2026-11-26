@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import { imagineCard, type ImaginationStatus } from "../../shared/imagination";
 import { isParameterError } from "../../shared/hermes-request";
-import type { BotSummary, ChatEvent, DeskMessage, DeskPage, DeskSettings, GatewaySnapshot } from "../../shared/types";
+import type { BotSummary, ChatEvent, DeskGroup, DeskMessage, DeskPage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
@@ -16,6 +16,7 @@ import { OllamaPane } from "./OllamaPane";
 import { CursorPane } from "./CursorPane";
 import type { CursorWatch } from "../../shared/cursor";
 import { MarkdownView } from "./MarkdownView";
+import { GroupThread } from "./GroupThread";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { useVoice } from "../use-voice";
 
@@ -134,6 +135,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [switcher, setSwitcher] = useState(false);
   const [creating, setCreating] = useState(false);
   const [openPage, setOpenPage] = useState<DeskPage | null>(null);
+  const [groups, setGroups] = useState<DeskGroup[]>([]);
+  const [groupDraft, setGroupDraft] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [groupMembers, setGroupMembers] = useState<string[]>(["my-bot"]);
   const [compact, setCompact] = useState(false);
   const [accountName, setAccountName] = useState("Account");
   const [account, setAccount] = useState<AccountProfile>({ schema: 1, displayName: "Account", avatar: "" });
@@ -161,9 +166,15 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const refreshBots = useCallback(async () => {
     try {
       const listed = await window.hermesDesk.listBots();
+      const listedGroups = typeof window.hermesDesk.groups === "function" ? await window.hermesDesk.groups() : [];
       setBots(listed);
+      setGroups(listedGroups);
       setLoadError("");
-      setSelected((current) => current && listed.some((bot) => bot.slug === current) ? current : listed.find((bot) => !bot.hidden)?.slug ?? listed[0]?.slug ?? null);
+      setSelected((current) => {
+        if (current && listed.some((bot) => bot.slug === current)) return current;
+        if (current && listedGroups.some((group) => current === `group-${group.id}`)) return current;
+        return listed.find((bot) => !bot.hidden)?.slug ?? listed[0]?.slug ?? null;
+      });
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "The profile list could not be read.");
     }
@@ -648,7 +659,15 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           {addMenu && (
             <div className="menu" style={{ top: 52, bottom: "auto" }} role="menu">
               <button onClick={() => { setAddMenu(false); setCreating(true); }}>New Hermes bot</button>
+              <button onClick={() => { setAddMenu(false); setGroupDraft(true); }}>New group</button>
               <button onClick={() => { setAddMenu(false); setToolEditor("new"); }}>Add tool</button>
+              <button onClick={() => {
+                setAddMenu(false);
+                void window.hermesDesk.importTemplate().then((result) => {
+                  setLaunchToast(result.message);
+                  void refreshBots();
+                }).catch((error: Error) => setLaunchToast(error.message));
+              }}>Import bot</button>
             </div>
           )}
         </div>
@@ -665,6 +684,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               <span>My Bot</span>
             </button>
           )}
+          {groups.map((group) => (
+            <button key={group.id} className={mode === "hermes" && selected === `group-${group.id}` ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected(`group-${group.id}`); }}>
+              <span>{group.name}</span>
+            </button>
+          ))}
           {!rail.length && !loadError && (
             <div className="empty">No Hermes profiles were found in {settings.hermesHome}. My Bot did not invent any bots.</div>
           )}
@@ -773,6 +797,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             </div>
             <div className="tool-stage" ref={stageRef} />
           </>
+        ) : groups.find((group) => selected === `group-${group.id}`) ? (
+          <GroupThread group={groups.find((group) => selected === `group-${group.id}`)!} />
         ) : bot ? (
           <>
             <ChatHeader
@@ -988,6 +1014,37 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       )}
       {switcher && <Switcher bots={bots} onClose={() => setSwitcher(false)} onPick={(slug) => { setMode("hermes"); setSelected(slug); setSwitcher(false); }} />}
       {creating && <NewBot onClose={() => setCreating(false)} onCreated={async (slug) => { setCreating(false); await refreshBots(); setMode("hermes"); setSelected(slug); }} />}
+      {groupDraft && (
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="New group">
+          <div className="modal">
+            <h2>New group</h2>
+            <p>Each bot in the group answers in this chat. A failure stays as that bot’s error.</p>
+            <label className="field"><span>Name</span><input aria-label="Group name" value={groupName} onChange={(event) => setGroupName(event.target.value)} /></label>
+            <div className="set-card">
+              {bots.filter((item) => !item.hidden).map((item) => (
+                <label key={item.slug} className="check-row">
+                  <input type="checkbox" checked={groupMembers.includes(item.slug)} onChange={(event) => {
+                    setGroupMembers((current) => event.target.checked ? [...current, item.slug] : current.filter((slug) => slug !== item.slug));
+                  }} />
+                  <span>{item.displayName}</span>
+                </label>
+              ))}
+            </div>
+            <div className="row-actions">
+              <button className="text-btn primary" type="button" onClick={() => {
+                void window.hermesDesk.addGroup(groupName, groupMembers).then(async (group) => {
+                  setGroupDraft(false);
+                  setGroupName("");
+                  await refreshBots();
+                  setMode("hermes");
+                  setSelected(`group-${group.id}`);
+                }).catch((error: Error) => setLaunchToast(error.message));
+              }}>Create group</button>
+              <button className="text-btn" type="button" onClick={() => setGroupDraft(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       {toolEditor && (
         <ToolForm
           initial={toolEditor === "new" ? null : toolEditor}
@@ -1014,6 +1071,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           y={botMenu.y}
           row={botMenu.row}
           onClose={() => setBotMenu(null)}
+          onExport={() => {
+            const slug = botMenu.bot.slug;
+            setBotMenu(null);
+            void window.hermesDesk.exportTemplate(slug).then((result) => setLaunchToast(result.message)).catch((error: Error) => setLaunchToast(error.message));
+          }}
           onClear={() => { setClearBot(botMenu.bot); setBotMenu(null); }}
           onPin={() => { togglePin(botMenu.bot); setBotMenu(null); }}
           onDelete={() => { setDeleteSlug(botMenu.bot.slug); setBotMenu(null); }}
@@ -1084,6 +1146,7 @@ function BotMenu({
   onClear,
   onPin,
   onDelete,
+  onExport,
 }: {
   bot: BotSummary;
   x: number;
@@ -1093,6 +1156,7 @@ function BotMenu({
   onClear: () => void;
   onPin: () => void;
   onDelete: () => void;
+  onExport: () => void;
 }) {
   useEffect(() => {
     const close = (event: MouseEvent) => {
@@ -1108,6 +1172,7 @@ function BotMenu({
   return (
     <div className="menu bot-menu" role="menu" aria-label={`${bot.displayName} actions`} style={{ position: "fixed", left, top, bottom: "auto", zIndex: 50 }}>
       <button onClick={onClear}>Clear chat</button>
+      {bot.slug !== "my-bot" && <button onClick={onExport}>Export setup</button>}
       {row && <button onClick={onPin}>{bot.pinned ? "Unpin" : "Pin"}</button>}
       {row && <button onClick={onDelete}>Delete</button>}
     </div>

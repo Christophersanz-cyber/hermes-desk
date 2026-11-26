@@ -3,6 +3,7 @@ import WebSocket from "ws";
 import { HermesRequestError, isParameterError, promptSubmitParams, readableHermesError, rpcFailure, sessionCreateParams } from "../shared/hermes-request";
 import type { ChatEvent } from "../shared/types";
 import { assertLoopbackWs, parseAttach } from "./parse";
+import { tokenCounts } from "./usage-log";
 import { redact } from "./redact";
 import type { Runner } from "./runner";
 
@@ -65,7 +66,7 @@ function applyText(current: string, incoming: string, mode: "delta" | "snapshot"
   return current + incoming;
 }
 
-export async function runGatewayTurn(options: TurnOptions): Promise<{ text: string }> {
+export async function runGatewayTurn(options: TurnOptions): Promise<{ text: string; inputTokens: number | null; outputTokens: number | null }> {
   const connect = options.connect ?? connectWebSocket;
   const attached = await options.runner.run(["-p", options.profile, "gateway", "attach", "--json"], 20000);
   const info = parseAttach(`${attached.stdout}\n${attached.stderr}`);
@@ -95,7 +96,9 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     });
   };
 
-  return new Promise<{ text: string }>((resolve, reject) => {
+  return new Promise<{ text: string; inputTokens: number | null; outputTokens: number | null }>((resolve, reject) => {
+    let inputTokens: number | null = null;
+    let outputTokens: number | null = null;
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
@@ -108,7 +111,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       settled = true;
       clearTimeout(timer);
       socket.close();
-      resolve({ text });
+      resolve({ text, inputTokens, outputTokens });
     };
 
     const stop = (error: Error) => {
@@ -181,6 +184,9 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
           return;
         }
         if (type === "message.complete") {
+          const counted = tokenCounts(payload);
+          inputTokens = counted.inputTokens;
+          outputTokens = counted.outputTokens;
           const finalText = String(payload.text ?? buffer);
           buffer = finalText || buffer;
           if (isParameterError(buffer) && !buffer.includes(" ")) {
