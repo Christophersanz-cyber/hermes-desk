@@ -30,7 +30,7 @@ class TalkInput(private val context: Context) {
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
                 listening = false
-                if (error != SpeechRecognizer.ERROR_CLIENT && error != SpeechRecognizer.ERROR_CANCELED) {
+                if (error != SpeechRecognizer.ERROR_CLIENT) {
                     onError("I could not hear that. Try again.")
                 }
             }
