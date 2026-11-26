@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { OrchestratorStatus } from "../../shared/api";
 import { cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, ROUTE_TAGS, type RouteTag } from "../../shared/models";
+import { authStatusLabel, type AuthView } from "../../shared/subscription-auth";
 import type { DeskSettings } from "../../shared/types";
 import { TOOL_KINDS, type Risk, type ToolKind } from "../../shared/registry";
 import { ModelPicker } from "./ModelPicker";
@@ -28,13 +29,23 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
   const [target, setTarget] = useState("");
   const [risks, setRisks] = useState<Risk[]>([]);
   const [modelDraft, setModelDraft] = useState(settings.claudeModel || "claude-opus-5-5");
+  const [auth, setAuth] = useState<{ claude: AuthView; chatgpt: AuthView } | null>(null);
+
+  function loadAuth() {
+    void window.hermesDesk.subscriptionStatus().then(setAuth).catch(() => setAuth(null));
+  }
 
   function reload() {
     void window.hermesDesk.orchestratorStatus().then(setStatus).catch((error: Error) => setNotice(error.message));
     void window.hermesDesk.cursorStatus().then((next) => setCursorSaved(next.keySaved)).catch(() => setCursorSaved(false));
   }
 
-  useEffect(() => { reload(); }, []);
+  useEffect(() => {
+    reload();
+    loadAuth();
+    window.addEventListener("focus", loadAuth);
+    return () => window.removeEventListener("focus", loadAuth);
+  }, []);
 
   const brain = settings.brain || "claude";
   const claudeSub = settings.useClaudeSubscription !== false;
@@ -54,14 +65,18 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             <div className="grow">
               <strong>Use my subscription</strong>
               <p>Claude Code on this computer answers Claude chats. The Anthropic key is the fallback.</p>
+              <p className="sub-auth" aria-label="Claude subscription status">{auth ? authStatusLabel(auth.claude) : "Checking sign-in"}</p>
             </div>
+            <button type="button" className="text-btn sign-in" aria-label="Sign in to Claude" onClick={() => { void window.hermesDesk.subscriptionLogin("claude").then(() => loadAuth()).catch((error: Error) => setNotice(error.message)); }}>Sign in</button>
             <button type="button" className={claudeSub ? "toggle on" : "toggle"} aria-label="Use my subscription for Claude" aria-pressed={claudeSub} onClick={() => save({ useClaudeSubscription: !claudeSub })}><i /></button>
           </div>
           <div className="set-row">
             <div className="grow">
               <strong>Use my subscription</strong>
               <p>Codex on this computer answers ChatGPT chats. The OpenAI key is the fallback.</p>
+              <p className="sub-auth" aria-label="ChatGPT subscription status">{auth ? authStatusLabel(auth.chatgpt) : "Checking sign-in"}</p>
             </div>
+            <button type="button" className="text-btn sign-in" aria-label="Sign in to ChatGPT" onClick={() => { void window.hermesDesk.subscriptionLogin("chatgpt").then(() => loadAuth()).catch((error: Error) => setNotice(error.message)); }}>Sign in</button>
             <button type="button" className={chatgptSub ? "toggle on" : "toggle"} aria-label="Use my subscription for ChatGPT" aria-pressed={chatgptSub} onClick={() => save({ useChatgptSubscription: !chatgptSub })}><i /></button>
           </div>
           <label className="field">

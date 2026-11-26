@@ -1,8 +1,11 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { readAuthState, windowsSubscriptionLaunch, type AuthView } from "../shared/subscription-auth";
 
-export type CliRequest = { file: string; args: string[]; input: string; signal?: AbortSignal };
+export { authStatusLabel, loginTerminalPlans, readAuthState, type AuthView } from "../shared/subscription-auth";
+
+export type CliRequest = { file: string; args: string[]; input: string; signal?: AbortSignal; timeoutMs?: number; verbatim?: boolean };
 
 export type CliResult = {
   code: number | null;
@@ -188,13 +191,57 @@ export async function runSubscriptionTurn(options: {
   return { ok: true, text: parsed.text, sessionId: parsed.sessionId };
 }
 
+const whereCache = new Map<string, string>();
+
+export function whereCommandOutput(name: "claude" | "codex"): Promise<string> {
+  const cached = whereCache.get(name);
+  if (cached !== undefined) return Promise.resolve(cached);
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn("where.exe", [name], { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch {
+      whereCache.set(name, "");
+      resolve("");
+      return;
+    }
+    let stdout = "";
+    let settled = false;
+    const finish = (text: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      whereCache.set(name, text);
+      resolve(text);
+    };
+    const timer = setTimeout(() => { child.kill(); finish(stdout); }, 4000);
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (stdout.length < 8000) stdout += chunk.toString("utf8");
+    });
+    child.on("error", () => finish(""));
+    child.on("close", () => finish(stdout));
+  });
+}
+
 export function spawnCli(request: CliRequest): Promise<CliResult> {
+  const name = request.file;
+  if (process.platform === "win32" && (name === "claude" || name === "codex")) {
+    return whereCommandOutput(name).then((output) => {
+      const launch = windowsSubscriptionLaunch(name, request.args, output);
+      return spawnDirect({ ...request, file: launch.file, args: launch.args, verbatim: true });
+    });
+  }
+  return spawnDirect(request);
+}
+
+function spawnDirect(request: CliRequest): Promise<CliResult> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(request.file, request.args, {
         shell: false,
         windowsHide: true,
+        windowsVerbatimArguments: request.verbatim === true,
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch {
@@ -218,7 +265,7 @@ export function spawnCli(request: CliRequest): Promise<CliResult> {
     const timer = setTimeout(() => {
       child.kill();
       finish({ code: null, stdout, stderr });
-    }, 120_000);
+    }, request.timeoutMs ?? 120_000);
     request.signal?.addEventListener("abort", stop);
     child.stdout?.on("data", (chunk: Buffer) => {
       if (stdout.length < 200_000) stdout += chunk.toString("utf8");
@@ -235,4 +282,16 @@ export function spawnCli(request: CliRequest): Promise<CliResult> {
     if (request.input) child.stdin?.write(request.input);
     child.stdin?.end();
   });
+}
+
+export async function readSubscriptionAuth(run: CliRun): Promise<{ claude: AuthView; chatgpt: AuthView }> {
+  const probe = async (file: string, args: string[]) => {
+    const result = await run({ file, args, input: "", timeoutMs: 8000 });
+    return readAuthState(`${result.stdout}\n${result.stderr}`, result.code, result.missing === true);
+  };
+  const [claude, chatgpt] = await Promise.all([
+    probe("claude", ["auth", "status"]),
+    probe("codex", ["login", "status"]),
+  ]);
+  return { claude, chatgpt };
 }

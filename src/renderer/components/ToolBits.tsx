@@ -219,6 +219,7 @@ export function ToolMenu({
   onClose,
   onEdit,
   onCloud,
+  onOpenApp,
 }: {
   tool: ToolSpec;
   x: number;
@@ -226,6 +227,7 @@ export function ToolMenu({
   onClose: () => void;
   onEdit: () => void;
   onCloud?: () => void;
+  onOpenApp?: () => void;
 }) {
   const [confirm, setConfirm] = useState<"reset" | "remove" | null>(null);
   const [menuError, setMenuError] = useState("");
@@ -278,6 +280,7 @@ export function ToolMenu({
           setMenuError(plainError(reason, "That tool could not be saved."));
         });
       }}>{tool.pinned ? "Unpin" : "Pin"}</button>
+      {tool.id === "cursor" && <button onClick={() => { onOpenApp?.(); onClose(); }}>Open Cursor app</button>}
       {tool.id === "cursor" && <button onClick={() => { onCloud?.(); onClose(); }}>Cloud agents</button>}
       {menuError && <p className="meta">{menuError}</p>}
       <button onClick={() => void window.hermesDesk.moveTool(tool.id, "up").then(() => onClose())}>Move up</button>

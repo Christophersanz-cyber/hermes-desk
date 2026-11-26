@@ -467,21 +467,16 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   function openToolTile(tool: ToolSpec) {
     setCursorCloud(false);
-    if (tool.id !== "cursor") {
-      setMode("tool");
-      setToolId(tool.id);
-      return;
-    }
+    setMode("tool");
+    setToolId(tool.id);
+  }
+
+  function openCursorApp() {
     void window.hermesDesk.openDesktopApp("cursor").then((result) => {
       setLaunchToast(result.detail);
       window.setTimeout(() => setLaunchToast((current) => current === result.detail ? "" : current), 4000);
-      if (!result.opened) {
-        setMode("tool");
-        setToolId(tool.id);
-      }
     }).catch(() => {
-      setMode("tool");
-      setToolId(tool.id);
+      setLaunchToast("Cursor could not be opened.");
     });
   }
 
@@ -935,6 +930,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           onClose={() => setToolMenu(null)}
           onEdit={() => setToolEditor(toolMenu.tool)}
           onCloud={() => { setCursorCloud(true); setMode("tool"); setToolId("cursor"); }}
+          onOpenApp={openCursorApp}
         />
       )}
       {shortcutsOpen && <Shortcuts sendWithCtrlEnter={settings.sendWithCtrlEnter} onClose={() => setShortcutsOpen(false)} />}

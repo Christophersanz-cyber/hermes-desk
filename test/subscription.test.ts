@@ -16,6 +16,7 @@ import {
   type CliRequest,
   type CliResult,
 } from "../src/hermes/subscription-cli";
+import { loginTerminalPlans, readAuthState, windowsCmdFromWhere, windowsSubscriptionLaunch } from "../src/shared/subscription-auth";
 import type { ModelAvailability } from "../src/shared/models";
 
 const KEY = "sk-ant-testkeyvalue";
@@ -174,5 +175,41 @@ describe("subscription CLIs", () => {
     expect(calls).toEqual([]);
     expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
     expect(events.some((event) => event.type === "done" && event.text === "Hello from the subscription")).toBe(true);
+    expect(desk.messages("my-bot").some((message) => message.role === "assistant" && message.model === "Claude, API key")).toBe(true);
+  });
+
+  it("names the subscription route on the main-chat reply", async () => {
+    const { desk } = deskWith(async () => ({ code: 0, stdout: stream("session-1234"), stderr: "" }));
+    for await (const event of desk.streamChat("my-bot", "Hello", [])) void event;
+    expect(desk.messages("my-bot").some((message) => message.model === "Claude, your subscription")).toBe(true);
+  });
+
+  it("uses claude.cmd and codex.cmd through cmd.exe and skips the PowerShell shims", () => {
+    const where = [
+      "C:\\Users\\chris\\AppData\\Roaming\\npm\\claude.ps1",
+      "C:\\Users\\chris\\AppData\\Roaming\\npm\\claude",
+      "C:\\Users\\chris\\AppData\\Roaming\\npm\\claude.cmd",
+    ].join("\r\n");
+    expect(windowsCmdFromWhere("claude", where)).toBe("C:\\Users\\chris\\AppData\\Roaming\\npm\\claude.cmd");
+    expect(windowsCmdFromWhere("claude", "C:\\Users\\chris\\AppData\\Roaming\\npm\\claude.ps1")).toBeNull();
+    const launch = windowsSubscriptionLaunch("claude", ["auth", "status"], where);
+    const joined = `${launch.file} ${launch.args.join(" ")}`;
+    expect(launch.file).toBe("cmd.exe");
+    expect(joined).toContain("claude.cmd");
+    expect(joined).not.toContain(".ps1");
+    expect(joined).not.toContain("powershell");
+    expect(joined).not.toMatch(/(^|[\s"])claude(\s|")/);
+    const codexOnlyPs1 = windowsSubscriptionLaunch("codex", ["login", "status"], "C:\\npm\\codex.ps1\r\nC:\\npm\\codex");
+    expect(codexOnlyPs1.file).toBe("cmd.exe");
+    expect(codexOnlyPs1.args.join(" ")).toContain("codex.cmd");
+    expect(codexOnlyPs1.args.join(" ")).not.toContain(".ps1");
+    const signIn = loginTerminalPlans("claude", "win32", where).map((plan) => `${plan.file} ${plan.args.join(" ")}`);
+    expect(signIn.every((line) => line.includes("cmd.exe") && line.includes("claude.cmd") && !line.includes(".ps1") && !line.includes("powershell"))).toBe(true);
+    expect(signIn.join("\n")).not.toMatch(/(^|[\s"])claude(\s|")/);
+    const codexSignIn = loginTerminalPlans("codex", "win32", "C:\\npm\\codex.cmd");
+    expect(codexSignIn[0]?.args.join(" ")).toContain("C:\\npm\\codex.cmd login");
+    expect(readAuthState('{"loggedIn":true,"email":"secret@example.com"}', 0, false)).toBe("signed-in");
+    expect(readAuthState("Not logged in. Run codex login", 1, false)).toBe("signed-out");
+    expect(JSON.stringify(readAuthState('{"loggedIn":true,"email":"secret@example.com"}', 0, false))).not.toContain("secret@example.com");
   });
 });

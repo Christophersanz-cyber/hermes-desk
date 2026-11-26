@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.8.1";
+export const APP_VERSION = "0.8.2";
 
 export type ThemeChoice = "light" | "dark" | "system";
 

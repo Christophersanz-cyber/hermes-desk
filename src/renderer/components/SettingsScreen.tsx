@@ -42,9 +42,11 @@ function authLabel(state: ConnectionReport["nousAuth"]): string {
 }
 
 function providerLabel(provider: string | null): string {
-  if (provider === "nous") return "Nous";
-  if (provider === "openai-codex") return "ChatGPT";
-  if (provider === "ollama") return "Ollama";
+  if (provider === "Claude, your subscription" || provider === "Claude, API key" || provider === "ChatGPT, your subscription" || provider === "ChatGPT, API key") return provider;
+  if (provider === "nous" || provider === "Nous") return "Nous";
+  if (provider === "openai-codex" || provider === "chatgpt" || provider === "ChatGPT") return "ChatGPT";
+  if (provider === "ollama" || provider === "Ollama") return "Ollama";
+  if (provider === "claude" || provider === "Claude") return "Claude";
   return "Provider not reported";
 }
 
@@ -228,7 +230,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                         <span className="set-value">{authLabel(connections.chatgptAuth)}</span>
                       </Row>
                       {connections.bots.map((bot) => (
-                        <Row key={bot.slug} title={bot.displayName} sub={`${providerLabel(bot.provider)}${bot.model ? ` · ${bot.model}` : " · model not reported"}`} />
+                        <Row key={bot.slug} title={bot.displayName} sub={bot.model ? `${providerLabel(bot.provider)} · ${bot.model}` : providerLabel(bot.provider)} />
                       ))}
                       {connections.bots.length === 0 && <p className="meta">No Hermes profiles were found on this laptop.</p>}
                     </>
@@ -525,7 +527,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                 <ToolForm initial={toolEditor === "new" ? null : toolEditor} onClose={() => setToolEditor(null)} onSaved={() => undefined} />
               )}
               {toolMenu && (
-                <ToolMenu tool={toolMenu.tool} x={toolMenu.x} y={toolMenu.y} onClose={() => setToolMenu(null)} onEdit={() => setToolEditor(toolMenu.tool)} />
+                <ToolMenu tool={toolMenu.tool} x={toolMenu.x} y={toolMenu.y} onClose={() => setToolMenu(null)} onEdit={() => setToolEditor(toolMenu.tool)} onOpenApp={() => { void window.hermesDesk.openDesktopApp("cursor"); }} onCloud={() => { window.dispatchEvent(new CustomEvent("mybot-open", { detail: "cursor-cloud" })); window.location.hash = ""; }} />
               )}
               {restoreTools && (
                 <div className="modal-back" role="dialog" aria-modal="true" aria-label="Restore default tools">

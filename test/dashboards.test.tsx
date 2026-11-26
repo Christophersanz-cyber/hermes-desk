@@ -45,7 +45,7 @@ function account(patch: Partial<ConnectorView>): ConnectorView {
 }
 
 describe("dashboard tiles", () => {
-  it("keeps the side rail to the tool bots and opens Cursor.exe from the Cursor tile", async () => {
+  it("keeps the side rail to the tool bots and opens cursor.com/agents from the Cursor tile", async () => {
     const opened: string[] = [];
     window.hermesDesk = {
       listBots: async () => [],
@@ -72,6 +72,7 @@ describe("dashboard tiles", () => {
       markRead: async () => undefined,
       updateSettings: async (patch) => ({ ...defaultSettings(), ...patch }),
       hideTool: async () => undefined,
+      showTool: async () => true,
       openDesktopApp: async (id) => {
         opened.push(id);
         return { id, name: "Cursor", file: "C:\\Users\\chris\\AppData\\Local\\Programs\\cursor\\Cursor.exe", opened: true, detail: "Opening Cursor." };
@@ -94,6 +95,15 @@ describe("dashboard tiles", () => {
     expect(cursor).toBeTruthy();
     await act(async () => { cursor?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await act(async () => { await Promise.resolve(); });
+    expect(opened).toEqual([]);
+    expect(document.querySelector(".tool-stage")).toBeTruthy();
+    expect(document.querySelector(".chat-top")?.textContent).toContain("Cursor");
+    const gear = document.querySelector("[aria-label='Tool actions for Cursor']");
+    await act(async () => { gear?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    expect(document.body.textContent).toContain("Open Cursor app");
+    expect(document.body.textContent).toContain("Cloud agents");
+    const openApp = [...document.querySelectorAll(".tool-menu button")].find((node) => node.textContent === "Open Cursor app");
+    await act(async () => { openApp?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     expect(opened).toEqual(["cursor"]);
   });
 

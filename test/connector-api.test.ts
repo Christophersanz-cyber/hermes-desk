@@ -123,7 +123,7 @@ describe("tool icon and pin", () => {
 
 describe("desktop apps", () => {
   it("finds Cursor.exe under the local programs folder", () => {
-    expect(tileOpensDesktop("cursor")).toBe(true);
+    expect(tileOpensDesktop("cursor")).toBe(false);
     expect(tileOpensDesktop("claude")).toBe(false);
     const file = findDesktopApp("cursor", (candidate) => candidate.endsWith("\\Programs\\cursor\\Cursor.exe"), {
       LOCALAPPDATA: "C:\\Users\\chris\\AppData\\Local",

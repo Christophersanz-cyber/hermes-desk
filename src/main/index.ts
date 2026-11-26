@@ -24,6 +24,8 @@ import type { SessionMcpServer } from "../shared/session-mcp";
 import { listClaudeModels } from "../hermes/claude";
 import { listOpenAIModels } from "../hermes/openai";
 import { spawnCommand } from "../hermes/computer";
+import { readSubscriptionAuth, spawnCli, whereCommandOutput } from "../hermes/subscription-cli";
+import { loginTerminalPlans } from "../shared/subscription-auth";
 import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
 import { probeHost } from "../hermes/probe";
 import { ToolCatalog } from "../hermes/tool-store";
@@ -665,6 +667,20 @@ function wireIpc(): void {
   ipcMain.handle("imagination:stop", (_event, force?: boolean) => imagination.stop(force === true));
   ipcMain.handle("imagination:wsl", () => inspectWsl());
   ipcMain.handle("imagination:wsl-fix", wrap(() => fixWsl()));
+  ipcMain.handle("subscription:status", wrap(() => readSubscriptionAuth(spawnCli)));
+  ipcMain.handle("subscription:login", wrap(async (provider: unknown) => {
+    const command = provider === "chatgpt" ? "codex" : "claude";
+    const whereOutput = process.platform === "win32" ? await whereCommandOutput(command) : "";
+    for (const plan of loginTerminalPlans(command, process.platform, whereOutput)) {
+      const opened = await new Promise<boolean>((resolve) => {
+        const child = spawn(plan.file, plan.args, { shell: false, detached: true, stdio: "ignore", windowsHide: false });
+        child.once("error", () => resolve(false));
+        child.once("spawn", () => { child.unref(); resolve(true); });
+      });
+      if (opened) return true;
+    }
+    throw new Error("A terminal could not be opened.");
+  }));
   ipcMain.handle("desktop:open", wrap((id: unknown) => {
     const key = String(id ?? "");
     const file = findDesktopApp(key, existsSync, process.env);
@@ -1197,6 +1213,42 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "082") {
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll(".pin-open")].find((node) => (node.textContent || "").includes("Cursor"));
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await save("cursor-agents-shell.png");
+    const cursorView = shownTool();
+    if (cursorView) {
+      writeFileSync(path.join(out, "cursor-agents-view.png"), (await cursorView.view.webContents.capturePage()).toPNG());
+      writeFileSync(path.join(out, "cursor-agents-meta.json"), JSON.stringify(cursorView.bounds));
+    }
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("button")].find((node) => (node.textContent || "").trim() === "Tools");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await contents.executeJavaScript(`(() => {
+      const node = document.querySelector("[aria-label='Sign in to Claude']");
+      node?.closest(".set-row")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save("settings-signin.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "subscription") {
     if (contents.isLoading()) {
       await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });

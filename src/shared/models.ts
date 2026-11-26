@@ -166,6 +166,22 @@ function modelFor(provider: ModelProvider, requested: string, availability: Mode
   return local[0] || "";
 }
 
+export function answerRoute(provider: ModelProvider, via: "subscription" | "api"): string {
+  if (provider === "claude") return via === "subscription" ? "Claude, your subscription" : "Claude, API key";
+  if (provider === "chatgpt") return via === "subscription" ? "ChatGPT, your subscription" : "ChatGPT, API key";
+  if (provider === "nous") return "Nous";
+  return "Ollama";
+}
+
+export function isAnswerRoute(text: string | null | undefined): boolean {
+  return text === "Claude, your subscription"
+    || text === "Claude, API key"
+    || text === "ChatGPT, your subscription"
+    || text === "ChatGPT, API key"
+    || text === "Nous"
+    || text === "Ollama";
+}
+
 export function choiceLabel(provider: ModelProvider, model: string): string {
   if (provider === "claude") return modelLabel(model);
   if (provider === "chatgpt") return model === "chatgpt" ? "ChatGPT" : model;

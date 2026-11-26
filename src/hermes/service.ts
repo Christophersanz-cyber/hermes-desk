@@ -17,7 +17,7 @@ import type {
   UsageReport,
 } from "../shared/types";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
-import { chooseModel, choiceLabel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, type ModelAvailability, type ModelChoice, type ModelProvider } from "../shared/models";
+import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, type ModelAvailability, type ModelChoice, type ModelProvider } from "../shared/models";
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, riskIn, summarizeInput, type PlanStep } from "../shared/planner";
@@ -369,14 +369,14 @@ export function createDesk(options: {
         if (signal.aborted) return { ok: false, error: "Stopped." };
         if (ran.ok) {
           if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
-          return { ok: true, text: ran.text, model: choiceLabel("claude", preferred) };
+          return { ok: true, text: ran.text, model: answerRoute("claude", "subscription") };
         }
         if (ran.reason === "missing" || ran.reason === "signed-out" || ran.reason === "limit") {
           notices.get(slug)?.(subscriptionNotice("claude", ran.reason, Boolean(key)));
           if (key) {
             const reply = await claudeWithFallbackModel({ key, preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
             return reply.ok
-              ? { ok: true, text: reply.text, model: choiceLabel("claude", reply.model || preferred) }
+              ? { ok: true, text: reply.text, model: answerRoute("claude", "api") }
               : { ok: false, error: reply.error };
           }
         }
@@ -385,7 +385,7 @@ export function createDesk(options: {
       if (!key) return { ok: false, error: "No Anthropic key is saved." };
       const reply = await claudeWithFallbackModel({ key, preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
       return reply.ok
-        ? { ok: true, text: reply.text, model: choiceLabel("claude", reply.model || preferred) }
+        ? { ok: true, text: reply.text, model: answerRoute("claude", "api") }
         : { ok: false, error: reply.error };
     }
     if (brain === "chatgpt") {
@@ -407,14 +407,14 @@ export function createDesk(options: {
         if (signal.aborted) return { ok: false, error: "Stopped." };
         if (ran.ok) {
           if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
-          return { ok: true, text: ran.text, model: choiceLabel("chatgpt", preferred) };
+          return { ok: true, text: ran.text, model: answerRoute("chatgpt", "subscription") };
         }
         if (ran.reason === "missing" || ran.reason === "signed-out" || ran.reason === "limit") {
           notices.get(slug)?.(subscriptionNotice("chatgpt", ran.reason, Boolean(key)));
           if (key) {
             const reply = await openaiChat({ key, model: preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
             return reply.ok
-              ? { ok: true, text: reply.text, model: choiceLabel("chatgpt", reply.model) }
+              ? { ok: true, text: reply.text, model: answerRoute("chatgpt", "api") }
               : { ok: false, error: reply.error };
           }
         }
@@ -423,7 +423,7 @@ export function createDesk(options: {
       if (!key) return { ok: false, error: "No OpenAI key is saved." };
       const reply = await openaiChat({ key, model: preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
       return reply.ok
-        ? { ok: true, text: reply.text, model: choiceLabel("chatgpt", reply.model) }
+        ? { ok: true, text: reply.text, model: answerRoute("chatgpt", "api") }
         : { ok: false, error: reply.error };
     }
     if (brain === "nous") {
@@ -441,7 +441,7 @@ export function createDesk(options: {
           onEvent: () => undefined,
           onApproval: async () => "deny",
         });
-        return { ok: true, text: reply.text, model: choiceLabel(brain, model || brain) };
+        return { ok: true, text: reply.text, model: answerRoute("nous", "api") };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : "Hermes did not answer." };
       }
@@ -450,7 +450,7 @@ export function createDesk(options: {
     const name = model && listed.models.some((item) => item.name === model) ? model : listed.models[0]?.name;
     if (!name) return { ok: false, error: "Ollama is not running on this computer." };
     const reply = await ollamaChat(name, prompt, 8000);
-    return reply.ok ? { ok: true, text: reply.text, model: choiceLabel("ollama", name) } : { ok: false, error: reply.text };
+    return reply.ok ? { ok: true, text: reply.text, model: answerRoute("ollama", "api") } : { ok: false, error: reply.text };
   };
 
   return {
@@ -1293,13 +1293,18 @@ export function createDesk(options: {
         hermesVersion: version,
         nousAuth: gateway.nousAuth,
         chatgptAuth: gateway.chatgptAuth,
-        bots: this.listBots().filter((bot) => !bot.hidden).map((bot) => ({
-          slug: bot.slug,
-          displayName: bot.displayName,
-          provider: bot.provider,
-          model: bot.model,
-          protected: bot.protected,
-        })),
+        bots: this.listBots().filter((bot) => !bot.hidden).map((bot) => {
+          const last = bot.slug === ORCHESTRATOR_ID
+            ? [...loadMessages(options.dataDir, ORCHESTRATOR_ID)].reverse().find((message) => message.role === "assistant" && isAnswerRoute(message.model))
+            : undefined;
+          return {
+            slug: bot.slug,
+            displayName: bot.displayName,
+            provider: last?.model ?? bot.provider,
+            model: last ? null : bot.model,
+            protected: bot.protected,
+          };
+        }),
       };
     },
     async requestApproval(title: string, detail: string): Promise<boolean> {

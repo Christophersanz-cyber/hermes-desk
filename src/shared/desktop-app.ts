@@ -29,8 +29,10 @@ const APPS: Record<string, { name: string; parts: string[][] }> = {
   },
 };
 
+const DESKTOP_TILES = new Set<string>();
+
 export function tileOpensDesktop(id: string): boolean {
-  return id === "cursor";
+  return DESKTOP_TILES.has(id);
 }
 
 export function desktopAppCandidates(id: string, env: AppEnv = {}): string[] {
