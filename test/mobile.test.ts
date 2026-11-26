@@ -108,4 +108,11 @@ describe("tailnet fallback addresses", () => {
     expect(tailnetHttpUrl("", "192.168.1.20", 43123)).toBeNull();
     expect(tailnetHttpUrl("", "100.102.23.124", 3847)).toBeNull();
   });
+
+  it("detects when Tailscale Serve is not enabled on the tailnet", () => {
+    expect(serveNotEnabled("Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve")).toBe(true);
+    expect(serveNotEnabled("Serve isn't enabled on your tailnet.")).toBe(true);
+    expect(serveNotEnabled("Funnel is not enabled on your tailnet.")).toBe(true);
+    expect(serveNotEnabled("Available on your tailnet:")).toBe(false);
+  });
 });

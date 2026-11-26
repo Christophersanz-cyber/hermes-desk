@@ -103,7 +103,7 @@ async function tailscaleHost(bin: string): Promise<{ ip: string; dns: string }> 
     const parsed = JSON.parse(status.stdout) as { Self?: { DNSName?: string; TailscaleIPs?: string[] } };
     dns = String(parsed.Self?.DNSName || "").trim();
   } catch {
-    dns = "";
+    // Keep dns empty when status is not JSON.
   }
   return { ip, dns };
 }
