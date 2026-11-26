@@ -689,6 +689,10 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   margin: 0 0 8px;
 }
 .timeline-card p, .task-card p, .timeline-card strong, .task-card strong { color: #f5f5f5; margin: 0 0 6px; }
+.draft-card, .question-card { color: #f5f5f5; background: #121212; border: 1px solid #f5f5f5; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.draft-card strong, .draft-card p, .question-card p, .draft-card label span { color: #f5f5f5; }
+.draft-card input, .draft-card textarea, .question-card button { color: #f5f5f5; background: #121212; border: 1px solid #f5f5f5; }
+.draft-card .text-btn.primary, .question-card .text-btn.primary { background: #f5f5f5; color: #121212; }
 .lock { color: var(--text); }
 .empty { color: var(--text-soft); padding: var(--space-4); }
 .attach { max-width: 240px; border-radius: 8px; display: block; margin-top: 6px; }

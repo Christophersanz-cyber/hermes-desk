@@ -111,6 +111,7 @@ describe("dashboard tiles", () => {
     const opened: string[] = [];
     window.addEventListener("mybot-open", (event) => opened.push((event as CustomEvent<string>).detail));
     window.hermesDesk = {
+      cursorStatus: async () => ({ keySaved: false, localCli: false, connected: false, account: "" }),
       connectors: async () => [
         account({}),
         account({

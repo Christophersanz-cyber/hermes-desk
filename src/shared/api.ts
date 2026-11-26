@@ -93,6 +93,8 @@ export type TaskView = {
 export type CursorStatus = {
   keySaved: boolean;
   localCli: boolean;
+  connected: boolean;
+  account: string;
 };
 
 export type CursorList = {
@@ -143,6 +145,7 @@ export type DeskApi = {
   cursorList: () => Promise<CursorList>;
   cursorLaunch: (repo: string, prompt: string, ref?: string) => Promise<CursorResult>;
   cursorFollow: (id: string, prompt: string) => Promise<CursorResult>;
+  cursorStop: (id: string) => Promise<CursorResult>;
   cursorWatch: (id: string) => Promise<CursorWatch>;
   cursorLocal: (prompt: string) => Promise<string>;
   cursorMerge: (prUrl: string) => Promise<CursorResult>;
@@ -194,6 +197,9 @@ export type DeskApi = {
   markRead: (slug: string) => Promise<void>;
   markAllRead: () => Promise<void>;
   setDraft: (slug: string, draft: string) => Promise<void>;
+  sendOutgoing: (slug: string, messageId: string, fields: { recipients: string; subject: string; body: string }) => Promise<{ ok: boolean; message: string }>;
+  discardOutgoing: (slug: string, messageId: string) => Promise<void>;
+  pickQuestion: (slug: string, messageId: string, option: string) => Promise<void>;
   setReaction: (slug: string, messageId: string, emoji: string) => Promise<DeskMessage[]>;
   startChat: (payload: { requestId: string; slug: string; text: string; parentId: string | null; attachments: { name: string; path: string }[] }) => Promise<boolean>;
   onChat: (listener: (payload: { requestId: string; event: ChatEvent }) => void) => () => void;

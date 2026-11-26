@@ -21,6 +21,9 @@ import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MO
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, riskIn, summarizeInput, type PlanStep } from "../shared/planner";
+import { outgoingMail } from "../shared/outgoing";
+import { reviewDecision } from "../shared/review";
+import { wantsCursorCloud } from "../shared/cursor";
 import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyProbe, type HostProbe, type RegistryTool } from "../shared/registry";
 import { claudeWithFallbackModel } from "./claude";
@@ -273,7 +276,7 @@ export function createDesk(options: {
       if (base === "cursor-agent") {
         const key = (await options.readCursorKey?.())?.trim() || "";
         if (key) {
-          return runCursorTurn({
+          const reply = await runCursorTurn({
             key,
             text: step.input,
             active: readCursorSession(options.dataDir),
@@ -285,6 +288,7 @@ export function createDesk(options: {
               options.onCursorStarted?.(watch);
             },
           });
+          return reply.text;
         }
       }
       const share = base === "claude" || base === "codex" || base === "cursor-agent";
@@ -836,6 +840,57 @@ export function createDesk(options: {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       persist(patchSettings(settings, { drafts: { [slug]: draft } }));
     },
+    updateMessage(slug: string, messageId: string, patch: Partial<DeskMessage>): DeskMessage | null {
+      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      const messages = loadMessages(options.dataDir, slug);
+      const index = messages.findIndex((message) => message.id === messageId);
+      if (index < 0) return null;
+      const next = { ...messages[index], ...patch, id: messages[index].id, role: messages[index].role };
+      messages[index] = next;
+      saveMessages(options.dataDir, slug, messages);
+      return next;
+    },
+    async sendOutgoing(slug: string, messageId: string, fields: { recipients: string; subject: string; body: string }) {
+      const current = loadMessages(options.dataDir, slug).find((message) => message.id === messageId);
+      if (!current?.draft || current.draft.state !== "pending") throw new Error("That draft is not waiting to send.");
+      const recipients = fields.recipients.replace(/[\r\n]/g, " ").trim().slice(0, 500);
+      const subject = fields.subject.replace(/[\r\n]/g, " ").trim().slice(0, 200);
+      const body = fields.body.trim().slice(0, 8000);
+      if (!recipients) throw new Error("Add at least one recipient.");
+      const resolved = options.resolveConnectorAccount ? await options.resolveConnectorAccount("gmail", "") : "";
+      if (!resolved || resolved.startsWith("ask:")) {
+        return { ok: false, message: resolved.startsWith("ask:") ? resolved.slice(4) : "Mail is not connected. The draft was not sent." };
+      }
+      const secret = options.readConnectorSecret ? await options.readConnectorSecret(resolved) : "";
+      if (!secret.trim()) return { ok: false, message: "Mail is not connected. The draft was not sent." };
+      const result = await callConnector({
+        connectorId: "gmail",
+        action: "send",
+        input: `to: ${recipients}\nsubject: ${subject || "Note"}\nbody: ${body}`,
+        token: secret,
+      });
+      const sent = /^Sent the message\./.test(result);
+      this.updateMessage(slug, messageId, {
+        draft: { channel: current.draft.channel || "mail", recipients, subject: subject || "Note", body, state: sent ? "sent" : "pending" },
+        text: sent ? "Sent the draft." : result,
+      });
+      return { ok: sent, message: result };
+    },
+    discardOutgoing(slug: string, messageId: string) {
+      const current = loadMessages(options.dataDir, slug).find((message) => message.id === messageId);
+      if (!current?.draft) return;
+      this.updateMessage(slug, messageId, {
+        draft: { ...current.draft, state: "discarded" },
+        text: "Discarded the draft. It was not sent.",
+      });
+    },
+    pickQuestion(slug: string, messageId: string, option: string) {
+      const current = loadMessages(options.dataDir, slug).find((message) => message.id === messageId);
+      if (!current?.question) return;
+      const picked = option.trim().slice(0, 200);
+      if (!current.question.options.includes(picked)) return;
+      this.updateMessage(slug, messageId, { question: { ...current.question, picked } });
+    },
     setReaction(slug: string, messageId: string, emoji: string) {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       const allowed = ["👍", "👎", "♥", "✔", "?"];
@@ -925,8 +980,77 @@ export function createDesk(options: {
       const primary = slug === ORCHESTRATOR_ID ? null : readModelConfig(requireProfile(slug)).provider;
       const providers: Array<string | null> = [null];
       if (primary !== "openai-codex") providers.push("openai-codex");
-      const executeTool = (step: PlanStep, signal: AbortSignal) => runTool(step, signal);
+      const executeTool = (step: PlanStep, signal: AbortSignal) => {
+        notices.get(slug)?.(`${step.name} is working. ${summarizeInput(step.input)}`);
+        return runTool(step, signal);
+      };
       void (async () => {
+        const activeCursor = readCursorSession(options.dataDir);
+        if (wantsCursorCloud(body, activeCursor?.id ?? "")) {
+          const key = (await options.readCursorKey?.())?.trim() || "";
+          const reply = key
+            ? await runCursorTurn({
+              key,
+              text: body,
+              active: activeCursor,
+              fetchImpl: options.cursorFetch,
+              approveMerge: (prUrl) => new Promise((resolve) => {
+                const approvalKey = `${slug}:${requestId}:merge`;
+                remember({
+                  id: approvalKey,
+                  role: "approval",
+                  text: `Merge pull request ${prUrl}`,
+                  createdAt: new Date().toISOString(),
+                  parentId: userMessage.id,
+                  attachments: [],
+                  reactions: [],
+                  approvalState: "pending",
+                });
+                push({ type: "approval", id: approvalKey, text: `Merge pull request ${prUrl}` });
+                approvals.set(approvalKey, (choice) => resolve(choice === "once"));
+                controller.signal.addEventListener("abort", () => resolve(false));
+              }),
+              githubToken: () => options.readGithubToken?.() ?? Promise.resolve(""),
+              onStarted: (watch) => {
+                writeCursorSession(options.dataDir, { id: watch.agent.id, name: watch.agent.name, prUrl: watch.prUrl });
+                options.onCursorStarted?.(watch);
+              },
+            })
+            : { text: "Cursor is not connected. Add the API key in Settings, Connectors." };
+          if (live()) {
+            remember({
+              id: assistantId,
+              role: "assistant",
+              text: reply.text,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+              question: reply.question ? { prompt: reply.question.prompt, options: reply.question.options, picked: "" } : undefined,
+            });
+            push({ type: "done", text: reply.text });
+          }
+          finishQueue();
+          return;
+        }
+        const mailDraft = outgoingMail(body);
+        if (mailDraft) {
+          if (live()) {
+            remember({
+              id: assistantId,
+              role: "assistant",
+              text: "Review this draft before it is sent.",
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+              draft: mailDraft,
+            });
+            push({ type: "done", text: "Review this draft before it is sent." });
+          }
+          finishQueue();
+          return;
+        }
         const selection = chatChoice(slug);
         if (slug !== ORCHESTRATOR_ID && slug !== "mail" && selection.mode === "manual") {
           try {
@@ -995,7 +1119,9 @@ export function createDesk(options: {
               order: decision.order,
               ask: (brain, prompt) => askBrain(brain, brain === decision.provider ? decision.model : "", prompt, controller.signal, slug),
               invoke: (step) => executeTool(step, controller.signal),
-              approve: (step) => new Promise((resolve) => {
+              approve: (step) => {
+                if (reviewDecision(settings.autoReview, step) === "allow") return Promise.resolve(true);
+                return new Promise<boolean>((resolve) => {
                 const key = `${slug}:${requestId}:${step.id}`;
                 remember({
                   id: key,
@@ -1010,7 +1136,8 @@ export function createDesk(options: {
                 push({ type: "approval", id: key, text: `${step.name} wants to ${step.action}. ${summarizeInput(step.input)}` });
                 approvals.set(key, (choice) => resolve(choice === "once"));
                 controller.signal.addEventListener("abort", () => resolve(false));
-              }),
+              });
+              },
               onStep: (step) => {
                 remember({
                   id: randomUUID(),
@@ -1100,6 +1227,7 @@ export function createDesk(options: {
               onEvent: (event) => {
                 if (event.type === "delta") assistant = event.text;
                 if (event.type === "tool") {
+                  notices.get(slug)?.(`Working on ${event.name}.`);
                   remember({
                     id: randomUUID(),
                     role: "tool",
@@ -1114,6 +1242,9 @@ export function createDesk(options: {
               },
               onApproval: (card) => {
                 const key = `${slug}:${requestId}:${card.id}`;
+                if (reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text }) === "allow") {
+                  return Promise.resolve("once" as const);
+                }
                 if (slug === "mail") {
                   remember({
                     id: key,

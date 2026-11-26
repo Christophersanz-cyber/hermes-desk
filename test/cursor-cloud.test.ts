@@ -2,39 +2,61 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyStreamEvent, assembleWatch, asksToMerge, cursorIntent, parseSseChunk, type CursorWatch } from "../src/shared/cursor";
-import { CursorRequestError, createCursorAgent, followCursorAgent, listCursorAgents, mergePullRequest, runCursorTurn, watchCursorAgent } from "../src/hermes/cursor-cloud";
+import { agentIdOk, cursorCommand, cursorIntent, wantsCursorCloud } from "../src/shared/cursor";
+import { CursorRequestError, createCursorAgent, cursorAccount, followCursorAgent, listCursorAgents, mergePullRequest, runCursorTurn, stopCursorAgent, watchCursorAgent } from "../src/hermes/cursor-cloud";
 import { readCursorSession, writeCursorSession } from "../src/hermes/cursor-session";
+import { outgoingMail } from "../src/shared/outgoing";
+import { reviewDecision } from "../src/shared/review";
 
-const agentId = "bc-00000000-0000-0000-0000-000000000001";
-const runId = "run-00000000-0000-0000-0000-000000000001";
+const agentId = "bc_abc123";
 const key = "super-cursor-key";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
+function agent(status: string) {
+  return {
+    id: agentId,
+    name: "Add a README",
+    status,
+    summary: status === "FINISHED" ? "Added the README." : "",
+    source: { repository: "https://github.com/acme/app", ref: "main" },
+    target: {
+      branchName: "cursor/add-readme",
+      url: `https://cursor.com/agents/${agentId}`,
+      prUrl: status === "FINISHED" ? "https://github.com/acme/app/pull/12" : "",
+    },
+    createdAt: "2026-11-26T12:00:00.000Z",
+  };
+}
+
 describe("Cursor cloud agents", () => {
-  it("launches with the key in the header and not in the error text", async () => {
+  it("launches on the v0 endpoint with Basic auth and hides the key", async () => {
     const calls: { url: string; auth: string; body: string }[] = [];
     const started = await createCursorAgent({
       key,
       prompt: "Add a README",
       repo: "https://github.com/acme/app",
+      ref: "main",
       fetchImpl: async (url, init) => {
         const headers = init?.headers as Record<string, string>;
         calls.push({ url, auth: headers.authorization, body: String(init?.body ?? "") });
-        return json({
-          agent: { id: agentId, name: "Add a README", status: "ACTIVE", url: `https://cursor.com/agents/${agentId}`, latestRunId: runId },
-          run: { id: runId, status: "CREATING" },
-        });
+        return json(agent("CREATING"));
       },
     });
     expect(started.agent.id).toBe(agentId);
-    expect(calls[0]?.auth).toBe(`Bearer ${key}`);
-    expect(calls[0]?.url).toBe("https://api.cursor.com/v1/agents");
+    expect(started.agent.branch).toBe("cursor/add-readme");
+    expect(started.agent.repoUrl).toBe("https://github.com/acme/app");
+    expect(calls[0]?.auth).toBe(`Basic ${Buffer.from(`${key}:`).toString("base64")}`);
+    expect(calls[0]?.auth).not.toContain("Bearer");
+    expect(calls[0]?.url).toBe("https://api.cursor.com/v0/agents");
     expect(calls[0]?.url).not.toContain(key);
-    expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({ autoCreatePR: true, repos: [{ url: "https://github.com/acme/app" }] });
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+      prompt: { text: "Add a README" },
+      source: { repository: "https://github.com/acme/app", ref: "main" },
+      target: { autoCreatePr: true },
+    });
     await expect(createCursorAgent({
       key,
       prompt: "nope",
@@ -53,85 +75,94 @@ describe("Cursor cloud agents", () => {
     }
   });
 
-  it("steers a busy agent and still hides the key", async () => {
-    const bodies: string[] = [];
+  it("sends a follow-up to the v0 followup endpoint", async () => {
+    const calls: { url: string; body: string }[] = [];
     const turn = await followCursorAgent({
       key,
       id: agentId,
       prompt: "Use tabs.",
-      fetchImpl: async (_url, init) => {
-        bodies.push(String(init?.body ?? ""));
-        if (bodies.length === 1) return json({ error: key }, 409);
-        return json({ run: { id: runId, status: "RUNNING" } });
+      fetchImpl: async (url, init) => {
+        calls.push({ url: String(url), body: String(init?.body ?? "") });
+        return json({ id: agentId });
       },
     });
-    expect(JSON.parse(bodies[0] ?? "{}")).not.toHaveProperty("delivery");
-    expect(JSON.parse(bodies[1] ?? "{}")).toMatchObject({ delivery: "steer" });
-    expect(bodies[1]).not.toContain(key);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(`https://api.cursor.com/v0/agents/${agentId}/followup`);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ prompt: { text: "Use tabs." } });
+    expect(calls[0]?.body).not.toContain("delivery");
+    expect(calls[0]?.body).not.toContain(key);
     expect(turn?.status).toBe("RUNNING");
   });
 
-  it("streams progress into the watch and notifies once when the run finishes", async () => {
+  it("stops a running agent", async () => {
+    const calls: string[] = [];
+    const stopped = await stopCursorAgent({
+      key,
+      id: agentId,
+      fetchImpl: async (url, init) => {
+        calls.push(`${init?.method ?? "GET"} ${url}`);
+        return json(agent("FINISHED"));
+      },
+    });
+    expect(calls[0]).toBe(`POST https://api.cursor.com/v0/agents/${agentId}/stop`);
+    expect(calls[1]).toContain(`/v0/agents/${agentId}`);
+    expect(stopped.status).toBe("FINISHED");
+    expect(stopped.prUrl).toBe("https://github.com/acme/app/pull/12");
+  });
+
+  it("polls status and posts one finish update", async () => {
     let agents = 0;
-    let runs = 0;
     const seen: string[] = [];
     let finished = 0;
     const watch = await watchCursorAgent({
       key,
       id: agentId,
-      polls: 2,
+      polls: 3,
+      intervalMs: 0,
       fetchImpl: async (url) => {
-        if (url.endsWith("/stream")) {
-          const stream = new ReadableStream({
-            start(controller) {
-              const text = [
-                `event: assistant`,
-                `data: {"text":"Added "}`,
-                ``,
-                `event: tool_call`,
-                `data: {"callId":"1","name":"read_file","status":"running","args":{"token":"${key}"}}`,
-                ``,
-                `event: result`,
-                `data: {"status":"FINISHED","text":"Added README.","git":{"branches":[{"prUrl":"https://github.com/acme/app/pull/12"}]}}`,
-                ``,
-                `event: done`,
-                `data: {}`,
-                ``,
-              ].join("\n");
-              controller.enqueue(new TextEncoder().encode(text));
-              controller.close();
-            },
+        expect(url).not.toContain("/v1/");
+        expect(url).not.toContain("/stream");
+        expect(url).not.toContain(key);
+        if (url.endsWith("/conversation")) {
+          return json({
+            id: agentId,
+            messages: [
+              { id: "user-1", type: "user_message", text: "Add a README" },
+              { id: "assistant-1", type: "assistant_message", text: agents < 3 ? "" : "Added README." },
+            ],
           });
-          return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
-        }
-        if (url.includes("/runs?")) {
-          return json({ items: [{ id: runId, status: runs === 0 ? "RUNNING" : "FINISHED" }] });
-        }
-        if (url.includes(`/runs/${runId}`)) {
-          runs += 1;
-          return json(runs === 1
-            ? { id: runId, status: "RUNNING" }
-            : { id: runId, status: "FINISHED", result: "Added README.", git: { branches: [{ prUrl: "https://github.com/acme/app/pull/12" }] } });
         }
         agents += 1;
-        return json({
-          id: agentId,
-          name: "Add a README",
-          status: agents === 1 ? "ACTIVE" : "IDLE",
-          url: `https://cursor.com/agents/${agentId}`,
-          latestRunId: runId,
-        });
+        return json(agent(agents < 3 ? "RUNNING" : "FINISHED"));
       },
       onUpdate: (next) => {
-        seen.push(next.turns.map((turn) => turn.text).join(""));
+        seen.push(`${next.agent.status}:${next.turns.map((turn) => turn.text).join(" ")}`);
       },
       onFinished: () => { finished += 1; },
     });
-    expect(seen.some((text) => text.includes("Added "))).toBe(true);
+    expect(seen[0]).toContain("RUNNING");
+    expect(seen.some((text) => text.includes("Added README."))).toBe(true);
     expect(seen.join("\n")).not.toContain(key);
     expect(watch.prUrl).toBe("https://github.com/acme/app/pull/12");
+    expect(watch.agent.branch).toBe("cursor/add-readme");
     expect(watch.finished).toBe(true);
     expect(finished).toBe(1);
+  });
+
+  it("reads the signed-in key name from /v0/me and never the key", async () => {
+    const account = await cursorAccount(key, async (url, init) => {
+      expect(url).toBe("https://api.cursor.com/v0/me");
+      const headers = init?.headers as Record<string, string>;
+      expect(headers.authorization.startsWith("Basic ")).toBe(true);
+      expect(url).not.toContain(key);
+      return json({ apiKeyName: "Laptop", createdAt: "2026-01-01T00:00:00.000Z", userEmail: "owner@example.com" });
+    });
+    expect(account).toEqual({ connected: true, name: "Laptop", email: "owner@example.com" });
+    const missing = await cursorAccount("", async () => { throw new Error("should not be called"); });
+    expect(missing.connected).toBe(false);
+    const rejected = await cursorAccount(key, async () => json({ error: key }, 401));
+    expect(rejected.connected).toBe(false);
+    expect(JSON.stringify(rejected)).not.toContain(key);
   });
 
   it("does not merge until Approve, then calls GitHub and not Cursor", async () => {
@@ -145,7 +176,7 @@ describe("Cursor cloud agents", () => {
       githubToken: async () => "github-token",
       onStarted: () => undefined,
     });
-    expect(denied).toMatch(/not merged/i);
+    expect(denied.text).toMatch(/not merged/i);
     const merged = await mergePullRequest({
       prUrl: "https://github.com/acme/app/pull/12",
       token: "github-token",
@@ -161,35 +192,35 @@ describe("Cursor cloud agents", () => {
     });
     expect(merged.ok).toBe(true);
     expect(calls).toEqual(["PUT https://api.github.com/repos/acme/app/pulls/12/merge"]);
-    const blocked = await mergePullRequest({
-      prUrl: "https://github.com/acme/app/pull/12",
-      token: "github-token",
-      approved: false,
-      fetchImpl: async () => { throw new Error("fetch should not run"); },
-    });
-    expect(blocked.ok).toBe(false);
   });
 
-  it("follows the active agent and refuses a cloud launch without a repository", async () => {
+  it("understands list, read, watch, follow, launch, and stop", async () => {
+    expect(agentIdOk("bc_abc123")).toBe(true);
+    expect(agentIdOk("bc-00000000-0000-0000-0000-000000000001")).toBe(true);
+    expect(cursorCommand("list my cursor cloud agents")).toEqual({ kind: "list" });
+    expect(cursorCommand("read the conversation for bc_abc123")).toMatchObject({ kind: "read", id: agentId });
+    expect(cursorCommand("watch the cloud agent")).toMatchObject({ kind: "need-id", action: "watch" });
+    expect(cursorCommand("stop bc_abc123")).toMatchObject({ kind: "stop", id: agentId });
+    expect(cursorCommand("launch a cursor cloud agent on https://github.com/acme/app")).toMatchObject({ kind: "launch", repo: "https://github.com/acme/app" });
     expect(cursorIntent("tell the cursor agent to use tabs", agentId)).toMatchObject({ kind: "follow", id: agentId });
     expect(cursorIntent("use cursor on https://github.com/acme/app", "")).toMatchObject({ kind: "launch", repo: "https://github.com/acme/app" });
-    expect(cursorIntent("use cursor on the readme", "")).toEqual({ kind: "need-repo" });
-    expect(asksToMerge("add a merge function")).toBe(false);
+    expect(wantsCursorCloud("list my cursor cloud agents")).toBe(true);
+    expect(wantsCursorCloud("hello")).toBe(false);
     const started: string[] = [];
     const reply = await runCursorTurn({
       key,
       text: "tell the cursor agent to use tabs",
       active: { id: agentId, name: "Add a README", prUrl: "" },
       fetchImpl: async (url, init) => {
-        expect(String(init?.body)).not.toContain(key);
-        expect(url).toContain(`/v1/agents/${agentId}/runs`);
-        return json({ run: { id: runId, status: "RUNNING" } });
+        expect(String(init?.body ?? "")).not.toContain(key);
+        if (String(url).endsWith("/followup")) return json({ id: agentId });
+        return json(agent("RUNNING"));
       },
       approveMerge: async () => false,
       githubToken: async () => "",
       onStarted: (watch) => started.push(watch.agent.id),
     });
-    expect(reply).toMatch(/Sent that to Cursor/);
+    expect(reply.text).toMatch(/Sent that to Cursor/);
     expect(started).toEqual([agentId]);
     const missing = await runCursorTurn({
       key,
@@ -200,7 +231,7 @@ describe("Cursor cloud agents", () => {
       githubToken: async () => "",
       onStarted: () => undefined,
     });
-    expect(missing).toMatch(/repository URL/);
+    expect(missing.text).toMatch(/repository URL/);
   });
 
   it("keeps the saved agent id free of secrets", () => {
@@ -214,20 +245,15 @@ describe("Cursor cloud agents", () => {
     expect(readCursorSession(dir)?.id).toBe(agentId);
   });
 
-  it("reads an assistant stream without tool arguments", () => {
-    const first = parseSseChunk(`event: assistant\ndata: {"text":"Hi"}\n\ndata: {"text":" there"}`);
-    expect(first.events.map((item) => item.event)).toEqual(["assistant"]);
-    expect(first.rest).toContain("there");
-    const watch: CursorWatch = assembleWatch({
-      id: agentId,
-      name: "Add a README",
-      status: "ACTIVE",
-      url: `https://cursor.com/agents/${agentId}`,
-      latestRunId: runId,
-      repoUrl: "https://github.com/acme/app",
-    }, [{ id: runId, status: "RUNNING", text: "" }], "");
-    const next = applyStreamEvent(watch, "tool_call", JSON.stringify({ name: "read_file", status: "running", args: { token: key } }));
-    expect(next.turns[0]?.text).toContain("read_file");
-    expect(next.turns[0]?.text).not.toContain(key);
+  it("holds an outgoing mail draft and lets an allow rule skip a matching prompt", () => {
+    expect(outgoingMail("search my email for the invoice")).toBeNull();
+    expect(outgoingMail("send an email to ada@example.com subject Lunch saying I will be late")).toMatchObject({
+      recipients: "ada@example.com",
+      subject: "Lunch",
+      state: "pending",
+    });
+    expect(reviewDecision("allow search the web", { name: "Web search", action: "search", input: "search the web for news" })).toBe("allow");
+    expect(reviewDecision("ask delete\nallow delete the cache", { name: "Files", action: "delete", input: "delete the cache" })).toBe("ask");
+    expect(reviewDecision("", { name: "Files", action: "delete", input: "delete the cache" })).toBe("default");
   });
 });

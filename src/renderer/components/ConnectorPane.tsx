@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { connectorById, connectorDisconnect, connectorStorage, type ConnectorView } from "../../shared/connectors";
 import type { DeskSettings } from "../../shared/types";
+import type { CursorStatus } from "../../shared/api";
 import { plainError } from "../../shared/errors";
 import { builtinTool, DASHBOARD_TOOL_IDS, type ToolSpec } from "../../shared/tools";
 import { ToolFace } from "./ToolBits";
@@ -68,6 +69,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
 
   return (
     <section className="connector-page">
+      <CursorConnector />
       <section className="connector-card" aria-label="Dashboards">
         <h3>Dashboards</h3>
         <p>These open the same signed-in view. The login stays with that view.</p>
@@ -169,6 +171,48 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+function CursorConnector() {
+  const [status, setStatus] = useState<CursorStatus | null>(null);
+  const [secret, setSecret] = useState("");
+  const [notice, setNotice] = useState("");
+
+  function reload() {
+    void window.hermesDesk.cursorStatus().then(setStatus).catch((error: unknown) => setNotice(plainError(error, "Cursor status could not be read.")));
+  }
+
+  useEffect(() => { reload(); }, []);
+
+  const connected = status?.connected === true;
+  return (
+    <section className="connector-card" aria-label="Cursor">
+      <h3>Cursor</h3>
+      <p>Cloud agents use the Cursor API key. The key is stored in Windows Credential Manager and is checked against api.cursor.com.</p>
+      <p>{connected ? "Connected" : "Not connected"}{status?.account ? ` · ${status.account}` : ""}</p>
+      {status?.keySaved && !connected && <p>The key is saved, and api.cursor.com did not accept it.</p>}
+      <label className="field">
+        <span>API key</span>
+        <input aria-label="Cursor API key" type="password" autoComplete="off" value={secret} onChange={(event) => setSecret(event.target.value)} />
+      </label>
+      <div className="row-actions">
+        <button className="text-btn primary" type="button" onClick={() => {
+          void window.hermesDesk.saveCursorKey(secret).then(() => {
+            setSecret("");
+            setNotice("Saved the Cursor key.");
+            reload();
+          }).catch((error: unknown) => setNotice(plainError(error, "The Cursor key was not saved.")));
+        }}>Save key</button>
+        {status?.keySaved && <button className="text-btn" type="button" onClick={() => {
+          void window.hermesDesk.clearCursorKey().then(() => {
+            setNotice("Removed the Cursor key.");
+            reload();
+          }).catch((error: unknown) => setNotice(plainError(error, "The Cursor key was not removed.")));
+        }}>Remove key</button>}
+      </div>
+      {notice && <p role="status">{notice}</p>}
     </section>
   );
 }

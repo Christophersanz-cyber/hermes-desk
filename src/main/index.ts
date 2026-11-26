@@ -44,7 +44,7 @@ import { handleMcp, mcpToolName } from "../hermes/mcp-server";
 import { startMcpHttp } from "../hermes/mcp-host";
 import { googleOAuthServer, microsoftOAuthServer, packToken, revokeAccessToken, tokenFromResponse, unpackToken, type SavedToken } from "../hermes/oauth-flow";
 import { redact } from "../hermes/redact";
-import { createCursorAgent, cursorConversation, followCursorAgent, listCursorAgents, mergePullRequest, watchCursorAgent } from "../hermes/cursor-cloud";
+import { createCursorAgent, cursorAccount, cursorConversation, followCursorAgent, listCursorAgents, mergePullRequest, stopCursorAgent, watchCursorAgent } from "../hermes/cursor-cloud";
 import { readCursorSession, writeCursorSession } from "../hermes/cursor-session";
 import { runCommand } from "../hermes/tool-run";
 import { agentIdOk, asksToMerge, githubPull, progressNote, repoUrlAllowed, safeHttps } from "../shared/cursor";
@@ -417,7 +417,10 @@ function wireIpc(): void {
     const settings = desk.getSettings();
     const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
     const key = await readCursorKey();
-    return { keySaved: Boolean(key), localCli: probe.cursorAgentCli };
+    if (!key) return { keySaved: false, localCli: probe.cursorAgentCli, connected: false, account: "" };
+    const account = await cursorAccount(key);
+    const label = [account.name, account.email].filter(Boolean).join(" · ");
+    return { keySaved: true, localCli: probe.cursorAgentCli, connected: account.connected, account: label };
   }));
   ipcMain.handle("cursor:key", wrap(async (secret: unknown) => {
     const value = typeof secret === "string" ? secret.trim() : "";
@@ -431,13 +434,13 @@ function wireIpc(): void {
   }));
   ipcMain.handle("cursor:list", wrap(async () => {
     const key = await readCursorKey();
-    if (!key) return { agents: [], note: "Add a Cursor API key in Settings to see cloud agents." };
+    if (!key) return { agents: [], note: "Cursor is not connected. Add the API key in Settings, Connectors." };
     const agents = await listCursorAgents(key);
     return { agents, note: "" };
   }));
   ipcMain.handle("cursor:launch", wrap(async (repo: unknown, prompt: unknown, ref: unknown) => {
     const key = await readCursorKey();
-    if (!key) throw new Error("Add a Cursor API key in Settings first.");
+    if (!key) throw new Error("Add a Cursor API key in Settings, Connectors.");
     const url = typeof repo === "string" ? repo.trim() : "";
     const text = typeof prompt === "string" ? prompt.trim() : "";
     if (!repoUrlAllowed(url)) throw new Error("The repository address must be an https URL.");
@@ -450,7 +453,7 @@ function wireIpc(): void {
   }));
   ipcMain.handle("cursor:follow", wrap(async (id: unknown, prompt: unknown) => {
     const key = await readCursorKey();
-    if (!key) throw new Error("Add a Cursor API key in Settings first.");
+    if (!key) throw new Error("Add a Cursor API key in Settings, Connectors.");
     const agentId = typeof id === "string" ? id : "";
     if (!agentIdOk(agentId)) throw new Error("That Cursor agent id is not valid.");
     const text = typeof prompt === "string" ? prompt.trim() : "";
@@ -466,9 +469,17 @@ function wireIpc(): void {
     beginCursorWatch(agentId);
     return { ok: true, message: "Sent that to Cursor." };
   }));
+  ipcMain.handle("cursor:stop", wrap(async (id: unknown) => {
+    const key = await readCursorKey();
+    if (!key) throw new Error("Add a Cursor API key in Settings, Connectors.");
+    const agentId = typeof id === "string" ? id : "";
+    if (!agentIdOk(agentId)) throw new Error("That Cursor agent id is not valid.");
+    const agent = await stopCursorAgent({ key, id: agentId });
+    return { ok: true, message: `Stopped ${agent.name}. Status: ${agent.status}.`, agent };
+  }));
   ipcMain.handle("cursor:watch", wrap(async (id: unknown) => {
     const key = await readCursorKey();
-    if (!key) throw new Error("Add a Cursor API key in Settings first.");
+    if (!key) throw new Error("Add a Cursor API key in Settings, Connectors.");
     const agentId = typeof id === "string" ? id : "";
     if (!agentIdOk(agentId)) throw new Error("That Cursor agent id is not valid.");
     const watch = await cursorConversation(key, agentId);
@@ -635,6 +646,9 @@ function wireIpc(): void {
   ipcMain.handle("messages:read", wrap((slug) => desk.markRead(slug as string)));
   ipcMain.handle("messages:read-all", wrap(() => desk.markAllRead()));
   ipcMain.handle("messages:draft", wrap((slug, draft) => desk.setDraft(slug as string, draft as string)));
+  ipcMain.handle("messages:send-outgoing", wrap((slug, messageId, fields) => desk.sendOutgoing(slug as string, messageId as string, fields as { recipients: string; subject: string; body: string })));
+  ipcMain.handle("messages:discard-outgoing", wrap((slug, messageId) => desk.discardOutgoing(slug as string, messageId as string)));
+  ipcMain.handle("messages:pick-question", wrap((slug, messageId, option) => desk.pickQuestion(slug as string, messageId as string, option as string)));
   ipcMain.handle("messages:react", wrap((slug, messageId, emoji) => desk.setReaction(slug as string, messageId as string, emoji as string)));
   ipcMain.handle("chat:stop", wrap((slug) => desk.stop(slug as string)));
   ipcMain.handle("chat:clear", wrap((slug) => desk.clearChat(slug as string)));
@@ -1215,6 +1229,91 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "090") {
+    saveMessages(dataDir, "my-bot", [
+      {
+        id: "user-1",
+        role: "user",
+        text: "Send an email to ada@example.com subject Lunch saying I will be late.",
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+      },
+      {
+        id: "draft-1",
+        role: "assistant",
+        text: "Review this draft before it is sent.",
+        createdAt: new Date().toISOString(),
+        parentId: "user-1",
+        attachments: [],
+        reactions: [],
+        draft: {
+          channel: "mail",
+          recipients: "ada@example.com",
+          subject: "Lunch",
+          body: "I will be late.",
+          state: "pending",
+        },
+      },
+      {
+        id: "ask-1",
+        role: "assistant",
+        text: "Add a README · FINISHED\nRepo: https://github.com/acme/app\nBranch: cursor/add-readme\nPull request: https://github.com/acme/app/pull/12\n\nSample data on this test VM.",
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+        question: {
+          prompt: "Which agent should I watch?",
+          options: ["watch bc_abc123"],
+          picked: "",
+        },
+      },
+      {
+        id: "work-1",
+        role: "status",
+        text: "Cursor is working. Add a README",
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+        notice: true,
+      },
+    ]);
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await contents.executeJavaScript(`(() => {
+      const card = document.querySelector("[aria-label='Outgoing draft']");
+      card?.scrollIntoView({ block: "start" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "draft-question.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Which agent should I watch?']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "question.png"), (await contents.capturePage()).toPNG());
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("nav button")].find((node) => (node.textContent || "").includes("Connectors"));
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Cursor']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    writeFileSync(path.join(out, "cursor-connector.png"), (await contents.capturePage()).toPNG());
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "083") {
     saveMessages(dataDir, "my-bot", [{
       id: "note-1",

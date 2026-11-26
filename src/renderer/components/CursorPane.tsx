@@ -28,7 +28,8 @@ export function CursorPane() {
     <div className="cursor-page">
       <h2>Cursor</h2>
       <p>Cloud agents use the Cursor key in Settings. Progress from a watched agent also appears in the My Bot chat, where a follow-up can be sent. Merging a pull request waits for Approve.</p>
-      {!status?.keySaved && <p>A cloud agent needs a Cursor key in Settings. The Cursor app on this computer does not.</p>}
+      <p>{status?.connected ? "Connected" : "Not connected"}{status?.account ? ` · ${status.account}` : ""}</p>
+      {!status?.connected && <p>Add the Cursor API key in Settings, Connectors. The Cursor app on this computer does not use that key.</p>}
       {note && <div className="banner">{note}</div>}
       <h3>Agents</h3>
       <button className="text-btn" onClick={refresh}>Refresh</button>
@@ -42,6 +43,9 @@ export function CursorPane() {
             }}>
               <strong>{agent.name}</strong>
               <span>{agent.status}</span>
+              {agent.repoUrl && <span>{agent.repoUrl}</span>}
+              {agent.branch && <span>{agent.branch}</span>}
+              {agent.prUrl && <span>{agent.prUrl}</span>}
             </button>
           </li>
         ))}
@@ -67,8 +71,13 @@ export function CursorPane() {
         <div className="card">
           <strong>{watch.agent.name}</strong>
           <p>{watch.agent.status}{watch.finished ? " · finished" : ""}</p>
+          {watch.agent.repoUrl && <p className="meta">{watch.agent.repoUrl}</p>}
+          {watch.agent.branch && <p className="meta">{watch.agent.branch}</p>}
           <div className="row-actions">
             <button className="text-btn" onClick={() => void window.hermesDesk.openExternal(watch.agent.url)}>Open in Cursor</button>
+            {!watch.finished && <button className="text-btn" onClick={() => {
+              void window.hermesDesk.cursorStop(watch.agent.id).then((result) => { setNote(result.message); refresh(); }).catch((error: Error) => setNote(error.message));
+            }}>Stop</button>}
             {watch.prUrl && <button className="text-btn" onClick={() => void window.hermesDesk.openExternal(watch.prUrl)}>Pull request</button>}
             {watch.prUrl && <button className="text-btn primary" onClick={() => {
               void window.hermesDesk.cursorMerge(watch.prUrl).then((result) => setNote(result.message)).catch((error: Error) => setNote(error.message));

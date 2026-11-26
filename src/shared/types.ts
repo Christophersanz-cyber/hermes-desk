@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.8.3";
+export const APP_VERSION = "0.9.0";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -105,6 +105,20 @@ export type AttachmentRef = {
   path: string;
 };
 
+export type DeskDraft = {
+  channel: string;
+  recipients: string;
+  subject: string;
+  body: string;
+  state: "pending" | "sent" | "discarded";
+};
+
+export type DeskQuestion = {
+  prompt: string;
+  options: string[];
+  picked: string;
+};
+
 export type DeskMessage = {
   id: string;
   role: "user" | "assistant" | "status" | "tool" | "approval" | "error";
@@ -118,6 +132,8 @@ export type DeskMessage = {
   model?: string;
   modelReason?: string;
   notice?: boolean;
+  draft?: DeskDraft;
+  question?: DeskQuestion;
 };
 
 export type SkillFile = {

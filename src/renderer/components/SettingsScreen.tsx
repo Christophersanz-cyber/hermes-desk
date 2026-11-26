@@ -16,6 +16,7 @@ import { MemoryPane } from "./MemoryPane";
 import { SkillEditor } from "./SkillEditor";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
+import { reviewLines } from "../../shared/review";
 
 const PAGES = ["General", "Computer", "Permissions", "Vault", "Tools", "Imagination", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates"] as const;
 type Page = (typeof PAGES)[number];
@@ -113,6 +114,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [profileError, setProfileError] = useState("");
   const [usageSplit, setUsageSplit] = useState<"source" | "bot">("source");
   const [ruleDraft, setRuleDraft] = useState("");
+  const [allowDraft, setAllowDraft] = useState("");
   const [deviceMenu, setDeviceMenu] = useState(false);
   const [toolEditor, setToolEditor] = useState<ToolSpec | "new" | null>(null);
   const [toolMenu, setToolMenu] = useState<{ tool: ToolSpec; x: number; y: number } | null>(null);
@@ -178,7 +180,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
     }
   }
 
-  const rules = settings.autoReview.split("\n").map((line) => line.trim()).filter(Boolean);
+  const rules = reviewLines(settings.autoReview);
   const version = boot?.version ?? update?.current ?? APP_VERSION;
 
   return (
@@ -458,37 +460,51 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             <>
               <Group label="Approvals">
                 <div className="set-card">
-                  <Row title="Approvals" sub="My Bot shows these rules on each Hermes approval. It still waits for Once or Deny.">
-                    <select aria-label="Auto-review" value="ask" onChange={() => undefined}>
-                      <option value="ask">Auto-review: Ask</option>
-                    </select>
+                  <Row title="Approvals" sub="Allow rules skip the prompt when the action text matches. Ask rules always stop. Anything else risky still waits for Once or Deny.">
+                    <span className="status-pill on">Auto-review</span>
                   </Row>
                 </div>
               </Group>
               <Group label="Always Ask" action={<button className="pill" onClick={() => document.getElementById("new-rule")?.focus()}>Add Rule</button>}>
                 <div className="set-card">
                   <p className="meta">Stop and ask when an action matches these rules.</p>
-                  {rules.map((rule) => (
+                  {rules.ask.map((rule) => (
                     <div key={rule} className="set-row">
                       <div className="grow"><strong>{rule}</strong></div>
-                      <button className="text-btn" onClick={() => void save({ autoReview: rules.filter((item) => item !== rule).join("\n") })}>Remove</button>
+                      <button className="text-btn" onClick={() => void save({ autoReview: [...rules.ask.filter((item) => item !== rule).map((item) => `ask ${item}`), ...rules.allow.map((item) => `allow ${item}`)].join("\n") })}>Remove</button>
                     </div>
                   ))}
-                  {!rules.length && <p className="meta">No always-ask rules yet. Hermes approvals still wait for you.</p>}
+                  {!rules.ask.length && <p className="meta">No always-ask rules yet. Risky actions still wait for you.</p>}
                   <div className="set-row">
                     <input id="new-rule" aria-label="New approval rule" value={ruleDraft} placeholder="Add a rule" onChange={(event) => setRuleDraft(event.target.value)} />
                     <button className="text-btn" onClick={() => {
                       const next = ruleDraft.trim();
-                      if (!next || rules.includes(next)) return;
+                      if (!next || rules.ask.includes(next)) return;
                       setRuleDraft("");
-                      void save({ autoReview: [...rules, next].join("\n") });
+                      void save({ autoReview: [...rules.ask.map((item) => `ask ${item}`), `ask ${next}`, ...rules.allow.map((item) => `allow ${item}`)].join("\n") });
                     }}>Add rule</button>
                   </div>
                 </div>
               </Group>
-              <Group label="Allow without Asking" action={<button className="pill" disabled title="My Bot waits for Once or Deny">Add Rule</button>}>
+              <Group label="Allow without Asking" action={<button className="pill" onClick={() => document.getElementById("new-allow")?.focus()}>Add Rule</button>}>
                 <div className="set-card">
-                  <p className="meta">My Bot does not allow an action without asking. There is nothing in this list.</p>
+                  <p className="meta">Skip the prompt when an action matches these rules. An ask rule still wins if both match.</p>
+                  {rules.allow.map((rule) => (
+                    <div key={rule} className="set-row">
+                      <div className="grow"><strong>{rule}</strong></div>
+                      <button className="text-btn" onClick={() => void save({ autoReview: [...rules.ask.map((item) => `ask ${item}`), ...rules.allow.filter((item) => item !== rule).map((item) => `allow ${item}`)].join("\n") })}>Remove</button>
+                    </div>
+                  ))}
+                  {!rules.allow.length && <p className="meta">No allow rules yet.</p>}
+                  <div className="set-row">
+                    <input id="new-allow" aria-label="New allow rule" value={allowDraft} placeholder="Add an allow rule" onChange={(event) => setAllowDraft(event.target.value)} />
+                    <button className="text-btn" onClick={() => {
+                      const next = allowDraft.trim();
+                      if (!next || rules.allow.includes(next)) return;
+                      setAllowDraft("");
+                      void save({ autoReview: [...rules.ask.map((item) => `ask ${item}`), ...rules.allow.map((item) => `allow ${item}`), `allow ${next}`].join("\n") });
+                    }}>Add rule</button>
+                  </div>
                 </div>
               </Group>
               <div className="set-card">

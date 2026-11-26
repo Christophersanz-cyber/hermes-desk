@@ -604,4 +604,78 @@ describe("clear chat", () => {
     expect(afterRead.updateSettings({ headerIcon: "bell" }).headerIcon).toBe("bell");
     expect(createDesk({ dataDir: data, env, runner: scripted(() => ({ stdout: "" })) }).getSettings().headerIcon).toBe("bell");
   });
+
+  it("answers a cloud-agent request on a Hermes bot and on My Bot", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const urls: string[] = [];
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      runner: () => { throw new Error("gateway should not run"); },
+      readCursorKey: async () => "cursor-key",
+      cursorFetch: async (url) => {
+        urls.push(String(url));
+        return new Response(JSON.stringify({
+          agents: [{
+            id: "bc_abc123",
+            name: "Add a README",
+            status: "FINISHED",
+            summary: "Done",
+            source: { repository: "https://github.com/acme/app", ref: "main" },
+            target: { branchName: "cursor/add-readme", prUrl: "https://github.com/acme/app/pull/4", url: "https://cursor.com/agents/bc_abc123" },
+          }],
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    const events = [];
+    for await (const event of desk.streamChat("front-desk", "list my cursor cloud agents", [])) events.push(event);
+    const done = events.find((event) => event.type === "done");
+    expect(done && done.type === "done" ? done.text : "").toContain("FINISHED");
+    expect(done && done.type === "done" ? done.text : "").toContain("cursor/add-readme");
+    expect(done && done.type === "done" ? done.text : "").toContain("https://github.com/acme/app/pull/4");
+    expect(urls[0]).toContain("https://api.cursor.com/v0/agents");
+    expect(urls.join("\n")).not.toContain("cursor-key");
+    const mine = [];
+    for await (const event of desk.streamChat("my-bot", "list my cursor cloud agents", [])) mine.push(event);
+    expect(mine.some((event) => event.type === "done" && event.text.includes("FINISHED"))).toBe(true);
+  });
+
+  it("says Cursor is not connected when the key is missing", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      runner: () => { throw new Error("gateway should not run"); },
+      readCursorKey: async () => null,
+      cursorFetch: async () => { throw new Error("fetch should not run"); },
+    });
+    const events = [];
+    for await (const event of desk.streamChat("front-desk", "watch the cloud agent", [])) events.push(event);
+    const done = events.find((event) => event.type === "done");
+    expect(done && done.type === "done" ? done.text : "").toBe("Cursor is not connected. Add the API key in Settings, Connectors.");
+  });
+
+  it("keeps an outgoing email as an editable draft until Send", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      runner: () => { throw new Error("gateway should not run"); },
+    });
+    const events = [];
+    for await (const event of desk.streamChat("front-desk", "send an email to ada@example.com subject Lunch saying I will be late", [])) events.push(event);
+    expect(events.some((event) => event.type === "done")).toBe(true);
+    const draft = desk.messages("front-desk").find((message) => message.draft);
+    expect(draft?.draft).toMatchObject({ recipients: "ada@example.com", subject: "Lunch", state: "pending" });
+    expect(draft?.draft?.body).toContain("I will be late");
+    const held = await desk.sendOutgoing("front-desk", draft?.id ?? "", { recipients: "ada@example.com", subject: "Lunch", body: "I will be late" });
+    expect(held.ok).toBe(false);
+    expect(held.message).toMatch(/not connected/i);
+    expect(desk.messages("front-desk").find((message) => message.id === draft?.id)?.draft?.state).toBe("pending");
+    desk.discardOutgoing("front-desk", draft?.id ?? "");
+    expect(desk.messages("front-desk").find((message) => message.id === draft?.id)?.draft?.state).toBe("discarded");
+  });
 });

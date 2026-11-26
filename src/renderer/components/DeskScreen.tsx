@@ -28,6 +28,60 @@ function timeLabel(iso: string | null): string {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+function DraftCard({ slug, message, onDone }: { slug: string; message: DeskMessage; onDone: () => void }) {
+  const draft = message.draft;
+  const [recipients, setRecipients] = useState(draft?.recipients ?? "");
+  const [subject, setSubject] = useState(draft?.subject ?? "");
+  const [body, setBody] = useState(draft?.body ?? "");
+  const [note, setNote] = useState("");
+  if (!draft) return null;
+  if (draft.state !== "pending") return <p className="meta">{draft.state === "sent" ? "Sent" : "Discarded"}</p>;
+  return (
+    <form className="draft-card" aria-label="Outgoing draft" onSubmit={(event) => {
+      event.preventDefault();
+      void window.hermesDesk.sendOutgoing(slug, message.id, { recipients, subject, body }).then((result) => {
+        setNote(result.message);
+        onDone();
+      }).catch((error: unknown) => setNote(error instanceof Error ? error.message : "The draft was not sent."));
+    }}>
+      <strong>Draft</strong>
+      <label className="field"><span>To</span><input aria-label="Draft recipients" value={recipients} onChange={(event) => setRecipients(event.target.value)} /></label>
+      <label className="field"><span>Subject</span><input aria-label="Draft subject" value={subject} onChange={(event) => setSubject(event.target.value)} /></label>
+      <label className="field"><span>Message</span><textarea aria-label="Draft message" rows={4} value={body} onChange={(event) => setBody(event.target.value)} /></label>
+      <div className="row-actions">
+        <button className="text-btn primary" type="submit">Send</button>
+        <button className="text-btn" type="button" onClick={() => {
+          void window.hermesDesk.discardOutgoing(slug, message.id).then(onDone);
+        }}>Discard</button>
+      </div>
+      {note && <p role="status">{note}</p>}
+    </form>
+  );
+}
+
+function QuestionCard({ slug, message, onPick }: { slug: string; message: DeskMessage; onPick: (option: string) => void }) {
+  const question = message.question;
+  if (!question?.options.length) return null;
+  return (
+    <div className="question-card" role="group" aria-label={question.prompt}>
+      <p>{question.prompt}</p>
+      <div className="row-actions">
+        {question.options.map((option) => (
+          <button
+            key={option}
+            className={question.picked === option ? "text-btn primary" : "text-btn"}
+            type="button"
+            disabled={Boolean(question.picked)}
+            onClick={() => {
+              void window.hermesDesk.pickQuestion(slug, message.id, option).then(() => onPick(option));
+            }}
+          >{option}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function castLabel(cast: string): string {
   const names = cast.split(",").map((name) => name.trim()).filter(Boolean);
   if (names.length < 2) return names[0] || "";
@@ -797,6 +851,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     {message.role === "user" && <AvatarFace value={account.avatar} name={account.displayName || accountName} small />}
                     </div>
                   )}
+                  {message.draft && <DraftCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
+                  {message.question && <QuestionCard slug={bot.slug} message={message} onPick={(option) => { void send(option); }} />}
                   {message.role === "assistant" && (message.model || message.modelReason) && (
                     <p className="model-stamp">{[message.model, message.modelReason].filter(Boolean).join(" · ")}</p>
                   )}
