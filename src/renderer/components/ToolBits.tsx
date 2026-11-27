@@ -186,13 +186,19 @@ export function ToolInfoPane({
   className = "",
   onClose,
   onSaved,
+  onEditingChange,
 }: {
   tool: ToolSpec;
   className?: string;
   onClose: () => void;
   onSaved: (tool: ToolSpec) => void;
+  onEditingChange?: (open: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    onEditingChange?.(editing);
+    return () => onEditingChange?.(false);
+  }, [editing, onEditingChange]);
   return (
     <aside className={className ? `info ${className}` : "info"} aria-label="Tool details" aria-hidden={className.includes("closed")}>
       <div className="info-top">

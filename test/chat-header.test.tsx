@@ -93,7 +93,7 @@ describe("chat header", () => {
     expect(document.querySelector(".space-title")?.textContent).toBe("Space");
     await act(async () => { button("Home").click(); });
     expect(calls).toEqual(["home"]);
-    await act(async () => { button("Toggle sidebar").click(); });
+    await act(async () => { button("Toggle details pane").click(); });
     expect(calls).toContain("sidebar");
     expect(document.querySelector(".badge")).toBeTruthy();
     expect(document.querySelector(".app-mark")).toBeTruthy();
@@ -156,6 +156,7 @@ describe("chat header", () => {
       window: { width: 1100, height: 720, maximized: false, rightOpen: true },
       lastProfile: "space",
     };
+    window.innerWidth = 1400;
     window.hermesDesk = {
       listBots: async () => bots,
       gateway: async () => ({
@@ -194,7 +195,7 @@ describe("chat header", () => {
     await act(async () => { await Promise.resolve(); });
     expect(document.querySelector(".space-title")?.textContent).toBe("Space");
     expect(document.querySelector(".info.closed")).toBeNull();
-    await act(async () => { button("Toggle sidebar").click(); });
+    await act(async () => { button("Toggle details pane").click(); });
     expect(document.querySelector(".info.closed")).toBeTruthy();
     await act(async () => { button("Notifications").click(); });
     expect(document.body.textContent).toContain("The notes are ready.");

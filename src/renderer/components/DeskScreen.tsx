@@ -7,7 +7,9 @@ import { repliesSpoken } from "../../shared/voice";
 import { formatClock } from "../../shared/time";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
+import { layoutNarrow, NARROW_LAYOUT_PX } from "../../shared/layout";
 import { isDashboardTool, onSideRail, type ToolSpec } from "../../shared/tools";
+import { toolOverlayHidden } from "../../shared/tool-overlay";
 import { ModelPicker } from "./ModelPicker";
 import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
@@ -165,6 +167,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [account, setAccount] = useState<AccountProfile>({ schema: 1, displayName: "Account", avatar: "" });
   const [accountOpen, setAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [editTool, setEditTool] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(() => window.location.hash.startsWith("#/settings"));
   const [dragTool, setDragTool] = useState<string | null>(null);
   const [botMenu, setBotMenu] = useState<{ bot: BotSummary; x: number; y: number; row: boolean } | null>(null);
   const [clearBot, setClearBot] = useState<BotSummary | null>(null);
@@ -416,7 +420,38 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }, []);
 
   useEffect(() => {
-    if (mode !== "tool" || !toolId || toolId === "ollama" || (toolId === "cursor" && cursorCloud) || window.location.hash.startsWith("#/settings")) {
+    const sync = () => setSettingsOpen(window.location.hash.startsWith("#/settings"));
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia(`(max-width: ${NARROW_LAYOUT_PX - 1}px)`);
+    const apply = () => {
+      const width = window.innerWidth;
+      if (width > 0 && layoutNarrow(width)) setRightOpen(false);
+    };
+    apply();
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, []);
+
+  const hideToolOverlay = toolOverlayHidden({
+    settings: settingsOpen,
+    switcher,
+    creating,
+    groupDraft,
+    toolEditor: toolEditor !== null,
+    toolMenu: toolMenu !== null,
+    shortcuts: shortcutsOpen,
+    pendingApproval: pendingApproval !== null,
+    editTool,
+    clearChat: clearBot !== null,
+    deleteBot: deleteSlug !== null,
+  });
+
+  useEffect(() => {
+    if (mode !== "tool" || !toolId || toolId === "ollama" || (toolId === "cursor" && cursorCloud) || hideToolOverlay) {
       void window.hermesDesk.hideTool();
       return;
     }
@@ -431,22 +466,16 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         height: Math.round(box.height),
       });
     };
-    const onHash = () => {
-      if (window.location.hash.startsWith("#/settings")) void window.hermesDesk.hideTool();
-      else sendBounds();
-    };
     sendBounds();
     const observer = new ResizeObserver(sendBounds);
     observer.observe(node);
     window.addEventListener("resize", sendBounds);
-    window.addEventListener("hashchange", onHash);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", sendBounds);
-      window.removeEventListener("hashchange", onHash);
       void window.hermesDesk.hideTool();
     };
-  }, [mode, toolId, rightOpen, compact, cursorCloud]);
+  }, [mode, toolId, rightOpen, compact, cursorCloud, hideToolOverlay]);
 
   const onEvent = useRef<(event: ChatEvent) => void>(() => undefined);
   onEvent.current = applyEvent;
@@ -686,8 +715,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     await refreshBots();
   }
   function shareLatest() {
-    const text = [...messages].reverse().find((message) => message.role === "assistant")?.text ?? "";
-    if (!text) return;
+    const text = [...messages].reverse().find((message) => message.role === "assistant")?.text.trim() ?? "";
+    if (!text) {
+      setLaunchToast("There is nothing to copy.");
+      window.setTimeout(() => setLaunchToast((current) => current === "There is nothing to copy." ? "" : current), 3200);
+      return;
+    }
     void navigator.clipboard?.writeText(text);
   }
   return (
@@ -1064,6 +1097,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           tool={activeTool}
           onClose={() => setRightOpen(false)}
           onSaved={(tool) => { setMode("tool"); setToolId(tool.id); }}
+          onEditingChange={setEditTool}
         />
       )}
       {switcher && <Switcher bots={bots} onClose={() => setSwitcher(false)} onPick={(slug) => { setMode("hermes"); setSelected(slug); setSwitcher(false); }} />}

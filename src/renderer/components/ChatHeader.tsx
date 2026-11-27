@@ -88,7 +88,7 @@ export function ChatHeader({
           {showBadge && <span className="badge" aria-label={`${notices.length} unread`} />}
         </button>
         <button className="icon-btn" type="button" aria-label="Search" aria-expanded={panel === "search"} onClick={() => toggle("search")}><SearchIcon /></button>
-        <button className="icon-btn" type="button" aria-label="Toggle sidebar" aria-pressed={sidebarOpen} onClick={onToggleSidebar}><PanelIcon /></button>
+        <button className="icon-btn" type="button" aria-label="Toggle details pane" aria-pressed={sidebarOpen} onClick={onToggleSidebar}><PanelIcon /></button>
       </div>
       {panel === "notifications" && (
         <div className="header-panel" role="region" aria-label="Notifications">

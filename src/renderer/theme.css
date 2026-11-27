@@ -59,6 +59,7 @@
   --label: #a7a7a7;
   --accent: #116dd2;
   --accent-ink: #f5f5f5;
+  --link: #8eb6ff;
   --danger: #ff6463;
   --ok: #00ba69;
   --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
@@ -86,6 +87,7 @@
   --label: #5c5c5c;
   --accent: #116dd2;
   --accent-ink: #f5f5f5;
+  --link: #0b4f9e;
   --danger: #9f1239;
   --ok: #166534;
   --shadow: 0 16px 40px rgba(0, 0, 0, 0.12);

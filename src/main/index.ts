@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
+import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import os from "node:os";
@@ -7,6 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
 import { handoverDecision, incomingVersion, retryLock, runningWindowActions, secondLaunch } from "../shared/instance";
+import { resolveChromeTheme, titleBarColors } from "../shared/chrome";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
 import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
@@ -109,6 +110,7 @@ function idleMobile() {
   };
 }
 let mainWindow: BaseWindow | null = null;
+let shellView: WebContentsView | null = null;
 let appContents: WebContents | null = null;
 let tray: Tray | null = null;
 const previewPaths = new Set<string>();
@@ -235,8 +237,25 @@ function seedPreviews(): void {
   }
 }
 
+function chromeColors() {
+  return titleBarColors(resolveChromeTheme(desk.getSettings().theme, nativeTheme.shouldUseDarkColors));
+}
+
+function paintChrome(): void {
+  const colors = chromeColors();
+  const win = mainWindow;
+  if (win && !win.isDestroyed()) {
+    win.setBackgroundColor(colors.color);
+    if (process.platform === "win32" || process.platform === "linux") {
+      win.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor, height: colors.height });
+    }
+  }
+  shellView?.setBackgroundColor(colors.color);
+}
+
 function createMainWindow(): BaseWindow {
   const bounds = desk.getSettings().window;
+  const chrome = chromeColors();
   const win = new BaseWindow({
     width: bounds.width || 1280,
     height: bounds.height || 840,
@@ -246,10 +265,10 @@ function createMainWindow(): BaseWindow {
     minHeight: 640,
     show: false,
     title: "My Bot",
-    backgroundColor: "#121212",
+    backgroundColor: chrome.color,
     frame: false,
     titleBarStyle: "hidden",
-    titleBarOverlay: { color: "#121212", symbolColor: "#f5f5f5", height: 40 },
+    titleBarOverlay: { color: chrome.color, symbolColor: chrome.symbolColor, height: chrome.height },
     autoHideMenuBar: true,
   });
   const appView = new WebContentsView({
@@ -261,7 +280,8 @@ function createMainWindow(): BaseWindow {
       spellcheck: bootSettings.spellCheck,
     },
   });
-  appView.setBackgroundColor("#121212");
+  appView.setBackgroundColor(chrome.color);
+  shellView = appView;
   win.contentView.addChildView(appView);
   const fit = () => {
     if (win.isDestroyed()) return;
@@ -372,6 +392,7 @@ function wireIpc(): void {
     session.defaultSession.setSpellCheckerEnabled(next.spellCheck);
     if (process.platform === "win32") app.setLoginItemSettings({ openAtLogin: next.openAtLogin });
     broadcastSettings();
+    paintChrome();
     return publicSettings();
   });
   ipcMain.handle("bots:list", () => desk.listBots());
@@ -1299,6 +1320,9 @@ app.whenReady().then(async () => {
   session.defaultSession.setSpellCheckerEnabled(desk.getSettings().spellCheck);
   wireIpc();
   mainWindow = createMainWindow();
+  nativeTheme.on("updated", () => {
+    if (desk.getSettings().theme === "system") paintChrome();
+  });
   if (packaged && updates) {
     const checker = updates;
     void checker.check();
@@ -1511,7 +1535,7 @@ async function captureShots(contents: WebContents): Promise<void> {
     await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
     await new Promise((resolve) => setTimeout(resolve, 900));
     await contents.executeJavaScript(`(() => {
-      const toggle = document.querySelector("[aria-label='Toggle sidebar']");
+      const toggle = document.querySelector("[aria-label='Toggle details pane']");
       if (toggle && toggle.getAttribute("aria-pressed") !== "true") toggle.click();
     })()`);
     await new Promise((resolve) => setTimeout(resolve, 300));

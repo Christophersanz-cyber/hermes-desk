@@ -52,7 +52,7 @@ describe("imagination panel", () => {
   it("shows starting, a separate drive warning, and a force stop", async () => {
     const css = readFileSync("src/renderer/styles.css", "utf8");
     expect(css).toContain(".imagine-panel .text-btn:disabled");
-    expect(css).toContain("color: #f5f5f5");
+    expect(css).toMatch(/\.imagine-panel \.text-btn:disabled \{[^}]*color: var\(--text\)/);
     let current: ImaginationStatus = idle;
     const stops: boolean[] = [];
     window.hermesDesk = {
