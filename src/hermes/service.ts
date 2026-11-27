@@ -89,7 +89,7 @@ import { listProfileLocations, profileDirectory } from "./paths";
 import { isProtectedProfile, assertWritableProfile, ProtectedProfileError } from "./protected";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
 import { OLLAMA_BASE_URL, avatarAllowed, avatarRejection, cleanDisplayName, cleanTitle } from "../shared/profile";
-import { redact } from "./redact";
+import { redact, redactLog } from "./redact";
 import { createProcessRunner, type Runner } from "./runner";
 import { loadSettings, patchSettings, saveSettings } from "./settings";
 import {
@@ -1743,7 +1743,7 @@ export function createDesk(options: {
                 const abort = new AbortController();
                 taskStops.set(id, abort);
                 void executeTool(step, abort.signal).then((output) => {
-                  const logs = [redact(output)];
+                  const logs = [redactLog(output)];
                   const tasks = readTasks(options.dataDir).map((item) => item.id === id ? { ...item, status: "done" as const, logs, finishedAt: new Date().toISOString() } : item);
                   writeTasks(options.dataDir, tasks);
                   remember({
@@ -2034,7 +2034,7 @@ export function createDesk(options: {
       return askApproval(title.slice(0, 80), detail.slice(0, 500));
     },
     note(text: string): void {
-      const clean = redact(text).trim().slice(0, 4000);
+      const clean = redactLog(text).trim();
       if (!clean) return;
       const stored = loadMessages(options.dataDir, ORCHESTRATOR_ID);
       stored.push({

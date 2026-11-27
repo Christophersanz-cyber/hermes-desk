@@ -28,7 +28,7 @@ import { listClaudeModels } from "../hermes/claude";
 import { listOpenAIModels } from "../hermes/openai";
 import { containerName, spawnCommand } from "../hermes/computer";
 import { START_SHELL } from "../hermes/screen";
-import { openScreenBridge } from "./screen-bridge";
+import { openScreenBridge, screenClientOrigin } from "./screen-bridge";
 import { readSubscriptionAuth, spawnCli, whereCommandOutput } from "../hermes/subscription-cli";
 import { loginTerminalPlans } from "../shared/subscription-auth";
 import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
@@ -648,7 +648,7 @@ function wireIpc(): void {
     screenBridges.get(String(slug))?.close();
     screenBridges.delete(String(slug));
   }));
-  ipcMain.handle("screen:open", wrap(async (slug) => {
+  ipcMain.handle("screen:open", (event, slug) => wrap(async () => {
     const name = String(slug);
     const report = await desk.screenStatus(name);
     if (!report.available) return report;
@@ -657,10 +657,12 @@ function wireIpc(): void {
     if (!started.stdout.includes("yes")) {
       return { available: false, detail: "Xvnc did not start inside the container. No port was published.", endpoint: null };
     }
-    const bridge = await openScreenBridge(containerName(name));
+    const bridge = await openScreenBridge(containerName(name), {
+      origin: screenClientOrigin(event.sender.getURL(), process.env.HERMES_DESK_DEV_SERVER ?? null),
+    });
     screenBridges.set(name, bridge);
     return { available: true, detail: report.detail, endpoint: bridge.url };
-  }));
+  })(event));
   ipcMain.handle("computer:start", wrap((slug) => desk.startComputer(slug as string)));
   ipcMain.handle("computer:stop", wrap((slug) => desk.stopComputer(slug as string)));
   ipcMain.handle("computer:reset", wrap((slug, confirmation) => desk.resetComputer(slug as string, confirmation as string)));
