@@ -1,7 +1,23 @@
 export type AuthView = "signed-in" | "signed-out" | "missing";
 
+export const WINDOWS_CLI_NAMES = ["claude", "codex", "cursor-agent"] as const;
+export type WindowsCliName = (typeof WINDOWS_CLI_NAMES)[number];
+
+export function isWindowsCli(name: string): name is WindowsCliName {
+  return (WINDOWS_CLI_NAMES as readonly string[]).includes(name);
+}
+
+export function programBase(command: string): string {
+  return command.replace(/^.*[\\/]/, "").replace(/\.(exe|cmd|bat)$/i, "").toLowerCase();
+}
+
+export function programMissing(text: string, code: number | null): boolean {
+  if (code === 9009) return true;
+  return /is not recognized/i.test(text);
+}
+
 export function readAuthState(text: string, code: number | null, missing: boolean): AuthView {
-  if (missing) return "missing";
+  if (missing || programMissing(text, code)) return "missing";
   const body = text.toLowerCase();
   if (/"loggedin"\s*:\s*false/.test(body) || /"logged_in"\s*:\s*false/.test(body)) return "signed-out";
   if (/"loggedin"\s*:\s*true/.test(body) || /"logged_in"\s*:\s*true/.test(body)) return "signed-in";
@@ -22,20 +38,29 @@ export function quoteCmdArg(value: string): string {
   return value;
 }
 
-export function windowsCmdFromWhere(name: "claude" | "codex", whereOutput: string): string | null {
-  const want = `${name}.cmd`.toLowerCase();
+export function windowsCmdFromWhere(name: WindowsCliName, whereOutput: string): string | null {
+  const cmd = `${name}.cmd`.toLowerCase();
+  const exe = `${name}.exe`.toLowerCase();
+  const bat = `${name}.bat`.toLowerCase();
+  let command: string | null = null;
+  let executable: string | null = null;
+  let batch: string | null = null;
   for (const raw of whereOutput.split(/\r?\n/)) {
     const line = raw.trim().replace(/^"+|"+$/g, "");
     const lower = line.toLowerCase();
     if (!line || lower.endsWith(".ps1") || lower.includes(".ps1")) continue;
-    if (lower.endsWith(want)) return line;
+    const base = lower.replace(/^.*[\\/]/, "");
+    if (base === cmd && !command) command = line;
+    else if (base === exe && !executable) executable = line;
+    else if (base === bat && !batch) batch = line;
   }
-  return null;
+  return command ?? executable ?? batch;
 }
 
-export function windowsSubscriptionLaunch(name: "claude" | "codex", args: string[], whereOutput: string): { file: string; args: string[]; verbatim: true } {
+export function windowsSubscriptionLaunch(name: WindowsCliName, args: string[], whereOutput: string): { file: string; args: string[]; verbatim: boolean } {
   const found = windowsCmdFromWhere(name, whereOutput);
   const target = found ?? `${name}.cmd`;
+  if (/\.exe$/i.test(target)) return { file: target, args, verbatim: false };
   const command = [target, ...args].map(quoteCmdArg).join(" ");
   return { file: "cmd.exe", args: ["/d", "/s", "/c", `"${command}"`], verbatim: true };
 }

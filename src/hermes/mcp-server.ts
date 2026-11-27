@@ -9,12 +9,13 @@ export type ExposedTool = {
 const PROTOCOL = "2025-06-18";
 
 export function mcpToolName(toolId: string): string {
-  return `mybot_${toolId.replace(/-/g, "_")}`.slice(0, 64);
+  const safe = toolId.replace(/[^A-Za-z0-9_-]/g, "");
+  return `mybot_${safe}`.slice(0, 64);
 }
 
 export function toolIdFromMcpName(name: string): string {
   if (!name.startsWith("mybot_")) return "";
-  return name.slice("mybot_".length).replace(/_/g, "-");
+  return name.slice("mybot_".length);
 }
 
 function result(id: unknown, value: unknown) {

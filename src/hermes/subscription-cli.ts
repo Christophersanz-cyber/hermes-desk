@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { readAuthState, windowsSubscriptionLaunch, type AuthView } from "../shared/subscription-auth";
+import { canonicalClaudeModel } from "../shared/brain";
+import { isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
 
 export { authStatusLabel, loginTerminalPlans, readAuthState, type AuthView } from "../shared/subscription-auth";
 
@@ -27,7 +28,8 @@ const SESSION_ID = /^[A-Za-z0-9_-]{8,80}$/;
 
 export function claudePrintArgs(model: string, sessionId: string | null): string[] {
   const args = ["-p", "--output-format", "stream-json", "--verbose"];
-  if (model.trim()) args.push("--model", model.trim());
+  const name = canonicalClaudeModel(model);
+  if (name) args.push("--model", name);
   if (sessionId) args.push("--resume", sessionId);
   return args;
 }
@@ -64,7 +66,7 @@ export function subscriptionNotice(provider: "claude" | "chatgpt", reason: "miss
 
 export function failureKind(result: CliResult): SubscriptionReason | null {
   if (result.aborted) return "failed";
-  if (result.missing) return "missing";
+  if (result.missing || programMissing(`${result.stderr}\n${result.stdout}`, result.code)) return "missing";
   const text = `${result.stderr}\n${result.stdout}`;
   if (/usage limit|rate limit|hit your|plan limit|quota|too many requests|\b429\b|extra usage/i.test(text)) return "limit";
   if (/not logged in|not signed in|\/login|please log in|sign in to|authentication required|unauthorized|\b401\b/i.test(text)) return "signed-out";
@@ -193,15 +195,22 @@ export async function runSubscriptionTurn(options: {
 
 const whereCache = new Map<string, string>();
 
-export function whereCommandOutput(name: "claude" | "codex"): Promise<string> {
-  const cached = whereCache.get(name);
-  if (cached !== undefined) return Promise.resolve(cached);
+export function clearWhereCache(): void {
+  whereCache.clear();
+}
+
+function rememberWhere(name: string, text: string): string {
+  if (text.trim()) whereCache.set(name, text);
+  else whereCache.delete(name);
+  return text;
+}
+
+function lookupWhere(name: WindowsCliName): Promise<string> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn("where.exe", [name], { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     } catch {
-      whereCache.set(name, "");
       resolve("");
       return;
     }
@@ -211,7 +220,6 @@ export function whereCommandOutput(name: "claude" | "codex"): Promise<string> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      whereCache.set(name, text);
       resolve(text);
     };
     const timer = setTimeout(() => { child.kill(); finish(stdout); }, 4000);
@@ -223,12 +231,18 @@ export function whereCommandOutput(name: "claude" | "codex"): Promise<string> {
   });
 }
 
+export function whereCommandOutput(name: WindowsCliName, lookup: (name: WindowsCliName) => Promise<string> = lookupWhere): Promise<string> {
+  const cached = whereCache.get(name);
+  if (cached) return Promise.resolve(cached);
+  return lookup(name).then((text) => rememberWhere(name, text), () => rememberWhere(name, ""));
+}
+
 export function spawnCli(request: CliRequest): Promise<CliResult> {
-  const name = request.file;
-  if (process.platform === "win32" && (name === "claude" || name === "codex")) {
+  const name = programBase(request.file);
+  if (process.platform === "win32" && isWindowsCli(name)) {
     return whereCommandOutput(name).then((output) => {
       const launch = windowsSubscriptionLaunch(name, request.args, output);
-      return spawnDirect({ ...request, file: launch.file, args: launch.args, verbatim: true });
+      return spawnDirect({ ...request, file: launch.file, args: launch.args, verbatim: launch.verbatim });
     });
   }
   return spawnDirect(request);
@@ -277,7 +291,7 @@ function spawnDirect(request: CliRequest): Promise<CliResult> {
       finish({ code: null, stdout, stderr, missing: error.code === "ENOENT" });
     });
     child.on("close", (code) => {
-      finish({ code, stdout, stderr });
+      finish({ code, stdout, stderr, missing: programMissing(`${stdout}\n${stderr}`, code) });
     });
     if (request.input) child.stdin?.write(request.input);
     child.stdin?.end();

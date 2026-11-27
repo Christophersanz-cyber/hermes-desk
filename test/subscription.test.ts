@@ -7,16 +7,20 @@ import { defaultSettings, patchSettings } from "../src/hermes/settings";
 import {
   claudePrintArgs,
   claudeStreamText,
+  clearWhereCache,
   codexExecArgs,
   codexStreamText,
   earlierTranscript,
+  failureKind,
   readSubscriptionSession,
   subscriptionInput,
   subscriptionNotice,
+  whereCommandOutput,
   type CliRequest,
   type CliResult,
 } from "../src/hermes/subscription-cli";
-import { loginTerminalPlans, readAuthState, windowsCmdFromWhere, windowsSubscriptionLaunch } from "../src/shared/subscription-auth";
+import { authStatusLabel, loginTerminalPlans, readAuthState, windowsCmdFromWhere, windowsSubscriptionLaunch } from "../src/shared/subscription-auth";
+import { planToolSpawn } from "../src/hermes/tool-run";
 import type { ModelAvailability } from "../src/shared/models";
 
 const KEY = "sk-ant-testkeyvalue";
@@ -61,16 +65,19 @@ function deskWith(run: (request: CliRequest) => Promise<CliResult>, extra: { key
 describe("subscription CLIs", () => {
   it("keeps the prompt and any key off the Claude and Codex command lines", () => {
     const prompt = `tidy this\n${KEY}`;
-    expect(claudePrintArgs("claude-opus-5-5", "session-1234").join(" ")).toBe(
-      "-p --output-format stream-json --verbose --model claude-opus-5-5 --resume session-1234",
+    expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toBe(
+      "-p --output-format stream-json --verbose --model claude-opus-4-6 --resume session-1234",
     );
+    expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).not.toContain("claude-opus-5-5");
+    expect(claudePrintArgs("claude-sonnet-5-5", null).join(" ")).not.toContain("claude-sonnet-5-5");
+    expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).toContain("--model claude-opus-4-6");
     expect(codexExecArgs("gpt-4.1", null).join(" ")).toBe("exec --json --skip-git-repo-check --color never --model gpt-4.1");
     expect(codexExecArgs("chatgpt", "thread-1234")).not.toContain("chatgpt");
     const input = subscriptionInput(prompt, "User: earlier", false);
     expect(input).toContain(KEY);
     expect(input).toContain("Earlier messages:");
     expect(subscriptionInput(prompt, "User: earlier", true)).toBe(prompt);
-    expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).not.toContain(KEY);
+    expect(claudePrintArgs("claude-opus-4-6", null).join(" ")).not.toContain(KEY);
     expect(earlierTranscript([
       { role: "user", text: "first" },
       { role: "assistant", text: "reply" },
@@ -208,8 +215,84 @@ describe("subscription CLIs", () => {
     expect(signIn.join("\n")).not.toMatch(/(^|[\s"])claude(\s|")/);
     const codexSignIn = loginTerminalPlans("codex", "win32", "C:\\npm\\codex.cmd");
     expect(codexSignIn[0]?.args.join(" ")).toContain("C:\\npm\\codex.cmd login");
+    const native = windowsSubscriptionLaunch("claude", ["-p"], "C:\\Program Files\\Claude\\claude.exe");
+    expect(native.file).toBe("C:\\Program Files\\Claude\\claude.exe");
+    expect(native.args).toEqual(["-p"]);
+    expect(native.verbatim).toBe(false);
+    const agentWhere = "C:\\npm\\cursor-agent.ps1\r\nC:\\npm\\cursor-agent.cmd";
+    expect(windowsCmdFromWhere("cursor-agent", agentWhere)).toBe("C:\\npm\\cursor-agent.cmd");
+    const agent = windowsSubscriptionLaunch("cursor-agent", ["-p", "tidy"], agentWhere);
+    expect(agent.file).toBe("cmd.exe");
+    expect(agent.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
+    expect(agent.args.join(" ")).toContain("cursor-agent.cmd");
+    expect(agent.args.join(" ")).not.toContain(".ps1");
+    const planned = planToolSpawn("codex", ["exec", "tidy"], "C:\\Tools\\codex.exe", "win32");
+    expect(planned.file).toBe("C:\\Tools\\codex.exe");
+    expect(planned.file).not.toBe("codex");
     expect(readAuthState('{"loggedIn":true,"email":"secret@example.com"}', 0, false)).toBe("signed-in");
     expect(readAuthState("Not logged in. Run codex login", 1, false)).toBe("signed-out");
+    const missingText = "'claude' is not recognized as an internal or external command, operable program or batch file.";
+    expect(readAuthState(missingText, 9009, false)).toBe("missing");
+    expect(authStatusLabel(readAuthState(missingText, 9009, false))).toBe("Not installed");
+    expect(failureKind({ code: 9009, stdout: "", stderr: missingText })).toBe("missing");
+    expect(failureKind({ code: 1, stdout: "", stderr: "'codex' is not recognized as an internal or external command" })).toBe("missing");
     expect(JSON.stringify(readAuthState('{"loggedIn":true,"email":"secret@example.com"}', 0, false))).not.toContain("secret@example.com");
+  });
+
+  it("does not cache an empty where.exe lookup", async () => {
+    clearWhereCache();
+    let calls = 0;
+    const lookup = async () => {
+      calls += 1;
+      return calls === 1 ? "" : "C:\\Program Files\\Claude\\claude.exe\r\n";
+    };
+    expect(await whereCommandOutput("claude", lookup)).toBe("");
+    expect(await whereCommandOutput("claude", lookup)).toContain("claude.exe");
+    expect(calls).toBe(2);
+    expect(await whereCommandOutput("claude", lookup)).toContain("claude.exe");
+    expect(calls).toBe(2);
+    clearWhereCache();
+    let emptyCalls = 0;
+    const empty = async () => {
+      emptyCalls += 1;
+      return "";
+    };
+    expect(await whereCommandOutput("claude", empty)).toBe("");
+    expect(await whereCommandOutput("claude", empty)).toBe("");
+    expect(emptyCalls).toBe(2);
+  });
+
+  it("uses the saved API key when the Windows CLI is not installed", async () => {
+    const urls: string[] = [];
+    const headersSeen: string[] = [];
+    const { desk } = deskWith(async (request) => {
+      const name = request.file;
+      return { code: 9009, stdout: "", stderr: `'${name}' is not recognized as an internal or external command, operable program or batch file.` };
+    }, {
+      key: KEY,
+      openai: OPENAI,
+      fetchImpl: async (url, init) => {
+        urls.push(String(url));
+        const headers = init?.headers as Record<string, string> | undefined;
+        if (headers?.["anthropic-version"]) headersSeen.push(headers["anthropic-version"]);
+        const body = init?.body ? JSON.parse(String(init.body)) as { model?: string; output_config?: unknown } : {};
+        expect(body.model).not.toBe("claude-opus-5-5");
+        expect(body.model).not.toBe("claude-sonnet-5-5");
+        expect(body.output_config).toBeUndefined();
+        if (String(url).includes("anthropic")) {
+          return new Response(JSON.stringify({ content: [{ type: "text", text: PLAN }], model: body.model }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ choices: [{ message: { content: PLAN } }] }), { status: 200 });
+      },
+    });
+    const events = [];
+    for await (const event of desk.streamChat("my-bot", "Hello", [])) events.push(event);
+    const notices = events.filter((event) => event.type === "status").map((event) => event.text);
+    expect(notices.some((text) => text.includes("is not installed"))).toBe(true);
+    expect(notices.some((text) => /signed out|not signed in/i.test(text))).toBe(false);
+    expect(events.some((event) => event.type === "done" && event.text === "Hello from the subscription")).toBe(true);
+    expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
+    expect(headersSeen).toEqual(["2023-06-01"]);
+    expect(headersSeen).not.toContain("2026-10-21");
   });
 });

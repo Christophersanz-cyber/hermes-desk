@@ -18,7 +18,7 @@ import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { createImaginationHost } from "./imagination-host";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
 import { AccountStore } from "../hermes/account-store";
-import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
+import { DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, pickClaudeModel } from "../shared/brain";
 import { modelAllowed, modelGroups, type ModelAvailability } from "../shared/models";
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { listClaudeModels } from "../hermes/claude";
@@ -44,6 +44,7 @@ import { endpointAllowed } from "../shared/registry";
 import { claudeDesktopConfigPath, claudeDesktopLaunch, writeClaudeDesktopConfig } from "../hermes/claude-desktop";
 import { ConnectorVault } from "../hermes/connector-store";
 import { handleMcp, mcpToolName } from "../hermes/mcp-server";
+import { removeMcpSession } from "../hermes/stdio-bridge";
 import { startMcpHttp } from "../hermes/mcp-host";
 import { googleOAuthServer, microsoftOAuthServer, packToken, revokeAccessToken, tokenFromResponse, unpackToken, type SavedToken } from "../hermes/oauth-flow";
 import { redact } from "../hermes/redact";
@@ -1056,7 +1057,7 @@ async function currentModels(): Promise<ModelAvailability> {
   const claudeOn = probe.claudeCli || Boolean(key);
   const chatgptOn = probe.codexCli || Boolean(openai);
   const claudeModels = claudeOn
-    ? [...new Set([DEFAULT_CLAUDE_MODEL, ...(claudeListed.length ? claudeListed : ["claude-sonnet-5-5", "claude-haiku-4-5"])])].filter(modelAllowed)
+    ? [...new Set([DEFAULT_CLAUDE_MODEL, ...(claudeListed.length ? claudeListed : [DEFAULT_SONNET_MODEL, "claude-haiku-4-5"])])].filter(modelAllowed)
     : [];
   return {
     claude: claudeOn,
@@ -1173,8 +1174,13 @@ app.whenReady().then(async () => {
       call: (toolId, task) => desk.externalCall(toolId, task),
     }),
   });
-  writeFileSync(path.join(dataDir, "mcp-session.json"), JSON.stringify({ port: mcpHost.port, token: sessionToken }), { mode: 0o600 });
-  app.once("before-quit", () => { imagination.closeOutputs(); void mcpHost.close(); });
+  const sessionFile = path.join(dataDir, "mcp-session.json");
+  writeFileSync(sessionFile, JSON.stringify({ port: mcpHost.port, token: sessionToken }), { mode: 0o600 });
+  app.once("before-quit", () => {
+    imagination.closeOutputs();
+    void mcpHost.close();
+    removeMcpSession(sessionFile);
+  });
   const cursorStops = new Map<string, AbortController>();
   beginCursorWatch = (id: string) => {
     if (!agentIdOk(id)) return;

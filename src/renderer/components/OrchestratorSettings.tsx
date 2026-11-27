@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { OrchestratorStatus } from "../../shared/api";
+import { DEFAULT_CLAUDE_MODEL, modelLabel } from "../../shared/brain";
 import { cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, ROUTE_TAGS, type RouteTag } from "../../shared/models";
 import { authStatusLabel, type AuthView } from "../../shared/subscription-auth";
 import type { DeskSettings } from "../../shared/types";
@@ -28,7 +29,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
   const [invoke, setInvoke] = useState<"cli" | "http" | "mcp">("cli");
   const [target, setTarget] = useState("");
   const [risks, setRisks] = useState<Risk[]>([]);
-  const [modelDraft, setModelDraft] = useState(settings.claudeModel || "claude-opus-5-5");
+  const [modelDraft, setModelDraft] = useState(settings.claudeModel || DEFAULT_CLAUDE_MODEL);
   const [auth, setAuth] = useState<{ claude: AuthView; chatgpt: AuthView } | null>(null);
 
   function loadAuth() {
@@ -54,7 +55,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
     ? status.substituted
       ? `${status.label} (${status.model}). ${status.preferred} is not available on this account.`
       : `${status.label} (${status.model})`
-    : "Claude Opus 5.5 (claude-opus-5-5)";
+    : `${modelLabel(DEFAULT_CLAUDE_MODEL)} (${DEFAULT_CLAUDE_MODEL})`;
 
   return (
     <>

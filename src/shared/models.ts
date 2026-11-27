@@ -1,4 +1,4 @@
-import { DEFAULT_CLAUDE_MODEL, modelLabel } from "./brain";
+import { canonicalClaudeModel, DEFAULT_CLAUDE_MODEL, modelLabel } from "./brain";
 
 export const MODEL_PROVIDERS = ["claude", "chatgpt", "nous", "ollama"] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
@@ -89,7 +89,7 @@ export function cleanModelChoice(value: unknown): ModelChoice | null {
   const row = value as { mode?: unknown; provider?: unknown; model?: unknown };
   const mode = row.mode === "manual" ? "manual" : row.mode === "auto" ? "auto" : "";
   const provider = typeof row.provider === "string" && providerAllowed(row.provider) ? row.provider : "claude";
-  const model = typeof row.model === "string" && modelAllowed(row.model) ? row.model.trim() : DEFAULT_CLAUDE_MODEL;
+  const model = canonicalClaudeModel(typeof row.model === "string" && modelAllowed(row.model) ? row.model.trim() : DEFAULT_CLAUDE_MODEL) || DEFAULT_CLAUDE_MODEL;
   if (!mode) return null;
   return { mode, provider, model };
 }
@@ -103,7 +103,7 @@ export function cleanRouteTable(value: unknown): RouteTable {
     const provider = (row as { provider?: unknown }).provider;
     const model = (row as { model?: unknown }).model;
     if (typeof provider === "string" && providerAllowed(provider)) next[tag] = { ...next[tag], provider };
-    if (typeof model === "string" && modelAllowed(model)) next[tag] = { ...next[tag], model: model.trim() };
+    if (typeof model === "string" && modelAllowed(model)) next[tag] = { ...next[tag], model: canonicalClaudeModel(model.trim()) || model.trim() };
   }
   next.private = { provider: "ollama", model: "local" };
   return next;

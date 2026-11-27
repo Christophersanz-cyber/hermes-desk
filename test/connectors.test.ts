@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -12,7 +12,7 @@ import { argumentsFor, callX, chooseTool, parseMcpBody } from "../src/hermes/mcp
 import { handleMcp, mcpToolName, toolIdFromMcpName } from "../src/hermes/mcp-server";
 import { discoverOAuth } from "../src/hermes/oauth-flow";
 import { memoryCipher } from "../src/hermes/secret-box";
-import { runStdioBridge } from "../src/hermes/stdio-bridge";
+import { removeMcpSession, runStdioBridge } from "../src/hermes/stdio-bridge";
 import { emptyProbe } from "../src/shared/registry";
 
 describe("Claude Desktop config", () => {
@@ -89,7 +89,10 @@ describe("My Bot MCP server", () => {
       call: async () => "nope",
     });
     expect(JSON.stringify(listed)).toContain("mybot_gmail");
-    expect(toolIdFromMcpName("mybot_outlook_calendar")).toBe("outlook-calendar");
+    expect(mcpToolName("research_bot")).toBe("mybot_research_bot");
+    expect(toolIdFromMcpName("mybot_research_bot")).toBe("research_bot");
+    expect(mcpToolName("outlook-calendar")).toBe("mybot_outlook-calendar");
+    expect(toolIdFromMcpName(mcpToolName("outlook-calendar"))).toBe("outlook-calendar");
     let ran = false;
     const denied = await handleMcp({
       jsonrpc: "2.0",
@@ -107,8 +110,14 @@ describe("My Bot MCP server", () => {
     expect(JSON.stringify(denied)).toContain("Denied.");
   });
 
-  it("speaks content-length frames and the local HTTP server", async () => {
-    const frame = encodeFrame(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" }));
+  it("speaks newline-delimited JSON and the local HTTP server", async () => {
+    const payload = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" });
+    const frame = encodeFrame(payload);
+    expect(frame.toString("utf8")).toBe(`${payload}\n`);
+    expect(frame.toString("utf8")).not.toContain("Content-Length:");
+    const split = { buffer: Buffer.alloc(0) };
+    expect(pushFrames(split, Buffer.from(payload.slice(0, 12)))).toEqual([]);
+    expect(pushFrames(split, Buffer.from(`${payload.slice(12)}\n`))).toEqual([JSON.parse(payload)]);
     const parsed = pushFrames({ buffer: Buffer.alloc(0) }, frame);
     expect(parsed).toHaveLength(1);
     const host = await startMcpHttp({
@@ -125,9 +134,16 @@ describe("My Bot MCP server", () => {
     const stdout = new WritableCollect(chunks);
     await runStdioBridge({ sessionPath, stdin: input, stdout });
     const body = Buffer.concat(chunks).toString("utf8");
-    expect(body).toContain("Content-Length:");
-    expect(body).toContain("\"id\":7");
+    expect(body).not.toContain("Content-Length:");
+    expect(body.trim().startsWith("{")).toBe(true);
+    expect(body.endsWith("\n")).toBe(true);
+    expect(JSON.parse(body)).toMatchObject({ id: 7 });
     expect(body).not.toContain("session-token");
+    removeMcpSession(sessionPath);
+    expect(existsSync(sessionPath)).toBe(false);
+    removeMcpSession(sessionPath);
+    const main = readFileSync("src/main/index.ts", "utf8");
+    expect(main).toMatch(/before-quit[\s\S]{0,240}removeMcpSession/);
     await host.close();
   });
 });

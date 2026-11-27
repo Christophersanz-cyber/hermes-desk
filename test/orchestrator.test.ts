@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { BRAIN_ORDER, DEFAULT_CLAUDE_MODEL, fallbackOrder, pickClaudeModel } from "../src/shared/brain";
+import { ANTHROPIC_VERSION, claudeMessages } from "../src/hermes/claude";
+import { BRAIN_ORDER, DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, fallbackOrder, pickClaudeModel } from "../src/shared/brain";
 import { mayRun, parsePlan, routeRequest, summarizeInput } from "../src/shared/planner";
 import { BUILTIN_CAPABILITIES, assembleRegistry, connectionFor, customCapability, emptyProbe } from "../src/shared/registry";
-import { claudeMessages } from "../src/hermes/claude";
 import { orchestrate } from "../src/hermes/orchestrator";
 
 const tools = assembleRegistry({});
@@ -43,35 +43,48 @@ describe("tool registry", () => {
 });
 
 describe("orchestrator brain", () => {
-  it("defaults to Claude Opus 5.5 and falls through Nous, ChatGPT, then Ollama", () => {
+  it("defaults to Claude Opus 4.6 and falls through Nous, ChatGPT, then Ollama", () => {
     expect(fallbackOrder("claude")).toEqual(["claude", "nous", "chatgpt", "ollama"]);
     expect(fallbackOrder("nous")).toEqual(["nous", "chatgpt", "ollama"]);
-    expect(pickClaudeModel(DEFAULT_CLAUDE_MODEL, [])).toMatchObject({ id: "claude-opus-5-5", substituted: false });
-    expect(pickClaudeModel("claude-opus-5-5", ["claude-opus-5", "claude-sonnet-5-5"])).toMatchObject({
-      id: "claude-opus-5",
+    expect(DEFAULT_CLAUDE_MODEL).toBe("claude-opus-4-6");
+    expect(DEFAULT_CLAUDE_MODEL).not.toBe("claude-opus-5-5");
+    expect(DEFAULT_SONNET_MODEL).toBe("claude-sonnet-4-6");
+    expect(DEFAULT_SONNET_MODEL).not.toBe("claude-sonnet-5-5");
+    expect(ANTHROPIC_VERSION).toBe("2023-06-01");
+    expect(ANTHROPIC_VERSION).not.toBe("2026-10-21");
+    expect(pickClaudeModel(DEFAULT_CLAUDE_MODEL, [])).toMatchObject({ id: "claude-opus-4-6", substituted: false });
+    expect(pickClaudeModel("claude-opus-4-6", ["claude-opus-4-5", "claude-sonnet-4-6"])).toMatchObject({
+      id: "claude-opus-4-5",
       substituted: true,
     });
-    expect(pickClaudeModel("claude-opus-5-5", ["claude-opus-5-5", "claude-opus-5"])).toMatchObject({
-      id: "claude-opus-5-5",
+    expect(pickClaudeModel("claude-opus-4-6", ["claude-opus-4-6", "claude-opus-4-5"])).toMatchObject({
+      id: "claude-opus-4-6",
       substituted: false,
     });
   });
 
-  it("sends Opus 5.5 without sampling parameters", async () => {
-    const seen: { model?: string; temperature?: unknown }[] = [];
+  it("sends the current Claude model without sampling parameters or output_config", async () => {
+    const seen: { model?: string; temperature?: unknown; output_config?: unknown }[] = [];
     const reply = await claudeMessages({
       key: "test-key",
       model: "claude-opus-5-5",
       prompt: "Plan the steps.",
       fetchImpl: async (_url, init) => {
-        const body = JSON.parse(String(init?.body)) as { model?: string; temperature?: unknown };
+        const headers = init?.headers as Record<string, string>;
+        expect(headers["anthropic-version"]).toBe("2023-06-01");
+        expect(headers["anthropic-version"]).not.toBe("2026-10-21");
+        const body = JSON.parse(String(init?.body)) as { model?: string; temperature?: unknown; output_config?: unknown };
         seen.push(body);
-        return new Response(JSON.stringify({ model: "claude-opus-5-5", content: [{ type: "text", text: "{\"steps\":[],\"direct\":\"Ready.\"}" }] }), { status: 200 });
+        expect(JSON.stringify(body)).not.toContain("output_config");
+        return new Response(JSON.stringify({ model: body.model, content: [{ type: "text", text: "{\"steps\":[],\"direct\":\"Ready.\"}" }] }), { status: 200 });
       },
     });
     expect(reply.ok).toBe(true);
-    expect(seen[0]?.model).toBe("claude-opus-5-5");
+    expect(seen[0]?.model).toBe("claude-opus-4-6");
+    expect(seen[0]?.model).not.toBe("claude-opus-5-5");
+    expect(seen[0]?.model).not.toBe("claude-sonnet-5-5");
     expect(seen[0]).not.toHaveProperty("temperature");
+    expect(seen[0]?.output_config).toBeUndefined();
     expect(JSON.stringify(seen[0])).not.toMatch(/xai/i);
   });
 });

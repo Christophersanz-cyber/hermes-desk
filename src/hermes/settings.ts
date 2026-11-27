@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { brainAllowed, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
+import { brainAllowed, canonicalClaudeModel, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
 import { cleanChatModels, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE } from "../shared/models";
 import type { RegistryTool } from "../shared/registry";
 import { commandAllowed, endpointAllowed } from "../shared/registry";
@@ -119,7 +119,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       speechRate: typeof parsed.speechRate === "number" && speechRateAllowed(parsed.speechRate) ? parsed.speechRate : 1,
       whisperDevice: parsed.whisperDevice === "gpu" ? "gpu" : "cpu",
       brain: brainAllowed(String(parsed.brain ?? "")) ? parsed.brain : "claude",
-      claudeModel: typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL,
+      claudeModel: canonicalClaudeModel(typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL) || DEFAULT_CLAUDE_MODEL,
       useClaudeSubscription: parsed.useClaudeSubscription !== false,
       useChatgptSubscription: parsed.useChatgptSubscription !== false,
       modelDefault: cleanModelChoice(parsed.modelDefault) ?? DEFAULT_MODEL_CHOICE,
@@ -253,7 +253,7 @@ export function patchSettings(
   if (patch.readAt && typeof patch.readAt === "object") next.readAt = { ...current.readAt, ...patch.readAt };
   if (patch.window && typeof patch.window === "object") next.window = { ...current.window, ...patch.window };
   if (typeof patch.brain === "string" && brainAllowed(patch.brain)) next.brain = patch.brain;
-  if (typeof patch.claudeModel === "string" && claudeModelAllowed(patch.claudeModel)) next.claudeModel = patch.claudeModel.trim();
+  if (typeof patch.claudeModel === "string" && claudeModelAllowed(patch.claudeModel)) next.claudeModel = canonicalClaudeModel(patch.claudeModel) || DEFAULT_CLAUDE_MODEL;
   if (typeof patch.useClaudeSubscription === "boolean") next.useClaudeSubscription = patch.useClaudeSubscription;
   if (typeof patch.useChatgptSubscription === "boolean") next.useChatgptSubscription = patch.useChatgptSubscription;
   const modelDefault = cleanModelChoice(patch.modelDefault);

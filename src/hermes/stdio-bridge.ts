@@ -1,5 +1,13 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { encodeFrame, pushFrames, type FrameState } from "./mcp-frame";
+
+export function removeMcpSession(sessionPath: string): void {
+  try {
+    if (existsSync(sessionPath)) unlinkSync(sessionPath);
+  } catch {
+    /* Quitting still succeeds when the session file is already gone. */
+  }
+}
 
 export async function runStdioBridge(options: {
   sessionPath: string;

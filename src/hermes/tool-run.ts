@@ -2,17 +2,27 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { canonicalClaudeModel } from "../shared/brain";
 import { endpointAllowed } from "../shared/registry";
 import { claudeMcpConfig, codexMcpLaunch, usableMcpServers, type SessionMcpServer } from "../shared/session-mcp";
+import { isWindowsCli, programBase, programMissing, windowsSubscriptionLaunch } from "../shared/subscription-auth";
+import { whereCommandOutput } from "./subscription-cli";
 import { redact } from "./redact";
 
+export function planToolSpawn(command: string, args: string[], whereOutput: string, platform = process.platform): { file: string; args: string[]; verbatim: boolean } {
+  const base = programBase(command);
+  if (platform === "win32" && isWindowsCli(base)) return windowsSubscriptionLaunch(base, args, whereOutput);
+  return { file: command, args, verbatim: false };
+}
+
 export function cliInvocation(command: string, model: string, text: string, mcpFile = ""): { file: string; args: string[]; input: string } {
-  const base = command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+  const base = programBase(command);
   const task = text.slice(0, 8000);
   const config = mcpFile && !mcpFile.includes("\0") ? ["--mcp-config", mcpFile] : [];
   if (base === "claude") {
     const args = ["-p", "--output-format", "text", ...config];
-    if (model) args.push("--model", model);
+    const modelId = canonicalClaudeModel(model);
+    if (modelId) args.push("--model", modelId);
     return { file: command, args, input: task };
   }
   if (base === "codex") return { file: command, args: ["exec", task], input: "" };
@@ -20,8 +30,8 @@ export function cliInvocation(command: string, model: string, text: string, mcpF
   return { file: command, args: [task], input: "" };
 }
 
-export function runCommand(command: string, model: string, text: string, signal?: AbortSignal, servers: SessionMcpServer[] = []): Promise<string> {
-  const base = command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+export async function runCommand(command: string, model: string, text: string, signal?: AbortSignal, servers: SessionMcpServer[] = []): Promise<string> {
+  const base = programBase(command);
   const usable = usableMcpServers(servers);
   const codex = base === "codex" ? codexMcpLaunch(usable) : { args: [], env: {} };
   const dir = usable.length && base !== "codex" ? mkdtempSync(path.join(tmpdir(), "mybot-mcp-")) : "";
@@ -29,10 +39,13 @@ export function runCommand(command: string, model: string, text: string, signal?
   if (mcpFile) writeFileSync(mcpFile, claudeMcpConfig(servers), { mode: 0o600 });
   const call = cliInvocation(command, model, text, mcpFile);
   if (base === "codex" && codex.args.length) call.args = ["exec", ...codex.args, text.slice(0, 8000)];
+  const whereOutput = process.platform === "win32" && isWindowsCli(base) ? await whereCommandOutput(base) : "";
+  const launch = planToolSpawn(command, call.args, whereOutput, process.platform);
   return new Promise((resolve, reject) => {
-    const child = spawn(call.file, call.args, {
+    const child = spawn(launch.file, launch.args, {
       shell: false,
       windowsHide: true,
+      windowsVerbatimArguments: launch.verbatim,
       stdio: ["pipe", "pipe", "pipe"],
       env: { ...process.env, ...codex.env },
     });
@@ -70,6 +83,10 @@ export function runCommand(command: string, model: string, text: string, signal?
         return;
       }
       const output = redact(stdout.trim() || stderr.trim());
+      if (programMissing(`${stdout}\n${stderr}`, code)) {
+        reject(new Error("That program is not installed."));
+        return;
+      }
       if (code && !output) {
         reject(new Error("That program did not finish."));
         return;

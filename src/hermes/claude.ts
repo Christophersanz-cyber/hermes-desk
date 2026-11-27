@@ -1,7 +1,7 @@
-import { DEFAULT_CLAUDE_MODEL, modelIdsFromCatalog, pickClaudeModel } from "../shared/brain";
+import { canonicalClaudeModel, DEFAULT_CLAUDE_MODEL, modelIdsFromCatalog, pickClaudeModel } from "../shared/brain";
 import { redact } from "./redact";
 
-const ANTHROPIC_VERSION = "2026-10-21";
+export const ANTHROPIC_VERSION = "2023-06-01";
 const MESSAGES = "https://api.anthropic.com/v1/messages";
 const MODELS = "https://api.anthropic.com/v1/models";
 
@@ -34,7 +34,7 @@ export async function claudeMessages(options: {
   fetchImpl?: typeof fetch;
 }): Promise<ClaudeReply> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const model = options.model.trim() || DEFAULT_CLAUDE_MODEL;
+  const model = canonicalClaudeModel(options.model) || DEFAULT_CLAUDE_MODEL;
   let response: Response;
   try {
     response = await fetchImpl(MESSAGES, {
@@ -48,7 +48,6 @@ export async function claudeMessages(options: {
         model,
         max_tokens: 4096,
         messages: [{ role: "user", content: options.prompt.slice(0, 100_000) }],
-        output_config: { effort: "medium" },
       }),
     });
   } catch {

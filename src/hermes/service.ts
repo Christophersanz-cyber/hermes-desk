@@ -31,6 +31,7 @@ import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
 import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyProbe, type HostProbe, type RegistryTool } from "../shared/registry";
+import { programBase } from "../shared/subscription-auth";
 import { claudeWithFallbackModel } from "./claude";
 import { ollamaChat, ollamaModels } from "./ollama";
 import { openaiChat } from "./openai";
@@ -467,7 +468,7 @@ export function createDesk(options: {
       return result.text;
     }
     if (tool.invoke === "cli") {
-      const base = tool.command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+      const base = programBase(tool.command);
       if (base === "cursor-agent") {
         const key = (await options.readCursorKey?.())?.trim() || "";
         if (key) {

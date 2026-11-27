@@ -4,7 +4,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { otherChatDigest } from "../src/hermes/chat-digest";
 import { defaultSettings, patchSettings } from "../src/hermes/settings";
-import { cliInvocation } from "../src/hermes/tool-run";
+import { cliInvocation, planToolSpawn } from "../src/hermes/tool-run";
+import { DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL } from "../src/shared/brain";
 import {
   chooseModel,
   cleanModelChoice,
@@ -20,7 +21,7 @@ import { claudeMcpConfig, codexMcpLaunch } from "../src/shared/session-mcp";
 
 const connected: ModelAvailability = {
   claude: true,
-  claudeModels: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"],
+  claudeModels: [DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, "claude-haiku-4-5"],
   chatgpt: true,
   chatgptModels: ["gpt-5.4"],
   nous: true,
@@ -51,16 +52,19 @@ describe("model routing", () => {
     const manual = chooseModel("write the function", { mode: "manual", provider: "nous", model: "nous" }, DEFAULT_ROUTE_TABLE, connected);
     expect(manual.order).toEqual(["nous"]);
     expect(manual.label).toBe("Nous");
-    const offline = chooseModel("write the function", { mode: "manual", provider: "claude", model: "claude-opus-5-5" }, DEFAULT_ROUTE_TABLE, { ...connected, claude: false });
+    const offline = chooseModel("write the function", { mode: "manual", provider: "claude", model: DEFAULT_CLAUDE_MODEL }, DEFAULT_ROUTE_TABLE, { ...connected, claude: false });
     expect(offline.order).toEqual([]);
     expect(modelAllowed("grok-2")).toBe(false);
     expect(modelAllowed("xai-model")).toBe(false);
-    expect(cleanModelChoice({ mode: "manual", provider: "claude", model: "grok-2" })?.model).toBe("claude-opus-5-5");
-    expect(fastClaude(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"])).toBe("claude-haiku-4-5");
+    expect(cleanModelChoice({ mode: "manual", provider: "claude", model: "grok-2" })?.model).toBe(DEFAULT_CLAUDE_MODEL);
+    expect(cleanModelChoice({ mode: "manual", provider: "claude", model: "claude-opus-5-5" })?.model).toBe(DEFAULT_CLAUDE_MODEL);
+    expect(cleanModelChoice({ mode: "manual", provider: "claude", model: "claude-sonnet-5-5" })?.model).toBe(DEFAULT_SONNET_MODEL);
+    expect(fastClaude([DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, "claude-haiku-4-5"])).toBe("claude-haiku-4-5");
     const coding = chooseModel("compile the tests", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, connected);
     expect(coding.provider).toBe("claude");
-    expect(coding.model).toBe("claude-opus-5-5");
-    expect(coding.label).toBe("Claude Opus 5.5");
+    expect(coding.model).toBe(DEFAULT_CLAUDE_MODEL);
+    expect(coding.model).not.toBe("claude-opus-5-5");
+    expect(coding.label).toBe("Claude Opus 4.6");
     expect(coding.reason).toBe("This looks like coding.");
     expect(coding.order[0]).toBe("claude");
   });
@@ -68,9 +72,9 @@ describe("model routing", () => {
   it("remembers a chat model without touching private routing", () => {
     const next = patchSettings(defaultSettings(), {
       chatModels: { "front-desk": { mode: "manual", provider: "ollama", model: "llama3" } },
-      modelDefault: { mode: "auto", provider: "claude", model: "claude-opus-5-5" },
+      modelDefault: { mode: "auto", provider: "claude", model: DEFAULT_CLAUDE_MODEL },
       bots: { "front-desk": { privateChats: true } },
-      routeTable: { ...DEFAULT_ROUTE_TABLE, private: { provider: "claude", model: "claude-opus-5-5" } },
+      routeTable: { ...DEFAULT_ROUTE_TABLE, private: { provider: "claude", model: DEFAULT_CLAUDE_MODEL } },
     });
     expect(next.chatModels?.["front-desk"]).toEqual({ mode: "manual", provider: "ollama", model: "llama3" });
     expect(next.bots["front-desk"]?.privateChats).toBe(true);
@@ -93,7 +97,25 @@ describe("shared connectors", () => {
     const launch = cliInvocation("claude", "claude-opus-5-5", "tidy the readme", "/tmp/mcp.json");
     expect(launch.args).toContain("--mcp-config");
     expect(launch.args.join(" ")).not.toContain("secret-token");
+    expect(launch.args.join(" ")).not.toContain("claude-opus-5-5");
+    expect(launch.args).toContain(DEFAULT_CLAUDE_MODEL);
     expect(cliInvocation("cursor-agent", "", "tidy the readme", "/tmp/mcp.json").args[0]).toBe("--mcp-config");
+    const cmd = planToolSpawn("claude", launch.args, "C:\\npm\\claude.ps1\r\nC:\\npm\\claude.cmd", "win32");
+    expect(cmd.file).toBe("cmd.exe");
+    expect(cmd.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
+    expect(cmd.args.join(" ")).toContain("claude.cmd");
+    expect(cmd.args.join(" ")).not.toContain(".ps1");
+    expect(cmd.file).not.toBe("claude");
+    const native = planToolSpawn("claude", ["-p"], "C:\\Program Files\\Claude\\claude.exe", "win32");
+    expect(native.file).toBe("C:\\Program Files\\Claude\\claude.exe");
+    expect(native.args).toEqual(["-p"]);
+    const agent = planToolSpawn("cursor-agent", ["-p", "tidy"], "C:\\npm\\cursor-agent.ps1\r\nC:\\npm\\cursor-agent.cmd", "win32");
+    expect(agent.file).toBe("cmd.exe");
+    expect(agent.args.join(" ")).toContain("cursor-agent.cmd");
+    expect(agent.args.join(" ")).not.toContain(".ps1");
+    const nativeCodex = planToolSpawn("codex", ["exec", "tidy"], "C:\\Tools\\codex.exe", "win32");
+    expect(nativeCodex.file).toBe("C:\\Tools\\codex.exe");
+    expect(nativeCodex.args).toEqual(["exec", "tidy"]);
   });
 
   it("leaves a private bot out of the orchestrator digest", () => {

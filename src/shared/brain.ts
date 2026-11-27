@@ -1,4 +1,15 @@
-export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-4-6";
+export const DEFAULT_SONNET_MODEL = "claude-sonnet-4-6";
+
+const REPLACED_CLAUDE_MODELS: Record<string, string> = {
+  "claude-opus-5-5": DEFAULT_CLAUDE_MODEL,
+  "claude-sonnet-5-5": DEFAULT_SONNET_MODEL,
+};
+
+export function canonicalClaudeModel(value: string): string {
+  const id = value.trim();
+  return REPLACED_CLAUDE_MODELS[id] ?? id;
+}
 
 export const BRAIN_ORDER = ["claude", "nous", "chatgpt", "ollama"] as const;
 export type BrainId = (typeof BRAIN_ORDER)[number];
@@ -18,7 +29,6 @@ export function opusScore(id: string): number | null {
 }
 
 export function modelLabel(id: string): string {
-  if (id === DEFAULT_CLAUDE_MODEL) return "Claude Opus 5.5";
   const score = opusScore(id);
   if (score === null) return id;
   const major = Math.floor(score / 100);
