@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DeskGroup, DeskMessage } from "../../shared/types";
 import { MarkdownView } from "./MarkdownView";
+import { QuestionCard } from "./QuestionCard";
 import { SendIcon } from "../icons";
 
 export function GroupThread({ group }: { group: DeskGroup }) {
@@ -20,6 +21,9 @@ export function GroupThread({ group }: { group: DeskGroup }) {
   useEffect(() => window.hermesDesk.onChat(({ requestId, event }) => {
     if (requestId !== requestRef.current) return;
     if (event.type === "status") setNotice(event.text);
+    if (event.type === "approval" || event.type === "clarify") {
+      void window.hermesDesk.messages(slug).then(setMessages);
+    }
     if (event.type === "done" || event.type === "error") {
       setWorking(false);
       if (event.type === "error") setNotice(event.text);
@@ -67,8 +71,28 @@ export function GroupThread({ group }: { group: DeskGroup }) {
         {!messages.length && <div className="empty">Messages in this group stay on this computer.</div>}
         {messages.map((message) => (
           <article key={message.id} className={`msg ${message.role}`}>
-            {message.role !== "user" && <span className="meta">{message.model || message.role}</span>}
-            <div className="bubble">{message.role === "assistant" ? <MarkdownView text={message.text} /> : <p>{message.text}</p>}</div>
+            {message.role === "approval" ? (
+              <div className="banner">
+                <strong>Approval</strong>
+                <p>{message.text}</p>
+                {message.approvalState === "pending" ? (
+                  <div className="row-actions">
+                    <button className="text-btn primary" type="button" onClick={() => void window.hermesDesk.answerApproval(message.id, "once").then(() => window.hermesDesk.messages(slug).then(setMessages))}>Once</button>
+                    <button className="text-btn danger" type="button" onClick={() => void window.hermesDesk.answerApproval(message.id, "deny").then(() => window.hermesDesk.messages(slug).then(setMessages))}>Deny</button>
+                  </div>
+                ) : (
+                  <p>{message.approvalState === "once" ? "Allowed once" : "Denied"}</p>
+                )}
+              </div>
+            ) : (
+              <>
+                {message.role !== "user" && <span className="meta">{message.model || message.role}</span>}
+                {!message.clarify && (
+                  <div className="bubble">{message.role === "assistant" ? <MarkdownView text={message.text} /> : <p>{message.text}</p>}</div>
+                )}
+                {(message.question || message.clarify) && <QuestionCard slug={slug} message={message} />}
+              </>
+            )}
           </article>
         ))}
       </div>

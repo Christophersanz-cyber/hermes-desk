@@ -20,6 +20,7 @@ export async function orchestrate(options: {
   ask: (brain: BrainId, prompt: string) => Promise<BrainReply>;
   invoke: (step: PlanStep) => Promise<string>;
   approve: (step: PlanStep) => Promise<boolean>;
+  requiresAsk?: (step: PlanStep) => boolean;
   onStep: (step: StepView) => void;
   onBackground: (step: PlanStep) => void;
 }): Promise<{ text: string; model: string }> {
@@ -47,10 +48,11 @@ export async function orchestrate(options: {
   const notes: string[] = [];
   for (const step of plan.steps) {
     const input = summarizeInput(step.input);
-    if (!mayRun(step, false)) {
+    const mustAsk = options.requiresAsk?.(step) === true;
+    if (!mayRun(step, false) || mustAsk) {
       options.onStep({ tool: step.name, input, result: "Waiting for approval.", state: "running" });
       const approved = await options.approve(step);
-      if (!mayRun(step, approved)) {
+      if (!mayRun(step, approved) || (mustAsk && !approved)) {
         options.onStep({ tool: step.name, input, result: "Denied. This step did not run.", state: "denied" });
         notes.push(`${step.name}: denied`);
         continue;

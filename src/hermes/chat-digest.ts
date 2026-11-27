@@ -13,7 +13,9 @@ export function otherChatDigest(dataDir: string, settings: DeskSettings): string
     if (!file.endsWith(".json")) continue;
     const slug = file.slice(0, -5);
     if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(slug) || slug === ORCHESTRATOR_ID) continue;
-    if (settings.bots[slug]?.privateChats === true) continue;
+    const privacy = settings.bots[slug]?.privateChats;
+    if (privacy === true) continue;
+    if (slug === "mail" && privacy !== false) continue;
     const recent = loadMessages(dataDir, slug).filter((message) => message.role === "user" || message.role === "assistant").slice(-4);
     if (!recent.length) continue;
     lines.push(`# ${slug}`);

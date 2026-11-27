@@ -119,6 +119,18 @@ export type DeskQuestion = {
   picked: string;
 };
 
+export type ClarifyQuestion = {
+  qid: string;
+  question: string;
+  choices: string[];
+};
+
+export type DeskClarify = {
+  state: "pending" | "answered";
+  answer: string;
+  questions: ClarifyQuestion[];
+};
+
 export type DeskMessage = {
   id: string;
   role: "user" | "assistant" | "status" | "tool" | "approval" | "error";
@@ -134,6 +146,7 @@ export type DeskMessage = {
   notice?: boolean;
   draft?: DeskDraft;
   question?: DeskQuestion;
+  clarify?: DeskClarify;
   secretForm?: { name: string; state: "open" | "saved" };
 };
 
@@ -330,6 +343,7 @@ export type ChatEvent =
   | { type: "status"; text: string; notice?: boolean }
   | { type: "delta"; text: string }
   | { type: "approval"; id: string; text: string }
+  | { type: "clarify"; id: string; prompt: string; questions: ClarifyQuestion[] }
   | { type: "tool"; name: string }
   | { type: "step"; tool: string; input: string; result: string; state: "running" | "done" | "denied" }
   | { type: "done"; text: string }

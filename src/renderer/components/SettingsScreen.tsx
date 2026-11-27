@@ -461,7 +461,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             <>
               <Group label="Approvals">
                 <div className="set-card">
-                  <Row title="Approvals" sub="Allow rules skip the prompt when the action text matches. Ask rules always stop. Anything else risky still waits for Once or Deny.">
+                  <Row title="Approvals" sub="Allow rules skip the prompt only when the whole command matches. Ask rules always stop. Anything else risky still waits for Once or Deny.">
                     <span className="status-pill on">Auto-review</span>
                   </Row>
                 </div>
@@ -489,7 +489,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               </Group>
               <Group label="Allow without Asking" action={<button className="pill" onClick={() => document.getElementById("new-allow")?.focus()}>Add Rule</button>}>
                 <div className="set-card">
-                  <p className="meta">Skip the prompt when an action matches these rules. An ask rule still wins if both match.</p>
+                  <p className="meta">Skip the prompt when the whole command matches. An ask rule still wins if both match.</p>
                   {rules.allow.map((rule) => (
                     <div key={rule} className="set-row">
                       <div className="grow"><strong>{rule}</strong></div>

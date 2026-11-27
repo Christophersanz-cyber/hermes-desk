@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type {
@@ -8,6 +8,7 @@ import type {
   ScreenStatus,
   MemorySnapshot,
   ChatEvent,
+  ClarifyQuestion,
   CronSnapshot,
   DeskMessage,
   DeskRoutine,
@@ -106,6 +107,61 @@ import {
 } from "./skills";
 
 const DEFAULT_SOUL = "You are Hermes Agent, built by Nous Research.";
+const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+type ApprovalGate = {
+  slug: string;
+  parentId: string | null;
+  requestId: string;
+  signal: AbortSignal;
+  push: (event: ChatEvent) => void;
+  remember: (message: DeskMessage) => void;
+};
+
+function gatewaySessionPath(dataDir: string): string {
+  return path.join(dataDir, "gateway-sessions.json");
+}
+
+function readGatewaySessions(dataDir: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(readFileSync(gatewaySessionPath(dataDir), "utf8")) as Record<string, unknown>;
+    const sessions: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "string" && SESSION_ID.test(value)) sessions[key] = value;
+    }
+    return sessions;
+  } catch {
+    return {};
+  }
+}
+
+function writeGatewaySessions(dataDir: string, sessions: Record<string, string>): void {
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(gatewaySessionPath(dataDir), `${JSON.stringify(sessions)}\n`, { mode: 0o600 });
+}
+
+function readGatewaySession(dataDir: string, key: string): string | null {
+  return readGatewaySessions(dataDir)[key] ?? null;
+}
+
+function writeGatewaySession(dataDir: string, key: string, sessionId: string | null): void {
+  const sessions = readGatewaySessions(dataDir);
+  if (sessionId && SESSION_ID.test(sessionId)) sessions[key] = sessionId;
+  else delete sessions[key];
+  writeGatewaySessions(dataDir, sessions);
+}
+
+function forgetGatewaySessions(dataDir: string, slug: string): void {
+  const sessions = readGatewaySessions(dataDir);
+  let changed = false;
+  for (const key of Object.keys(sessions)) {
+    if (key === slug || key.startsWith(`${slug}:`)) {
+      delete sessions[key];
+      changed = true;
+    }
+  }
+  if (changed) writeGatewaySessions(dataDir, sessions);
+}
 
 export type Desk = ReturnType<typeof createDesk>;
 
@@ -147,6 +203,7 @@ export function createDesk(options: {
   const env = options.env ?? process.env;
   let settings = loadSettings(options.dataDir, env);
   const approvals = new Map<string, (choice: "once" | "deny") => void>();
+  const clarifies = new Map<string, (answers: Record<string, string>) => void>();
   const notices = new Map<string, (text: string) => void>();
   const stops = new Map<string, AbortController>();
   const taskStops = new Map<string, AbortController>();
@@ -252,6 +309,109 @@ export function createDesk(options: {
     }
   };
 
+  const waitApproval = (gate: ApprovalGate, card: { id: string; text: string }): Promise<"once" | "deny"> => {
+    const decision = reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text });
+    if (decision === "allow") return Promise.resolve("once");
+    const key = `${gate.slug}:${gate.requestId}:${card.id}`;
+    if (gate.slug === "mail") {
+      gate.remember({
+        id: key,
+        role: "approval",
+        text: card.text,
+        createdAt: new Date().toISOString(),
+        parentId: gate.parentId,
+        attachments: [],
+        reactions: [],
+        approvalState: "deny",
+      });
+      gate.push({ type: "status", text: "Denied. The mail profile cannot approve an action." });
+      return Promise.resolve("deny");
+    }
+    gate.remember({
+      id: key,
+      role: "approval",
+      text: card.text,
+      createdAt: new Date().toISOString(),
+      parentId: gate.parentId,
+      attachments: [],
+      reactions: [],
+      approvalState: "pending",
+    });
+    gate.push({ type: "approval", id: key, text: card.text });
+    return new Promise((resolve) => {
+      approvals.set(key, resolve);
+      gate.signal.addEventListener("abort", () => {
+        if (!approvals.has(key)) return;
+        approvals.delete(key);
+        resolve("deny");
+      }, { once: true });
+    });
+  };
+
+  const waitClarify = (gate: ApprovalGate, card: { id: string; questions: ClarifyQuestion[] }): Promise<Record<string, string>> => {
+    const questions = card.questions.length ? card.questions : [{ qid: "q0", question: "Hermes has a question.", choices: [] }];
+    const prompt = questions.map((item) => item.question).join("\n");
+    const key = `${gate.slug}:${gate.requestId}:${card.id}`;
+    gate.remember({
+      id: key,
+      role: "assistant",
+      text: prompt,
+      createdAt: new Date().toISOString(),
+      parentId: gate.parentId,
+      attachments: [],
+      reactions: [],
+      question: { prompt, options: questions.flatMap((item) => item.choices), picked: "" },
+      clarify: { state: "pending", answer: "", questions },
+    });
+    gate.push({ type: "clarify", id: key, prompt, questions });
+    return new Promise((resolve) => {
+      clarifies.set(key, resolve);
+      gate.signal.addEventListener("abort", () => {
+        if (!clarifies.has(key)) return;
+        clarifies.delete(key);
+        resolve({});
+      }, { once: true });
+    });
+  };
+
+  const externalApproval = async (card: { id: string; text: string }): Promise<"once" | "deny"> => {
+    const decision = reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text });
+    if (decision === "allow") return "once";
+    const allowed = await askApproval("Approval", card.text);
+    return allowed ? "once" : "deny";
+  };
+
+  const gatewayTurn = async (input: {
+    profile: string;
+    sessionSlug: string;
+    text: string;
+    history?: string;
+    provider?: string | null;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    onEvent: (event: ChatEvent) => void;
+    gate?: ApprovalGate;
+  }) => {
+    const provider = input.provider ?? null;
+    const key = `${input.sessionSlug}:${provider || "default"}`;
+    const result = await runGatewayTurn({
+      profile: input.profile,
+      text: input.text,
+      history: input.history,
+      sessionId: readGatewaySession(options.dataDir, key),
+      provider,
+      runner: runner(),
+      connect: options.connect,
+      signal: input.signal,
+      timeoutMs: input.timeoutMs,
+      onEvent: input.onEvent,
+      onApproval: (card) => input.gate ? waitApproval(input.gate, card) : externalApproval(card),
+      onClarify: (card) => input.gate ? waitClarify(input.gate, card) : Promise.resolve({}),
+    });
+    if (result.sessionId) writeGatewaySession(options.dataDir, key, result.sessionId);
+    return result;
+  };
+
   const askApproval = async (title: string, detail: string): Promise<boolean> => {
     const key = `${ORCHESTRATOR_ID}:${randomUUID()}:approve`;
     const stored = loadMessages(options.dataDir, ORCHESTRATOR_ID);
@@ -276,7 +436,7 @@ export function createDesk(options: {
     });
   };
 
-  const runTool = async (step: PlanStep, signal: AbortSignal): Promise<string> => {
+  const runTool = async (step: PlanStep, signal: AbortSignal, gate?: ApprovalGate): Promise<string> => {
     const tool = capabilityList().find((item) => item.id === step.toolId);
     if (!tool || !tool.enabled || !tool.runnable) return "That tool is turned off.";
     if (tool.invoke === "webview") {
@@ -293,16 +453,16 @@ export function createDesk(options: {
     if (tool.invoke === "hermes") {
       const profile = profileFor(tool.profile);
       if (!profile) return "Hermes is not available for that step.";
-      const result = await runGatewayTurn({
+      const provider = tool.id === "nous" ? "nous" : null;
+      const result = await gatewayTurn({
         profile,
+        sessionSlug: profile,
         text: step.input,
-        provider: tool.id === "nous" ? "nous" : null,
-        runner: runner(),
-        connect: options.connect,
+        provider,
         signal,
         timeoutMs: 90_000,
         onEvent: () => undefined,
-        onApproval: async () => "deny",
+        gate,
       });
       return result.text;
     }
@@ -393,6 +553,7 @@ export function createDesk(options: {
     prompt: string,
     signal: AbortSignal,
     slug: string,
+    gate?: ApprovalGate,
   ): Promise<{ ok: true; text: string; model: string } | { ok: false; error: string }> => {
     if (signal.aborted) return { ok: false, error: "Stopped." };
     const history = earlierTranscript(loadMessages(options.dataDir, slug));
@@ -477,16 +638,15 @@ export function createDesk(options: {
       const profile = profileFor("");
       if (!profile) return { ok: false, error: "Hermes has no profile on this computer." };
       try {
-        const reply = await runGatewayTurn({
+        const reply = await gatewayTurn({
           profile,
-          text: prompt,
+          sessionSlug: slug,
+          text: withHistory,
           provider: "nous",
-          runner: runner(),
-          connect: options.connect,
           signal,
           timeoutMs: 90_000,
           onEvent: () => undefined,
-          onApproval: async () => "deny",
+          gate,
         });
         return { ok: true, text: reply.text, model: answerRoute("nous", "api") };
       } catch (error) {
@@ -496,7 +656,7 @@ export function createDesk(options: {
     const listed = await ollamaModels();
     const name = model && listed.models.some((item) => item.name === model) ? model : listed.models[0]?.name;
     if (!name) return { ok: false, error: "Ollama is not running on this computer." };
-    const reply = await ollamaChat(name, prompt, 8000);
+    const reply = await ollamaChat(name, withHistory, 8000);
     return reply.ok ? { ok: true, text: reply.text, model: answerRoute("ollama", "api") } : { ok: false, error: reply.text };
   };
 
@@ -1165,9 +1325,17 @@ export function createDesk(options: {
       const primary = slug === ORCHESTRATOR_ID || groupChat(slug) ? null : readModelConfig(requireProfile(slug)).provider;
       const providers: Array<string | null> = [null];
       if (primary !== "openai-codex") providers.push("openai-codex");
+      const gate: ApprovalGate = {
+        slug,
+        parentId: userMessage.id,
+        requestId,
+        signal: controller.signal,
+        push,
+        remember,
+      };
       const executeTool = (step: PlanStep, signal: AbortSignal) => {
         notices.get(slug)?.(`${step.name} is working. ${summarizeInput(step.input)}`);
-        return runTool(step, signal);
+        return runTool(step, signal, gate);
       };
       const answerGroup = async () => {
         const id = groupChat(slug);
@@ -1185,7 +1353,7 @@ export function createDesk(options: {
               const selection = chatChoice(member);
               const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability());
               if (!decision.provider) throw new Error(decision.reason || "No connected model can answer that.");
-              const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, member);
+              const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, member, gate);
               if (!reply.ok) throw new Error(reply.error);
               logTurn(member, decision.provider, reply.model, null, null);
               remember({
@@ -1201,17 +1369,16 @@ export function createDesk(options: {
               push({ type: "done", text: reply.text });
             } else {
               const configured = readModelConfig(requireProfile(member));
-              const result = await runGatewayTurn({
+              const result = await gatewayTurn({
                 profile: member,
+                sessionSlug: member,
                 text: modelNote,
                 provider: configured.provider,
-                runner: runner(),
-                connect: options.connect,
                 signal: controller.signal,
                 onEvent: (event) => {
                   if (event.type === "tool") push({ type: "status", text: `${name} is working on ${event.name}.` });
                 },
-                onApproval: () => Promise.resolve("deny"),
+                gate,
               });
               logTurn(member, configured.provider || "hermes", configured.model || "hermes", result.inputTokens, result.outputTokens);
               remember({
@@ -1407,7 +1574,7 @@ export function createDesk(options: {
           try {
             const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability());
             if (!decision.provider) throw new Error(decision.reason);
-            const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, slug);
+            const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, slug, gate);
             if (!reply.ok) throw new Error(reply.error);
             logTurn(slug, decision.provider, reply.model, null, null);
             remember({
@@ -1469,7 +1636,8 @@ export function createDesk(options: {
               memory,
               tools: capabilityList(),
               order: decision.order,
-              ask: (brain, prompt) => askBrain(brain, brain === decision.provider ? decision.model : "", prompt, controller.signal, slug),
+              ask: (brain, prompt) => askBrain(brain, brain === decision.provider ? decision.model : "", prompt, controller.signal, slug, gate),
+              requiresAsk: (step) => reviewDecision(settings.autoReview, step) === "ask",
               invoke: (step) => executeTool(step, controller.signal),
               approve: (step) => {
                 if (reviewDecision(settings.autoReview, step) === "allow") return Promise.resolve(true);
@@ -1570,12 +1738,12 @@ export function createDesk(options: {
         for (let attempt = 0; attempt < providers.length; attempt += 1) {
           assistant = "";
           try {
-            const result = await runGatewayTurn({
+            const result = await gatewayTurn({
               profile: slug,
+              sessionSlug: slug,
               text: modelNote,
+              history: earlierTranscript(loadMessages(options.dataDir, slug)),
               provider: providers[attempt],
-              runner: runner(),
-              connect: options.connect,
               signal: controller.signal,
               onEvent: (event) => {
                 if (event.type === "delta") assistant = event.text;
@@ -1593,44 +1761,7 @@ export function createDesk(options: {
                 }
                 push(event);
               },
-              onApproval: (card) => {
-                const key = `${slug}:${requestId}:${card.id}`;
-                if (reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text }) === "allow") {
-                  return Promise.resolve("once" as const);
-                }
-                if (slug === "mail") {
-                  remember({
-                    id: key,
-                    role: "approval",
-                    text: card.text,
-                    createdAt: new Date().toISOString(),
-                    parentId: userMessage.id,
-                    attachments: [],
-                    reactions: [],
-                    approvalState: "deny",
-                  });
-                  push({ type: "status", text: "Denied. The mail profile cannot approve an action." });
-                  return Promise.resolve("deny" as const);
-                }
-                remember({
-                  id: key,
-                  role: "approval",
-                  text: card.text,
-                  createdAt: new Date().toISOString(),
-                  parentId: userMessage.id,
-                  attachments: [],
-                  reactions: [],
-                  approvalState: "pending",
-                });
-                push({ type: "approval", id: key, text: card.text });
-                return new Promise((resolve) => {
-                  approvals.set(key, resolve);
-                  controller.signal.addEventListener("abort", () => {
-                    approvals.delete(key);
-                    resolve("deny");
-                  });
-                });
-              },
+              gate,
             });
             if (!live()) {
               finishQueue();
@@ -1720,8 +1851,43 @@ export function createDesk(options: {
         approvals.delete(id);
         resolve("deny");
       }
+      for (const [id, resolve] of [...clarifies]) {
+        if (!id.startsWith(`${slug}:`)) continue;
+        clarifies.delete(id);
+        resolve({});
+      }
+      writeSubscriptionSession(options.dataDir, `${slug}:claude`, null);
+      writeSubscriptionSession(options.dataDir, `${slug}:chatgpt`, null);
+      forgetGatewaySessions(options.dataDir, slug);
       saveMessages(options.dataDir, slug, []);
       return [];
+    },
+    answerClarify(id: string, answers: Record<string, string>) {
+      const resolve = clarifies.get(id);
+      if (!resolve) return false;
+      clarifies.delete(id);
+      const clean: Record<string, string> = {};
+      for (const [qid, value] of Object.entries(answers || {})) {
+        if (!/^[A-Za-z0-9_-]{1,40}$/.test(qid) || typeof value !== "string") continue;
+        const text = value.trim().slice(0, 2000);
+        if (text) clean[qid] = text;
+      }
+      const answer = Object.values(clean).join("\n");
+      const slug = id.split(":")[0] || "";
+      if (slug) {
+        const stored = loadMessages(options.dataDir, slug).map((message) => (
+          message.id === id && message.clarify
+            ? {
+              ...message,
+              clarify: { ...message.clarify, state: "answered" as const, answer },
+              question: message.question ? { ...message.question, picked: answer } : message.question,
+            }
+            : message
+        ));
+        saveMessages(options.dataDir, slug, stored);
+      }
+      resolve(clean);
+      return true;
     },
     answerApproval(id: string, choice: "once" | "deny") {
       const resolve = approvals.get(id);

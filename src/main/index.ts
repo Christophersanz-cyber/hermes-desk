@@ -686,6 +686,7 @@ function wireIpc(): void {
   ipcMain.handle("chat:stop", wrap((slug) => desk.stop(slug as string)));
   ipcMain.handle("chat:clear", wrap((slug) => desk.clearChat(slug as string)));
   ipcMain.handle("chat:approval", wrap((id, choice) => desk.answerApproval(id as string, choice === "once" ? "once" : "deny")));
+  ipcMain.handle("chat:clarify", wrap((id, answers) => desk.answerClarify(id as string, answers && typeof answers === "object" ? answers as Record<string, string> : {})));
   ipcMain.handle("gateway:status", wrap(() => desk.gateway()));
   ipcMain.handle("usage:get", wrap(() => desk.usage()));
   ipcMain.handle("memory:shared", wrap(() => desk.sharedMemories()));

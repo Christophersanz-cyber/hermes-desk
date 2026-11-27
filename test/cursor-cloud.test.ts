@@ -245,14 +245,16 @@ describe("Cursor cloud agents", () => {
     expect(readCursorSession(dir)?.id).toBe(agentId);
   });
 
-  it("holds an outgoing mail draft and lets an allow rule skip a matching prompt", () => {
+  it("holds an outgoing mail draft and lets an allow rule skip only the whole command", () => {
     expect(outgoingMail("search my email for the invoice")).toBeNull();
     expect(outgoingMail("send an email to ada@example.com subject Lunch saying I will be late")).toMatchObject({
       recipients: "ada@example.com",
       subject: "Lunch",
       state: "pending",
     });
-    expect(reviewDecision("allow search the web", { name: "Web search", action: "search", input: "search the web for news" })).toBe("allow");
+    expect(reviewDecision("allow search the web", { name: "Web search", action: "search", input: "search the web for news" })).toBe("default");
+    expect(reviewDecision("allow search the web for news", { name: "Web search", action: "search", input: "search the web for news" })).toBe("allow");
+    expect(reviewDecision("allow rm", { name: "Shell", action: "run", input: "rm -rf /tmp/cache" })).toBe("default");
     expect(reviewDecision("ask delete\nallow delete the cache", { name: "Files", action: "delete", input: "delete the cache" })).toBe("ask");
     expect(reviewDecision("", { name: "Files", action: "delete", input: "delete the cache" })).toBe("default");
   });

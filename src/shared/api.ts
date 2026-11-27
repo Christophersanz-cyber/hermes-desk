@@ -228,6 +228,7 @@ export type DeskApi = {
   stopChat: (slug: string) => Promise<void>;
   clearChat: (slug: string) => Promise<DeskMessage[]>;
   answerApproval: (id: string, choice: "once" | "deny") => Promise<boolean>;
+  answerClarify: (id: string, answers: Record<string, string>) => Promise<boolean>;
   gateway: () => Promise<GatewaySnapshot>;
   usage: () => Promise<UsageReport>;
   sharedMemories: () => Promise<SharedFact[]>;

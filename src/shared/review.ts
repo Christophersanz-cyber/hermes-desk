@@ -14,15 +14,22 @@ export function reviewLines(text: string): { ask: string[]; allow: string[] } {
   return { ask: ask.filter(Boolean), allow: allow.filter(Boolean) };
 }
 
+function commandText(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 export function reviewDecision(rules: string, step: ReviewStep): "allow" | "ask" | "default" {
-  const hay = `${step.name}\n${step.action}\n${step.input}`.toLowerCase();
+  const command = commandText(step.input) || commandText(step.action) || commandText(step.name);
   let allowed = false;
   for (const line of rules.split("\n").map((item) => item.trim()).filter(Boolean)) {
     const allow = /^allow\b/i.test(line);
-    const body = line.replace(/^(allow|ask)\b[:\s]*/i, "").trim().toLowerCase();
-    if (!body || !hay.includes(body)) continue;
-    if (!allow) return "ask";
-    allowed = true;
+    const body = commandText(line.replace(/^(allow|ask)\b[:\s]*/i, ""));
+    if (!body || !command) continue;
+    if (!allow) {
+      if (command === body || command.includes(body)) return "ask";
+      continue;
+    }
+    if (command === body) allowed = true;
   }
   return allowed ? "allow" : "default";
 }

@@ -128,6 +128,7 @@ const api: DeskApi = {
   stopChat: (slug) => ipcRenderer.invoke("chat:stop", slug),
   clearChat: (slug) => ipcRenderer.invoke("chat:clear", slug),
   answerApproval: (id, choice) => ipcRenderer.invoke("chat:approval", id, choice),
+  answerClarify: (id, answers) => ipcRenderer.invoke("chat:clarify", id, answers),
   gateway: () => ipcRenderer.invoke("gateway:status"),
   usage: () => ipcRenderer.invoke("usage:get"),
   sharedMemories: () => ipcRenderer.invoke("memory:shared"),

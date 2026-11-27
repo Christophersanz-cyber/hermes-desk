@@ -17,6 +17,7 @@ import { CursorPane } from "./CursorPane";
 import type { CursorWatch } from "../../shared/cursor";
 import { MarkdownView } from "./MarkdownView";
 import { GroupThread } from "./GroupThread";
+import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { useVoice } from "../use-voice";
 
@@ -84,29 +85,6 @@ function SecretCard({ slug, message, onDone }: { slug: string; message: DeskMess
       <button className="text-btn primary" type="submit">Save in the vault</button>
       {note && <p role="status">{note}</p>}
     </form>
-  );
-}
-
-function QuestionCard({ slug, message, onPick }: { slug: string; message: DeskMessage; onPick: (option: string) => void }) {
-  const question = message.question;
-  if (!question?.options.length) return null;
-  return (
-    <div className="question-card" role="group" aria-label={question.prompt}>
-      <p>{question.prompt}</p>
-      <div className="row-actions">
-        {question.options.map((option) => (
-          <button
-            key={option}
-            className={question.picked === option ? "text-btn primary" : "text-btn"}
-            type="button"
-            disabled={Boolean(question.picked)}
-            onClick={() => {
-              void window.hermesDesk.pickQuestion(slug, message.id, option).then(() => onPick(option));
-            }}
-          >{option}</button>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -504,6 +482,19 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         approvalState: "pending",
       }]);
     }
+    if (event.type === "clarify") {
+      setMessages((current) => current.some((item) => item.id === event.id) ? current : [...current, {
+        id: event.id,
+        role: "assistant",
+        text: event.prompt,
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+        question: { prompt: event.prompt, options: event.questions.flatMap((item) => item.choices), picked: "" },
+        clarify: { state: "pending", answer: "", questions: event.questions },
+      }]);
+    }
     if (event.type === "status") {
       setMessages((current) => [...current, {
         id: crypto.randomUUID(),
@@ -899,7 +890,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                       }}>Retry</button>
                     </div>
                   )}
-                  {message.role !== "tool" && message.role !== "approval" && message.role !== "error" && !(message.role !== "user" && isParameterError(message.text) && !message.text.includes(" ")) && (
+                  {message.role !== "tool" && message.role !== "approval" && message.role !== "error" && !message.clarify && !(message.role !== "user" && isParameterError(message.text) && !message.text.includes(" ")) && (
                     <div className={message.role === "user" ? "you-row" : undefined}>
                     <div className="bubble">
                       {message.role === "assistant" ? <MarkdownView text={message.text} /> : <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{message.text}</p>}
@@ -915,7 +906,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                   )}
                   {message.draft && <DraftCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
                   {message.secretForm?.state === "open" && <SecretCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
-                  {message.question && <QuestionCard slug={bot.slug} message={message} onPick={(option) => { void send(option); }} />}
+                  {(message.question || message.clarify) && <QuestionCard slug={bot.slug} message={message} onPick={(option) => { void send(option); }} />}
                   {message.role === "assistant" && (message.model || message.modelReason) && (
                     <p className="model-stamp">{[message.model, message.modelReason].filter(Boolean).join(" · ")}</p>
                   )}

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import { HermesRequestError, isParameterError, promptSubmitParams, readableHermesError, rpcFailure, sessionCreateParams } from "../shared/hermes-request";
-import type { ChatEvent } from "../shared/types";
+import type { ChatEvent, ClarifyQuestion } from "../shared/types";
 import { assertLoopbackWs, parseAttach } from "./parse";
 import { tokenCounts } from "./usage-log";
 import { redact } from "./redact";
@@ -35,17 +35,53 @@ export function connectWebSocket(url: string, protocols: string[]): Promise<Gate
   });
 }
 
+export type GatewayApproval = { id: string; text: string };
+
+export type GatewayClarify = { id: string; questions: ClarifyQuestion[] };
+
 type TurnOptions = {
   profile: string;
   text: string;
+  history?: string;
+  sessionId?: string | null;
   runner: Runner;
   connect?: Connector;
   signal?: AbortSignal;
   timeoutMs?: number;
   provider?: string | null;
   onEvent: (event: ChatEvent) => void;
-  onApproval: (card: { id: string; text: string }) => Promise<"once" | "deny">;
+  onApproval: (card: GatewayApproval) => Promise<"once" | "deny">;
+  onClarify: (card: GatewayClarify) => Promise<Record<string, string>>;
 };
+
+function clarifyQuestions(params: Record<string, unknown>): ClarifyQuestion[] {
+  const raw = Array.isArray(params.questions) ? params.questions : [];
+  const questions: ClarifyQuestion[] = [];
+  for (const [index, item] of raw.entries()) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const question = String(row.question || row.prompt || "").trim();
+    if (!question) continue;
+    const qid = typeof row.qid === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(row.qid.trim()) ? row.qid.trim() : `q${index}`;
+    const choices = Array.isArray(row.choices)
+      ? row.choices.flatMap((choice) => typeof choice === "string" && choice.trim() ? [redact(choice.trim()).slice(0, 200)] : []).slice(0, 8)
+      : [];
+    questions.push({ qid, question: redact(question).slice(0, 2000), choices });
+  }
+  if (questions.length) return questions;
+  const question = String(params.question || params.prompt || "Hermes has a question.").trim();
+  return [{ qid: "q0", question: redact(question).slice(0, 2000), choices: [] }];
+}
+
+function clarifyAnswers(reply: Record<string, string>): Record<string, string> {
+  const answers: Record<string, string> = {};
+  for (const [qid, value] of Object.entries(reply)) {
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(qid) || typeof value !== "string") continue;
+    const text = value.trim().slice(0, 2000);
+    if (text) answers[qid] = text;
+  }
+  return answers;
+}
 
 export function interruptFromDescribe(result: Record<string, unknown>): string | null {
   const known = ["session.interrupt", "prompt.cancel", "turn.interrupt"];
@@ -66,7 +102,7 @@ function applyText(current: string, incoming: string, mode: "delta" | "snapshot"
   return current + incoming;
 }
 
-export async function runGatewayTurn(options: TurnOptions): Promise<{ text: string; inputTokens: number | null; outputTokens: number | null }> {
+export async function runGatewayTurn(options: TurnOptions): Promise<{ text: string; inputTokens: number | null; outputTokens: number | null; sessionId: string }> {
   const connect = options.connect ?? connectWebSocket;
   const attached = await options.runner.run(["-p", options.profile, "gateway", "attach", "--json"], 20000);
   const info = parseAttach(`${attached.stdout}\n${attached.stderr}`);
@@ -96,31 +132,46 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     });
   };
 
-  return new Promise<{ text: string; inputTokens: number | null; outputTokens: number | null }>((resolve, reject) => {
+  return new Promise<{ text: string; inputTokens: number | null; outputTokens: number | null; sessionId: string }>((resolve, reject) => {
     let inputTokens: number | null = null;
     let outputTokens: number | null = null;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      socket.close();
-      reject(new Error("Hermes did not finish the reply in time."));
-    }, options.timeoutMs ?? 120000);
-
+    const idleMs = options.timeoutMs ?? 120_000;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    let userWaits = 0;
+    const clearIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = undefined;
+    };
     const finish = (text: string) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearIdle();
       socket.close();
-      resolve({ text, inputTokens, outputTokens });
+      resolve({ text, inputTokens, outputTokens, sessionId });
     };
-
     const stop = (error: Error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearIdle();
       try { socket.close(); } catch { /* already closed */ }
       reject(error);
     };
+    const armIdle = () => {
+      clearIdle();
+      if (settled || userWaits > 0) return;
+      idleTimer = setTimeout(() => {
+        stop(new Error("Hermes did not finish the reply in time."));
+      }, idleMs);
+    };
+    const holdForUser = () => {
+      userWaits += 1;
+      clearIdle();
+    };
+    const releaseUser = () => {
+      userWaits = Math.max(0, userWaits - 1);
+      if (!settled) armIdle();
+    };
+    armIdle();
 
     options.signal?.addEventListener("abort", () => {
       if (interruptMethod && sessionId) {
@@ -141,6 +192,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     });
 
     socket.on("message", (raw) => {
+      if (userWaits === 0) armIdle();
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(String(raw)) as Record<string, unknown>;
@@ -161,15 +213,31 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
         return;
       }
       const method = typeof msg.method === "string" ? msg.method : "";
-      if ((method === "approval" || method === "approval.request" || method === "clarify") && id) {
+      if (method === "clarify" && id) {
         const params = (msg.params as Record<string, unknown>) || {};
-        const text = redact(params.command || params.description || params.prompt || params.question || "Hermes is waiting.");
+        holdForUser();
+        void options.onClarify({ id, questions: clarifyQuestions(params) }).then((reply) => {
+          const answers = clarifyAnswers(reply);
+          socket.send(JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: { answers, outcome: Object.keys(answers).length ? "submitted" : "cancelled" },
+          }));
+        }).catch(() => {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id, result: { answers: {}, outcome: "cancelled" } }));
+        }).finally(releaseUser);
+        return;
+      }
+      if ((method === "approval" || method === "approval.request") && id) {
+        const params = (msg.params as Record<string, unknown>) || {};
+        const text = redact(String(params.command || params.description || params.prompt || params.question || "Hermes is waiting."));
+        holdForUser();
         void options.onApproval({ id, text }).then((choice) => {
           const allowed = choice === "once" ? "once" : "deny";
           socket.send(JSON.stringify({ jsonrpc: "2.0", id, result: { choice: allowed } }));
         }).catch(() => {
           socket.send(JSON.stringify({ jsonrpc: "2.0", id, result: { choice: "deny" } }));
-        });
+        }).finally(releaseUser);
         return;
       }
       if (method === "event") {
@@ -229,11 +297,30 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       } catch {
         interruptMethod = null;
       }
-      const created = await call("session.create", sessionCreateParams(options.profile, submission, options.provider));
-      sessionId = String(created.session_id || created.id || "");
+      const known = options.sessionId?.trim() || "";
+      let fresh = true;
+      if (known) {
+        try {
+          const resumed = await call("session.resume", { session_id: known });
+          const resumedId = String(resumed.session_id || resumed.id || known).trim();
+          if (resumedId) {
+            sessionId = resumedId;
+            fresh = false;
+          }
+        } catch {
+          sessionId = "";
+        }
+      }
+      if (!sessionId) {
+        const created = await call("session.create", sessionCreateParams(options.profile, submission, options.provider));
+        sessionId = String(created.session_id || created.id || "").trim();
+        fresh = true;
+      }
       if (!sessionId) throw new Error("Hermes did not return a session.");
+      const prior = options.history?.trim() || "";
+      const text = fresh && prior ? `Earlier messages:\n${prior}\n\n${options.text}` : options.text;
       options.onEvent({ type: "status", text: "Hermes accepted the session." });
-      await call("prompt.submit", promptSubmitParams(sessionId, options.text, submission));
+      await call("prompt.submit", promptSubmitParams(sessionId, text, submission));
     })().catch((error: Error) => stop(error));
   });
 }
