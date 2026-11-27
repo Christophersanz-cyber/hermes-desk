@@ -43,10 +43,32 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run build && npx electron-builder --win --x64 --publish never
-      # The build log is enough on pull requests. Each installer artifact is about 225 MB,
-      # the updater reads GitHub Releases, and Free artifact storage is 500 MB.
+      # The log is the proof. Each installer is about 225 MB, and Free artifact
+      # storage (500 MB) is already full, so CreateArtifact fails for any new upload.
+      - name: Prove the Windows package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $patterns = @(
+            'release/MyBot-*-win-x64-setup.exe',
+            'release/MyBot-*-win-x64-portable.exe',
+            'release/*.blockmap',
+            'release/latest.yml'
+          )
+          foreach ($pattern in $patterns) {
+            $matches = @(Get-Item -Path $pattern -ErrorAction SilentlyContinue)
+            if ($matches.Count -eq 0) {
+              Write-Error "Missing Windows package file: $pattern"
+            }
+            foreach ($file in $matches) {
+              $hash = (Get-FileHash -Algorithm SHA256 -Path $file.FullName).Hash.ToLower()
+              Write-Output ("{0}`t{1}`t{2}" -f $file.Name, $file.Length, $hash)
+            }
+          }
+      # Publish is the only consumer. Other pushes, including this pull request's
+      # branch, keep the build and the proof above and do not store the installers.
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         with:
           name: MyBot-windows
           retention-days: 1
@@ -88,12 +110,16 @@ jobs:
           ./gradlew --no-daemon test assembleRelease
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk out/MyBot-1.0.0.apk
+          test -s out/MyBot-1.0.0.apk
+          wc -c out/MyBot-1.0.0.apk
           sha256sum out/MyBot-1.0.0.apk
       - name: Remove signing files
         if: always()
         run: rm -f upload.jks keystore.properties
+      # Same storage limit as the Windows job. The size and hash above are the proof
+      # on feature branches; the APK is uploaded only when publish can use it.
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         with:
           name: MyBot-android
           retention-days: 1
