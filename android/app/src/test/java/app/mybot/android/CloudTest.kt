@@ -21,7 +21,7 @@ import org.junit.Test
 class CloudTest {
     @Test
     fun pkceMatchesRfc7636Example() {
-        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuEwR4KTFXOM", Pkce.challenge("dBjftJeZ4CVP-mJ92IGhSRoKUIPzKXJG3fDM5j3zsoE"))
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", Pkce.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
     }
 
     @Test
