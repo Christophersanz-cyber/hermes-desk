@@ -37,6 +37,7 @@ jobs:
             release/*.blockmap
             release/latest.yml
           if-no-files-found: error
+          retention-days: 7
 
 
   package-android:
@@ -68,16 +69,18 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon test assembleRelease
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/MyBot-1.0.0.apk
-          sha256sum out/MyBot-1.0.0.apk
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          cp app/build/outputs/apk/release/app-release.apk "out/MyBot-${version}.apk"
+          sha256sum "out/MyBot-${version}.apk"
       - name: Remove signing files
         if: always()
         run: rm -f upload.jks keystore.properties
       - uses: actions/upload-artifact@v4
         with:
           name: MyBot-android
-          path: android/out/MyBot-1.0.0.apk
+          path: android/out/MyBot-*.apk
           if-no-files-found: error
+          retention-days: 7
 
   publish:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))

@@ -4,7 +4,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.9.4";
+export const APP_VERSION = "0.10.0";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
