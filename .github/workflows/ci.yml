@@ -12,8 +12,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+      # Keyed by the lockfile. Pull requests restore it and do not save a second copy:
+      # saving on both the branch and the pull request ref filled the 10 GB Actions cache.
+      - name: Restore npm cache
+        id: npm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
+      - name: Save npm cache
+        if: github.event_name == 'push' && steps.npm-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -22,15 +36,20 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # No npm cache here. Each Windows cache was about 60 MB, and a new one was saved
+      # on every lockfile change for both the branch and the pull request.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - run: npm ci
       - run: npm run build && npx electron-builder --win --x64 --publish never
+      # The build log is enough on pull requests. Each installer artifact is about 225 MB,
+      # the updater reads GitHub Releases, and Free artifact storage is 500 MB.
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
         with:
           name: MyBot-windows
+          retention-days: 1
           path: |
             release/MyBot-*-win-x64-setup.exe
             release/MyBot-*-win-x64-portable.exe
@@ -74,8 +93,10 @@ jobs:
         if: always()
         run: rm -f upload.jks keystore.properties
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
         with:
           name: MyBot-android
+          retention-days: 1
           path: android/out/MyBot-1.0.0.apk
           if-no-files-found: error
 
