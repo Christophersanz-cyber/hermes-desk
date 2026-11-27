@@ -1,7 +1,9 @@
 package app.mybot.android.ui
 
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -38,12 +40,12 @@ fun MyBotTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = scheme,
         typography = MaterialTheme.typography.copy(
-            bodyLarge = TextStyle(color = Text, fontSize = 16.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, lineHeight = 24.sp),
+            bodyLarge = TextStyle(fontSize = 16.sp, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, lineHeight = 24.sp),
             bodyMedium = TextStyle(color = TextSoft, fontSize = 15.sp, fontFamily = FontFamily.SansSerif, lineHeight = 22.sp),
             titleLarge = TextStyle(color = Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
             titleMedium = TextStyle(color = Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-            labelLarge = TextStyle(color = Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
         ),
-        content = content,
+        content = { CompositionLocalProvider(LocalContentColor provides Text, content = content) },
     )
 }
