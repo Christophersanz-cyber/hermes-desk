@@ -64,6 +64,8 @@ fun PreviewChat() {
                 onSelect = {},
                 onDraft = {},
                 onSend = {},
+                onStop = {},
+                onApproval = { _, _ -> },
                 onTalk = {},
             )
         }

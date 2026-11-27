@@ -6,11 +6,13 @@ import { spawn } from "node:child_process";
 import type { MobileStatus } from "../shared/api";
 import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
 import type { ChatEvent, DeskMessage, SaveResult, SkillSummary } from "../shared/types";
+import { readAvatarDataUrl } from "../hermes/avatars";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
 export type CompanionDesk = {
   listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number }[];
   messages(slug: string): DeskMessage[];
+  markRead(slug: string): void;
   streamChat(slug: string, text: string, attachments: { name: string; path: string }[], parentId: string | null, requestId: string): AsyncGenerator<ChatEvent>;
   stop(slug: string): void;
   answerApproval(id: string, choice: "once" | "deny"): boolean;
@@ -152,6 +154,15 @@ function routeOf(url: string): { path: string; query: URLSearchParams } {
   if (pathname === "/mybot") pathname = "/";
   else if (pathname.startsWith("/mybot/")) pathname = pathname.slice("/mybot".length);
   return { path: pathname || "/", query: parsed.searchParams };
+}
+
+export async function companionAvatar(dataDir: string, avatar: string): Promise<string> {
+  if (!avatar.startsWith("avatars/")) return avatar;
+  try {
+    return await readAvatarDataUrl(dataDir, avatar);
+  } catch {
+    return "";
+  }
 }
 
 function publicMessage(error: unknown): string {
@@ -419,18 +430,21 @@ export class Companion {
       return;
     }
     if (req.method === "GET" && pathname === "/api/bots") {
-      send(res, 200, {
-        bots: this.options.desk.listBots().filter((bot) => !bot.hidden).map((bot) => ({
+      const visible = this.options.desk.listBots().filter((bot) => !bot.hidden);
+      const bots = [];
+      for (const bot of visible) {
+        bots.push({
           slug: bot.slug,
           displayName: bot.displayName,
           title: bot.title,
-          avatar: bot.avatar.startsWith("avatars/") ? "" : bot.avatar,
+          avatar: await companionAvatar(this.options.dataDir, bot.avatar),
           pinned: bot.pinned,
           preview: bot.preview,
           protected: bot.protected,
           unread: bot.unread,
-        })),
-      });
+        });
+      }
+      send(res, 200, { bots });
       return;
     }
     if (req.method === "GET" && pathname === "/api/tools") {
@@ -457,6 +471,7 @@ export class Companion {
           approvalState: message.approvalState ?? null,
           attachments: message.attachments.map((file) => ({ name: file.name })),
         }));
+        this.options.desk.markRead(slug);
         send(res, 200, { messages });
       } catch (error) {
         send(res, 400, { error: publicMessage(error) });

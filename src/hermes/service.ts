@@ -26,7 +26,7 @@ import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MO
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, riskIn, summarizeInput, type PlanStep } from "../shared/planner";
-import { outgoingMail } from "../shared/outgoing";
+import { outgoingMail, outgoingRoute } from "../shared/outgoing";
 import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
 import { accountFromInput, connectorById } from "../shared/connectors";
@@ -215,6 +215,21 @@ export function createDesk(options: {
   const runner = (): Runner => {
     if (options.runner) return options.runner;
     return createProcessRunner(settings.hermesBin, settings.hermesHome);
+  };
+
+  const connectedMailAccounts = async (): Promise<string[]> => {
+    const ids = ["gmail", "outlook", "resend"];
+    if (options.listConnectors) {
+      const listed = new Set(options.listConnectors().map((tool) => tool.id));
+      return ids.filter((id) => listed.has(id));
+    }
+    if (!options.resolveConnectorAccount) return [];
+    const found: string[] = [];
+    for (const id of ids) {
+      const resolved = await options.resolveConnectorAccount(id, "");
+      if (resolved && !resolved.startsWith("ask:")) found.push(id);
+    }
+    return found;
   };
 
   const persist = (next: DeskSettings) => {
@@ -1195,31 +1210,45 @@ export function createDesk(options: {
       saveMessages(options.dataDir, slug, messages);
       return next;
     },
-    async sendOutgoing(slug: string, messageId: string, fields: { recipients: string; subject: string; body: string }) {
+    async sendOutgoing(slug: string, messageId: string, fields: { recipients: string; subject: string; body: string; from?: string }) {
       const current = loadMessages(options.dataDir, slug).find((message) => message.id === messageId);
       if (!current?.draft || current.draft.state !== "pending") throw new Error("That draft is not waiting to send.");
       const recipients = fields.recipients.replace(/[\r\n]/g, " ").trim().slice(0, 500);
       const subject = fields.subject.replace(/[\r\n]/g, " ").trim().slice(0, 200);
       const body = fields.body.trim().slice(0, 8000);
+      const from = (fields.from ?? current.draft.from ?? "").replace(/[\r\n]/g, " ").trim().slice(0, 200);
       if (!recipients) throw new Error("Add at least one recipient.");
-      const resolved = options.resolveConnectorAccount ? await options.resolveConnectorAccount("gmail", "") : "";
+      const connected = await connectedMailAccounts();
+      const route = outgoingRoute({ channel: current.draft.channel || "mail", from }, connected);
+      if ("error" in route) return { ok: false, message: route.error };
+      const requestedAccount = current.draft.account?.trim() ?? "";
+      const resolved = options.resolveConnectorAccount ? await options.resolveConnectorAccount(route.connectorId, requestedAccount) : "";
       if (!resolved || resolved.startsWith("ask:")) {
         return { ok: false, message: resolved.startsWith("ask:") ? resolved.slice(4) : "Mail is not connected. The draft was not sent." };
       }
       const secret = options.readConnectorSecret ? await options.readConnectorSecret(resolved) : "";
       if (!secret.trim()) return { ok: false, message: "Mail is not connected. The draft was not sent." };
+      const input = [`to: ${recipients}`, `subject: ${subject || "Note"}`, from ? `from: ${from}` : "", `body: ${body}`].filter(Boolean).join("\n");
       const result = await callConnector({
-        connectorId: "gmail",
+        connectorId: route.connectorId,
         action: "send",
-        input: `to: ${recipients}\nsubject: ${subject || "Note"}\nbody: ${body}`,
+        input,
         token: secret,
+        fetchImpl: options.fetchImpl,
       });
       const sent = /^Sent the message\./.test(result);
       this.updateMessage(slug, messageId, {
-        draft: { channel: current.draft.channel || "mail", recipients, subject: subject || "Note", body, state: sent ? "sent" : "pending" },
-        text: sent ? "Sent the draft." : result,
+        draft: {
+          ...current.draft,
+          recipients,
+          subject: subject || "Note",
+          body,
+          ...(from ? { from } : {}),
+          state: sent ? "sent" : "pending",
+        },
+        text: sent ? `Sent the draft with ${route.honest}.` : result,
       });
-      return { ok: sent, message: result };
+      return { ok: sent, message: sent ? `Sent the draft with ${route.honest}.` : result };
     },
     discardOutgoing(slug: string, messageId: string) {
       const current = loadMessages(options.dataDir, slug).find((message) => message.id === messageId);

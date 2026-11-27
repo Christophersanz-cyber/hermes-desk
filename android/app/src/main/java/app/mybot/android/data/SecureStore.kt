@@ -8,19 +8,31 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class SecureStore(context: Context) {
-    private val prefs: SharedPreferences
+    private val prefs: SharedPreferences = openOrRecover(
+        create = { createEncrypted(context) },
+        recover = { resetSecureStore(context) },
+    )
 
-    init {
+    private fun createEncrypted(context: Context): SharedPreferences {
         val master = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
-        prefs = EncryptedSharedPreferences.create(
+        return EncryptedSharedPreferences.create(
             context,
-            "mybot.secure",
+            STORE_NAME,
             master,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
+    }
+
+    private fun resetSecureStore(context: Context) {
+        context.deleteSharedPreferences(STORE_NAME)
+        runCatching {
+            val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore")
+            keyStore.load(null)
+            keyStore.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+        }
     }
 
     var baseUrl: String?
@@ -69,5 +81,9 @@ class SecureStore(context: Context) {
             array.put(JSONObject().put("id", item.id).put("slug", item.slug).put("text", item.text).put("createdAt", item.createdAt))
         }
         prefs.edit().putString("queue", array.toString()).apply()
+    }
+
+    companion object {
+        private const val STORE_NAME = "mybot.secure"
     }
 }

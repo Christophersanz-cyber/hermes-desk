@@ -13,6 +13,7 @@ import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, re
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
 import { applyImaginationTool, cleanImagination } from "../shared/imagination";
+import { previewImaginationFile } from "./imagination-preview";
 import { isDashboardTool, type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { createImaginationHost } from "./imagination-host";
@@ -680,7 +681,7 @@ function wireIpc(): void {
   ipcMain.handle("messages:read", wrap((slug) => desk.markRead(slug as string)));
   ipcMain.handle("messages:read-all", wrap(() => desk.markAllRead()));
   ipcMain.handle("messages:draft", wrap((slug, draft) => desk.setDraft(slug as string, draft as string)));
-  ipcMain.handle("messages:send-outgoing", wrap((slug, messageId, fields) => desk.sendOutgoing(slug as string, messageId as string, fields as { recipients: string; subject: string; body: string })));
+  ipcMain.handle("messages:send-outgoing", wrap((slug, messageId, fields) => desk.sendOutgoing(slug as string, messageId as string, fields as { recipients: string; subject: string; body: string; from?: string })));
   ipcMain.handle("messages:discard-outgoing", wrap((slug, messageId) => desk.discardOutgoing(slug as string, messageId as string)));
   ipcMain.handle("messages:pick-question", wrap((slug, messageId, option) => desk.pickQuestion(slug as string, messageId as string, option as string)));
   ipcMain.handle("messages:react", wrap((slug, messageId, emoji) => desk.setReaction(slug as string, messageId as string, emoji as string)));
@@ -742,6 +743,10 @@ function wireIpc(): void {
   ipcMain.handle("imagination:status", () => imagination.status());
   ipcMain.handle("imagination:start", () => imagination.start());
   ipcMain.handle("imagination:stop", (_event, force?: boolean) => imagination.stop(force === true));
+  ipcMain.handle("imagination:preview", wrap(async (file: unknown) => {
+    const settings = cleanImagination(desk.getSettings().imagination);
+    return previewImaginationFile(settings.appPort, String(file ?? ""), fetch);
+  }));
   ipcMain.handle("imagination:wsl", () => inspectWsl());
   ipcMain.handle("imagination:wsl-fix", wrap(() => fixWsl()));
   ipcMain.handle("subscription:status", wrap(() => readSubscriptionAuth(spawnCli)));

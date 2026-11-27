@@ -1,0 +1,82 @@
+package app.mybot.android.data
+
+/**
+ * Desktop SSE `delta` events are the full reply so far. The phone must replace
+ * the visible text with that snapshot. Appending each snapshot doubles the reply.
+ */
+class StreamBuffer {
+    private var text: String = ""
+
+    fun apply(piece: String): String {
+        text = piece
+        return text
+    }
+
+    fun snapshot(): String = text
+}
+
+data class ApprovalPrompt(val id: String, val text: String)
+
+fun approvalPrompt(id: String, text: String): ApprovalPrompt? {
+    val clean = id.trim()
+    if (clean.isEmpty()) return null
+    return ApprovalPrompt(clean, text.trim().ifBlank { "My Bot needs approval before it continues." })
+}
+
+/** HTTP responses are final. Only a missing status (offline or a dropped connection) is retried. */
+fun queueAfterSendFailure(httpCode: Int): Boolean = httpCode == 0
+
+fun httpCodeOf(error: Throwable): Int = (error as? CompanionException)?.code ?: 0
+
+fun sameOpenChat(openSlug: String?, eventSlug: String): Boolean =
+    !openSlug.isNullOrBlank() && openSlug == eventSlug
+
+fun <T> applyFlushedMessages(openSlug: String?, flushedSlug: String, open: List<T>, flushed: List<T>): List<T> =
+    if (sameOpenChat(openSlug, flushedSlug)) flushed else open
+
+data class StreamState(
+    val messages: List<ChatMessage> = emptyList(),
+    val streaming: String = "",
+    val approvalId: String = "",
+    val approvalText: String = "",
+    val notice: String? = null,
+)
+
+fun reduceStream(
+    state: StreamState,
+    openSlug: String?,
+    eventSlug: String,
+    type: String,
+    text: String,
+    id: String,
+): StreamState {
+    if (!sameOpenChat(openSlug, eventSlug)) return state
+    return when (type) {
+        "delta", "text", "assistant" -> {
+            if (text.isBlank()) state else state.copy(streaming = StreamBuffer().apply(text))
+        }
+        "approval" -> {
+            val prompt = approvalPrompt(id, text) ?: return state
+            val exists = state.messages.any { it.id == prompt.id }
+            val messages = if (exists) state.messages else state.messages + ChatMessage(
+                id = prompt.id,
+                role = "approval",
+                text = prompt.text,
+                approvalState = "pending",
+            )
+            state.copy(messages = messages, approvalId = prompt.id, approvalText = prompt.text)
+        }
+        "done" -> {
+            val finalText = text.ifBlank { state.streaming }
+            if (finalText.isBlank()) state.copy(streaming = "", approvalId = "", approvalText = "")
+            else state.copy(
+                messages = state.messages + ChatMessage(id = id.ifBlank { "asst" }, role = "assistant", text = finalText),
+                streaming = "",
+                approvalId = "",
+                approvalText = "",
+            )
+        }
+        "error" -> state.copy(notice = text.ifBlank { "My Bot could not finish that." }, streaming = "")
+        else -> state
+    }
+}

@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
                     onOpenSettings = { model.openSettings(it) },
                     onDraft = { model.setDraft(it) },
                     onSend = { model.send() },
+                    onStop = { model.stop() },
+                    onApproval = { id, choice -> model.answerApproval(id, choice) },
                     onTalk = { requestTalk() },
                     onVoiceSpeed = { model.setVoiceSpeed(it) },
                     onSpeakReplies = { model.setSpeakReplies(it) },

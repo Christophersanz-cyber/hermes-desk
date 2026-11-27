@@ -80,6 +80,8 @@ fun DeskRoot(
     onOpenSettings: (Boolean) -> Unit,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
+    onStop: () -> Unit,
+    onApproval: (String, String) -> Unit,
     onTalk: () -> Unit,
     onVoiceSpeed: (Float) -> Unit,
     onSpeakReplies: (Boolean) -> Unit,
@@ -102,7 +104,7 @@ fun DeskRoot(
             }
             state.selected != null -> {
                 BackHandler { onSelect(null) }
-                ChatScreen(state, onSelect, onDraft, onSend, onTalk)
+                ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk)
             }
             else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale)
         }
@@ -220,6 +222,8 @@ fun ChatScreen(
     onSelect: (Bot?) -> Unit,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
+    onStop: () -> Unit,
+    onApproval: (String, String) -> Unit,
     onTalk: () -> Unit,
 ) {
     val bot = state.selected ?: return
@@ -239,8 +243,11 @@ fun ChatScreen(
             }
         }
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(state.messages, key = { it.id }) { message -> Bubble(message) }
-            if (state.streaming.isNotBlank()) item { Bubble(ChatMessage("stream", "assistant", state.streaming)) }
+            items(state.messages, key = { it.id }) { message -> Bubble(message, onApproval) }
+            if (state.streaming.isNotBlank()) item { Bubble(ChatMessage("stream", "assistant", state.streaming), onApproval) }
+        }
+        if (state.approvalId.isNotBlank() && state.messages.none { it.id == state.approvalId && it.approvalState == "pending" }) {
+            ApprovalBar(state.approvalText, { onApproval(state.approvalId, "once") }, { onApproval(state.approvalId, "deny") })
         }
         state.notice?.let { Text(it, color = Danger, modifier = Modifier.padding(horizontal = 16.dp), fontSize = 14.sp) }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom) {
@@ -257,8 +264,14 @@ fun ChatScreen(
             IconButton(onClick = onTalk, modifier = Modifier.size(48.dp).clip(CircleShape).background(if (state.listening) Danger else Elevated)) {
                 Icon(if (state.listening) Icons.Filled.Stop else Icons.Filled.Mic, contentDescription = if (state.listening) "Stop talking" else "Tap to talk", tint = Text, modifier = Modifier.size(24.dp))
             }
-            IconButton(onClick = onSend, modifier = Modifier.size(48.dp).clip(CircleShape).background(Accent)) {
-                Icon(Icons.Filled.Send, contentDescription = "Send", tint = Color.Black, modifier = Modifier.size(24.dp))
+            if (state.sending) {
+                IconButton(onClick = onStop, modifier = Modifier.size(48.dp).clip(CircleShape).background(Danger)) {
+                    Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Text, modifier = Modifier.size(24.dp))
+                }
+            } else {
+                IconButton(onClick = onSend, modifier = Modifier.size(48.dp).clip(CircleShape).background(Accent)) {
+                    Icon(Icons.Filled.Send, contentDescription = "Send", tint = Color.Black, modifier = Modifier.size(24.dp))
+                }
             }
         }
     }
@@ -339,13 +352,32 @@ private fun Avatar(bot: Bot, large: Boolean = false) {
 }
 
 @Composable
-private fun Bubble(message: ChatMessage) {
+private fun ApprovalBar(text: String, onOnce: () -> Unit, onDeny: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Elevated).padding(12.dp)) {
+        Text(text, color = Text, fontSize = 15.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onOnce, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) { Text("Once") }
+            TextButton(onClick = onDeny) { Text("Deny", color = Danger) }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(message: ChatMessage, onApproval: (String, String) -> Unit) {
     val mine = message.role == "user"
+    val pending = message.role == "approval" && message.approvalState == "pending"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Box(
+        Column(
             Modifier.fillMaxWidth(0.86f).clip(RoundedCornerShape(16.dp)).background(if (mine) Hover else Elevated).padding(12.dp),
         ) {
             Text(message.text, color = Text, fontSize = 16.sp)
+            if (pending) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onApproval(message.id, "once") }, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) { Text("Once") }
+                    TextButton(onClick = { onApproval(message.id, "deny") }) { Text("Deny", color = Danger) }
+                }
+            }
         }
     }
 }

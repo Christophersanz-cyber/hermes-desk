@@ -162,6 +162,7 @@ const api: DeskApi = {
   imaginationStatus: () => ipcRenderer.invoke("imagination:status"),
   imaginationStart: () => ipcRenderer.invoke("imagination:start"),
   imaginationStop: (force?: boolean) => ipcRenderer.invoke("imagination:stop", force === true),
+  imaginationPreview: (file: string) => ipcRenderer.invoke("imagination:preview", file),
   wslMemory: () => ipcRenderer.invoke("imagination:wsl"),
   fixWslMemory: () => ipcRenderer.invoke("imagination:wsl-fix"),
   openDesktopApp: (id) => ipcRenderer.invoke("desktop:open", id),

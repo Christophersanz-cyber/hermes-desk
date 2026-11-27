@@ -35,18 +35,21 @@ function DraftCard({ slug, message, onDone }: { slug: string; message: DeskMessa
   const [recipients, setRecipients] = useState(draft?.recipients ?? "");
   const [subject, setSubject] = useState(draft?.subject ?? "");
   const [body, setBody] = useState(draft?.body ?? "");
+  const [from, setFrom] = useState(draft?.from ?? "");
   const [note, setNote] = useState("");
   if (!draft) return null;
   if (draft.state !== "pending") return <p className="meta">{draft.state === "sent" ? "Sent" : "Discarded"}</p>;
+  const showFrom = draft.channel === "resend" || Boolean(from);
   return (
     <form className="draft-card" aria-label="Outgoing draft" onSubmit={(event) => {
       event.preventDefault();
-      void window.hermesDesk.sendOutgoing(slug, message.id, { recipients, subject, body }).then((result) => {
+      void window.hermesDesk.sendOutgoing(slug, message.id, { recipients, subject, body, from }).then((result) => {
         setNote(result.message);
         onDone();
       }).catch((error: unknown) => setNote(error instanceof Error ? error.message : "The draft was not sent."));
     }}>
       <strong>Draft</strong>
+      {showFrom && <label className="field"><span>From</span><input aria-label="Draft from" value={from} onChange={(event) => setFrom(event.target.value)} /></label>}
       <label className="field"><span>To</span><input aria-label="Draft recipients" value={recipients} onChange={(event) => setRecipients(event.target.value)} /></label>
       <label className="field"><span>Subject</span><input aria-label="Draft subject" value={subject} onChange={(event) => setSubject(event.target.value)} /></label>
       <label className="field"><span>Message</span><textarea aria-label="Draft message" rows={4} value={body} onChange={(event) => setBody(event.target.value)} /></label>
@@ -95,10 +98,25 @@ function castLabel(cast: string): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-function ImagineProgress({ result, preview }: { result: string; preview: boolean }) {
+export function ImagineProgress({ result, preview }: { result: string; preview: boolean }) {
   const card = imagineCard(result);
+  const file = card?.file ?? "";
+  const picture = Boolean(preview && file && !file.includes(",") && !file.includes("\\") && !file.includes("/"));
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    if (!picture || !file) {
+      setSrc("");
+      return;
+    }
+    let live = true;
+    void window.hermesDesk.imaginationPreview(file).then((next) => {
+      if (live) setSrc(next.startsWith("data:image/") ? next : "");
+    }).catch(() => {
+      if (live) setSrc("");
+    });
+    return () => { live = false; };
+  }, [picture, file]);
   if (!card) return null;
-  const picture = preview && card.file && !card.file.includes(",") && !card.file.includes("\\") && !card.file.includes("/");
   const people = castLabel(card.cast);
   return (
     <div className="imagine-card">
@@ -109,7 +127,7 @@ function ImagineProgress({ result, preview }: { result: string; preview: boolean
       </div>
       {card.error && <p>{card.error}</p>}
       {card.note && <p>{card.note}</p>}
-      {picture && <img className="imagine-preview" alt="" src={`http://127.0.0.1:7860/api/view?filename=${encodeURIComponent(card.file)}`} />}
+      {src && <img className="imagine-preview" alt="" src={src} />}
     </div>
   );
 }

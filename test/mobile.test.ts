@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { saveAvatarFile } from "../src/hermes/avatars";
 import { MobileStore, newSecret } from "../src/hermes/mobile-store";
 import { Companion } from "../src/main/mobile-server";
 import { DEFAULT_MOBILE_PORT, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
@@ -64,6 +65,7 @@ describe("mobile companion", () => {
           { slug: "old", displayName: "Old", title: "", avatar: "O", pinned: false, hidden: true, preview: "", protected: false, unread: 0, directory: "/secret/old" },
         ],
         messages: () => [],
+        markRead: () => undefined,
         streamChat: async function* () { yield { type: "done" as const, text: "ok" }; },
         stop: () => undefined,
         answerApproval: () => false,
@@ -145,6 +147,60 @@ describe("tailnet fallback addresses", () => {
     expect(preferredMobilePort(18792)).toBe(18792);
     expect(preferredMobilePort(3847)).toBe(18791);
     expect(preferredMobilePort(8791)).toBe(18791);
+  });
+
+  it("marks a chat read and serves color and photo avatars", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-mobile-read-"));
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const relative = saveAvatarFile(dir, "front-desk", { mime: "image/png", base64: png.toString("base64") });
+    const read: string[] = [];
+    const companion = new Companion({
+      dataDir: dir,
+      staticDir: path.resolve("mobile"),
+      version: "0.9.6",
+      accountName: () => "Christopher",
+      tools: () => [],
+      desk: {
+        listBots: () => [
+          { slug: "front-desk", displayName: "Front desk", title: "", avatar: relative, pinned: false, hidden: false, preview: "", protected: false, unread: 2, directory: "/secret/front-desk" },
+          { slug: "mail", displayName: "Mail", title: "", avatar: "#116dd2", pinned: false, hidden: false, preview: "", protected: true, unread: 1, directory: "/secret/mail" },
+        ],
+        messages: () => [],
+        markRead: (slug: string) => { read.push(slug); },
+        streamChat: async function* () { yield { type: "done" as const, text: "ok" }; },
+        stop: () => undefined,
+        answerApproval: () => false,
+        skills: () => ({ skills: [], configError: null, protected: false }),
+        readSkill: () => ({ text: "", binary: false }),
+        saveSkill: () => ({ ok: true, errors: [], backups: [] }),
+        saveHelper: () => ({ ok: true, errors: [], backups: [] }),
+      },
+    });
+    await companion.setEnabled(true);
+    const port = companion.status().port;
+    await companion.openPairing(`http://127.0.0.1:${port}/`);
+    const code = new URL(companion.status().pairingUrl ?? "").searchParams.get("pair") ?? "";
+    const pair = await fetch(`http://127.0.0.1:${port}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    const token = String((await pair.json() as { token?: string }).token ?? "");
+    const headers = { authorization: `Bearer ${token}` };
+    const missing = await fetch(`http://127.0.0.1:${port}/api/messages?slug=missing`, { headers });
+    expect(missing.status).toBe(400);
+    expect(read).toEqual([]);
+    const messages = await fetch(`http://127.0.0.1:${port}/api/messages?slug=front-desk`, { headers });
+    expect(messages.status).toBe(200);
+    expect(read).toEqual(["front-desk"]);
+    const bots = await fetch(`http://127.0.0.1:${port}/api/bots`, { headers });
+    const listed = await bots.json() as { bots: { slug: string; avatar: string }[] };
+    expect(listed.bots.find((bot) => bot.slug === "mail")?.avatar).toBe("#116dd2");
+    const photo = listed.bots.find((bot) => bot.slug === "front-desk")?.avatar ?? "";
+    expect(photo.startsWith("data:image/png;base64,")).toBe(true);
+    expect(photo).not.toBe("");
+    expect(photo).not.toBe(relative);
+    await companion.shutdown();
   });
 
   it("normalizes a typable pairing code without changing a valid code", () => {

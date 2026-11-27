@@ -107,6 +107,8 @@ export type AttachmentRef = {
 
 export type DeskDraft = {
   channel: string;
+  account?: string;
+  from?: string;
   recipients: string;
   subject: string;
   body: string;

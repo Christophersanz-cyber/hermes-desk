@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Companion may use HTTP on the tailnet when Tailscale Serve is off. Never public. -->
-    <base-config cleartextTrafficPermitted="true" />
+    <!-- Cleartext is refused except loopback and MagicDNS. Tailscale CGNAT
+         100.64.0.0/10 cannot be named in this file, so the client asks for those
+         addresses as a *.mybot.localhost alias and resolves them back to the IP. -->
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="true">ts.net</domain>
+    </domain-config>
 </network-security-config>

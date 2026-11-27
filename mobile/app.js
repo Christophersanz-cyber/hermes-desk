@@ -16,6 +16,7 @@ const state = {
   skill: null,
   skillText: "",
   error: "",
+  pairCode: "",
   installEvent: null,
   installHidden: localStorage.getItem("mybot-install-dismissed") === "1" || standalone,
 };
@@ -51,7 +52,12 @@ async function api(path, options = {}) {
 }
 
 function face(bot) {
-  return `<span class="avatar" aria-hidden="true">${esc(bot.avatar || bot.icon || (bot.displayName || bot.name || "?").slice(0, 1))}</span>`;
+  const avatar = String(bot.avatar || "").trim();
+  const letter = String(bot.displayName || bot.name || bot.icon || "?").slice(0, 1) || "?";
+  const color = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(avatar);
+  if (color) return `<span class="avatar" style="background:${color[0]}" aria-hidden="true">${esc(letter)}</span>`;
+  if (avatar.startsWith("data:image/")) return `<span class="avatar photo" aria-hidden="true"><img alt="" src="${esc(avatar)}" /></span>`;
+  return `<span class="avatar" aria-hidden="true">${esc(avatar || bot.icon || letter)}</span>`;
 }
 
 function installBar() {
@@ -66,7 +72,13 @@ function render() {
     return;
   }
   if (state.screen === "pair") {
-    app.innerHTML = `<section class="offline"><div><h2>Pair this phone</h2><p>On the laptop, open My Bot, Settings, Mobile, and scan the code. The phone needs Tailscale as well. Version ${esc(version)}</p></div></section>`;
+    app.innerHTML = `<section class="offline"><div><h2>Pair this phone</h2><p>On the laptop, open My Bot, Settings, Mobile, and enter the 8-character code. The phone needs Tailscale as well. Version ${esc(version)}</p><form class="pair-form" id="pair-form"><label for="pair-code">Pairing code</label><input id="pair-code" name="pair-code" aria-label="Pairing code" maxlength="9" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" value="${esc(state.pairCode)}" placeholder="K7P3-QD2M" /><button class="text-btn primary" type="submit">Pair</button>${state.error ? `<p role="alert">${esc(state.error)}</p>` : ""}</form></div></section>`;
+    const input = document.querySelector("#pair-code");
+    input.oninput = () => { state.pairCode = input.value; };
+    document.querySelector("#pair-form").onsubmit = (event) => {
+      event.preventDefault();
+      void pairWithCode(input.value);
+    };
     return;
   }
   if (state.screen === "settings") {
@@ -143,12 +155,17 @@ async function boot() {
   const code = new URLSearchParams(location.search).get("pair");
   if (code) {
     history.replaceState(null, "", location.pathname);
+    state.pairCode = code;
     try {
       const response = await fetch(endpoint("/api/pair"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
       if (response.ok) {
         const body = await response.json();
         state.token = body.token;
         localStorage.setItem("mybot-device", body.token);
+        state.error = "";
+      } else {
+        const body = await response.json().catch(() => null);
+        state.error = body?.error || "That pairing code is not valid.";
       }
     } catch {
       state.screen = "offline";
@@ -171,6 +188,39 @@ async function boot() {
     render();
   } catch (error) {
     if (error instanceof Error && error.message === "pair") { render(); return; }
+    state.screen = "offline";
+    render();
+  }
+}
+
+async function pairWithCode(raw) {
+  const code = String(raw || "").trim();
+  state.pairCode = code;
+  if (!code) {
+    state.error = "Enter the 8-character pairing code.";
+    state.screen = "pair";
+    render();
+    return;
+  }
+  try {
+    const response = await fetch(endpoint("/api/pair"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      state.error = body?.error || "That pairing code is not valid.";
+      state.screen = "pair";
+      render();
+      return;
+    }
+    const body = await response.json();
+    state.token = body.token || "";
+    if (state.token) localStorage.setItem("mybot-device", state.token);
+    state.error = "";
+    await boot();
+  } catch {
     state.screen = "offline";
     render();
   }
@@ -283,5 +333,9 @@ window.addEventListener("beforeinstallprompt", (event) => {
   render();
 });
 
-if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
-void boot();
+if (window.__MYBOT_TEST__) {
+  window.__mybot = { boot, face, pairWithCode, getState: () => state };
+} else {
+  if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
+  void boot();
+}

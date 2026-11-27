@@ -9,7 +9,7 @@ export function connectorFields(input: string): ConnectorFields {
   const fields: ConnectorFields = {};
   const rest: string[] = [];
   for (const line of input.split("\n")) {
-    const match = /^(query|id|to|subject|body|folder|name|path|owner|repo|title|start|end|text)\s*[:=]\s*(.*)$/i.exec(line.trim());
+    const match = /^(query|id|to|subject|body|folder|from|name|path|owner|repo|title|start|end|text)\s*[:=]\s*(.*)$/i.exec(line.trim());
     if (match) fields[match[1].toLowerCase()] = match[2].trim();
     else if (line.trim()) rest.push(line.trim());
   }
@@ -355,10 +355,14 @@ async function supabase(token: string, fetchImpl: FetchLike): Promise<string> {
 
 async function resend(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike): Promise<string> {
   if (action === "send") {
+    const from = (fields.from || fields.folder || "").trim();
+    if (!from || /onboarding@resend\.dev/i.test(from)) {
+      return "Resend needs a From address on a domain you verified. Nothing was sent.";
+    }
     const saved = await callJson("https://api.resend.com/emails", token, fetchImpl, {
       method: "POST",
       body: JSON.stringify({
-        from: fields.folder || "My Bot <onboarding@resend.dev>",
+        from,
         to: fields.to,
         subject: fields.subject || fields.query || "Note",
         text: fields.body || fields.query || "",

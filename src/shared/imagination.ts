@@ -92,6 +92,17 @@ export function imaginationOrigin(settings: ImaginationSettings): string {
   return `http://127.0.0.1:${settings.appPort}`;
 }
 
+const PREVIEW_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,179}$/;
+
+/** Preview bytes are loaded by the main process. The page only receives a data URL. */
+export function imaginationViewUrl(port: number, file: string): string {
+  const name = file.trim();
+  if (!PREVIEW_FILE.test(name) || name.includes("..")) return "";
+  const clean = Math.trunc(Number(port));
+  if (!Number.isInteger(clean) || clean < 1 || clean > 65535) return "";
+  return `http://127.0.0.1:${clean}/api/view?filename=${encodeURIComponent(name)}`;
+}
+
 export function applyImaginationTool(tool: ToolSpec, settings: ImaginationSettings): ToolSpec {
   if (tool.id !== IMAGINATION_TOOL_ID) return tool;
   return {

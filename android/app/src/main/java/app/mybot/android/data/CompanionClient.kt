@@ -2,6 +2,7 @@ package app.mybot.android.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -10,15 +11,25 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 class CompanionException(message: String, val code: Int = 0) : IOException(message)
+
+class TailnetDns : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        val ip = cgnatFromAlias(hostname)
+        if (ip != null) return listOf(InetAddress.getByName(ip))
+        return Dns.SYSTEM.lookup(hostname)
+    }
+}
 
 class CompanionClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
+        .dns(TailnetDns())
         .build(),
 ) {
     suspend fun health(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
@@ -128,6 +139,11 @@ class CompanionClient(
         authedPost(baseUrl, token, "/api/stop", JSONObject().put("slug", slug))
     }
 
+    suspend fun approval(baseUrl: String, token: String, id: String, choice: String) {
+        val decision = if (choice == "once") "once" else "deny"
+        authedPost(baseUrl, token, "/api/approval", JSONObject().put("id", id).put("choice", decision))
+    }
+
     private suspend fun authed(baseUrl: String, token: String, path: String): JSONObject = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url(baseUrl, path))
@@ -161,7 +177,11 @@ class CompanionClient(
     private fun url(baseUrl: String, path: String): String {
         val base = baseUrl.trimEnd('/')
         val suffix = if (path.startsWith("/")) path else "/$path"
-        return base + suffix
+        return try {
+            prepareRequestUrl(base + suffix)
+        } catch (_: CleartextRefused) {
+            throw CompanionException("My Bot only uses HTTP on this phone, localhost, and your tailnet.", 400)
+        }
     }
 
     companion object {

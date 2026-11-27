@@ -15,9 +15,15 @@ import app.mybot.android.data.CompanionException
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.QueuedMessage
 import app.mybot.android.data.SecureStore
+import app.mybot.android.data.StreamState
+import app.mybot.android.data.applyFlushedMessages
+import app.mybot.android.data.httpCodeOf
 import app.mybot.android.data.normalizePairingCode
 import app.mybot.android.data.parsePairingInput
+import app.mybot.android.data.queueAfterSendFailure
 import app.mybot.android.data.reconnectDelayMs
+import app.mybot.android.data.reduceStream
+import app.mybot.android.data.sameOpenChat
 import app.mybot.android.voice.ReplySpeech
 import app.mybot.android.voice.TalkInput
 import java.util.UUID
@@ -46,6 +52,8 @@ data class DeskUiState(
     val accountName: String = "",
     val version: String = "1.0.1",
     val desktopVersion: String = "",
+    val approvalId: String = "",
+    val approvalText: String = "",
 )
 
 class DeskViewModel(application: Application) : AndroidViewModel(application) {
@@ -166,7 +174,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun select(bot: Bot?) {
-        _state.update { it.copy(selected = bot, messages = emptyList(), streaming = "", showSettings = false, draft = "") }
+        _state.update { it.copy(selected = bot, messages = emptyList(), streaming = "", showSettings = false, draft = "", approvalId = "", approvalText = "") }
         if (bot != null) viewModelScope.launch { refreshMessages(bot.slug) }
     }
 
@@ -199,9 +207,14 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             }
             try {
                 dispatch(bot.slug, clean)
-            } catch (_: Exception) {
-                enqueue(bot.slug, clean)
-                _state.update { it.copy(notice = "Saved. I'll send this when the laptop is back.") }
+            } catch (error: Exception) {
+                if (queueAfterSendFailure(httpCodeOf(error))) {
+                    enqueue(bot.slug, clean)
+                    _state.update { it.copy(notice = "Saved. I'll send this when the laptop is back.") }
+                } else {
+                    val detail = error.message?.takeIf { it.isNotBlank() } ?: "My Bot could not send that."
+                    _state.update { it.copy(notice = detail) }
+                }
             } finally {
                 _state.update { it.copy(sending = false, streaming = "") }
             }
@@ -225,6 +238,37 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(listening = true) }
     }
 
+    fun stop() {
+        val bot = _state.value.selected ?: return
+        speech.stop()
+        viewModelScope.launch {
+            val base = store.baseUrl
+            val token = store.token
+            if (base != null && token != null) runCatching { client.stop(base, token, bot.slug) }
+            _state.update { it.copy(sending = false, streaming = "") }
+        }
+    }
+
+    fun answerApproval(id: String, choice: String) {
+        val clean = id.trim()
+        if (clean.isEmpty()) return
+        val decision = if (choice == "once") "once" else "deny"
+        viewModelScope.launch {
+            val base = store.baseUrl
+            val token = store.token
+            if (base != null && token != null) runCatching { client.approval(base, token, clean, decision) }
+            _state.update { state ->
+                state.copy(
+                    approvalId = if (state.approvalId == clean) "" else state.approvalId,
+                    approvalText = if (state.approvalId == clean) "" else state.approvalText,
+                    messages = state.messages.map { message ->
+                        if (message.id == clean) message.copy(approvalState = decision) else message
+                    },
+                )
+            }
+        }
+    }
+
     private suspend fun refreshBots() {
         val base = store.baseUrl ?: return
         val token = store.token ?: return
@@ -239,39 +283,59 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         val base = store.baseUrl ?: return
         val token = store.token ?: return
         val messages = client.messages(base, token, slug)
-        _state.update { it.copy(messages = messages) }
+        _state.update { state ->
+            state.copy(messages = applyFlushedMessages(state.selected?.slug, slug, state.messages, messages))
+        }
     }
 
     private suspend fun dispatch(slug: String, text: String) {
         val base = store.baseUrl ?: return
         val token = store.token ?: return
         val local = ChatMessage(id = "local-${UUID.randomUUID()}", role = "user", text = text)
-        _state.update { it.copy(messages = it.messages + local, streaming = "") }
-        val buffer = StringBuilder()
+        _state.update { state ->
+            val messages = applyFlushedMessages(state.selected?.slug, slug, state.messages, state.messages + local)
+            if (!sameOpenChat(state.selected?.slug, slug)) state
+            else state.copy(messages = messages, streaming = "", approvalId = "", approvalText = "")
+        }
         client.sendChat(base, token, slug, text) { type, payload ->
-            when (type) {
-                "delta", "text", "assistant" -> {
-                    val piece = payload.optString("text", payload.optString("delta"))
-                    if (piece.isNotBlank()) {
-                        buffer.append(piece)
-                        _state.update { it.copy(streaming = buffer.toString()) }
-                    }
-                }
-                "done" -> {
-                    val finalText = payload.optString("text").ifBlank { buffer.toString() }
-                    if (finalText.isNotBlank()) {
-                        val reply = ChatMessage(id = "asst-${UUID.randomUUID()}", role = "assistant", text = finalText)
-                        _state.update { it.copy(messages = it.messages + reply, streaming = "") }
-                        if (store.speakReplies) speech.speak(finalText)
-                    }
-                }
-                "error" -> _state.update { it.copy(notice = payload.optString("text", "My Bot could not finish that."), streaming = "") }
+            val eventText = payload.optString("text", payload.optString("delta", payload.optString("title")))
+            val eventId = payload.optString("id").ifBlank { if (type == "done") "asst-${UUID.randomUUID()}" else "" }
+            val spoken = if (type == "done") eventText.ifBlank { _state.value.streaming } else ""
+            _state.update { state ->
+                val reduced = reduceStream(
+                    StreamState(state.messages, state.streaming, state.approvalId, state.approvalText, state.notice),
+                    state.selected?.slug,
+                    slug,
+                    type,
+                    eventText,
+                    eventId,
+                )
+                state.copy(
+                    messages = reduced.messages,
+                    streaming = reduced.streaming,
+                    approvalId = reduced.approvalId,
+                    approvalText = reduced.approvalText,
+                    notice = reduced.notice,
+                )
+            }
+            if (type == "done" && sameOpenChat(_state.value.selected?.slug, slug) && spoken.isNotBlank() && store.speakReplies) {
+                speech.speak(spoken)
             }
         }
-        if (buffer.isNotEmpty() && _state.value.streaming.isNotEmpty()) {
-            val reply = ChatMessage(id = "asst-${UUID.randomUUID()}", role = "assistant", text = buffer.toString())
-            _state.update { it.copy(messages = it.messages + reply, streaming = "") }
-            if (store.speakReplies) speech.speak(buffer.toString())
+        val leftover = _state.value.streaming
+        if (leftover.isNotBlank() && sameOpenChat(_state.value.selected?.slug, slug)) {
+            _state.update { state ->
+                val reduced = reduceStream(
+                    StreamState(state.messages, state.streaming, state.approvalId, state.approvalText, state.notice),
+                    state.selected?.slug,
+                    slug,
+                    "done",
+                    leftover,
+                    "asst-${UUID.randomUUID()}",
+                )
+                state.copy(messages = reduced.messages, streaming = reduced.streaming, approvalId = reduced.approvalId, approvalText = reduced.approvalText, notice = reduced.notice)
+            }
+            if (store.speakReplies) speech.speak(leftover)
         }
         runCatching { refreshMessages(slug) }
     }
@@ -290,7 +354,16 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         if (items.isEmpty()) return
         val left = mutableListOf<QueuedMessage>()
         for (item in items) {
-            try { dispatch(item.slug, item.text) } catch (_: Exception) { left += item }
+            try {
+                dispatch(item.slug, item.text)
+            } catch (error: Exception) {
+                if (queueAfterSendFailure(httpCodeOf(error))) {
+                    left += item
+                } else if (sameOpenChat(_state.value.selected?.slug, item.slug)) {
+                    val detail = error.message?.takeIf { it.isNotBlank() } ?: "My Bot could not send that."
+                    _state.update { it.copy(notice = detail) }
+                }
+            }
         }
         store.saveQueue(left)
         _state.update { it.copy(queued = left.size) }
