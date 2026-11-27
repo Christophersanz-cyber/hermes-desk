@@ -29,8 +29,9 @@ describe("tool registry", () => {
     expect(listed.find((tool) => tool.id === "grok")?.connection).toBe("opens-in-view");
     expect(listed.find((tool) => tool.id === "codex")?.connection).toBe("not-connected");
     expect(listed.find((tool) => tool.id === "cursor")?.connection).toBe("not-connected");
-    const withCursor = connectionFor(listed.find((tool) => tool.id === "cursor")!, { ...probe, cursorKey: true });
-    expect(withCursor).toBe("connected");
+    const cursor = listed.find((tool) => tool.id === "cursor")!;
+    expect(connectionFor(cursor, { ...probe, cursorKey: true, cursorAgentCli: true })).toBe("not-connected");
+    expect(connectionFor(cursor, probe, { github: false, vercel: false, supabase: false, resend: false, imagination: false, cursor: true })).toBe("connected");
     expect(listed.find((tool) => tool.id === "chatgpt")?.connection).toBe("opens-in-view");
   });
 

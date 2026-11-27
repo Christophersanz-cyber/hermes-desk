@@ -200,7 +200,7 @@ export function ToolInfoPane({
         <button className="icon-btn" aria-label="Tool settings" aria-haspopup="dialog" aria-expanded={editing} onClick={() => setEditing(true)}><GearIcon /></button>
       </div>
       <div className="info-identity"><ToolFace tool={tool} large /><h2>{tool.name}</h2></div>
-      <div className="tabs"><button className="on" type="button">Activity</button><button type="button">Library</button></div>
+      <div className="tabs"><button className="on" type="button">Activity</button></div>
       <div className="info-scroll">
         {tool.id === IMAGINATION_TOOL_ID ? <ImaginationControls /> : (
           <section className="card"><h3>Upcoming</h3><p className="meta">This tool has no Hermes routines. Files and skills stay on Hermes profiles.</p></section>

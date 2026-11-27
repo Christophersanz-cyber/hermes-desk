@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { OrchestratorStatus } from "../../shared/api";
-import { DEFAULT_CLAUDE_MODEL, modelLabel } from "../../shared/brain";
-import { cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, ROUTE_TAGS, type RouteTag } from "../../shared/models";
+import { DEFAULT_CLAUDE_MODEL } from "../../shared/brain";
+import { activeModelText, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, ROUTE_TAGS, type RouteTag } from "../../shared/models";
 import { authStatusLabel, type AuthView } from "../../shared/subscription-auth";
 import type { DeskSettings } from "../../shared/types";
 import { TOOL_KINDS, type Risk, type ToolKind } from "../../shared/registry";
@@ -52,10 +52,8 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
   const claudeSub = settings.useClaudeSubscription !== false;
   const chatgptSub = settings.useChatgptSubscription !== false;
   const active = status
-    ? status.substituted
-      ? `${status.label} (${status.model}). ${status.preferred} is not available on this account.`
-      : `${status.label} (${status.model})`
-    : `${modelLabel(DEFAULT_CLAUDE_MODEL)} (${DEFAULT_CLAUDE_MODEL})`;
+    ? activeModelText(status.label, status.model, status.substituted, status.preferred)
+    : "Checking which model answers.";
 
   return (
     <>
@@ -81,18 +79,18 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             <button type="button" className={chatgptSub ? "toggle on" : "toggle"} aria-label="Use my subscription for ChatGPT" aria-pressed={chatgptSub} onClick={() => save({ useChatgptSubscription: !chatgptSub })}><i /></button>
           </div>
           <label className="field">
-            <span>Brain</span>
-            <select aria-label="Brain" value={brain} onChange={(event) => {
+            <span>Fallback order</span>
+            <select aria-label="Fallback order" value={brain} onChange={(event) => {
               const next = event.target.value;
               if (next === "claude" || next === "nous" || next === "chatgpt" || next === "ollama") save({ brain: next });
             }}>
-              <option value="claude">Claude Opus</option>
-              <option value="nous">Nous</option>
-              <option value="chatgpt">ChatGPT</option>
-              <option value="ollama">Ollama</option>
+              <option value="claude">Claude, then Nous, ChatGPT, Ollama</option>
+              <option value="nous">Nous, then ChatGPT, Ollama</option>
+              <option value="chatgpt">ChatGPT, then Ollama</option>
+              <option value="ollama">Ollama only</option>
             </select>
           </label>
-          <p className="meta">Auto in the composer uses the routing table. A manual pick stays on that model. My Bot does not use an xAI key.</p>
+          <p className="meta">Auto in the composer still uses the routing table to choose who answers. This list is only tried after that model is unavailable. A manual pick stays on that model.</p>
           <div className="set-row">
             <div className="grow">
               <strong>Default model</strong>

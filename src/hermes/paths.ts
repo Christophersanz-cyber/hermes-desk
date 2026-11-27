@@ -11,8 +11,8 @@ export function defaultHermesHome(
 ): string {
   if (env.HERMES_HOME && env.HERMES_HOME.trim()) return env.HERMES_HOME.trim();
   if (platform === "win32") {
-    const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
-    return path.join(local, "hermes");
+    const local = env.LOCALAPPDATA || path.win32.join(home, "AppData", "Local");
+    return path.win32.join(local, "hermes");
   }
   const localApp = env.LOCALAPPDATA;
   if (localApp && existsSync(path.join(localApp, "hermes", "profiles"))) {
@@ -28,8 +28,8 @@ export function defaultHermesBin(
 ): string {
   if (env.HERMES_BIN && env.HERMES_BIN.trim()) return env.HERMES_BIN.trim();
   if (platform === "win32") {
-    const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
-    return path.join(local, "hermes", "bin", "hermes.exe");
+    const local = env.LOCALAPPDATA || path.win32.join(home, "AppData", "Local");
+    return path.win32.join(local, "hermes", "bin", "hermes.exe");
   }
   return path.join(home, ".local", "bin", "hermes");
 }

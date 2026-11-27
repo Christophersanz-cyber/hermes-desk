@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ComputerConfig, ComputerStatus, ScreenStatus } from "../../shared/types";
+import { plainError } from "../../shared/errors";
 
 export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }) {
   const [config, setConfig] = useState<ComputerConfig | null>(null);
@@ -58,7 +59,16 @@ export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }
   }, [slug]);
 
   function fail(error: unknown) {
-    setNotice(error instanceof Error ? error.message : "My Bot could not change this computer.");
+    setNotice(plainError(error, "My Bot could not change this computer."));
+  }
+
+  if (slug === "my-bot") {
+    return (
+      <div>
+        <h3>Computer</h3>
+        <p>My Bot runs on this computer. It does not use a Hermes container.</p>
+      </div>
+    );
   }
 
   return (

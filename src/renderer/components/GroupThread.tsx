@@ -4,7 +4,7 @@ import { MarkdownView } from "./MarkdownView";
 import { QuestionCard } from "./QuestionCard";
 import { SendIcon } from "../icons";
 
-export function GroupThread({ group }: { group: DeskGroup }) {
+export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?: () => void }) {
   const slug = `group-${group.id}`;
   const [messages, setMessages] = useState<DeskMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -66,6 +66,9 @@ export function GroupThread({ group }: { group: DeskGroup }) {
       <header className="group-head">
         <strong>{group.name}</strong>
         <span>{count}. Each member answers in this chat.</span>
+        <button className="text-btn danger" type="button" onClick={() => {
+          void window.hermesDesk.deleteGroup(group.id).then(() => onDeleted?.());
+        }}>Delete group</button>
       </header>
       <div className="messages" ref={scroller}>
         {!messages.length && <div className="empty">Messages in this group stay on this computer.</div>}

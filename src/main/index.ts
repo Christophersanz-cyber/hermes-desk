@@ -12,14 +12,15 @@ import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes
 import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
-import { applyImaginationTool, cleanImagination } from "../shared/imagination";
+import { applyImaginationTool, cleanImagination, imaginationOrigin } from "../shared/imagination";
+import { probeToolLinks } from "../shared/live-link";
 import { previewImaginationFile } from "./imagination-preview";
 import { isDashboardTool, type ToolDraft } from "../shared/tools";
 import { faviconDataUrl, imageFileDataUrl } from "./favicons";
 import { createImaginationHost } from "./imagination-host";
 import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSession, shownTool, showToolView, type ToolBounds } from "./tool-views";
 import { AccountStore } from "../hermes/account-store";
-import { DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, pickClaudeModel } from "../shared/brain";
+import { DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL } from "../shared/brain";
 import { modelAllowed, modelGroups, type ModelAvailability } from "../shared/models";
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { listClaudeModels } from "../hermes/claude";
@@ -368,6 +369,7 @@ function wireIpc(): void {
     delete nextPatch.tools;
     delete nextPatch.pinnedTools;
     const next = desk.updateSettings(nextPatch, { allowPaths: settingsOpen(event.sender.getURL()) });
+    session.defaultSession.setSpellCheckerEnabled(next.spellCheck);
     if (process.platform === "win32") app.setLoginItemSettings({ openAtLogin: next.openAtLogin });
     broadcastSettings();
     return publicSettings();
@@ -392,12 +394,26 @@ function wireIpc(): void {
     const settings = desk.getSettings();
     const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
     const key = await readAnthropicKey();
-    const cursorKey = await readCursorKey();
-    const models = key ? await listClaudeModels(key).catch(() => []) : [];
-    const view = await desk.registry({ ...probe, anthropicKey: Boolean(key), cursorKey: Boolean(cursorKey) });
-    const active = pickClaudeModel(view.preferred, models);
+    const cursorKey = (await readCursorKey()) ?? "";
+    const account = cursorKey.trim() ? await cursorAccount(cursorKey) : { connected: false, name: "", email: "" };
+    const tokenFor = async (id: string) => {
+      const accounts = vault.accounts().filter((item) => item.connectorId === id && vault.hasSecret(item.id));
+      return accounts[0] ? connectorSecret(accounts[0].id) : "";
+    };
+    const live = await probeToolLinks({
+      tokens: {
+        github: await tokenFor("github"),
+        vercel: await tokenFor("vercel"),
+        supabase: await tokenFor("supabase"),
+        resend: await tokenFor("resend"),
+      },
+      imaginationUrl: imaginationOrigin(cleanImagination(settings.imagination)),
+      cursorConnected: account.connected,
+    });
+    const availability = await currentModels();
+    const view = await desk.registry({ ...probe, anthropicKey: Boolean(key), cursorKey: false }, live, availability);
     const openai = await readOpenAIKey();
-    return { ...view, model: active.id, label: active.label, substituted: active.substituted, keySaved: Boolean(key), openaiKeySaved: Boolean(openai) };
+    return { ...view, keySaved: Boolean(key), openaiKeySaved: Boolean(openai) };
   }));
   ipcMain.handle("orchestrator:openai-key", wrap(async (secret: unknown) => {
     const value = typeof secret === "string" ? secret.trim() : "";
@@ -646,6 +662,13 @@ function wireIpc(): void {
     const picked = parent
       ? await dialog.showOpenDialog(parent, { properties: ["openDirectory"] })
       : await dialog.showOpenDialog({ properties: ["openDirectory"] });
+    return picked.filePaths[0] ?? null;
+  });
+  ipcMain.handle("dialog:file", async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, { properties: ["openFile"] })
+      : await dialog.showOpenDialog({ properties: ["openFile"] });
     return picked.filePaths[0] ?? null;
   });
   ipcMain.handle("memories:list", wrap((slug) => desk.memories(slug as string)));
@@ -913,9 +936,15 @@ function wireIpc(): void {
       const audio = await synthesizeEdge(spoken, settings.speechVoice, settings.speechRate);
       return { mime: "audio/mpeg", audio };
     }
-    const audio = await synthesizePiper(dataDir, spoken, progress);
+    const audio = await synthesizePiper(dataDir, spoken, progress, undefined, { voice: settings.speechVoice, rate: settings.speechRate });
     return { mime: "audio/wav", audio };
   });
+  ipcMain.handle("files:open", wrap(async (slug: unknown, target: unknown) => {
+    const file = desk.openableFile(String(slug ?? ""), String(target ?? ""));
+    const error = await shell.openPath(file);
+    if (error) throw new Error("That file could not be opened.");
+    return true;
+  }));
   ipcMain.handle("files:preview", (_event, filePath: string) => {
     if (typeof filePath !== "string" || !previewPaths.has(path.resolve(filePath)) || !existsSync(filePath)) return null;
     const ext = path.extname(filePath).toLowerCase();
@@ -1267,6 +1296,7 @@ app.whenReady().then(async () => {
     log: (line) => { if (line) console.info(line); },
   });
   updates.subscribe((view) => { appContents?.send("updates:changed", view); });
+  session.defaultSession.setSpellCheckerEnabled(desk.getSettings().spellCheck);
   wireIpc();
   mainWindow = createMainWindow();
   if (packaged && updates) {

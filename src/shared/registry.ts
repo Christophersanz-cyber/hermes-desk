@@ -92,7 +92,32 @@ export function emptyProbe(): HostProbe {
   };
 }
 
-export function connectionFor(entry: RegistryTool, probe: HostProbe): Connection {
+export type LiveLinks = {
+  github: boolean;
+  vercel: boolean;
+  supabase: boolean;
+  resend: boolean;
+  imagination: boolean;
+  cursor: boolean;
+};
+
+export function emptyLive(): LiveLinks {
+  return { github: false, vercel: false, supabase: false, resend: false, imagination: false, cursor: false };
+}
+
+const LIVE_TOOL: Record<string, keyof LiveLinks> = {
+  github: "github",
+  vercel: "vercel",
+  supabase: "supabase",
+  resend: "resend",
+  imagine: "imagination",
+  "your-imagination": "imagination",
+  cursor: "cursor",
+};
+
+export function connectionFor(entry: RegistryTool, probe: HostProbe, live: LiveLinks = emptyLive()): Connection {
+  const liveKey = LIVE_TOOL[entry.id];
+  if (liveKey) return live[liveKey] ? "connected" : "not-connected";
   if (entry.invoke === "webview") return "opens-in-view";
   if (entry.invoke === "ollama") return probe.ollama ? "connected" : "not-connected";
   if (entry.invoke === "hermes") return probe.hermes ? "connected" : "not-connected";
@@ -168,6 +193,10 @@ export function customCapability(input: CustomCapabilityInput, taken: ReadonlySe
     enabled: true,
     custom: true,
   };
+}
+
+export function hermesProfileBots<T extends { slug: string }>(bots: readonly T[]): T[] {
+  return bots.filter((bot) => bot.slug !== ORCHESTRATOR_ID);
 }
 
 export function profileCapability(slug: string, name: string): RegistryTool {

@@ -4,6 +4,7 @@ import { imagineCard, type ImaginationStatus } from "../../shared/imagination";
 import { isParameterError } from "../../shared/hermes-request";
 import type { BotSummary, ChatEvent, DeskGroup, DeskMessage, DeskPage, DeskSettings, GatewaySnapshot } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
+import { formatClock } from "../../shared/time";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
 import { isDashboardTool, onSideRail, type ToolSpec } from "../../shared/tools";
@@ -23,11 +24,8 @@ import { useVoice } from "../use-voice";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
 
-function timeLabel(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function timeLabel(iso: string | null, timezone = "system"): string {
+  return formatClock(iso, timezone);
 }
 
 function DraftCard({ slug, message, onDone }: { slug: string; message: DeskMessage; onDone: () => void }) {
@@ -75,12 +73,12 @@ function SecretCard({ slug, message, onDone }: { slug: string; message: DeskMess
       const secret = value;
       setValue("");
       void window.hermesDesk.submitVault(slug, message.id, secret).then(() => {
-        setNote("Saved in the vault. The value is not shown here.");
+        setNote("Saved in the vault. The value is stored and never filled into chat.");
         onDone();
       }).catch((error: unknown) => setNote(error instanceof Error ? error.message : "The vault entry was not saved."));
     }}>
       <strong>Vault</strong>
-      <p>Value for {form.name}. It stays on this computer and is not shown in the chat.</p>
+      <p>Value for {form.name}. It is stored on this computer and never filled into chat.</p>
       <label className="field">
         <span>Value</span>
         <input aria-label="Vault value" type="password" autoComplete="new-password" value={value} onChange={(event) => setValue(event.target.value)} />
@@ -562,7 +560,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const orchestrator = bots.find((item) => item.slug === "my-bot") ?? null;
   const pinned = rail.filter((item) => item.pinned && !item.hidden);
   const pinnedSlugs = new Set(pinned.map((item) => item.slug));
-  const loose = rail.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug));
+  const filed = new Set<string>();
+  const folders = settings.sections.map((section) => {
+    const members = rail.filter((item) => !item.hidden && item.sectionId === section.id);
+    for (const item of members) filed.add(item.slug);
+    return { section, members };
+  });
+  const loose = rail.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug) && !filed.has(item.slug));
   const toolQuery = filter.trim().toLowerCase();
   const toolMatches = (tool: ToolSpec) => !toolQuery || tool.name.toLowerCase().includes(toolQuery);
   const railTools = tools.filter((tool) => !tool.hidden && onSideRail(tool.id));
@@ -721,9 +725,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             </button>
           )}
           {groups.map((group) => (
-            <button key={group.id} className={mode === "hermes" && selected === `group-${group.id}` ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected(`group-${group.id}`); }}>
-              <span>{group.name}</span>
-            </button>
+            <div key={group.id} className={mode === "hermes" && selected === `group-${group.id}` ? "bot-row active" : "bot-row"}>
+              <button className="bot-open" onClick={() => { setMode("hermes"); setSelected(`group-${group.id}`); }}>
+                <span className="bot-copy"><span className="bot-name">{group.name}</span></span>
+              </button>
+              <button className="text-btn danger" type="button" aria-label={`Delete group ${group.name}`} onClick={() => {
+                void window.hermesDesk.deleteGroup(group.id).then(() => refreshBots());
+              }}>Delete</button>
+            </div>
           ))}
           {!rail.length && !loadError && (
             <div className="empty">No Hermes profiles were found in {settings.hermesHome}. My Bot did not invent any bots.</div>
@@ -781,8 +790,16 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               <span className="bot-copy"><span className="bot-name">Add tool</span></span>
             </button>
           )}
+          {folders.map(({ section, members }) => (
+            <div key={section.id}>
+              <div className="section-label">{section.name}</div>
+              {members.map((item) => (
+                <BotRow key={item.slug} bot={item} timezone={settings.timezone} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
+              ))}
+            </div>
+          ))}
           {loose.map((item) => (
-            <BotRow key={item.slug} bot={item} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
+            <BotRow key={item.slug} bot={item} timezone={settings.timezone} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
           ))}
         </div>
         <div className="account-wrap">
@@ -834,7 +851,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <div className="tool-stage" ref={stageRef} />
           </>
         ) : groups.find((group) => selected === `group-${group.id}`) ? (
-          <GroupThread group={groups.find((group) => selected === `group-${group.id}`)!} />
+          <GroupThread group={groups.find((group) => selected === `group-${group.id}`)!} onDeleted={() => { void refreshBots(); }} />
         ) : bot ? (
           <>
             <ChatHeader
@@ -929,7 +946,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     <p className="model-stamp">{[message.model, message.modelReason].filter(Boolean).join(" · ")}</p>
                   )}
                   {message.role !== "tool" && message.role !== "approval" && message.role !== "error" && (
-                    <div className="stamp">{timeLabel(message.createdAt)} <button className="text-btn" onClick={() => setParentId(message.id)}>Reply</button></div>
+                    <div className="stamp">{timeLabel(message.createdAt, settings.timezone)} <button className="text-btn" onClick={() => setParentId(message.id)}>Reply</button></div>
                   )}
                   {(message.role === "user" || message.role === "assistant") && (
                     <div className="reactions">
@@ -1145,11 +1162,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
 function BotRow({
   bot,
+  timezone,
   active,
   onSelect,
   onContext,
 }: {
   bot: BotSummary;
+  timezone: string;
   active: boolean;
   onSelect: (slug: string) => void;
   onContext: (x: number, y: number) => void;
@@ -1165,7 +1184,7 @@ function BotRow({
         <span className="bot-copy">
           <span className="bot-line">
             <span className="bot-name">{bot.displayName}</span>
-            {bot.previewAt && <span className="bot-time">{timeLabel(bot.previewAt)}</span>}
+            {bot.previewAt && <span className="bot-time">{timeLabel(bot.previewAt, timezone)}</span>}
           </span>
           <span className="bot-preview">{bot.preview || "No messages yet"}</span>
         </span>
@@ -1210,7 +1229,7 @@ function BotMenu({
     <div className="menu bot-menu" role="menu" aria-label={`${bot.displayName} actions`} style={{ position: "fixed", left, top, bottom: "auto", zIndex: 50 }}>
       <button onClick={onClear}>Clear chat</button>
       {bot.slug !== "my-bot" && <button onClick={onExport}>Export setup</button>}
-      {row && <button onClick={onPin}>{bot.pinned ? "Unpin" : "Pin"}</button>}
+      {bot.slug !== "my-bot" && <button onClick={onPin}>{bot.pinned ? "Unpin" : "Pin"}</button>}
       {row && <button onClick={onDelete}>Delete</button>}
     </div>
   );

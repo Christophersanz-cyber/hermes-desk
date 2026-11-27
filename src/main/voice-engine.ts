@@ -220,15 +220,17 @@ export async function synthesizePiper(
   dataDir: string,
   text: string,
   onProgress: VoiceProgress = noop,
-  run: VoiceRunner = defaultRun,
+  run?: VoiceRunner,
+  speech: { voice?: string; rate?: number } = {},
 ): Promise<Buffer> {
+  const runner = run ?? defaultRun;
   const spoken = text.trim().slice(0, 4000);
   if (!spoken) throw new Error("There was nothing to say.");
-  if (process.platform !== "win32" && run === defaultRun) throw new Error("Piper speech runs on Windows.");
+  if (process.platform !== "win32" && runner === defaultRun) throw new Error("Piper speech runs on Windows.");
   const { bin, model } = await ensurePiper(dataDir, onProgress);
   const output = path.join(os.tmpdir(), `mybot-say-${Date.now()}.wav`);
   try {
-    const result = await run(bin, piperArgs(model, output), path.dirname(bin), spoken);
+    const result = await runner(bin, piperArgs(model, output, speech.voice ?? "", speech.rate ?? 1), path.dirname(bin), spoken);
     if (result.code !== 0) throw new Error(result.stderr.trim() || "The reply could not be spoken.");
     if (!existsSync(output)) throw new Error("The reply could not be spoken.");
     return readFileSync(output);

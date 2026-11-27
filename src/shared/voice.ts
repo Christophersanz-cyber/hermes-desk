@@ -206,8 +206,14 @@ export function whisperArgs(model: string, wav: string): string[] {
   return ["-m", model, "-f", wav, "-l", "en", "-nt", "-np"];
 }
 
-export function piperArgs(model: string, output: string): string[] {
-  return ["--model", model, "--output_file", output];
+export function piperArgs(model: string, output: string, voice = "", rate = 1): string[] {
+  const args = ["--model", model, "--output_file", output];
+  if (speechRateAllowed(rate) && rate !== 1) {
+    const scale = Math.min(2, Math.max(0.5, 1 / rate));
+    args.push("--length_scale", scale.toFixed(2));
+  }
+  if (/^\d{1,3}$/.test(voice.trim())) args.push("--speaker", String(Number(voice.trim())));
+  return args;
 }
 
 export function edgeSsml(text: string, voice: string, rate: number): string {

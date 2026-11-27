@@ -5,7 +5,7 @@ Version 0.9.6. The product is My Bot. The git repository stays `hermes-desk`. It
 ## Install on Windows
 
 1. Download `MyBot-0.9.6-win-x64-setup.exe` from a GitHub release, or `MyBot-0.9.6-win-x64-portable.exe` from the pull request's Windows artifact.
-2. The setup file installs for the current user in `%LOCALAPPDATA%\Programs\My Bot` and adds Start Menu and Desktop shortcuts named My Bot. The portable exe can sit anywhere, such as `C:\Users\chris\Apps\`.
+2. The setup file installs for the current user in `%LOCALAPPDATA%\Programs\My Bot` and adds Start Menu and Desktop shortcuts named My Bot. The portable exe can sit anywhere, such as `%USERPROFILE%\Apps\`.
 3. Double-click it. The first launch creates `%APPDATA%\My Bot\` for window state, drafts, pictures, and this desk's chat history. Portable and installed builds share that folder.
 4. Leave the existing Hermes gateway running. My Bot will not start a second one.
 
@@ -15,9 +15,9 @@ The portable exe is one file. It does not run `hermes update`, and it does not c
 
 On Windows the first launch looks here:
 
-- Program: `C:\Users\chris\AppData\Local\hermes\bin\hermes.exe`
-- Home: `C:\Users\chris\AppData\Local\hermes`
-- Profiles: `C:\Users\chris\AppData\Local\hermes\profiles\`
+- Program: `%LOCALAPPDATA%\hermes\bin\hermes.exe`
+- Home: `%LOCALAPPDATA%\hermes`
+- Profiles: `%LOCALAPPDATA%\hermes\profiles\`
 
 `HERMES_BIN` and `HERMES_HOME` override those paths for that launch. Settings can store a different path after that. The desk reads profiles from disk, then uses the Hermes CLI for jobs, model changes, and new profiles.
 

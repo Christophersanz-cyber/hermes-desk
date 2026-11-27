@@ -1,11 +1,14 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api";
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
-import { APP_VERSION, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport, type UsageRow, type VaultStatus } from "../../shared/types";
-import { ACCENT_PRESETS } from "../../shared/types";
+import { APP_VERSION, ACCENT_PRESETS, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport, type UsageRow, type VaultStatus } from "../../shared/types";
+import { accentAllowed } from "../../shared/accent";
+import { plainError } from "../../shared/errors";
+import { hermesProfileBots } from "../../shared/registry";
+import { timezoneAllowed } from "../../shared/time";
 import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
 import { ConnectorsPage } from "./ConnectorPane";
@@ -151,7 +154,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
     if (page === "Usage") void window.hermesDesk.usage().then(setUsage);
     if (page === "Computer" || page === "Memory" || page === "Skills") {
       void window.hermesDesk.listBots().then((bots) => {
-        const visible = bots.filter((bot) => !bot.hidden);
+        const hermesOnly = page === "Computer" || page === "Skills";
+        const visible = (hermesOnly ? hermesProfileBots(bots) : bots).filter((bot) => !bot.hidden);
         setProfiles(visible);
         setProfileSlug((current) => current && visible.some((bot) => bot.slug === current) ? current : visible[0]?.slug ?? null);
       }).catch(() => setProfiles([]));
@@ -172,13 +176,20 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
     return () => { stop = true; window.clearInterval(timer); };
   }, [page, settings.hermesBin, settings.hermesHome]);
 
-  async function save(patch: Partial<DeskSettings>) {
+  async function apply(patch: Partial<DeskSettings>): Promise<string> {
     try {
       await window.hermesDesk.updateSettings(patch);
       setNotice("");
+      return "";
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not save.");
+      const message = plainError(error, "Could not save.");
+      setNotice(message);
+      return message;
     }
+  }
+
+  function save(patch: Partial<DeskSettings>): Promise<void> {
+    return apply(patch).then(() => undefined);
   }
 
   const rules = reviewLines(settings.autoReview);
@@ -313,13 +324,13 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   </Row>
                   <Row title="Accent">
                     <select aria-label="Accent" value={settings.accent} onChange={(event) => void save({ accent: event.target.value })}>
-                      {ACCENT_PRESETS.map((accent) => <option key={accent.id} value={accent.value}>{accent.label}</option>)}
+                      {ACCENT_PRESETS.filter((accent) => accentAllowed(accent.value, settings.theme) || accent.value.toLowerCase() === settings.accent.toLowerCase()).map((accent) => <option key={accent.id} value={accent.value}>{accent.label}</option>)}
                     </select>
                   </Row>
                   <Row title="Language">
                     <span className="set-value">English</span>
                   </Row>
-                  <Row title="Check Spelling While Typing">
+                  <Row title="Check Spelling While Typing" sub="Applies as soon as you switch it.">
                     <Toggle on={settings.spellCheck} label="Check spelling while typing" onClick={() => void save({ spellCheck: !settings.spellCheck })} />
                   </Row>
                   <Row title="Send with Ctrl+Enter" sub="Press Ctrl+Enter to send your message. Enter starts a new line.">
@@ -334,6 +345,9 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       <option value="system">System default</option>
                       {mics.map((mic) => <option key={mic} value={mic}>{mic}</option>)}
                     </select>
+                  </Row>
+                  <Row title="Open at login" sub="Windows opens My Bot when you sign in.">
+                    <Toggle on={settings.openAtLogin} label="Open at login" onClick={() => void save({ openAtLogin: !settings.openAtLogin })} />
                   </Row>
                   <Row title="Use hardware acceleration" sub={boot && boot.hardwareAcceleration !== settings.hardwareAcceleration ? "Restart My Bot to apply this." : undefined}>
                     <Toggle on={settings.hardwareAcceleration} label="Use hardware acceleration" onClick={() => void save({ hardwareAcceleration: !settings.hardwareAcceleration })} />
@@ -352,14 +366,20 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       <option value="edge">Edge voice</option>
                     </select>
                   </Row>
-                  <Row title="Voice">
-                    <select aria-label="Speaking voice" value={settings.speechVoice} onChange={(event) => void save({ speechVoice: event.target.value })}>
-                      <option value="">Default</option>
-                      {settings.speechEngine === "edge"
-                        ? EDGE_VOICES.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}</option>)
-                        : voices.map((voice) => <option key={voice} value={voice}>{voice}</option>)}
-                    </select>
-                  </Row>
+                  {settings.speechEngine === "piper" ? (
+                    <Row title="Voice" sub="Piper uses the Lessac voice on this computer. Speed below is sent to Piper.">
+                      <span className="set-value">Lessac</span>
+                    </Row>
+                  ) : (
+                    <Row title="Voice">
+                      <select aria-label="Speaking voice" value={settings.speechVoice} onChange={(event) => void save({ speechVoice: event.target.value })}>
+                        <option value="">Default</option>
+                        {settings.speechEngine === "edge"
+                          ? EDGE_VOICES.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}</option>)
+                          : voices.map((voice) => <option key={voice} value={voice}>{voice}</option>)}
+                      </select>
+                    </Row>
+                  )}
                   <Row title="Speed" sub={`${settings.speechRate.toFixed(1)} times`}>
                     <input aria-label="Speaking speed" type="range" min={0.6} max={1.6} step={0.1} value={settings.speechRate} onChange={(event) => void save({ speechRate: Number(event.target.value) })} />
                   </Row>
@@ -373,16 +393,21 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               </Group>
               <Group label="Bot" icon={<LinkIcon />}>
                 <div className="set-card">
-                  <Row title="Timezone" sub="Routines keep the schedule text you enter.">
-                    <input aria-label="Timezone" value={settings.timezone} onChange={(event) => void save({ timezone: event.target.value })} placeholder="system" />
-                  </Row>
+                  <CommitField
+                    label="Timezone"
+                    aria="Timezone"
+                    value={settings.timezone}
+                    placeholder="system"
+                    hint="Shown on message times. Routines keep the schedule text you enter. Checked when you leave the field."
+                    validate={timezoneAllowed}
+                    invalid="Use a timezone such as America/New_York, or system."
+                    onCommit={(timezone) => apply({ timezone })}
+                  />
                 </div>
               </Group>
               <Group label="Import">
                 <div className="set-card">
-                  <Row title="Import memory" sub="My Bot does not import another assistant's memory.">
-                    <button className="pill" disabled>Start import</button>
-                  </Row>
+                  <Row title="Import memory" sub="Not built. My Bot does not import another assistant's memory." />
                 </div>
               </Group>
               <Group label="Notifications">
@@ -401,14 +426,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             <>
               <Group label="Your computer">
                 <div className="set-card">
-                  <Row title="Execution on this computer" sub="My Bot opens files and runs tasks through Hermes on this computer. Approvals still wait for Once or Deny.">
-                    <select aria-label="Execution on this computer" value="ask" onChange={() => undefined}>
-                      <option value="ask">Ask every time</option>
-                    </select>
-                  </Row>
-                  <Row title="Route traffic through this computer" sub="My Bot does not route other apps' traffic. It talks only to the Hermes gateway already running here.">
-                    <Toggle on={false} disabled label="Route traffic through this computer" onClick={() => undefined} />
-                  </Row>
+                  <Row title="Execution on this computer" sub="My Bot opens files and runs tasks through Hermes on this computer. Approvals still wait for Once or Deny." />
+                  <Row title="Route traffic through this computer" sub="My Bot does not route other apps' traffic. It talks only to the Hermes gateway already running here." />
                 </div>
               </Group>
               <Group label="Manage devices">
@@ -421,9 +440,6 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                         <strong>{boot?.hostname || "This computer"}</strong>
                         <p>{gateway.reachable ? <><i className="device-dot" />Computer · Online now</> : "Computer · Gateway not running"}</p>
                       </div>
-                      <select aria-label="Device approval" value="ask" onChange={() => undefined}>
-                        <option value="ask">Ask every time</option>
-                      </select>
                       <button className="icon-btn" aria-label="Device menu" onClick={() => setDeviceMenu((open) => !open)}>···</button>
                     </div>
                   )}
@@ -451,8 +467,20 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       {gateway.model ? ` · ${gateway.model}` : ""}
                     </p>
                   )}
-                  <label className="field"><span>hermes.exe</span><input value={settings.hermesBin} onChange={(event) => void save({ hermesBin: event.target.value })} /></label>
-                  <label className="field"><span>Hermes home</span><input value={settings.hermesHome} onChange={(event) => void save({ hermesHome: event.target.value })} /></label>
+                  <CommitField
+                    label="hermes.exe"
+                    aria="hermes.exe"
+                    value={settings.hermesBin}
+                    onCommit={(hermesBin) => apply({ hermesBin })}
+                    browse={() => window.hermesDesk.pickFile()}
+                  />
+                  <CommitField
+                    label="Hermes home"
+                    aria="Hermes home"
+                    value={settings.hermesHome}
+                    onCommit={(hermesHome) => apply({ hermesHome })}
+                    browse={() => window.hermesDesk.pickFolder()}
+                  />
                 </div>
               </Group>
             </>
@@ -509,9 +537,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                 </div>
               </Group>
               <div className="set-card">
-                <Row title="App permissions" sub="Tool sites keep their own permissions. My Bot does not grant them.">
-                  <button className="pill" disabled>Open apps</button>
-                </Row>
+                <Row title="App permissions" sub="Not built. Tool sites keep their own permissions. My Bot does not grant them." />
               </div>
             </>
           )}
@@ -728,10 +754,10 @@ function VaultPage() {
     <Group label="Vault">
       <div className="set-card" aria-label="Vault">
         <p>{status?.protection || "Checking how this computer stores secrets…"}</p>
-        {!status?.entries.length && <p className="meta">No vault entries yet. Names are listed here. Values are not.</p>}
+        {!status?.entries.length && <p className="meta">No vault entries yet. A saved value stays on this computer and is never filled into chat.</p>}
         {status?.entries.map((entry) => (
           <div key={entry.id} className="set-row">
-            <div className="grow"><strong>{entry.name}</strong><p>Saved. The value is not shown.</p></div>
+            <div className="grow"><strong>{entry.name}</strong><p>Stored. The value is never filled into chat.</p></div>
             <button className="text-btn danger" type="button" onClick={() => {
               void window.hermesDesk.removeVault(entry.id).then(setStatus).catch((error: unknown) => {
                 setNotice(error instanceof Error ? error.message : "That entry was not removed.");
@@ -747,12 +773,70 @@ function VaultPage() {
           void window.hermesDesk.saveVault(name, value).then((next) => {
             setName("");
             setStatus(next);
-            setNotice("Saved in the vault. The value is not shown.");
+            setNotice("Saved in the vault. The value is stored and never filled into chat.");
           }).catch((error: unknown) => setNotice(error instanceof Error ? error.message : "The vault entry was not saved."));
         }}>Save in the vault</button>
         {notice && <p role="status">{notice}</p>}
       </div>
     </Group>
+  );
+}
+
+function CommitField({
+  label,
+  aria,
+  value,
+  placeholder,
+  hint,
+  validate,
+  invalid,
+  onCommit,
+  browse,
+}: {
+  label: string;
+  aria: string;
+  value: string;
+  placeholder?: string;
+  hint?: string;
+  validate?: (value: string) => boolean;
+  invalid?: string;
+  onCommit: (value: string) => Promise<string | void>;
+  browse?: () => Promise<string | null>;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [error, setError] = useState("");
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setDraft(value); }, [value]);
+  async function commit(next: string) {
+    const clean = next.trim();
+    if (clean === value) {
+      setError("");
+      return;
+    }
+    if (validate && !validate(clean)) {
+      setError(invalid || "That value was not saved.");
+      return;
+    }
+    const message = await onCommit(clean);
+    setError(message ? plainError(message, "Could not save.") : "");
+  }
+  return (
+    <div className="set-row">
+      <label className="field grow">
+        <span>{label}</span>
+        <input
+          aria-label={aria}
+          value={draft}
+          placeholder={placeholder}
+          onFocus={() => { focused.current = true; }}
+          onChange={(event) => { setDraft(event.target.value); setError(""); }}
+          onBlur={() => { focused.current = false; void commit(draft); }}
+        />
+      </label>
+      {browse && <button className="text-btn" type="button" onClick={() => { void browse().then((picked) => { if (picked) { setDraft(picked); void commit(picked); } }); }}>Browse</button>}
+      {hint && <p className="meta">{hint}</p>}
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }
 

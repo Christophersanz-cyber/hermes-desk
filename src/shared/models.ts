@@ -1,4 +1,4 @@
-import { canonicalClaudeModel, DEFAULT_CLAUDE_MODEL, modelLabel } from "./brain";
+import { brainAllowed, canonicalClaudeModel, DEFAULT_CLAUDE_MODEL, fallbackOrder, modelLabel } from "./brain";
 
 export const MODEL_PROVIDERS = ["claude", "chatgpt", "nous", "ollama"] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
@@ -189,7 +189,13 @@ export function choiceLabel(provider: ModelProvider, model: string): string {
   return model || "Ollama";
 }
 
-export function chooseModel(text: string, selection: ModelChoice, table: RouteTable, availability: ModelAvailability): ModelDecision {
+export function chooseModel(
+  text: string,
+  selection: ModelChoice,
+  table: RouteTable,
+  availability: ModelAvailability,
+  brain?: ModelProvider,
+): ModelDecision {
   if (selection.mode === "manual") {
     if (!connected(selection.provider, availability)) {
       return {
@@ -218,7 +224,8 @@ export function chooseModel(text: string, selection: ModelChoice, table: RouteTa
     const model = modelFor("ollama", "local", availability);
     return { provider: "ollama", model, label: choiceLabel("ollama", model), reason: kind.reason, order: ["ollama"] };
   }
-  const order = [target.provider, ...FALLBACK.filter((provider) => provider !== target.provider)].filter((provider) => connected(provider, availability));
+  const tail = brain && brainAllowed(brain) ? fallbackOrder(brain) : FALLBACK;
+  const order = [target.provider, ...tail.filter((provider) => provider !== target.provider)].filter((provider) => connected(provider, availability));
   const provider = order[0] ?? null;
   if (!provider) {
     return { provider: null, model: "", label: "Auto", reason: kind.reason, order: [] };
@@ -261,6 +268,15 @@ export function modelGroups(availability: ModelAvailability): ModelGroupView[] {
       models: availability.ollamaModels.filter(modelAllowed).map((id) => ({ id, label: id })),
     },
   ];
+}
+
+export function activeModelText(label: string, model: string, substituted = false, preferred = ""): string {
+  const name = label.trim();
+  const id = model.trim();
+  if (!name && !id) return "No connected model is selected.";
+  const core = id && id !== name ? `${name} (${id})` : (name || id);
+  if (substituted && preferred && preferred !== id) return `${core}. ${preferred} is not available on this account.`;
+  return core;
 }
 
 export function selectionLabel(choice: ModelChoice): string {

@@ -1,6 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { brainAllowed, canonicalClaudeModel, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
+import { timezoneAllowed } from "../shared/time";
+import { accentAllowed, contrast } from "../shared/accent";
+
+export { accentAllowed, contrast };
 import { cleanChatModels, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE } from "../shared/models";
 import type { RegistryTool } from "../shared/registry";
 import { commandAllowed, endpointAllowed } from "../shared/registry";
@@ -141,33 +145,6 @@ export function saveSettings(dataDir: string, settings: DeskSettings): DeskSetti
   return next;
 }
 
-const HEX = /^#[0-9a-fA-F]{6}$/;
-
-function channel(hex: string, index: number): number {
-  return Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
-}
-
-function luminance(hex: string): number {
-  const parts = [0, 1, 2].map((index) => {
-    const value = channel(hex, index);
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
-}
-
-export function contrast(foreground: string, background: string): number {
-  const lighter = Math.max(luminance(foreground), luminance(background));
-  const darker = Math.min(luminance(foreground), luminance(background));
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-export function accentAllowed(hex: string): boolean {
-  if (!HEX.test(hex)) return false;
-  const value = hex.toLowerCase();
-  if (value === "#000000" || value === "#111111" || value === "#116dd2") return true;
-  return contrast(hex, "#0e1014") >= 4.5 && contrast(hex, "#f7f8fb") >= 3;
-}
-
 function stringList(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
   return value.map(String).filter((item) => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(item));
@@ -233,8 +210,10 @@ export function patchSettings(
   if (typeof patch.speechVoice === "string" && voiceNameAllowed(patch.speechVoice)) next.speechVoice = patch.speechVoice;
   if (typeof patch.speechRate === "number" && speechRateAllowed(patch.speechRate)) next.speechRate = patch.speechRate;
   if (patch.whisperDevice === "cpu" || patch.whisperDevice === "gpu") next.whisperDevice = patch.whisperDevice;
-  if (typeof patch.timezone === "string" && /^(system|[A-Za-z0-9_+-]{1,64}(?:\/[A-Za-z0-9_+-]{1,64}){0,2})$/.test(patch.timezone)) {
-    next.timezone = patch.timezone;
+  if (typeof patch.timezone === "string") {
+    const zone = patch.timezone.trim();
+    if (!timezoneAllowed(zone)) throw new Error("Use a timezone such as America/New_York, or system.");
+    next.timezone = zone;
   }
   if (typeof patch.sendWithCtrlEnter === "boolean") next.sendWithCtrlEnter = patch.sendWithCtrlEnter;
   if (typeof patch.autoReview === "string") next.autoReview = patch.autoReview.slice(0, 4000);
@@ -281,7 +260,9 @@ export function patchSettings(
       next.hermesHome = patch.hermesHome;
     }
   }
-  if (patch.accent && !accentAllowed(next.accent)) {
+  if ((patch.accent !== undefined || patch.theme !== undefined) && !accentAllowed(next.accent, next.theme)) {
+    const black = next.accent.toLowerCase() === "#000000" || next.accent.toLowerCase() === "#111111";
+    if (black && next.theme !== "light") throw new Error("Black disappears on the dark theme. Pick another accent.");
     throw new Error("That accent is too faint to read. Pick one of the high-contrast colors.");
   }
   return next;

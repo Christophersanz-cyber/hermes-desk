@@ -7,6 +7,7 @@ import { ComputerPane } from "./ComputerPane";
 import { TasksPane } from "./TasksPane";
 import { MemoryPane } from "./MemoryPane";
 import { SkillEditor } from "./SkillEditor";
+import { timezoneLabel } from "../../shared/time";
 
 type Tab = "activity" | "library" | "skills" | "memory";
 
@@ -45,6 +46,9 @@ export function InfoPane({
   const [showMore, setShowMore] = useState(false);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [created, setCreated] = useState<LibraryEntry[]>([]);
+  const [jobName, setJobName] = useState("");
+  const [jobSchedule, setJobSchedule] = useState("");
+  const [jobPrompt, setJobPrompt] = useState("");
 
   useEffect(() => {
     if (tab === "activity") {
@@ -141,6 +145,23 @@ export function InfoPane({
                   ><i /></button>
                 </div>
               ))}
+              {!bot.protected && bot.slug !== "my-bot" && (
+                <form className="card-row" aria-label="Create routine" onSubmit={(event) => {
+                  event.preventDefault();
+                  void window.hermesDesk.createCron(bot.slug, { name: jobName, schedule: jobSchedule, prompt: jobPrompt }).then(() => {
+                    setJobName("");
+                    setJobSchedule("");
+                    setJobPrompt("");
+                    return window.hermesDesk.cron(bot.slug);
+                  }).then(setCron).catch((error: Error) => setNotice(error.message));
+                }}>
+                  <label className="field"><span>Name</span><input aria-label="Job name" value={jobName} onChange={(event) => setJobName(event.target.value)} /></label>
+                  <label className="field"><span>Schedule</span><input aria-label="Job schedule" value={jobSchedule} placeholder="0 9 * * 1-5" onChange={(event) => setJobSchedule(event.target.value)} /></label>
+                  <label className="field"><span>Prompt</span><textarea aria-label="Job prompt" rows={2} value={jobPrompt} onChange={(event) => setJobPrompt(event.target.value)} /></label>
+                  <p className="meta">Hermes keeps this schedule in {timezoneLabel(settings.timezone)}.</p>
+                  <button className="text-btn primary" type="submit">Create routine</button>
+                </form>
+              )}
             </section>
             <h3 className="pane-label">When a message matches</h3>
             <section className="card" aria-label="Event routines">
@@ -216,12 +237,7 @@ export function InfoPane({
                   <option value="off">Off for this bot</option>
                 </select>
               </label>
-              <label className="field">
-                <span>Language</span>
-                <select aria-label="Language" value="en" onChange={() => undefined}>
-                  <option value="en">English</option>
-                </select>
-              </label>
+              <p className="meta">Language is English.</p>
               <p className="meta">Tap the microphone to dictate, then tap it again to stop. The wave button keeps a voice conversation going. Speech stays on this computer and is not sent to xAI.</p>
             </section>
             </div>
@@ -245,6 +261,7 @@ export function InfoPane({
               previews={previews}
               onOpenSkills={() => onTab("skills")}
               onOpenPage={(id) => { void window.hermesDesk.page(id).then(onOpenPage).catch((error: Error) => setNotice(error.message)); }}
+              onOpenFile={(target) => { void window.hermesDesk.openFile(bot.slug, target).catch((error: Error) => setNotice(error.message)); }}
             />
           </>
         )}
@@ -316,6 +333,7 @@ function LibraryList({
   previews,
   onOpenSkills,
   onOpenPage,
+  onOpenFile,
 }: {
   items: LibraryItem[];
   filter: "all" | "pages" | "media" | "files";
@@ -324,6 +342,7 @@ function LibraryList({
   previews: Record<string, string>;
   onOpenSkills: () => void;
   onOpenPage: (id: string) => void;
+  onOpenFile: (target: string) => void;
 }) {
   const visible = items.filter((item) => filter === "all" || (filter === "pages" ? item.kind === "page" : filter === "media" ? item.kind === "media" : item.kind === "file"));
   const now = Date.now();
@@ -340,16 +359,28 @@ function LibraryList({
       {groups.map((group) => (
         <section key={group.label}>
           <h3 className="library-label">{group.label}</h3>
-          {group.rows.map((item) => (
-            <button key={item.id} className="library-row" aria-label={item.kind === "page" ? `Open page ${item.name}` : item.name} onClick={() => { if (item.pageId) onOpenPage(item.pageId); else if (item.skill) onOpenSkills(); }}>
-              <span className="file-glyph" aria-hidden="true">{item.kind === "page" ? "▤" : item.kind === "media" ? "▣" : item.skill ? "✦" : "▤"}</span>
-              <span className="grow">
-                <strong>{item.name}</strong>
-                <span>{item.detail}</span>
-              </span>
-              {item.path && previews[item.path] && <img className="attach" alt="" src={previews[item.path]} />}
-            </button>
-          ))}
+          {group.rows.map((item) => {
+            const open = item.pageId
+              ? () => onOpenPage(item.pageId!)
+              : item.skill
+                ? () => onOpenSkills()
+                : item.path
+                  ? () => onOpenFile(item.path!)
+                  : null;
+            const body = (
+              <>
+                <span className="file-glyph" aria-hidden="true">{item.kind === "page" ? "▤" : item.kind === "media" ? "▣" : item.skill ? "✦" : "▤"}</span>
+                <span className="grow">
+                  <strong>{item.name}</strong>
+                  <span>{item.detail}</span>
+                </span>
+                {item.path && previews[item.path] && <img className="attach" alt="" src={previews[item.path]} />}
+              </>
+            );
+            return open
+              ? <button key={item.id} className="library-row" type="button" aria-label={item.kind === "page" ? `Open page ${item.name}` : `Open ${item.name}`} onClick={open}>{body}</button>
+              : <div key={item.id} className="library-row">{body}</div>;
+          })}
         </section>
       ))}
       {!showMore && visible.length > 6 && <button className="text-btn" onClick={onShowMore}>Show more</button>}

@@ -22,8 +22,9 @@ function readAll(dataDir: string): Stored[] {
 
 export function vaultProtectionLabel(platform: string, available: boolean): string {
   if (!available) return "This computer cannot encrypt secrets. Nothing is stored.";
-  if (platform === "win32") return "Vault values are encrypted with Windows DPAPI. They are not shown in chat.";
-  return "Vault values are encrypted with the operating system store. Windows DPAPI is used on Windows. Values are not shown in chat.";
+  const kept = " The value is stored and never filled into chat.";
+  if (platform === "win32") return `Vault values are encrypted with Windows DPAPI. They are not shown in chat.${kept}`;
+  return `Vault values are encrypted with the operating system store. Windows DPAPI is used on Windows. Values are not shown in chat.${kept}`;
 }
 
 export function listVault(dataDir: string): VaultEntry[] {

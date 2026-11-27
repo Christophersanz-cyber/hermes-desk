@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type {
@@ -30,7 +30,7 @@ import { outgoingMail, outgoingRoute } from "../shared/outgoing";
 import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
 import { accountFromInput, connectorById } from "../shared/connectors";
-import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyProbe, type HostProbe, type RegistryTool } from "../shared/registry";
+import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyLive, emptyProbe, type HostProbe, type LiveLinks, type RegistryTool } from "../shared/registry";
 import { programBase } from "../shared/subscription-auth";
 import { claudeWithFallbackModel } from "./claude";
 import { ollamaChat, ollamaModels } from "./ollama";
@@ -78,7 +78,7 @@ import { channelViews, clearChannelToken, saveChannelToken } from "./channels";
 import type { Cipher } from "./secret-box";
 import { addMemory, changeMemory, listMemories } from "./memory";
 import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
-import { fileRequest, listLibrary, pageRequest, readPage, saveLibraryText, writePage } from "./library";
+import { fileRequest, libraryFilePath, listLibrary, pageRequest, readPage, saveLibraryText, writePage } from "./library";
 import { createGroup, groupIdFromSlug, listGroups, removeGroup } from "./groups";
 import { parseTemplate, templateDocument } from "./templates";
 import { recordUsage, usageBreakdown } from "./usage-log";
@@ -879,11 +879,12 @@ export function createDesk(options: {
     },
     computer(slug: string): ComputerConfig {
       if (slug === ORCHESTRATOR_ID) {
-        return { mode: "laptop", backend: "", image: "", cpus: 0, memoryMb: 0, volume: "", sharedFolder: "", protected: true };
+        return { mode: "laptop", backend: "local", image: "", cpus: 0, memoryMb: 0, volume: "", sharedFolder: "", protected: true };
       }
       return { ...readComputer(requireProfile(slug), slug), protected: isProtectedProfile(slug) };
     },
     saveComputer(slug: string, draft: ComputerDraft): ComputerConfig {
+      if (slug === ORCHESTRATOR_ID) throw new Error("My Bot runs on this computer. It does not use a Hermes container.");
       return { ...saveComputer(requireProfile(slug), slug, draft), protected: isProtectedProfile(slug) };
     },
     screenStatus(slug: string): Promise<ScreenStatus> {
@@ -967,6 +968,19 @@ export function createDesk(options: {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       return listLibrary(options.dataDir, slug);
     },
+    openableFile(slug: string, target: string): string {
+      const raw = target.trim();
+      if (!raw || raw.includes("\0")) throw new Error("That file is not on this computer.");
+      const resolved = path.resolve(raw);
+      const attachments = loadMessages(options.dataDir, slug).flatMap((message) => message.attachments);
+      if (attachments.some((file) => path.resolve(file.path) === resolved) && existsSync(resolved) && statSync(resolved).isFile()) return resolved;
+      for (const entry of listLibrary(options.dataDir, slug)) {
+        const full = libraryFilePath(options.dataDir, entry);
+        if (!full) continue;
+        if (raw === entry.relativePath || resolved === full) return full;
+      }
+      throw new Error("That file is not on this computer.");
+    },
     page(id: string) {
       const found = readPage(options.dataDir, id);
       if (!found) throw new Error("That page is not on this computer.");
@@ -996,15 +1010,28 @@ export function createDesk(options: {
     capabilities() {
       return capabilityList();
     },
-    async registry(probe: HostProbe = emptyProbe()) {
-      const active = pickClaudeModel(settings.claudeModel || DEFAULT_CLAUDE_MODEL, []);
+    async registry(probe: HostProbe = emptyProbe(), live: LiveLinks = emptyLive(), availability?: ModelAvailability) {
+      const choice = cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
+      const known: ModelAvailability = availability ?? {
+        claude: Boolean(probe.claudeCli || probe.anthropicKey),
+        claudeModels: [settings.claudeModel || DEFAULT_CLAUDE_MODEL],
+        chatgpt: probe.codexCli,
+        chatgptModels: probe.codexCli ? ["chatgpt"] : [],
+        nous: probe.hermes,
+        ollama: probe.ollama,
+        ollamaModels: [],
+      };
+      const decision = chooseModel("hello", choice, cleanRouteTable(settings.routeTable), known, settings.brain);
+      const claudePick = decision.provider === "claude"
+        ? pickClaudeModel(decision.model, known.claudeModels)
+        : { id: decision.model, label: decision.label, substituted: false };
       return {
         brain: settings.brain || "claude",
-        model: active.id,
-        label: active.label,
-        substituted: active.substituted,
-        preferred: settings.claudeModel || DEFAULT_CLAUDE_MODEL,
-        tools: capabilityList().map((tool) => ({ ...tool, connection: connectionFor(tool, probe) })),
+        model: decision.provider === "claude" ? claudePick.id : decision.model,
+        label: decision.provider === "claude" ? claudePick.label : decision.label,
+        substituted: decision.provider === "claude" ? claudePick.substituted : false,
+        preferred: decision.provider === "claude" ? (settings.claudeModel || DEFAULT_CLAUDE_MODEL) : decision.model,
+        tools: capabilityList().map((tool) => ({ ...tool, connection: connectionFor(tool, probe, live) })),
       };
     },
     addCapability(input: { name?: string; kind?: string; invoke?: string; target?: string; risks?: string[] }) {
@@ -1381,7 +1408,7 @@ export function createDesk(options: {
           try {
             if (member === ORCHESTRATOR_ID) {
               const selection = chatChoice(member);
-              const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability());
+              const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
               if (!decision.provider) throw new Error(decision.reason || "No connected model can answer that.");
               const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, member, gate);
               if (!reply.ok) throw new Error(reply.error);
@@ -1602,7 +1629,7 @@ export function createDesk(options: {
         const selection = chatChoice(slug);
         if (slug !== ORCHESTRATOR_ID && slug !== "mail" && selection.mode === "manual") {
           try {
-            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability());
+            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
             if (!decision.provider) throw new Error(decision.reason);
             const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, slug, gate);
             if (!reply.ok) throw new Error(reply.error);
@@ -1637,7 +1664,7 @@ export function createDesk(options: {
         }
         if (slug === ORCHESTRATOR_ID) {
           try {
-            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability());
+            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
             if (!decision.provider || !decision.order.length) {
               const offline = decision.reason.includes("computer");
               const textOut = offline

@@ -109,10 +109,10 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon test assembleRelease
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/MyBot-1.0.0.apk
-          test -s out/MyBot-1.0.0.apk
-          wc -c out/MyBot-1.0.0.apk
-          sha256sum out/MyBot-1.0.0.apk
+          cp app/build/outputs/apk/release/app-release.apk out/MyBot-1.0.1.apk
+          test -s out/MyBot-1.0.1.apk
+          wc -c out/MyBot-1.0.1.apk
+          sha256sum out/MyBot-1.0.1.apk
       - name: Remove signing files
         if: always()
         run: rm -f upload.jks keystore.properties
@@ -123,7 +123,7 @@ jobs:
         with:
           name: MyBot-android
           retention-days: 1
-          path: android/out/MyBot-1.0.0.apk
+          path: android/out/MyBot-1.0.1.apk
           if-no-files-found: error
 
   publish:
