@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
             onShowSignIn = { model.showSignIn(it) },
             onSignOut = { model.signOut() },
             onLinkLaptop = { model.requestLinkCode() },
+            onRemoveLaptop = { model.removeLaptop() },
         )
         setContent {
             val state by model.state.collectAsState()

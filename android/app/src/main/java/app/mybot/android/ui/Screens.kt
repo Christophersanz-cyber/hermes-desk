@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -158,6 +159,7 @@ data class AuthActions(
     val onShowSignIn: (Boolean) -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onLinkLaptop: () -> Unit = {},
+    val onRemoveLaptop: () -> Unit = {},
 )
 
 @Composable
@@ -365,6 +367,19 @@ fun SettingsScreen(
     onOpenTailscale: () -> Unit,
     auth: AuthActions = AuthActions(),
 ) {
+    var confirmRemove by remember { mutableStateOf(false) }
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            containerColor = Elevated,
+            titleContentColor = Text,
+            textContentColor = Text,
+            title = { Text("Remove this laptop?", color = Text, fontWeight = FontWeight.SemiBold) },
+            text = { Text("My Bot Cloud will stop sending jobs to this laptop. Bots that need the laptop will show Laptop offline until you link it again with a new code.", color = Text, fontSize = 15.sp) },
+            confirmButton = { TextButton(onClick = { confirmRemove = false; auth.onRemoveLaptop() }) { Text("Remove", color = Danger, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel", color = Text) } },
+        )
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onOpenSettings(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Text, modifier = Modifier.size(24.dp)) }
@@ -394,6 +409,10 @@ fun SettingsScreen(
             state.linkCode?.let { link ->
                 Text(link.code, color = Text, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 10.dp))
                 Text("On the laptop, open My Bot, Settings, Mobile, Cloud, and type this code. It works once, for 10 minutes.", color = TextSoft, fontSize = 14.sp)
+            }
+            state.notice?.let { Text(it, color = Text, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+            if (state.laptop != null) {
+                TextButton(onClick = { confirmRemove = true }) { Text("Remove this laptop", color = Danger, fontSize = 16.sp) }
             }
             Spacer(Modifier.height(6.dp))
             TextButton(onClick = auth.onSignOut) { Text("Sign out", color = Danger, fontSize = 16.sp) }

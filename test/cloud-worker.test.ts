@@ -341,6 +341,16 @@ describe("laptop worker", () => {
     expect(cloud.requests.length).toBe(count);
   });
 
+  it("unlink only forgets the token here and never calls the revoke route", async () => {
+    const cloud = new FakeCloud();
+    const { worker } = makeWorker(cloud);
+    await worker.link(URL_BASE, "ABCD-EFGH");
+    await worker.unlink();
+    expect(cloud.requests.some((item) => item.path.includes("revoke"))).toBe(false);
+    expect(cloud.requests.some((item) => item.path.startsWith("/api/laptop/"))).toBe(false);
+    expect(worker.status().linked).toBe(false);
+  });
+
   it("retries after network loss and recovers on nudge", async () => {
     const cloud = new FakeCloud();
     const { worker } = makeWorker(cloud);

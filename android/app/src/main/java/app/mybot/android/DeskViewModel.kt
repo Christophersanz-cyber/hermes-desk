@@ -407,6 +407,26 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Removes the linked laptop from the cloud. Only called after the user confirms. */
+    fun removeLaptop() {
+        viewModelScope.launch {
+            val url = store.cloudUrl ?: return@launch
+            val session = freshSession() ?: return@launch
+            try {
+                cloud.revokeLaptop(url, session.accessToken)
+                _state.update { it.copy(laptop = null, linkCode = null, notice = "This laptop was removed. Link it again any time.") }
+            } catch (error: CompanionException) {
+                if (error.code == 404) {
+                    _state.update { it.copy(laptop = null, notice = "No laptop is linked.") }
+                } else {
+                    _state.update { it.copy(notice = error.message ?: "The laptop could not be removed.") }
+                }
+            } catch (_: Exception) {
+                _state.update { it.copy(notice = "The laptop could not be removed. Check your connection and try again.") }
+            }
+        }
+    }
+
     private fun loadConnectors() {
         viewModelScope.launch {
             val url = store.cloudUrl ?: return@launch

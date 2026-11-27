@@ -134,6 +134,12 @@ class CloudApi(
         LinkCode(code, json.optString("expiresAt"))
     }
 
+    /** Unlinks the signed-in user's laptop in the cloud (POST /api/laptop/revoke). */
+    suspend fun revokeLaptop(cloudUrl: String, accessToken: String) = withContext(Dispatchers.IO) {
+        cloudPost(cloudUrl, accessToken, "/api/laptop/revoke", JSONObject())
+        Unit
+    }
+
     suspend fun connectors(cloudUrl: String, accessToken: String): List<Connector> = withContext(Dispatchers.IO) {
         val request = Request.Builder().url("$cloudUrl/api/connectors").header("Authorization", "Bearer $accessToken").get().build()
         http.newCall(request).execute().use { response ->
