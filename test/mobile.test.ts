@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { MobileStore, newSecret } from "../src/hermes/mobile-store";
 import { Companion } from "../src/main/mobile-server";
-import { DEFAULT_MOBILE_PORT, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
+import { DEFAULT_MOBILE_PORT, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
 
 describe("mobile companion", () => {
   it("keeps Tailscale on the tailnet", () => {
@@ -14,6 +14,27 @@ describe("mobile companion", () => {
     expect(usablePort(3847)).toBe(false);
     expect(usablePort(8791)).toBe(false);
     expect(usablePort(43123)).toBe(true);
+  });
+
+  it("turns off only My Bot's Tailscale Serve mount", () => {
+    const pathOff = ["serve", "--https=443", "--set-path=/mybot", "off"];
+    const rootOff = ["serve", "--https=443", "--set-path=/", "off"];
+    expect(serveOffArgs()).toEqual([pathOff]);
+    const registrations = serveArgs(DEFAULT_MOBILE_PORT).map((on) => serveOffFor(on));
+    expect(registrations).toEqual([pathOff, rootOff, rootOff]);
+    for (const args of [pathOff, ...registrations]) {
+      expect(args).not.toContain("reset");
+      expect(args).not.toContain("--yes");
+      expect(args.some((arg) => arg === "reset" || arg.includes("reset"))).toBe(false);
+      expect(args.join(" ").includes("funnel")).toBe(false);
+      expect(args.join(" ")).not.toMatch(/(^|[^\d])(3847|8791)([^\d]|$)/);
+      expect(args[args.length - 1]).toBe("off");
+      expect(args.filter((arg) => arg.startsWith("--https="))).toEqual(["--https=443"]);
+      const mount = args.find((arg) => arg.startsWith("--set-path="));
+      expect(mount === "--set-path=/mybot" || mount === "--set-path=/").toBe(true);
+    }
+    expect(() => serveOffFor(["serve", "--https=8791", "--set-path=/mybot", "http://127.0.0.1:8791"])).toThrow(/another port/);
+    expect(() => serveOffFor(["serve", "--https=3847", "3847"])).toThrow(/another port/);
   });
 
   it("reads a tailscale serve status without treating other sites as ours", () => {

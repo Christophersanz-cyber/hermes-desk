@@ -4,7 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import type { MobileStatus } from "../shared/api";
-import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
+import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
 import type { ChatEvent, DeskMessage, SaveResult, SkillSummary } from "../shared/types";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
@@ -180,6 +180,8 @@ export class Companion {
   private pairing: { hash: string; code: string; expires: number; url: string } | null = null;
   private qrDataUrl: string | null = null;
   private serveStarted = false;
+  /** Targeted `tailscale serve ... off` commands for mounts this process created. */
+  private serveOff: string[][] = [];
   private readonly gate = new RateGate();
   readonly store: MobileStore;
 
@@ -248,14 +250,16 @@ export class Companion {
     this.pairing = null;
     this.qrDataUrl = null;
     this.tailscaleUrl = null;
-    if (this.serveStarted) {
+    const offs = this.serveOff.splice(0);
+    if (!offs.length && this.serveStarted) offs.push(...serveOffArgs());
+    this.serveStarted = false;
+    if (offs.length) {
       const bin = findTailscale();
       if (bin) {
-        for (const args of serveOffArgs()) {
+        for (const args of offs) {
           await runCommand(bin, args, 5_000);
         }
       }
-      this.serveStarted = false;
     }
     const servers = [this.server, this.tailnetServer].filter(Boolean) as http.Server[];
     this.server = null;
@@ -345,9 +349,11 @@ export class Companion {
       const text = `${started.stdout}\n${started.stderr}`;
       if (serveNotEnabled(text)) break;
       if (started.code !== 0 && !started.stdout && !started.stderr) continue;
+      if (started.code === 0) this.rememberServeOff(args);
       const status = await runCommand(bin, ["serve", "status", "--json"], 5_000);
       const url = tailscaleHttpsUrl(status.stdout, port);
       if (url && !url.toLowerCase().includes("funnel")) {
+        if (!this.serveOff.length) this.rememberServeOff(serveArgs(port)[0]);
         this.tailscaleUrl = url;
         this.note = "The phone must be on your tailnet. This address is not on the public internet.";
         this.serveStarted = true;
@@ -364,6 +370,13 @@ export class Companion {
     }
     this.tailscaleUrl = null;
     this.note = SERVE_FAILED;
+  }
+
+  private rememberServeOff(onArgs: string[]): void {
+    const off = serveOffFor(onArgs);
+    const key = off.join("\0");
+    if (this.serveOff.some((args) => args.join("\0") === key)) return;
+    this.serveOff.push(off);
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {

@@ -38,11 +38,36 @@ export function serveArgs(port: number): string[][] {
   ];
 }
 
+const COMPANION_HTTPS_FLAG = "--https=443";
+const COMPANION_PATH_FLAG = "--set-path=/mybot";
+const COMPANION_ROOT_FLAG = "--set-path=/";
+
+/**
+ * Turn off the single mount created by one `serveArgs` command.
+ * `tailscale serve reset` deletes every Serve mapping on the computer,
+ * including Living Office on HTTPS 8791. A bare `serve off` deletes every
+ * handler on the default port. Name the mount instead, and never pass `--yes`.
+ */
+export function serveOffFor(onArgs: readonly string[]): string[] {
+  const mount = onArgs.find((arg) => arg.startsWith("--set-path=")) ?? COMPANION_ROOT_FLAG;
+  if (mount !== COMPANION_PATH_FLAG && mount !== COMPANION_ROOT_FLAG) {
+    throw new Error("My Bot will not remove that Tailscale Serve path.");
+  }
+  for (const arg of onArgs) {
+    if (arg.startsWith("--https=") || arg.startsWith("--http=") || arg.startsWith("--tcp=") || arg.startsWith("--tls-terminated-tcp=")) {
+      throw new Error("My Bot will not remove a Tailscale Serve listener on another port.");
+    }
+  }
+  const off = ["serve", COMPANION_HTTPS_FLAG, mount, "off"];
+  if (off.some((arg) => arg === "reset" || arg === "--yes" || arg.includes("funnel") || /(^|[^\d])(3847|8791)([^\d]|$)/.test(arg))) {
+    throw new Error("My Bot will not reset Tailscale Serve.");
+  }
+  return off;
+}
+
+/** Off command for the companion path this app registers first (`/mybot` on HTTPS 443). */
 export function serveOffArgs(): string[][] {
-  return [
-    ["serve", "reset", "--yes"],
-    ["serve", "--set-path=/mybot", "off"],
-  ];
+  return [serveOffFor(serveArgs(DEFAULT_MOBILE_PORT)[0])];
 }
 
 export function serveNotEnabled(text: string): boolean {
