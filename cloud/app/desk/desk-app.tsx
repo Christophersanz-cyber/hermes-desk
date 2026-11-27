@@ -208,6 +208,21 @@ export function DeskApp() {
     });
   }
 
+  async function removeLaptop() {
+    if (!header) return;
+    setError("");
+    const response = await fetch("/api/laptop/revoke", { method: "POST", headers: { authorization: header } });
+    const body = await response.json().catch(() => null) as { error?: string } | null;
+    if (!response.ok) {
+      setError(body?.error || "This laptop is not linked.");
+      return;
+    }
+    setCode("");
+    setExpires("");
+    const sessionBody = await fetch("/api/session", { headers: { authorization: header }, cache: "no-store" }).then((next) => next.json()).catch(() => null);
+    if (sessionBody && typeof sessionBody === "object" && "laptop" in sessionBody) setSession(sessionBody as Session);
+  }
+
   async function linkLaptop() {
     if (!header) return;
     setError("");
@@ -294,6 +309,7 @@ export function DeskApp() {
           </ul>
           <h2>Link my laptop</h2>
           <button className="accent" type="button" onClick={() => void linkLaptop()}>Link my laptop</button>
+          <button type="button" onClick={() => void removeLaptop()}>Remove this laptop</button>
           {code ? <p className="code">{code}</p> : <p className="note">No code yet.</p>}
           {expires ? <p>This code expires at {expires}.</p> : null}
         </aside>

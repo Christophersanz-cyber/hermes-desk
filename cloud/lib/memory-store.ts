@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { defaultBotFields } from "./default-bot";
 import { SLUG } from "./limits";
+import { decideEvents, finishStatus } from "./worker-protocol";
 import type { AppendResult, CloudStore } from "./store";
 import { ConflictError } from "./store";
 import type {
@@ -261,6 +262,12 @@ export class MemoryStore implements CloudStore {
     worker.lastSeenAt = now.toISOString();
   }
 
+  async revokeLaptops(userId: string, now: Date): Promise<number> {
+    const rows = this.workers.filter((worker) => worker.userId === userId && !worker.revokedAt);
+    for (const worker of rows) worker.revokedAt = now.toISOString();
+    return rows.length;
+  }
+
   async latestWorker(userId: string): Promise<Worker | null> {
     const rows = this.workers.filter((worker) => worker.userId === userId && !worker.revokedAt);
     rows.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
@@ -331,40 +338,47 @@ export class MemoryStore implements CloudStore {
     }
   }
 
-  async finishJob(workerId: string, id: string, status: "done" | "error", result: Record<string, unknown>, now: Date): Promise<boolean> {
+  async finishJob(workerId: string, id: string, status: "done" | "error", result: Record<string, unknown>, now: Date): Promise<JobStatus | null> {
     const job = this.jobs.find((item) => item.id === id && item.workerId === workerId);
-    if (!job) return false;
-    if (job.status === "done" || job.status === "error") return true;
-    job.result = result;
-    job.finishedAt = now.toISOString();
-    if (job.status !== "cancelled" && job.status !== "expired") job.status = status;
-    return true;
+    if (!job) return null;
+    const next = finishStatus(job.status, status, result);
+    if (next !== job.status || job.status === "claimed" || job.status === "running" || job.status === "cancelled") {
+      job.result = result;
+      job.finishedAt = job.finishedAt ?? now.toISOString();
+      job.status = next;
+    }
+    return job.status;
+  }
+
+  async markCancelledMessage(userId: string, jobId: string): Promise<void> {
+    const message = this.messages.find((item) => item.userId === userId && item.jobId === jobId);
+    if (!message || message.status === "done" || message.status === "stopped") return;
+    message.status = "stopped";
+    if (!message.text) message.text = "Stopped.";
   }
 
   async appendEvents(workerId: string, jobId: string, seq: number, events: ChatEvent[], now: Date): Promise<AppendResult> {
     const job = this.jobs.find((item) => item.id === jobId && item.workerId === workerId);
     if (!job) return "missing";
-    if (job.status === "done" || job.status === "error" || job.status === "cancelled" || job.status === "expired") return "closed";
-    if (job.status === "queued") return "conflict";
-    const existing = this.events.filter((item) => item.jobId === jobId).sort((a, b) => a.seq - b.seq);
-    const next = existing.length ? existing[existing.length - 1].seq + 1 : 1;
-    if (seq < next) {
-      const slice = existing.filter((item) => item.seq >= seq && item.seq < seq + events.length);
-      const same = slice.length === events.length && slice.every((item, index) => item.seq === seq + index && JSON.stringify(item.event) === JSON.stringify(events[index]));
-      return same ? "ok" : "conflict";
+    const existing = this.events.filter((item) => item.jobId === jobId);
+    const decision = decideEvents(job.status, existing, seq, events);
+    if (decision.action === "closed") return "closed";
+    if (decision.action === "conflict") return "conflict";
+    if (decision.action === "append") {
+      for (const row of decision.rows) {
+        this.events.push({
+          id: randomUUID(),
+          userId: job.userId,
+          jobId,
+          seq: row.seq,
+          event: row.event,
+          createdAt: now.toISOString(),
+        });
+      }
     }
-    if (seq !== next) return "conflict";
-    events.forEach((event, index) => {
-      this.events.push({
-        id: randomUUID(),
-        userId: job.userId,
-        jobId,
-        seq: seq + index,
-        event,
-        createdAt: now.toISOString(),
-      });
-    });
-    if (job.status === "claimed") job.status = "running";
+    if (decision.action === "append" || decision.action === "ping") {
+      if (job.status === "claimed") job.status = "running";
+    }
     return "ok";
   }
 
@@ -389,16 +403,16 @@ export class MemoryStore implements CloudStore {
     return { cancel, approval };
   }
 
-  async recordApproval(userId: string, approvalId: string, approve: boolean): Promise<boolean> {
+  async recordApproval(userId: string, approvalId: string, approve: boolean): Promise<"new" | "same" | "missing"> {
     const stored = this.events.find((item) => {
       return item.userId === userId && item.event.type === "approval" && item.event.id === approvalId;
     });
-    if (!stored) return false;
+    if (!stored) return "missing";
     const job = this.jobs.find((item) => item.id === stored.jobId && item.userId === userId);
-    if (!job) return false;
-    if (job.approval?.id === approvalId && job.approval.delivered) return true;
+    if (!job) return "missing";
+    if (job.approval?.id === approvalId) return "same";
     job.approval = { id: approvalId, approve, delivered: false };
-    return true;
+    return "new";
   }
 
   async monthSpend(userId: string, monthStart: Date): Promise<number> {

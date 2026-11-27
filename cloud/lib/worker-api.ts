@@ -129,9 +129,9 @@ export async function jobEventsResponse(runtime: Runtime, request: Request, jobI
     if (isResponse(worker)) return worker;
     const body = await readJson(request, EVENT_BYTES);
     if (isResponse(body)) return body;
-    if (!Array.isArray(body.events) || body.events.length === 0) return jsonError(400, "Those events could not be read.");
+    if (!Array.isArray(body.events)) return jsonError(400, "Those events could not be read.");
     const seq = body.seq;
-    if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 1) return jsonError(400, "Those events could not be read.");
+    if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0) return jsonError(400, "Those events could not be read.");
     const events: ChatEvent[] = [];
     for (const item of body.events) {
       const parsed = parseChatEvent(item);
@@ -156,8 +156,10 @@ export async function finishJobResponse(runtime: Runtime, request: Request, jobI
     if (isResponse(body)) return body;
     if (body.status !== "done" && body.status !== "error") return jsonError(400, "That job could not be finished.");
     if (!body.result || typeof body.result !== "object" || Array.isArray(body.result)) return jsonError(400, "That job could not be finished.");
-    const finished = await runtime.store.finishJob(worker.id, jobId, body.status, body.result as Record<string, unknown>, runtime.now());
+    const result = body.result as Record<string, unknown>;
+    const finished = await runtime.store.finishJob(worker.id, jobId, body.status, result, runtime.now());
     if (!finished) return jsonError(404, "That job was not found.");
+    if (finished === "cancelled" && result.cancelled === true) await runtime.store.markCancelledMessage(worker.userId, jobId);
     return json({ ok: true });
   } catch (error) {
     return guard(error);

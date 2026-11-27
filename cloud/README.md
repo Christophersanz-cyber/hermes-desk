@@ -46,6 +46,10 @@ Apply the migrations to the new `mybot-cloud` Supabase project when that project
 
 ## Worker events
 
-`POST /api/worker/jobs/:id/events` returns `{ "ok": true, "cancel": false, "approval": null }`. `approval` is `{ "id", "approve" }` when the signed-in user has answered an approval for that job. This extra field is called out in the pull request so the contract can record it.
+`POST /api/worker/jobs/:id/events` takes `seq` as the 0-based index of the first event in the batch. The first batch uses `0`. The next batch uses that seq plus the number of events. `{ "events": [], "seq": n }` is a ping and is accepted. A repeated batch with the same seq is ignored. The response is `{ "ok": true, "cancel": false, "approval": null }`. `approval` is still returned when the signed-in user has answered, and the cloud also queues an `approval` job `{ "id", "approve" }` for the laptop to claim.
+
+A finish of `{ "status": "error", "result": { "error": "Stopped.", "cancelled": true } }` is stored as a cancelled job, and the chat message is `stopped`.
+
+`POST /api/laptop/revoke` is for the signed-in phone or web user. It sets `revoked_at` on that user's laptops. The laptop worker does not call it. The next worker request is then unauthorized.
 
 `ollama_chat` job payloads use `{ "model", "messages": [{ "role", "content" }] }`. `chat` job payloads use `{ "slug", "text", "history": [{ "role", "text" }] }`.

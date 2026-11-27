@@ -5,6 +5,7 @@ import type {
   ChatEvent,
   Device,
   Job,
+  JobStatus,
   LaptopBotInput,
   Message,
   MessagePatch,
@@ -65,11 +66,13 @@ export interface CloudStore {
   getJobForWorker(workerId: string, id: string): Promise<Job | null>;
   streamingJobIds(userId: string, slug: string): Promise<string[]>;
   cancelJobsForSlug(userId: string, slug: string, extraIds: string[], now: Date): Promise<void>;
-  finishJob(workerId: string, id: string, status: "done" | "error", result: Record<string, unknown>, now: Date): Promise<boolean>;
+  revokeLaptops(userId: string, now: Date): Promise<number>;
+  finishJob(workerId: string, id: string, status: "done" | "error", result: Record<string, unknown>, now: Date): Promise<JobStatus | null>;
+  markCancelledMessage(userId: string, jobId: string): Promise<void>;
   appendEvents(workerId: string, jobId: string, seq: number, events: ChatEvent[], now: Date): Promise<AppendResult>;
   listEventsAfter(userId: string, jobId: string, afterSeq: number): Promise<StoredEvent[]>;
   jobControl(userId: string, jobId: string, now: Date): Promise<{ cancel: boolean; approval: { id: string; approve: boolean } | null }>;
-  recordApproval(userId: string, approvalId: string, approve: boolean): Promise<boolean>;
+  recordApproval(userId: string, approvalId: string, approve: boolean): Promise<"new" | "same" | "missing">;
   monthSpend(userId: string, monthStart: Date): Promise<number>;
   logUsage(input: { userId: string; provider: string; model: string; tokensIn: number; tokensOut: number; estCostUsd: number }, now: Date): Promise<void>;
 }

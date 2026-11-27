@@ -7,6 +7,7 @@ import { GET as getConnectors } from "../app/api/connectors/route";
 import { POST as postDevice, } from "../app/api/devices/route";
 import { DELETE as deleteDevice } from "../app/api/devices/[id]/route";
 import { POST as postLinkCode } from "../app/api/laptop/link-code/route";
+import { POST as postRevokeLaptop } from "../app/api/laptop/revoke/route";
 import { GET as getMessages } from "../app/api/messages/route";
 import { GET as getSession } from "../app/api/session/route";
 import { POST as postStop } from "../app/api/stop/route";
@@ -153,10 +154,16 @@ describe("phone and worker API", () => {
     const again = await getJobs(workerRequest(linked.token, "/api/worker/jobs?wait=0"));
     expect(again.status).toBe(204);
 
-    const approval = await postEvents(workerRequest(linked.token, `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 1, events: [{ type: "approval", id: "apr-1", text: "Allow this?" }] }) }), params(job.job.id));
+    const ping = await postEvents(workerRequest(linked.token, `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 0, events: [] }) }), params(job.job.id));
+    expect(await ping.json()).toEqual({ ok: true, cancel: false, approval: null });
+    const approval = await postEvents(workerRequest(linked.token, `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 0, events: [{ type: "approval", id: "apr-1", text: "Allow this?" }] }) }), params(job.job.id));
     expect(await approval.json()).toEqual({ ok: true, cancel: false, approval: null });
+    const replay = await postEvents(workerRequest(linked.token, `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 0, events: [{ type: "approval", id: "apr-1", text: "Allow this?" }] }) }), params(job.job.id));
+    expect(await replay.json()).toMatchObject({ ok: true, cancel: false });
+    expect(store.events.filter((item) => item.jobId === job.job.id)).toHaveLength(1);
     expect((await postApproval(authed(USER_A, "/api/approval", { method: "POST", ...jsonBody({ id: "apr-1", approve: true }) }))).status).toBe(200);
-    const next = await postEvents(workerRequest(linked.token, `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 2, events: [{ type: "delta", text: "Done locally" }, { type: "done", text: "Done locally" }] }) }), params(job.job.id));
+    expect(store.jobs.some((item) => item.kind === "approval" && item.payload.id === "apr-1" && item.payload.approve === true)).toBe(true);
+    const next = await postEvents(workerRequest(linked.token, `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 1, events: [{ type: "delta", text: "Done locally" }, { type: "done", text: "Done locally" }] }) }), params(job.job.id));
     expect(await next.json()).toMatchObject({ ok: true, cancel: false, approval: { id: "apr-1", approve: true } });
     await postFinish(workerRequest(linked.token, `/api/worker/jobs/${job.job.id}/finish`, { method: "POST", ...jsonBody({ status: "done", result: { text: "Done locally" } }) }), params(job.job.id));
 
@@ -235,12 +242,40 @@ describe("phone and worker API", () => {
     const claimed = await getJobs(workerRequest("token-b", "/api/worker/jobs?wait=0"));
     const job = await claimed.json() as { job: { id: string } };
     expect((await postStop(authed(USER_A, "/api/stop", { method: "POST", ...jsonBody({ slug: "desk" }) }))).status).toBe(200);
-    const events = await postEvents(workerRequest("token-b", `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 1, events: [{ type: "status", text: "working" }] }) }), params(job.job.id));
+    const events = await postEvents(workerRequest("token-b", `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 0, events: [{ type: "status", text: "working" }] }) }), params(job.job.id));
     expect(await events.json()).toMatchObject({ ok: true, cancel: true });
     const streamed = readEvents(await (await pending).text());
     expect(streamed.some((event) => event.type === "status" && event.text === "Stopped.")).toBe(true);
     expect(worker.id).toBeTruthy();
     expect(runtime.env.workerPepper).toBe("test-pepper");
+  });
+
+  it("maps a cancelled finish onto a stopped message", async () => {
+    const { store, clock } = useMemory();
+    await store.ensureProfile({ id: USER_A, email: "user@example.com", displayName: "Cloud test" }, clock.now);
+    await store.upsertLaptopBots(USER_A, [{ slug: "desk", displayName: "Desk", title: "", pinned: false, protected: false }], clock.now);
+    await store.insertWorker({ userId: USER_A, label: "Laptop", tokenHash: hashSecret("token-c", "test-pepper"), capabilities: [], version: "0.10.0" }, clock.now);
+    const pending = postChat(authed(USER_A, "/api/chat", { method: "POST", ...jsonBody({ slug: "desk", text: "Stop this" }) }));
+    await waitForJob(store, "Stop this");
+    const claimed = await getJobs(workerRequest("token-c", "/api/worker/jobs?wait=0"));
+    const job = await claimed.json() as { job: { id: string } };
+    await postEvents(workerRequest("token-c", `/api/worker/jobs/${job.job.id}/events`, { method: "POST", ...jsonBody({ seq: 0, events: [{ type: "error", text: "Stopped." }] }) }), params(job.job.id));
+    const finished = await postFinish(workerRequest("token-c", `/api/worker/jobs/${job.job.id}/finish`, { method: "POST", ...jsonBody({ status: "error", result: { error: "Stopped.", cancelled: true } }) }), params(job.job.id));
+    expect(finished.status).toBe(200);
+    expect(store.jobs.find((item) => item.id === job.job.id)?.status).toBe("cancelled");
+    const streamed = readEvents(await (await pending).text());
+    expect(streamed).toContainEqual({ type: "status", text: "Stopped." });
+    const messages = await (await getMessages(authed(USER_A, "/api/messages?slug=desk"))).json() as { messages: { role: string; status: string }[] };
+    expect(messages.messages.find((message) => message.role === "assistant")?.status).toBe("stopped");
+  });
+
+  it("lets the signed-in user remove this laptop", async () => {
+    const { store, clock } = useMemory();
+    await store.insertWorker({ userId: USER_A, label: "Laptop", tokenHash: hashSecret("token-d", "test-pepper"), capabilities: [], version: "0.10.0" }, clock.now);
+    expect((await postRevokeLaptop(authed(USER_B, "/api/laptop/revoke", { method: "POST" }))).status).toBe(404);
+    expect((await postRevokeLaptop(authed(USER_A, "/api/laptop/revoke", { method: "POST" }))).status).toBe(200);
+    expect(store.workers[0]?.revokedAt).toBeTruthy();
+    expect((await postHeartbeat(workerRequest("token-d", "/api/worker/heartbeat", { method: "POST", ...jsonBody({ version: "0.10.0", capabilities: [], bots: [] }) }))).status).toBe(401);
   });
 
   it("rejects an oversized message and an unknown worker", async () => {

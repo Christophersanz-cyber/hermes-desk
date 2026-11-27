@@ -182,6 +182,10 @@ async function* followJob(runtime: Runtime, userId: string, jobId: string, signa
     for (const row of rows) {
       seq = row.seq;
       yield row.event;
+      if (row.event.type === "error" && row.event.text === "Stopped.") {
+        yield { type: "status", text: "Stopped." };
+        return;
+      }
       if (row.event.type === "done" || row.event.type === "error") return;
     }
     const job = await runtime.store.getJob(userId, jobId);
@@ -424,7 +428,15 @@ export async function approvalResponse(runtime: Runtime, request: Request): Prom
     const id = String(body.id ?? "");
     if (!APPROVAL_ID.test(id) || typeof body.approve !== "boolean") return jsonError(400, "That approval is not waiting.");
     const saved = await runtime.store.recordApproval(user.id, id, body.approve === true);
-    if (!saved) return jsonError(400, "That approval is not waiting.");
+    if (saved === "missing") return jsonError(400, "That approval is not waiting.");
+    if (saved === "new") {
+      await runtime.store.enqueueJob({
+        userId: user.id,
+        kind: "approval",
+        payload: { id, approve: body.approve === true },
+        expiresAt: new Date(runtime.now().getTime() + JOB_TTL_MS),
+      }, runtime.now());
+    }
     return json({ ok: true });
   } catch (error) {
     return guard(error);
@@ -475,6 +487,18 @@ export async function revokeDeviceResponse(runtime: Runtime, request: Request, i
     if (isResponse(user)) return user;
     const revoked = await runtime.store.revokeDevice(user.id, id, runtime.now());
     if (!revoked) return jsonError(404, "That device was not found.");
+    return json({ ok: true });
+  } catch (error) {
+    return guard(error);
+  }
+}
+
+export async function revokeLaptopResponse(runtime: Runtime, request: Request): Promise<Response> {
+  try {
+    const user = await requireUser(request, (token) => runtime.verifyUser(token));
+    if (isResponse(user)) return user;
+    const removed = await runtime.store.revokeLaptops(user.id, runtime.now());
+    if (!removed) return jsonError(404, "This laptop is not linked.");
     return json({ ok: true });
   } catch (error) {
     return guard(error);

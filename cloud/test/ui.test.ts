@@ -18,6 +18,7 @@ describe("web UI", () => {
   it("shows chat, connectors, and Link my laptop", () => {
     const html = renderToStaticMarkup(createElement(DeskApp));
     expect(html).toContain("Link my laptop");
+    expect(html).toContain("Remove this laptop");
     expect(html).toContain("Sign out");
     expect(html).toContain("Connectors");
     expect(html).toContain("Message");

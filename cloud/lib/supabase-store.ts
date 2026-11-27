@@ -3,6 +3,7 @@ import { defaultBotFields } from "./default-bot";
 import type { AppEnv } from "./env";
 import { parseChatEvent } from "./events";
 import { SLUG } from "./limits";
+import { decideEvents, finishStatus } from "./worker-protocol";
 import {
   asRow,
   botFromRow,
@@ -25,6 +26,7 @@ import type {
   ChatEvent,
   Device,
   Job,
+  JobStatus,
   LaptopBotInput,
   Message,
   MessagePatch,
@@ -266,6 +268,11 @@ export class SupabaseStore implements CloudStore {
     }).eq("id", workerId).is("revoked_at", null)).error);
   }
 
+  async revokeLaptops(userId: string, now: Date): Promise<number> {
+    const rows = await this.many(await this.client.from("laptop_workers").update({ revoked_at: now.toISOString() }).eq("user_id", userId).is("revoked_at", null).select("id"));
+    return rows.length;
+  }
+
   async latestWorker(userId: string): Promise<Worker | null> {
     const row = await this.one(await this.client.from("laptop_workers").select("*").eq("user_id", userId).is("revoked_at", null).order("last_seen_at", { ascending: false }).limit(1).maybeSingle());
     return row ? workerFromRow(row) : null;
@@ -318,48 +325,55 @@ export class SupabaseStore implements CloudStore {
     this.assert((await this.client.from("jobs").update({ status: "cancelled", finished_at: now.toISOString() }).eq("user_id", userId).in("id", ids)).error);
   }
 
-  async finishJob(workerId: string, id: string, status: "done" | "error", result: Record<string, unknown>, now: Date): Promise<boolean> {
+  async finishJob(workerId: string, id: string, status: "done" | "error", result: Record<string, unknown>, now: Date): Promise<JobStatus | null> {
     const job = await this.getJobForWorker(workerId, id);
-    if (!job) return false;
-    if (job.status === "done" || job.status === "error") return true;
-    const next = job.status === "cancelled" || job.status === "expired" ? job.status : status;
+    if (!job) return null;
+    const next = finishStatus(job.status, status, result);
+    if (job.status === "done" || job.status === "error" || job.status === "expired") return job.status;
     const rows = await this.many(await this.client.from("jobs").update({
       status: next,
       result,
-      finished_at: now.toISOString(),
+      finished_at: job.finishedAt ?? now.toISOString(),
     }).eq("id", id).eq("worker_id", workerId).select("id"));
-    return rows.length > 0;
+    return rows.length > 0 ? next : null;
+  }
+
+  async markCancelledMessage(userId: string, jobId: string): Promise<void> {
+    const row = await this.one(await this.client.from("messages").select("id, text, status").eq("user_id", userId).eq("job_id", jobId).maybeSingle());
+    if (!row) return;
+    const status = String(row.status);
+    if (status === "done" || status === "stopped") return;
+    this.assert((await this.client.from("messages").update({
+      status: "stopped",
+      text: String(row.text ?? "") || "Stopped.",
+    }).eq("id", row.id).eq("user_id", userId)).error);
   }
 
   async appendEvents(workerId: string, jobId: string, seq: number, events: ChatEvent[], now: Date): Promise<AppendResult> {
     const job = await this.getJobForWorker(workerId, jobId);
     if (!job) return "missing";
-    if (job.status === "done" || job.status === "error" || job.status === "cancelled" || job.status === "expired") return "closed";
-    if (job.status === "queued") return "conflict";
     const existing = await this.listEventsAfter(job.userId, jobId, 0);
-    const next = existing.length ? existing[existing.length - 1].seq + 1 : 1;
-    if (seq < next) {
-      const slice = existing.filter((item) => item.seq >= seq && item.seq < seq + events.length);
-      const same = slice.length === events.length && slice.every((item, index) => item.seq === seq + index && JSON.stringify(item.event) === JSON.stringify(events[index]));
-      return same ? "ok" : "conflict";
+    const decision = decideEvents(job.status, existing, seq, events);
+    if (decision.action === "closed") return "closed";
+    if (decision.action === "conflict") return "conflict";
+    if (decision.action === "append") {
+      const rows = decision.rows.map((row) => ({
+        user_id: job.userId,
+        job_id: jobId,
+        seq: row.seq,
+        event: row.event,
+        created_at: now.toISOString(),
+      }));
+      try {
+        this.assert((await this.client.from("job_events").insert(rows)).error);
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+        const again = await this.listEventsAfter(job.userId, jobId, 0);
+        const retry = decideEvents(job.status, again, seq, events);
+        return retry.action === "replay" || retry.action === "closed" ? "ok" : "conflict";
+      }
     }
-    if (seq !== next) return "conflict";
-    const rows = events.map((event, index) => ({
-      user_id: job.userId,
-      job_id: jobId,
-      seq: seq + index,
-      event,
-      created_at: now.toISOString(),
-    }));
-    try {
-      this.assert((await this.client.from("job_events").insert(rows)).error);
-    } catch (error) {
-      if (!(error instanceof ConflictError)) throw error;
-      const again = await this.listEventsAfter(job.userId, jobId, seq - 1);
-      const same = again.length >= events.length && events.every((event, index) => JSON.stringify(again[index]?.event) === JSON.stringify(event));
-      return same ? "ok" : "conflict";
-    }
-    if (job.status === "claimed") {
+    if ((decision.action === "append" || decision.action === "ping") && job.status === "claimed") {
       this.assert((await this.client.from("jobs").update({ status: "running" }).eq("id", jobId).eq("worker_id", workerId).eq("status", "claimed")).error);
     }
     return "ok";
@@ -388,17 +402,17 @@ export class SupabaseStore implements CloudStore {
     return { cancel: job.status === "cancelled" || job.status === "expired", approval };
   }
 
-  async recordApproval(userId: string, approvalId: string, approve: boolean): Promise<boolean> {
+  async recordApproval(userId: string, approvalId: string, approve: boolean): Promise<"new" | "same" | "missing"> {
     const rows = await this.many(await this.client.from("job_events").select("job_id, event").eq("user_id", userId).contains("event", { type: "approval", id: approvalId }).limit(1));
     const row = rows[0];
-    if (!row) return false;
+    if (!row) return "missing";
     const job = await this.getJob(userId, String(row.job_id));
-    if (!job) return false;
-    if (job.approval?.id === approvalId && job.approval.delivered) return true;
+    if (!job) return "missing";
+    if (job.approval?.id === approvalId) return "same";
     this.assert((await this.client.from("jobs").update({
       result: resultWithApproval(job.result, { id: approvalId, approve, delivered: false }),
     }).eq("id", job.id).eq("user_id", userId)).error);
-    return true;
+    return "new";
   }
 
   async monthSpend(userId: string, monthStart: Date): Promise<number> {
