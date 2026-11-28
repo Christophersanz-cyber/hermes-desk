@@ -46,6 +46,9 @@ export async function orchestrate(options: {
     }
   }
   const plan = (planText && parsePlan(planText, catalog)) || routeRequest(options.text, catalog);
+  if (!plan.steps.length && plan.direct) {
+    return { text: redact(plan.direct), model };
+  }
   const notes: string[] = [];
   for (const step of plan.steps) {
     const input = summarizeInput(step.input);
@@ -68,9 +71,6 @@ export async function orchestrate(options: {
     const result = redact(await options.invoke(step));
     options.onStep({ tool: step.name, input, result, state: "done" });
     notes.push(`${step.name}: ${result}`);
-  }
-  if (!plan.steps.length && plan.direct) {
-    return { text: redact(plan.direct), model };
   }
   if (!notes.length && plan.direct) return { text: redact(plan.direct), model };
   const summaryPrompt = [

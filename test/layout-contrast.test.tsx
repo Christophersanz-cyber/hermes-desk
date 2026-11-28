@@ -13,7 +13,7 @@ import { CHROME, resolveChromeTheme, titleBarColors } from "../src/shared/chrome
 import { layoutNarrow, NARROW_LAYOUT_PX } from "../src/shared/layout";
 import { toolOverlayHidden, type ToolOverlayFlags } from "../src/shared/tool-overlay";
 import { defaultToolsDocument, resolveTools } from "../src/shared/tools";
-import type { BotSummary } from "../src/shared/types";
+import type { BotSummary, DeskMessage } from "../src/shared/types";
 
 function tokens(css: string, selector: string): Record<string, string> {
   const block = css.match(new RegExp(`${selector}\\s*\\{([^}]+)\\}`))?.[1] ?? "";
@@ -106,8 +106,21 @@ function deskStub(extra: Partial<DeskApi> = {}): DeskApi {
     updateSettings: async (patch) => ({ ...defaultSettings(), ...patch }),
     hideTool: async () => undefined,
     showTool: async () => true,
+    shareChat: async () => ({ ok: true, message: "Copied the conversation." }),
     ...extra,
   } as DeskApi;
+}
+
+function chatMessage(role: "user" | "assistant", text: string): DeskMessage {
+  return {
+    id: role,
+    role,
+    text,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    parentId: null,
+    attachments: [],
+    reactions: [],
+  };
 }
 
 describe("layout contrast", () => {
@@ -228,6 +241,54 @@ describe("layout contrast", () => {
     await act(async () => { share?.click(); });
     expect(document.body.textContent).toContain("There is nothing to copy.");
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.querySelector(".launch-toast")).toBeNull();
+  });
+
+  it("copies the current conversation when Share is used", async () => {
+    const copied: string[] = [];
+    window.innerWidth = 1400;
+    window.hermesDesk = deskStub({
+      listBots: async () => [space],
+      messages: async () => [chatMessage("user", "What is the plan?"), chatMessage("assistant", "Ship the pin rail.")],
+      shareChat: async (text) => {
+        copied.push(text);
+        return { ok: true, message: "Copied the conversation." };
+      },
+    });
+    const settings = defaultSettings();
+    settings.lastProfile = "space";
+    settings.window.rightOpen = true;
+    await render(<DeskScreen settings={settings} />);
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).toContain("Ship the pin rail.");
+    const share = document.querySelector<HTMLButtonElement>('[aria-label="Share"]');
+    expect(share).toBeTruthy();
+    await act(async () => { share?.click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(copied[0]).toContain("You: What is the plan?");
+    expect(copied[0]).toContain("Assistant: Ship the pin rail.");
+    expect(document.body.textContent).toContain("Copied the conversation.");
+  });
+
+  it("does not pin a cancelled share save in the chat", async () => {
+    window.innerWidth = 1400;
+    window.hermesDesk = deskStub({
+      listBots: async () => [space],
+      messages: async () => [chatMessage("assistant", "Ready.")],
+      shareChat: async () => ({ ok: false, message: "Export was cancelled." }),
+    });
+    const settings = defaultSettings();
+    settings.lastProfile = "space";
+    settings.window.rightOpen = true;
+    await render(<DeskScreen settings={settings} />);
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).toContain("Ready.");
+    const share = document.querySelector<HTMLButtonElement>('[aria-label="Share"]');
+    await act(async () => { share?.click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).not.toContain("Export was cancelled.");
     expect(document.querySelector(".launch-toast")).toBeNull();
   });
 

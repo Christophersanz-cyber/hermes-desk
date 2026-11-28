@@ -243,6 +243,7 @@ export type DeskApi = {
   groups: () => Promise<DeskGroup[]>;
   addGroup: (name: string, members: string[]) => Promise<DeskGroup>;
   deleteGroup: (id: string) => Promise<void>;
+  shareChat: (text: string) => Promise<{ ok: boolean; message: string }>;
   exportTemplate: (slug: string) => Promise<{ ok: boolean; message: string }>;
   importTemplate: () => Promise<{ ok: boolean; message: string; slug: string }>;
   pickFiles: () => Promise<{ name: string; path: string }[]>;

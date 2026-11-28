@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
+import { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
@@ -777,6 +777,21 @@ function wireIpc(): void {
   ipcMain.handle("messages:react", wrap((slug, messageId, emoji) => desk.setReaction(slug as string, messageId as string, emoji as string)));
   ipcMain.handle("chat:stop", wrap((slug) => desk.stop(slug as string)));
   ipcMain.handle("chat:clear", wrap((slug) => desk.clearChat(slug as string)));
+  ipcMain.handle("chat:share", wrap(async (text) => {
+    const body = String(text ?? "").trim();
+    if (!body) return { ok: false, message: "There is nothing to copy." };
+    try {
+      clipboard.writeText(body);
+      return { ok: true, message: "Copied the conversation." };
+    } catch {
+      const options = { defaultPath: "conversation.txt", filters: [{ name: "Text", extensions: ["txt"] }] };
+      const parent = BrowserWindow.getFocusedWindow();
+      const picked = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
+      if (picked.canceled || !picked.filePath) return { ok: false, message: "" };
+      writeFileSync(picked.filePath, `${body}\n`);
+      return { ok: true, message: "Saved the conversation." };
+    }
+  }));
   ipcMain.handle("chat:approval", wrap((id, choice) => desk.answerApproval(id as string, choice === "once" ? "once" : "deny")));
   ipcMain.handle("chat:clarify", wrap((id, answers) => desk.answerClarify(id as string, answers && typeof answers === "object" ? answers as Record<string, string> : {})));
   ipcMain.handle("gateway:status", wrap(() => desk.gateway()));
@@ -1156,12 +1171,16 @@ function allowedConnectorIds(): Set<string> {
 
 async function currentModels(): Promise<ModelAvailability> {
   const settings = desk.getSettings();
-  const probe = await probeHost(spawnCommand, existsSync(settings.hermesBin));
-  const key = (await readAnthropicKey())?.trim() || "";
-  const openai = (await readOpenAIKey())?.trim() || "";
-  const claudeListed = key ? (await listClaudeModels(key).catch(() => [])).filter(modelAllowed) : [];
-  const openaiListed = openai ? (await listOpenAIModels(openai).catch(() => [])).filter(modelAllowed) : [];
-  const local = await ollamaModels().catch(() => ({ installed: false, models: [] as { name: string }[] }));
+  const [probe, key, openai, local] = await Promise.all([
+    probeHost(spawnCommand, existsSync(settings.hermesBin)),
+    readAnthropicKey().then((value) => value?.trim() || ""),
+    readOpenAIKey().then((value) => value?.trim() || ""),
+    ollamaModels().catch(() => ({ installed: false, models: [] as { name: string }[] })),
+  ]);
+  const [claudeListed, openaiListed] = await Promise.all([
+    key ? listClaudeModels(key).then((list) => list.filter(modelAllowed)).catch(() => [] as string[]) : Promise.resolve([] as string[]),
+    openai ? listOpenAIModels(openai).then((list) => list.filter(modelAllowed)).catch(() => [] as string[]) : Promise.resolve([] as string[]),
+  ]);
   const claudeOn = probe.claudeCli || Boolean(key);
   const chatgptOn = probe.codexCli || Boolean(openai);
   const claudeModels = claudeOn
@@ -1279,6 +1298,7 @@ app.whenReady().then(async () => {
     prepareImagination: (names) => imagination.stageInputs(names),
     settleImagination: () => imagination.settle(),
   });
+  void desk.gateway();
   imagination.scanOutputs();
   const sessionToken = randomBytes(32).toString("hex");
   const mcpHost = await startMcpHttp({

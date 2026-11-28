@@ -91,7 +91,10 @@ export function assertHermesArgs(args: readonly string[]): void {
   }
 
   if (cmd === "gateway") {
-    if (sub !== "attach" && sub !== "status" && sub !== "list") {
+    if (sub !== "attach" && sub !== "status" && sub !== "list" && sub !== "start") {
+      throw new HermesGuardError("My Bot will not start or stop the gateway.");
+    }
+    if (sub === "start" && args.length !== 2) {
       throw new HermesGuardError("My Bot will not start or stop the gateway.");
     }
     if (sub === "attach" && !args.includes("--json")) {

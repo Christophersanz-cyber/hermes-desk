@@ -7,7 +7,7 @@ Version 0.9.7. The product is My Bot. The git repository stays `hermes-desk`. It
 1. Download `MyBot-0.9.7-win-x64-setup.exe` from a GitHub release, or `MyBot-0.9.7-win-x64-portable.exe` from the pull request's Windows artifact.
 2. The setup file installs for the current user in `%LOCALAPPDATA%\Programs\My Bot` (`MyBot.exe`) and adds Start Menu and Desktop shortcuts named My Bot. Silent `/S` used to reuse the old `%LOCALAPPDATA%\Programs\hermes-desk` path from the same app id; the installer now forces My Bot, copies `MyBot.exe` there if the files landed in hermes-desk, then junctions hermes-desk to My Bot. Extra copies under the profile (including `%USERPROFILE%\My Bot .6`) that still contain `MyBot.exe` or `hermes-desk.exe` are removed, and shortcuts that pointed at those folders are rewritten to `MyBot.exe`. The git clone `C:\Project\hermes-desk` is left alone. Do not launch `release\win-unpacked\MyBot.exe` after a setup install.
 3. Double-click it. The first launch creates `%APPDATA%\My Bot\` for window state, drafts, pictures, and this desk's chat history. Portable and installed builds share that folder.
-4. Leave the existing Hermes gateway running. My Bot will not start a second one.
+4. If a Hermes gateway is already running, My Bot attaches to it. If it is not, My Bot starts it. It will not start a second gateway.
 
 The portable exe is one file. It does not run `hermes update`, and it does not change the `mail` profile, that profile's skills, or that profile's cron jobs.
 

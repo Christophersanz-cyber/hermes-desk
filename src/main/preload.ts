@@ -141,6 +141,7 @@ const api: DeskApi = {
   groups: () => ipcRenderer.invoke("groups:list"),
   addGroup: (name, members) => ipcRenderer.invoke("groups:add", name, members),
   deleteGroup: (id) => ipcRenderer.invoke("groups:delete", id),
+  shareChat: (text) => ipcRenderer.invoke("chat:share", text),
   exportTemplate: (slug) => ipcRenderer.invoke("templates:export", slug),
   importTemplate: () => ipcRenderer.invoke("templates:import"),
   pickFiles: () => ipcRenderer.invoke("dialog:files"),

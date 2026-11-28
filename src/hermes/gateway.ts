@@ -106,6 +106,48 @@ export function closeFromDescribe(result: Record<string, unknown>): string | nul
 
 export const GATEWAY_LEFT_RUNNING = "Stopped. The gateway was left running.";
 
+export function gatewayLooksUp(code: number, stdout: string, stderr = ""): boolean {
+  const text = `${stdout}\n${stderr}`;
+  return code === 0 && !/not running|not_running|stopped|unreachable/i.test(text);
+}
+
+let startInflight: Promise<boolean> | null = null;
+
+export function resetGatewayEnsure(): void {
+  startInflight = null;
+}
+
+export async function startGatewayIfNeeded(runner: Runner, alreadyUp: boolean): Promise<{ reachable: boolean; started: boolean }> {
+  if (alreadyUp) return { reachable: true, started: false };
+  if (!startInflight) {
+    startInflight = (async () => {
+      await runner.run(["gateway", "start"], 15000);
+      const again = await runner.run(["gateway", "status"], 5000);
+      return gatewayLooksUp(again.code, again.stdout, again.stderr);
+    })().finally(() => {
+      startInflight = null;
+    });
+  }
+  return { reachable: await startInflight, started: true };
+}
+
+export async function ensureGatewayRunning(runner: Runner): Promise<{ reachable: boolean; started: boolean }> {
+  const status = await runner.run(["gateway", "status"], 5000);
+  return startGatewayIfNeeded(runner, gatewayLooksUp(status.code, status.stdout, status.stderr));
+}
+
+export async function attachGateway(runner: Runner, profile: string): Promise<ReturnType<typeof parseAttach>> {
+  const first = await runner.run(["-p", profile, "gateway", "attach", "--json"], 6000);
+  const info = parseAttach(`${first.stdout}\n${first.stderr}`);
+  if (info.url) return info;
+  const ensured = await ensureGatewayRunning(runner);
+  if (!ensured.reachable) {
+    return { url: null, protocols: [], message: info.message || "The Hermes gateway is not running." };
+  }
+  const second = await runner.run(["-p", profile, "gateway", "attach", "--json"], 6000);
+  return parseAttach(`${second.stdout}\n${second.stderr}`);
+}
+
 export function gatewaySessionDropped(error: Error): boolean {
   return /Stopped|did not finish the reply|connection to Hermes closed|gateway was left running|Could not reach the Hermes gateway/i.test(error.message);
 }
@@ -119,10 +161,9 @@ function applyText(current: string, incoming: string, mode: "delta" | "snapshot"
 
 export async function runGatewayTurn(options: TurnOptions): Promise<{ text: string; inputTokens: number | null; outputTokens: number | null; sessionId: string }> {
   const connect = options.connect ?? connectWebSocket;
-  const attached = await options.runner.run(["-p", options.profile, "gateway", "attach", "--json"], 20000);
-  const info = parseAttach(`${attached.stdout}\n${attached.stderr}`);
+  const info = await attachGateway(options.runner, options.profile);
   if (!info.url) {
-    throw new Error(info.message || "The Hermes gateway is not running. My Bot will not start one.");
+    throw new Error(info.message || "The Hermes gateway is not running.");
   }
   assertLoopbackWs(info.url);
   const socket = await connect(info.url, info.protocols);

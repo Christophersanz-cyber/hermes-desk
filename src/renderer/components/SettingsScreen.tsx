@@ -443,7 +443,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       <MonitorIcon />
                       <div className="grow">
                         <strong>{boot?.hostname || "This computer"}</strong>
-                        <p>{gateway.reachable ? <><i className="device-dot" />Computer · Online now</> : "Computer · Gateway not running"}</p>
+                        <p>{gateway.reachable ? <><i className="device-dot" />Computer · Online now</> : gateway.connecting ? "Computer · Connecting" : "Computer · Gateway not running"}</p>
                       </div>
                       <button className="icon-btn" type="button" aria-expanded={deviceMenu} aria-label="About this computer" onClick={() => setDeviceMenu((open) => !open)}>···</button>
                     </div>
@@ -462,7 +462,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   {!profiles.length && <div className="empty">No Hermes profiles were found on this computer.</div>}
                   {profileSlug && <ComputerPane slug={profileSlug} locked={profiles.find((bot) => bot.slug === profileSlug)?.protected === true} />}
                   <Row title="Hermes on this laptop" sub={gateway?.detail || "Checking the Hermes gateway…"}>
-                    <span className={gateway?.reachable ? "status-pill on" : "status-pill"}>{gateway?.reachable ? "Awake" : "Asleep"}</span>
+                    <span className={gateway?.reachable ? "status-pill on" : "status-pill"}>{gateway?.reachable ? "Awake" : gateway?.connecting ? "Connecting" : "Asleep"}</span>
                   </Row>
                   {gateway && (
                     <p className="meta">

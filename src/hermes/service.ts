@@ -58,7 +58,7 @@ import { readCursorSession, writeCursorSession } from "./cursor-session";
 import type { CursorWatch } from "../shared/cursor";
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
-import { gatewaySessionDropped, runGatewayTurn, type Connector } from "./gateway";
+import { gatewayLooksUp, gatewaySessionDropped, runGatewayTurn, startGatewayIfNeeded, type Connector } from "./gateway";
 import {
   type CommandRunner,
   type ComputerDraft,
@@ -209,6 +209,8 @@ export function createDesk(options: {
   const stops = new Map<string, AbortController>();
   const taskStops = new Map<string, AbortController>();
   const chatEpoch = new Map<string, number>();
+  let gatewayCache: { bin: string; home: string; at: number; snapshot: GatewaySnapshot } | null = null;
+  let gatewayInflight: Promise<GatewaySnapshot> | null = null;
 
   const commands = (): CommandRunner => options.commands ?? spawnCommand;
 
@@ -1974,51 +1976,81 @@ export function createDesk(options: {
       return true;
     },
     async gateway(): Promise<GatewaySnapshot> {
-      const binaryFound = existsSync(settings.hermesBin);
-      const homeFound = existsSync(settings.hermesHome);
-      let hermesVersion: string | null = null;
-      let detail: string;
-      let reachable = false;
-      let provider: string | null = null;
-      let model: string | null = null;
-      let statusText = "";
-      if (binaryFound) {
-        const version = await runner().run(["--version"], 15000);
-        hermesVersion = redact(version.stdout || version.stderr).split(/\r?\n/)[0] || null;
-        const status = await runner().run(["status"], 20000);
-        statusText = `${status.stdout}\n${status.stderr}`;
-        const parsed = parseModelLine(statusText);
-        provider = parsed.provider;
-        model = parsed.model;
-        const gatewayStatus = await runner().run(["gateway", "status"], 20000);
-        const infoText = `${gatewayStatus.stdout}\n${gatewayStatus.stderr}`;
-        reachable = gatewayStatus.code === 0 && !/not running|not_running|stopped|unreachable/i.test(infoText);
-        detail = reachable
-          ? "The existing Hermes gateway is running. My Bot did not start one and did not request a ticket."
-          : redact(infoText).slice(0, 400) || "The Hermes gateway is not running. My Bot will not start one.";
-      } else {
-        detail = "Hermes was not found at the path in Settings.";
+      if (
+        gatewayCache
+        && gatewayCache.bin === settings.hermesBin
+        && gatewayCache.home === settings.hermesHome
+        && Date.now() - gatewayCache.at < 4000
+      ) {
+        return gatewayCache.snapshot;
       }
-      const fallback = listProfileLocations(settings.hermesHome)[0];
-      if (fallback && !provider && !model) {
-        const fromFile = readModelConfig(fallback.directory);
-        provider = fromFile.provider;
-        model = fromFile.model;
-      }
-      const auth = mergeAuth(authPresence(settings.hermesHome), authFromStatus(statusText));
-      return {
-        reachable,
-        detail,
-        hermesVersion,
-        binaryPath: settings.hermesBin,
-        binaryFound,
-        home: settings.hermesHome,
-        homeFound,
-        provider,
-        model,
-        nousAuth: auth.nous,
-        chatgptAuth: auth.chatgpt,
-      };
+      if (gatewayInflight) return gatewayInflight;
+      gatewayInflight = (async () => {
+        const binaryFound = existsSync(settings.hermesBin);
+        const homeFound = existsSync(settings.hermesHome);
+        let hermesVersion: string | null = null;
+        let detail: string;
+        let reachable = false;
+        let connecting = false;
+        let started = false;
+        let provider: string | null = null;
+        let model: string | null = null;
+        let statusText = "";
+        if (binaryFound) {
+          const run = runner();
+          const [version, status, gatewayStatus] = await Promise.all([
+            run.run(["--version"], 4000),
+            run.run(["status"], 6000),
+            run.run(["gateway", "status"], 5000),
+          ]);
+          hermesVersion = redact(version.stdout || version.stderr).split(/\r?\n/)[0] || null;
+          statusText = `${status.stdout}\n${status.stderr}`;
+          const parsed = parseModelLine(statusText);
+          provider = parsed.provider;
+          model = parsed.model;
+          reachable = gatewayLooksUp(gatewayStatus.code, gatewayStatus.stdout, gatewayStatus.stderr);
+          if (!reachable) {
+            connecting = true;
+            const ensured = await startGatewayIfNeeded(run, false);
+            reachable = ensured.reachable;
+            started = ensured.started;
+            connecting = false;
+          }
+          detail = reachable
+            ? started
+              ? "The Hermes gateway is running."
+              : "The existing Hermes gateway is running."
+            : redact(`${gatewayStatus.stdout}\n${gatewayStatus.stderr}`).slice(0, 400) || "The Hermes gateway is not running.";
+        } else {
+          detail = "Hermes was not found at the path in Settings.";
+        }
+        const fallback = listProfileLocations(settings.hermesHome)[0];
+        if (fallback && !provider && !model) {
+          const fromFile = readModelConfig(fallback.directory);
+          provider = fromFile.provider;
+          model = fromFile.model;
+        }
+        const auth = mergeAuth(authPresence(settings.hermesHome), authFromStatus(statusText));
+        const snapshot: GatewaySnapshot = {
+          reachable,
+          connecting,
+          detail,
+          hermesVersion,
+          binaryPath: settings.hermesBin,
+          binaryFound,
+          home: settings.hermesHome,
+          homeFound,
+          provider,
+          model,
+          nousAuth: auth.nous,
+          chatgptAuth: auth.chatgpt,
+        };
+        gatewayCache = { bin: settings.hermesBin, home: settings.hermesHome, at: Date.now(), snapshot };
+        return snapshot;
+      })().finally(() => {
+        gatewayInflight = null;
+      });
+      return gatewayInflight;
     },
     async connections() {
       const gateway = await this.gateway();

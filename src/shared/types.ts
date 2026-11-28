@@ -332,6 +332,7 @@ export type BotTemplate = {
 
 export type GatewaySnapshot = {
   reachable: boolean;
+  connecting?: boolean;
   detail: string;
   hermesVersion: string | null;
   binaryPath: string;

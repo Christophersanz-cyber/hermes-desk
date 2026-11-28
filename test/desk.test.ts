@@ -51,7 +51,9 @@ function scripted(handler: (args: string[]) => { code?: number; stdout?: string;
 
 describe("command guard", () => {
   it("rejects gateway start, update, and mail profile creation", () => {
-    expect(() => assertHermesArgs(["gateway", "start"])).toThrow(HermesGuardError);
+    expect(() => assertHermesArgs(["gateway", "start"])).not.toThrow();
+    expect(() => assertHermesArgs(["gateway", "start", "--force"])).toThrow(/will not start/);
+    expect(() => assertHermesArgs(["gateway", "stop"])).toThrow(/will not start or stop/);
     expect(() => assertHermesArgs(["gateway", "attach", "--json", "--start"])).toThrow(/will not start/);
     expect(() => assertHermesArgs(["update"])).toThrow(/will not update/);
     expect(() => assertHermesArgs(["profile", "create", "mail"])).toThrow(/mail profile/);
@@ -373,7 +375,7 @@ describe("chat stream", () => {
     http.close();
   });
 
-  it("reports a down gateway instead of starting one", async () => {
+  it("starts a down gateway without using --start", async () => {
     const { home, data } = tempHome();
     writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
     const calls: string[][] = [];
@@ -391,7 +393,8 @@ describe("chat stream", () => {
     expect(events.at(-1) && events.at(-1)?.type === "error" ? events.at(-1) : null);
     const error = events.find((event) => event.type === "error");
     expect(error && error.type === "error" ? error.text : "").toMatch(/not_running|gateway/i);
-    expect(calls.some((args) => args.includes("--start") || args.includes("start"))).toBe(false);
+    expect(calls.some((args) => args.includes("--start"))).toBe(false);
+    expect(calls.some((args) => args[0] === "gateway" && args[1] === "start")).toBe(true);
     expect(desk.messages("front-desk").some((message) => message.role === "error")).toBe(true);
     expect(desk.messages("front-desk").some((message) => message.text.trim() === "invalid_params")).toBe(false);
   });

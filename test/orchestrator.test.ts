@@ -105,6 +105,28 @@ describe("planner routing", () => {
     expect(tools.find((tool) => tool.id === "chatgpt")?.invoke).toBe("webview");
   });
 
+  it("returns a planner direct answer without a second model roundtrip", async () => {
+    const prompts: string[] = [];
+    const result = await orchestrate({
+      text: "hello there",
+      memory: "",
+      tools,
+      order: ["claude"],
+      ask: async (_brain, prompt) => {
+        prompts.push(prompt);
+        return { ok: true, text: JSON.stringify({ steps: [], direct: "Hello." }), model: "claude-opus-4-6" };
+      },
+      invoke: async () => "ran",
+      approve: async () => false,
+      onStep: () => undefined,
+      onBackground: () => undefined,
+    });
+    expect(result.text).toBe("Hello.");
+    expect(result.model).toBe("claude-opus-4-6");
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toMatch(/Use direct when you can answer with no tool/);
+  });
+
   it("does not run a delete, deploy, send, or push until it is approved", async () => {
     const called: string[] = [];
     const plan = parsePlan(JSON.stringify({

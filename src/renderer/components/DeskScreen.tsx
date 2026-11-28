@@ -11,6 +11,7 @@ import { layoutNarrow, NARROW_LAYOUT_PX, sidebarCompact } from "../../shared/lay
 import { isDashboardTool, onSideRail, type ToolSpec } from "../../shared/tools";
 import { toolOverlayHidden } from "../../shared/tool-overlay";
 import { clampToolBounds } from "../../shared/tool-bounds";
+import { conversationText } from "../../shared/share";
 import { ModelPicker } from "./ModelPicker";
 import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
@@ -138,7 +139,20 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [selected, setSelected] = useState<string | null>(settings.lastProfile);
   const [messages, setMessages] = useState<DeskMessage[]>([]);
   const [draft, setDraft] = useState("");
-  const [gateway, setGateway] = useState<GatewaySnapshot | null>(null);
+  const [gateway, setGateway] = useState<GatewaySnapshot>({
+    reachable: false,
+    connecting: true,
+    detail: "Connecting to Hermes…",
+    hermesVersion: null,
+    binaryPath: "",
+    binaryFound: false,
+    home: "",
+    homeFound: false,
+    provider: null,
+    model: null,
+    nousAuth: "not-reported",
+    chatgptAuth: "not-reported",
+  });
   const [filter, setFilter] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(settings.window.rightOpen);
@@ -779,12 +793,21 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     await refreshBots();
   }
   function shareLatest() {
-    const text = [...messages].reverse().find((message) => message.role === "assistant")?.text.trim() ?? "";
+    const text = conversationText(messages);
     if (!text) {
       noticeToast("There is nothing to copy.", 3200);
       return;
     }
-    void navigator.clipboard?.writeText(text);
+    const share = window.hermesDesk.shareChat;
+    if (typeof share !== "function") {
+      noticeToast("The conversation could not be copied.");
+      return;
+    }
+    void share(text).then((result) => {
+      noticeToast(result.message);
+    }).catch((error: Error) => {
+      noticeToast(error.message || "The conversation could not be copied.");
+    });
   }
   return (
     <div className={`${compact ? "shell compact" : "shell"}${tab === "skills" && rightOpen ? " skills-wide" : ""}`}>
@@ -980,7 +1003,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               onOpenSettings={() => { window.location.hash = "#/settings"; }}
               onShare={shareLatest}
             />
-            {gateway && !gateway.reachable && bot.slug !== "my-bot" && <div className="banner">{gateway.detail}</div>}
+            {bot.slug !== "my-bot" && !gateway.reachable && (
+              <div className="banner">{gateway.detail || (gateway.connecting ? "Connecting to Hermes…" : "The Hermes gateway is not running.")}</div>
+            )}
             {openPage && openPage.slug === bot.slug && (
               <section className="page-view" aria-label={openPage.title}>
                 <button className="text-btn" type="button" onClick={() => setOpenPage(null)}>Back to chat</button>
