@@ -239,7 +239,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   <div className="set-row">
                     <div className="grow">
                       <strong>Icon next to Share</strong>
-                      <p>This is the round notifications button. Opening it clears the blue dot. My Bot is the same logo as the window and the taskbar.</p>
+                      <p>This is the round notifications button. Opening it clears the blue dot. The default icon is the Electron atom, not the Hermes H. The window and taskbar keep their own icon.</p>
                     </div>
                   </div>
                   <div className="icon-choices" role="radiogroup" aria-label="Notifications button icon">

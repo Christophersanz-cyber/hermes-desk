@@ -389,8 +389,6 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   width: 16px;
   height: 16px;
   display: block;
-  border-radius: 4px;
-  object-fit: cover;
 }
 .header-panel .panel-head {
   display: flex;

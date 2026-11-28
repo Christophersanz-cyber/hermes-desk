@@ -1,10 +1,16 @@
 import type { HeaderIconChoice } from "../shared/types";
-import appIcon from "../../public/icon.png";
 
 type IconProps = { size?: number };
 
 export function AppLogo({ size = 16 }: IconProps) {
-  return <img className="app-mark" src={appIcon} width={size} height={size} alt="" />;
+  return (
+    <svg className="app-mark" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <ellipse cx="12" cy="12" rx="10" ry="4.15" stroke="currentColor" strokeWidth="1.75" transform="rotate(60 12 12)" />
+      <ellipse cx="12" cy="12" rx="10" ry="4.15" stroke="currentColor" strokeWidth="1.75" transform="rotate(-60 12 12)" />
+      <ellipse cx="12" cy="12" rx="10" ry="4.15" stroke="currentColor" strokeWidth="1.75" />
+      <circle cx="12" cy="12" r="1.7" fill="currentColor" />
+    </svg>
+  );
 }
 
 function stroke(size: number) {

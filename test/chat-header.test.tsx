@@ -98,7 +98,14 @@ describe("chat header", () => {
     await act(async () => { button("Toggle details pane").click(); });
     expect(calls).toContain("sidebar");
     expect(document.querySelector(".badge")).toBeTruthy();
-    expect(document.querySelector(".app-mark")).toBeTruthy();
+    const share = button("Share");
+    const notify = button("Notifications");
+    expect(share.nextElementSibling).toBe(notify);
+    expect(notify.querySelector("img")).toBeNull();
+    expect(notify.querySelectorAll("ellipse")).toHaveLength(3);
+    expect(notify.querySelector(".app-mark")).toBeTruthy();
+    expect(readFileSync("src/renderer/icons.tsx", "utf8")).not.toMatch(/public\/icon\.png/);
+    expect(readFileSync("electron-builder.yml", "utf8")).toContain("icon: public/icon.ico");
     await act(async () => { button("Notifications").click(); });
     expect(calls).toContain("read");
     expect(document.querySelector(".badge")).toBeNull();
