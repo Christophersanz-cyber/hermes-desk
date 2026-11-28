@@ -168,7 +168,7 @@ function killOtherMyBotProcesses(): void {
       "-ExecutionPolicy",
       "Bypass",
       "-Command",
-      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne ${process.pid} -and ($_.Name -eq 'MyBot.exe' -or $_.Name -eq 'My Bot.exe' -or $_.Name -eq 'Hermes Desk.exe') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne ${process.pid} -and ($_.Name -eq 'MyBot.exe' -or $_.Name -eq 'My Bot.exe' -or $_.Name -eq 'Hermes Desk.exe' -or $_.Name -eq 'hermes-desk.exe' -or ($_.ExecutablePath -and $_.ExecutablePath -match '(?i)\\Programs\\hermes-desk\\')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
     ], { windowsHide: true, timeout: 8000 });
   } catch {
     /* Installer taskkill still runs; a leftover lock shows the tray-quit dialog. */

@@ -1,0 +1,51 @@
+/** Per-user install dirs. 0.9.4 lived in Programs\hermes-desk; current builds use Programs\My Bot. */
+export const CURRENT_INSTALL_FOLDER = "My Bot";
+export const CURRENT_EXE_NAME = "MyBot.exe";
+export const LEGACY_INSTALL_FOLDERS = ["hermes-desk", "Hermes Desk"] as const;
+export const PROCESS_IMAGE_NAMES = ["MyBot.exe", "My Bot.exe", "Hermes Desk.exe", "hermes-desk.exe"] as const;
+
+export function programsRoot(localAppData: string): string {
+  return `${localAppData.replace(/[\\/]+$/, "")}\\Programs`;
+}
+
+export function currentInstallDir(localAppData: string): string {
+  return `${programsRoot(localAppData)}\\${CURRENT_INSTALL_FOLDER}`;
+}
+
+export function currentInstallExe(localAppData: string): string {
+  return `${currentInstallDir(localAppData)}\\${CURRENT_EXE_NAME}`;
+}
+
+export function legacyInstallDirs(localAppData: string): string[] {
+  const root = programsRoot(localAppData);
+  return LEGACY_INSTALL_FOLDERS.map((name) => `${root}\\${name}`);
+}
+
+function normalize(value: string): string {
+  return value.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+}
+
+export function isUnderLegacyInstall(execPath: string, localAppData: string): boolean {
+  const path = normalize(execPath);
+  return legacyInstallDirs(localAppData).some((dir) => {
+    const prefix = normalize(dir);
+    return path === prefix || path.startsWith(`${prefix}\\`);
+  });
+}
+
+/** Do not treat the git clone C:\\Project\\hermes-desk as the old install. */
+export function isProjectClonePath(execPath: string): boolean {
+  return /\\project\\hermes-desk\\/i.test(execPath.replace(/\//g, "\\"));
+}
+
+export function shortcutShouldRetarget(targetPath: string, localAppData: string): boolean {
+  if (isUnderLegacyInstall(targetPath, localAppData)) return true;
+  return /\\release\\win-unpacked\\mybot\.exe$/i.test(targetPath.replace(/\//g, "\\"));
+}
+
+export function looksLikeMyBotExe(execPath: string): boolean {
+  const path = execPath.replace(/\//g, "\\");
+  if (/mybot\.exe$/i.test(path) || /\\my bot\.exe$/i.test(path)) return true;
+  if (/\\hermes desk\.exe$/i.test(path) || /\\hermes-desk\.exe$/i.test(path)) return true;
+  return /\\programs\\hermes-desk\\/i.test(path) || /\\programs\\hermes desk\\/i.test(path);
+}

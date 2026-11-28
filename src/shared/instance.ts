@@ -1,3 +1,5 @@
+import { looksLikeMyBotExe } from "./install-paths";
+
 export function compareVersions(left: string, right: string): number {
   const parse = (value: string) => value.trim().replace(/^v/i, "").split(".").map((part) => {
     const match = /^(\d+)/.exec(part);
@@ -25,7 +27,7 @@ function pathsEqual(left: string, right: string): boolean {
 }
 
 function looksLikeMyBot(execPath: string): boolean {
-  return /mybot\.exe$/i.test(execPath) || /\\my bot\.exe$/i.test(execPath) || /\\hermes desk\.exe$/i.test(execPath);
+  return looksLikeMyBotExe(execPath);
 }
 
 export function secondLaunch(current: RunningInstance, holder: RunningInstance | null): "quit" | "retry" {

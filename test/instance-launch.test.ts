@@ -55,8 +55,9 @@ describe("same-version second launch", () => {
     expect(installer).toContain('taskkill.exe" /F /IM MyBot.exe');
     expect(installer).toContain('taskkill /F /IM "My Bot.exe"');
     expect(installer).toContain('taskkill /F /IM "Hermes Desk.exe"');
+    expect(installer).toContain("taskkill /F /IM hermes-desk.exe");
     expect(installer).toContain("ExecutionPolicy Bypass");
-    expect(installer).toContain("Stop-Process");
+    expect(installer).toContain("retire-hermes-desk.ps1");
     expect(installer).not.toContain("Quit");
     const main = readFileSync("src/main/index.ts", "utf8");
     expect(main).toContain("handoverDecision");
@@ -79,6 +80,10 @@ describe("same-version second launch", () => {
     expect(shouldKillHolder(
       { version: "0.9.7", execPath: installed, pid: 2 },
       { version: "0.9.4", execPath: "C:\\Old\\Hermes Desk.exe", pid: 8 },
+    )).toBe(true);
+    expect(shouldKillHolder(
+      { version: "0.9.7", execPath: installed, pid: 2 },
+      { version: "0.9.4", execPath: "C:\\Users\\chris\\AppData\\Local\\Programs\\hermes-desk\\hermes-desk.exe", pid: 9 },
     )).toBe(true);
   });
 });
