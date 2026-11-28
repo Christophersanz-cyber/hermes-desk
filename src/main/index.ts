@@ -1,12 +1,13 @@
 import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
 import { randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
-import { handoverDecision, incomingVersion, retryLock, runningWindowActions, secondLaunch } from "../shared/instance";
+import { handoverDecision, incomingVersion, retryLock, runningWindowActions, secondLaunch, shouldKillHolder } from "../shared/instance";
+import { displayVersion } from "../shared/version";
 import { resolveChromeTheme, titleBarColors } from "../shared/chrome";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
@@ -118,6 +119,10 @@ const capture = process.env.HERMES_DESK_CAPTURE === "1";
 
 const mcpStdio = process.argv.includes("--mcp-stdio");
 
+function runningVersion(): string {
+  return displayVersion(app.getVersion(), APP_VERSION);
+}
+
 function instancePath(): string {
   return path.join(dataDir, "instance.json");
 }
@@ -125,26 +130,55 @@ function instancePath(): string {
 function rememberInstance(): void {
   try {
     mkdirSync(dataDir, { recursive: true });
-    writeFileSync(instancePath(), `${JSON.stringify({ version: APP_VERSION, execPath: process.execPath })}\n`);
+    writeFileSync(instancePath(), `${JSON.stringify({ version: runningVersion(), execPath: process.execPath, pid: process.pid })}\n`);
   } catch {
     /* A second launch can still tell a newer installer from a missing record. */
   }
 }
 
-function heldInstance(): { version: string; execPath: string } | null {
+function heldInstance(): { version: string; execPath: string; pid?: number } | null {
   try {
-    const parsed = JSON.parse(readFileSync(instancePath(), "utf8")) as { version?: unknown; execPath?: unknown };
+    const parsed = JSON.parse(readFileSync(instancePath(), "utf8")) as { version?: unknown; execPath?: unknown; pid?: unknown };
     if (typeof parsed.version !== "string" || !parsed.version.trim()) return null;
-    return { version: parsed.version.trim(), execPath: typeof parsed.execPath === "string" ? parsed.execPath : "" };
+    return {
+      version: parsed.version.trim(),
+      execPath: typeof parsed.execPath === "string" ? parsed.execPath : "",
+      pid: typeof parsed.pid === "number" && Number.isInteger(parsed.pid) && parsed.pid > 0 ? parsed.pid : undefined,
+    };
   } catch {
     return null;
+  }
+}
+
+function killProcess(pid: number): boolean {
+  try {
+    process.kill(pid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 0.9.4 may not have written instance.json with a pid. Do not taskkill our own MyBot.exe. */
+function killOtherMyBotProcesses(): void {
+  if (process.platform !== "win32") return;
+  try {
+    spawnSync("powershell.exe", [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne ${process.pid} -and ($_.Name -eq 'MyBot.exe' -or $_.Name -eq 'My Bot.exe' -or $_.Name -eq 'Hermes Desk.exe') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+    ], { windowsHide: true, timeout: 8000 });
+  } catch {
+    /* Installer taskkill still runs; a leftover lock shows the tray-quit dialog. */
   }
 }
 
 let holdingLock = false;
 if (mcpStdio) holdingLock = true;
 else {
-  holdingLock = app.requestSingleInstanceLock({ version: APP_VERSION });
+  holdingLock = app.requestSingleInstanceLock({ version: runningVersion() });
   if (holdingLock) rememberInstance();
 }
 
@@ -375,12 +409,14 @@ function wireIpc(): void {
     }
   };
   ipcMain.handle("boot", () => ({
-    version: APP_VERSION,
+    version: runningVersion(),
     platform: process.platform,
     hardwareAcceleration,
     capture,
     accountName: accountName(),
     hostname: os.hostname(),
+    execPath: process.execPath,
+    packaged: app.isPackaged,
   }));
   ipcMain.handle("settings:get", () => publicSettings());
   ipcMain.handle("settings:update", (event, patch: Partial<DeskSettings>) => {
@@ -1018,7 +1054,7 @@ function revealMainWindow(): void {
 }
 
 app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
-  if (handoverDecision(APP_VERSION, incomingVersion(additionalData)) === "yield") {
+  if (handoverDecision(runningVersion(), incomingVersion(additionalData)) === "yield") {
     holdingLock = false;
     app.releaseSingleInstanceLock();
     app.quit();
@@ -1154,14 +1190,24 @@ app.whenReady().then(async () => {
   }
   grantMicrophone();
   if (!holdingLock) {
-    const plan = secondLaunch({ version: APP_VERSION, execPath: process.execPath }, heldInstance());
+    const current = { version: runningVersion(), execPath: process.execPath, pid: process.pid };
+    const holder = heldInstance();
+    const plan = secondLaunch(current, holder);
     if (plan === "quit") {
       app.quit();
       return;
     }
-    holdingLock = await retryLock(() => app.requestSingleInstanceLock({ version: APP_VERSION }), (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    if (shouldKillHolder(current, holder) && holder?.pid) killProcess(holder.pid);
+    killOtherMyBotProcesses();
+    holdingLock = await retryLock(() => app.requestSingleInstanceLock({ version: runningVersion() }), (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     if (!holdingLock) {
-      dialog.showErrorBox("My Bot is already open", "Close the other My Bot window once, then open this version again.");
+      killOtherMyBotProcesses();
+      const again = heldInstance();
+      if (again?.pid && again.pid !== process.pid) killProcess(again.pid);
+      holdingLock = await retryLock(() => app.requestSingleInstanceLock({ version: runningVersion() }), (ms) => new Promise((resolve) => setTimeout(resolve, ms)), 4000, 250);
+    }
+    if (!holdingLock) {
+      dialog.showErrorBox("My Bot is already open", "Quit the other My Bot from the tray (Quit, not Close), then open this version again.");
       app.quit();
       return;
     }
@@ -1287,7 +1333,7 @@ app.whenReady().then(async () => {
   companion = new Companion({
     dataDir,
     staticDir: mobileDir(),
-    version: APP_VERSION,
+    version: runningVersion(),
     accountName,
     desk,
     tools: () => toolCatalog.list().filter((tool) => !tool.hidden).map((tool) => ({
@@ -1303,7 +1349,7 @@ app.whenReady().then(async () => {
   const packaged = app.isPackaged;
   const portable = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
   updates = createUpdateController({
-    version: APP_VERSION,
+    version: runningVersion(),
     packaged,
     portable,
     readToken: async () => {

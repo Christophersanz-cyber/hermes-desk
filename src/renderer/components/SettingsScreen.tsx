@@ -193,7 +193,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   }
 
   const rules = reviewLines(settings.autoReview);
-  const version = boot?.version ?? update?.current ?? APP_VERSION;
+  const version = boot?.version ?? APP_VERSION;
 
   return (
     <div className="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
@@ -222,6 +222,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     <div className="grow">
                       <strong>{account?.displayName || boot?.accountName || "This computer"}</strong>
                       <p>My Bot {version}. Local account. There is no sign-in to My Bot itself.</p>
+                      {boot?.execPath && <p className="meta">{boot.execPath}{boot.packaged === false ? " · local build" : ""}</p>}
                     </div>
                     <button className="pill" onClick={() => setProfileOpen(true)}>Edit profile</button>
                   </div>

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { runningWindowActions, secondLaunch } from "../src/shared/instance";
+import { runningWindowActions, secondLaunch, shouldKillHolder } from "../src/shared/instance";
 
 const installed = "C:\\Users\\chris\\AppData\\Local\\Programs\\My Bot\\My Bot.exe";
 
@@ -48,8 +48,37 @@ describe("same-version second launch", () => {
     expect(builder).toContain("executableName: MyBot");
     expect(builder).toContain("shortcutName: My Bot");
     expect(builder).toContain("include: build/installer.nsh");
-    expect(installer).toContain("taskkill /F /IM MyBot.exe");
+    expect(installer).toContain("!macro customInit");
+    expect(installer).toContain("!macro customCheckAppRunning");
+    expect(installer).toContain("!macro customInstall");
+    expect(installer).toContain("!macro StopMyBotProcesses");
+    expect(installer).toContain('taskkill.exe" /F /IM MyBot.exe');
     expect(installer).toContain('taskkill /F /IM "My Bot.exe"');
-    expect(readFileSync("src/main/index.ts", "utf8")).toContain("handoverDecision");
+    expect(installer).toContain('taskkill /F /IM "Hermes Desk.exe"');
+    expect(installer).toContain("ExecutionPolicy Bypass");
+    expect(installer).toContain("Stop-Process");
+    expect(installer).not.toContain("Quit");
+    const main = readFileSync("src/main/index.ts", "utf8");
+    expect(main).toContain("handoverDecision");
+    expect(main).toContain("shouldKillHolder");
+    expect(main).toContain("runningVersion()");
+    expect(main).toContain("killOtherMyBotProcesses");
+    expect(main).toContain("ProcessId -ne ${process.pid}");
+    expect(main).toContain("Hermes Desk.exe");
+  });
+
+  it("lets a newer install kill the tray-hidden older pid", () => {
+    expect(shouldKillHolder(
+      { version: "0.9.7", execPath: installed, pid: 2 },
+      { version: "0.9.4", execPath: installed, pid: 1 },
+    )).toBe(true);
+    expect(shouldKillHolder(
+      { version: "0.9.7", execPath: installed, pid: 2 },
+      { version: "0.9.7", execPath: installed, pid: 1 },
+    )).toBe(false);
+    expect(shouldKillHolder(
+      { version: "0.9.7", execPath: installed, pid: 2 },
+      { version: "0.9.4", execPath: "C:\\Old\\Hermes Desk.exe", pid: 8 },
+    )).toBe(true);
   });
 });

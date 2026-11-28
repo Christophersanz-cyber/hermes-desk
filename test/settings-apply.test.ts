@@ -11,6 +11,7 @@ import { activeModelText, chooseModel, DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE
 import { connectionFor, emptyLive, emptyProbe, hermesProfileBots, type RegistryTool } from "../src/shared/registry";
 import { formatClock, timezoneAllowed } from "../src/shared/time";
 import { ACCENT_PRESETS, APP_VERSION } from "../src/shared/types";
+import { displayVersion } from "../src/shared/version";
 import { piperArgs } from "../src/shared/voice";
 import { DEFAULT_CLAUDE_MODEL } from "../src/shared/brain";
 
@@ -30,10 +31,15 @@ describe("settings that apply", () => {
   it("uses one version and the Gradle artifact name", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe("0.9.6");
+    expect(APP_VERSION).toBe("0.9.7");
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
     expect(settings).toContain("My Bot {version}");
-    expect(settings).toContain("boot?.version ?? update?.current ?? APP_VERSION");
+    expect(settings).toContain("boot?.version ?? APP_VERSION");
+    expect(settings).not.toContain("update?.current ?? APP_VERSION");
+    expect(settings).toContain("boot?.execPath");
+    expect(displayVersion("0.9.7", APP_VERSION)).toBe("0.9.7");
+    expect(readFileSync(path.join(root, "src/main/index.ts"), "utf8")).toContain("runningVersion()");
+    expect(readFileSync(path.join(root, "src/main/index.ts"), "utf8")).toContain("app.getVersion()");
     const gradle = readFileSync(path.join(root, "android/app/build.gradle.kts"), "utf8");
     const version = gradle.match(/versionName = "([^"]+)"/)?.[1];
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");

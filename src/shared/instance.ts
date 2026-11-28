@@ -18,15 +18,31 @@ export function handoverDecision(current: string, incoming: string | null): "yie
   return compareVersions(incoming, current) > 0 ? "yield" : "focus";
 }
 
-export type RunningInstance = { version: string; execPath: string };
+export type RunningInstance = { version: string; execPath: string; pid?: number };
+
+function pathsEqual(left: string, right: string): boolean {
+  return left.replace(/\\/g, "/").toLowerCase() === right.replace(/\\/g, "/").toLowerCase();
+}
+
+function looksLikeMyBot(execPath: string): boolean {
+  return /mybot\.exe$/i.test(execPath) || /\\my bot\.exe$/i.test(execPath) || /\\hermes desk\.exe$/i.test(execPath);
+}
 
 export function secondLaunch(current: RunningInstance, holder: RunningInstance | null): "quit" | "retry" {
   if (!holder?.version) return "retry";
   if (holder.version === current.version) return "quit";
-  const sameInstall = holder.execPath !== "" && holder.execPath === current.execPath;
+  const sameInstall = holder.execPath !== "" && pathsEqual(holder.execPath, current.execPath);
   if (sameInstall && compareVersions(current.version, holder.version) <= 0) return "quit";
   if (compareVersions(current.version, holder.version) > 0) return "retry";
   return "quit";
+}
+
+/** A newer My Bot can replace a tray-hidden older copy of the same (or leftover) install. */
+export function shouldKillHolder(current: RunningInstance, holder: RunningInstance | null): boolean {
+  if (!holder?.pid || holder.pid === current.pid) return false;
+  if (compareVersions(current.version, holder.version) <= 0) return false;
+  if (holder.execPath && current.execPath && pathsEqual(holder.execPath, current.execPath)) return true;
+  return looksLikeMyBot(holder.execPath);
 }
 
 export function runningWindowActions(state: { minimized: boolean; visible: boolean }): Array<"restore" | "show" | "focus"> {

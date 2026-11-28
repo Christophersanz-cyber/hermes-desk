@@ -41,6 +41,8 @@ export type BootInfo = {
   capture: boolean;
   accountName: string;
   hostname: string;
+  execPath?: string;
+  packaged?: boolean;
 };
 
 export type MobileDevice = {
