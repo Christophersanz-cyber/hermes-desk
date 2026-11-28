@@ -99,7 +99,7 @@ describe("tool navigation", () => {
   it("hides Your Imagination until restore", () => {
     const hidden = hideOrRemoveTool(defaultToolsDocument(), "your-imagination");
     expect(resolveTools(hidden).find((tool) => tool.id === "your-imagination")).toMatchObject({ hidden: true });
-    expect(resolveTools(hidden).filter((tool) => !tool.hidden && onSideRail(tool.id)).map((tool) => tool.id)).not.toContain("your-imagination");
+    expect(resolveTools(hidden).filter((tool) => !tool.hidden && onSideRail(tool)).map((tool) => tool.id)).not.toContain("your-imagination");
     const shown = restoreHiddenTool(hidden, "your-imagination");
     expect(resolveTools(shown).find((tool) => tool.id === "your-imagination")).toMatchObject({ hidden: false });
   });
@@ -121,13 +121,14 @@ describe("tool navigation", () => {
     expect(again.find(notes.id)?.name).toBe("Notes");
   });
 
-  it("keeps dashboards off the side rail and on the same session partition", () => {
+  it("keeps dashboards off the side rail until they are pinned", () => {
     const tools = resolveTools(defaultToolsDocument());
-    expect(tools.filter((tool) => onSideRail(tool.id)).map((tool) => tool.id)).toEqual([...RAIL_TOOL_IDS]);
+    expect(tools.filter((tool) => onSideRail(tool)).map((tool) => tool.id)).toEqual([...RAIL_TOOL_IDS]);
     expect(DASHBOARD_TOOL_IDS.every((id) => !onSideRail(id))).toBe(true);
     expect(onSideRail("ollama")).toBe(false);
-    expect(tools.filter((tool) => !onSideRail(tool.id)).map((tool) => tool.id)).toEqual([...DASHBOARD_TOOL_IDS, "ollama"]);
+    expect(tools.filter((tool) => !onSideRail(tool)).map((tool) => tool.id)).toEqual([...DASHBOARD_TOOL_IDS, "ollama"]);
     for (const id of DASHBOARD_TOOL_IDS) {
+      expect(tools.find((tool) => tool.id === id)?.pinned).toBe(false);
       expect(toolSessionPartition(id)).toBe(`persist:mybot-${id}`);
     }
     expect(toolSessionPartition("cursor")).toBe("persist:mybot-cursor");
@@ -136,5 +137,21 @@ describe("tool navigation", () => {
       url: "https://supabase.com/dashboard",
       hidden: true,
     });
+  });
+
+  it("persists a pinned dashboard on the side rail", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-dashboard-pin-"));
+    const catalog = new ToolCatalog(dir);
+    expect(onSideRail(catalog.find("supabase")!)).toBe(false);
+    const pinned = catalog.save({ id: "supabase", pinned: true });
+    expect(pinned.pinned).toBe(true);
+    expect(onSideRail(pinned)).toBe(true);
+    const again = new ToolCatalog(dir);
+    expect(again.find("supabase")).toMatchObject({ pinned: true, hidden: false });
+    expect(onSideRail(again.find("supabase")!)).toBe(true);
+    const off = again.save({ id: "supabase", pinned: false });
+    expect(off.pinned).toBe(false);
+    expect(onSideRail(off)).toBe(false);
+    expect(new ToolCatalog(dir).find("supabase")?.pinned).toBe(false);
   });
 });

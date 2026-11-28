@@ -630,7 +630,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const loose = rail.filter((item) => !pinnedSlugs.has(item.slug) && !filed.has(item.slug));
   const toolQuery = filter.trim().toLowerCase();
   const toolMatches = (tool: ToolSpec) => !toolQuery || tool.name.toLowerCase().includes(toolQuery);
-  const railTools = tools.filter((tool) => !tool.hidden && onSideRail(tool.id));
+  const railTools = tools.filter((tool) => !tool.hidden && onSideRail(tool));
   const pinnedToolItems = railTools.filter((tool) => tool.pinned && toolMatches(tool));
   const looseTools = railTools.filter((tool) => !tool.pinned && toolMatches(tool));
   function openToolMenu(tool: ToolSpec, x: number, y: number) {
@@ -742,6 +742,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     if (toolId === tool.id) {
       setMode("hermes");
       setToolId(null);
+    }
+    if (isDashboardTool(tool.id)) {
+      void window.hermesDesk.saveTool({ id: tool.id, pinned: false });
+      return;
     }
     void window.hermesDesk.removeTool(tool.id);
   }
@@ -1171,7 +1175,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       {switcher && (
         <Switcher
           bots={bots.filter((item) => botOnRail(item))}
-          tools={tools.filter((tool) => !tool.hidden && onSideRail(tool.id))}
+          tools={tools.filter((tool) => !tool.hidden && onSideRail(tool))}
           offset={compact ? "var(--sidebar-compact)" : "var(--sidebar-width)"}
           onClose={() => setSwitcher(false)}
           onPickBot={(slug) => { setMode("hermes"); setSelected(slug); setSwitcher(false); }}

@@ -461,7 +461,9 @@ export function createDesk(options: {
     const tool = capabilityList().find((item) => item.id === step.toolId);
     if (!tool || !tool.enabled || !tool.runnable) return "That tool is turned off.";
     if (tool.invoke === "webview") {
-      const place = isDashboardTool(tool.id) ? "Settings, in Dashboards" : "the side rail";
+      const place = isDashboardTool(tool.id)
+        ? "Settings, in Dashboards. Pin it there to keep it on the side rail"
+        : "the side rail";
       return `${tool.name} opens in ${place}. Sign in there. My Bot does not call an API for it.`;
     }
     if (tool.invoke === "ollama") {

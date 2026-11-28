@@ -11,7 +11,7 @@ import { commandAllowed, endpointAllowed } from "../shared/registry";
 import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
-import { BUILTIN_TOOLS, normalizeToolList } from "../shared/tools";
+import { RAIL_TOOL_IDS, normalizeToolList } from "../shared/tools";
 import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors";
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
@@ -41,7 +41,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     sendWithCtrlEnter: false,
     autoReview: "",
     pinned: [],
-    pinnedTools: BUILTIN_TOOLS.map((tool) => tool.id),
+    pinnedTools: [...RAIL_TOOL_IDS],
     tools: [],
     hidden: [],
     sections: [],

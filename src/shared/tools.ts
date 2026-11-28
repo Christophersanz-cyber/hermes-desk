@@ -62,8 +62,11 @@ export function isDashboardTool(id: string): boolean {
   return (DASHBOARD_TOOL_IDS as readonly string[]).includes(id);
 }
 
-export function onSideRail(id: string): boolean {
+export function onSideRail(tool: { id: string; pinned?: boolean } | string): boolean {
+  const id = typeof tool === "string" ? tool : tool.id;
+  const pinned = typeof tool === "string" ? false : tool.pinned === true;
   if ((RAIL_TOOL_IDS as readonly string[]).includes(id)) return true;
+  if (isDashboardTool(id)) return pinned;
   return !builtinTool(id);
 }
 
@@ -96,7 +99,7 @@ function spec(id: string, name: string, url: string, icon: string, hosts: string
     hosts,
     builtin: true,
     hidden: false,
-    pinned: true,
+    pinned: (RAIL_TOOL_IDS as readonly string[]).includes(id),
     openAllHttps: false,
   };
 }
@@ -349,7 +352,7 @@ function resolveBuiltin(base: ToolSpec, override: ToolOverride | undefined): Too
     iconData: override?.iconData === undefined ? null : cleanIconData(override.iconData ?? ""),
     hosts: hostsFor(url, base.hosts),
     hidden: override?.hidden === true,
-    pinned: override?.pinned !== false,
+    pinned: override?.pinned ?? base.pinned,
     openAllHttps: override?.openAllHttps === true,
   };
 }

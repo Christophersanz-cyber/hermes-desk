@@ -139,6 +139,16 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
     window.location.hash = "";
   }
 
+  async function toggleDashboardPin(tool: ToolSpec) {
+    try {
+      const next = !tool.pinned;
+      if (next && tool.hidden) await window.hermesDesk.restoreTool(tool.id);
+      await window.hermesDesk.saveTool({ id: tool.id, pinned: next });
+    } catch (error: unknown) {
+      setNotice(plainError(error, tool.pinned ? "That dashboard could not be unpinned." : "That dashboard could not be pinned."));
+    }
+  }
+
   return (
     <section className="connector-page">
       <CursorConnector />
@@ -148,10 +158,21 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
         <p>These open the same signed-in view. The login stays with that view.</p>
         <div className="dashboard-grid">
           {dashboards.map((tool) => (
-            <button key={tool.id} className="dashboard-open" type="button" onClick={() => openDashboard(tool.id)}>
-              <ToolFace tool={tool} />
-              <span>{tool.name}</span>
-            </button>
+            <div key={tool.id} className="dashboard-tile">
+              <button className="dashboard-open" type="button" onClick={() => openDashboard(tool.id)}>
+                <ToolFace tool={tool} />
+                <span>{tool.name}</span>
+              </button>
+              <button
+                className="text-btn dashboard-pin"
+                type="button"
+                aria-pressed={tool.pinned}
+                aria-label={tool.pinned ? `Unpin ${tool.name} from the side rail` : `Pin ${tool.name} to the side rail`}
+                onClick={() => void toggleDashboardPin(tool)}
+              >
+                {tool.pinned ? "Pinned" : "Pin"}
+              </button>
+            </div>
           ))}
         </div>
       </section>

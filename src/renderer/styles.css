@@ -726,19 +726,33 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .connector-card h3, .connector-card p, .connector-card li, .consent-sheet p, .consent-sheet li { color: var(--text); }
 .connector-card button, .consent-sheet button { color: var(--text); border: 1px solid var(--text); background: var(--bg); }
 .dashboard-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.dashboard-tile { position: relative; min-width: 0; }
 .dashboard-open {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  width: 100%;
   min-height: 96px;
-  padding: 12px 8px;
+  padding: 28px 8px 12px;
   border-radius: 12px;
   font-weight: 600;
 }
 .dashboard-open span, .dashboard-open .avatar { color: var(--text); }
 .dashboard-open .avatar { width: 44px; height: 44px; background: var(--elevated); }
+.dashboard-pin {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.dashboard-pin[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .connector-card .text-btn.primary, .consent-sheet .text-btn.primary { background: var(--text); color: var(--bg); }
 .consent-sheet .text-btn:disabled, .connector-card .text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .consent-sheet .consent-error, .connector-card .consent-error { color: var(--danger); }
