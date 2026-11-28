@@ -1,5 +1,7 @@
 # Retire the 0.9.4 per-user install at %LOCALAPPDATA%\Programs\hermes-desk.
 # Current builds install to Programs\My Bot. Do not touch C:\Project\hermes-desk.
+# Also neutralize leftover product folders under %USERPROFILE% (My Bot*, hermes-desk,
+# Hermes Desk) that contain MyBot.exe or hermes-desk.exe, including My Bot .6.
 param(
   [ValidateSet("Kill", "Install", "Uninstall")]
   [string]$Mode = "Install",
@@ -14,6 +16,55 @@ $oldDirs = @(
   (Join-Path $localPrograms "Hermes Desk")
 )
 $imageNames = @("MyBot.exe", "My Bot.exe", "Hermes Desk.exe", "hermes-desk.exe")
+$script:retiredDirs = New-Object System.Collections.Generic.List[string]
+
+function Test-ProtectedClone([string]$path) {
+  if (-not $path) { return $false }
+  $normalized = $path.Replace("/", "\")
+  return $normalized -match '(?i)\\Project\\hermes-desk(\\|$)'
+}
+
+function Test-LeftoverFolderName([string]$name) {
+  if (-not $name) { return $false }
+  if ($name -like "My Bot*") { return $true }
+  return $name -eq "hermes-desk" -or $name -eq "Hermes Desk"
+}
+
+function Test-HasProductExe([string]$dir) {
+  foreach ($exe in $imageNames) {
+    if (Test-Path -LiteralPath (Join-Path $dir $exe)) { return $true }
+  }
+  return $false
+}
+
+function Add-RetiredDir([string]$dir) {
+  if (-not $dir) { return }
+  if (Test-ProtectedClone $dir) { return }
+  if ($NewDir -and $dir.Equals($NewDir, "OrdinalIgnoreCase")) { return }
+  foreach ($existing in $script:retiredDirs) {
+    if ($existing.Equals($dir, "OrdinalIgnoreCase")) { return }
+  }
+  [void]$script:retiredDirs.Add($dir)
+}
+
+function Find-LeftoverProductDirs {
+  $script:retiredDirs.Clear()
+  foreach ($dir in $oldDirs) { Add-RetiredDir $dir }
+  Add-RetiredDir (Join-Path $env:USERPROFILE "My Bot .6")
+  $roots = @(
+    $env:USERPROFILE,
+    (Join-Path $env:USERPROFILE "Desktop"),
+    (Join-Path $env:USERPROFILE "Downloads")
+  )
+  foreach ($root in $roots) {
+    if (-not (Test-Path -LiteralPath $root)) { continue }
+    Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+      if (-not (Test-LeftoverFolderName $_.Name)) { return }
+      if (-not (Test-HasProductExe $_.FullName)) { return }
+      Add-RetiredDir $_.FullName
+    }
+  }
+}
 
 function Test-ReparsePoint([string]$path) {
   if (-not (Test-Path -LiteralPath $path)) { return $false }
@@ -23,12 +74,16 @@ function Test-ReparsePoint([string]$path) {
 
 function Test-OldInstallPath([string]$path) {
   if (-not $path) { return $false }
+  if (Test-ProtectedClone $path) {
+    return $path -match '(?i)\\release\\win-unpacked\\MyBot\.exe$'
+  }
   $normalized = $path.Replace("/", "\")
-  foreach ($dir in $oldDirs) {
+  foreach ($dir in $script:retiredDirs) {
     if ($normalized.StartsWith($dir, "CurrentCultureIgnoreCase")) { return $true }
     if ($normalized.Equals($dir, "CurrentCultureIgnoreCase")) { return $true }
   }
   if ($normalized -match '(?i)\\release\\win-unpacked\\MyBot\.exe$') { return $true }
+  if ($normalized -match '(?i)\\My Bot \.6\\') { return $true }
   return $false
 }
 
@@ -44,7 +99,9 @@ function Stop-OldInstallProcesses {
 }
 
 function Remove-OldTree([string]$path) {
-  if (-not (Test-Path -LiteralPath $path)) { return }
+  if (-not $path -or -not (Test-Path -LiteralPath $path)) { return }
+  if (Test-ProtectedClone $path) { return }
+  if ($NewDir -and $path.Equals($NewDir, "OrdinalIgnoreCase")) { return }
   if (Test-ReparsePoint $path) {
     cmd.exe /d /c "rmdir `"$path`""
     return
@@ -111,6 +168,8 @@ function New-LegacyJunction([string]$link, [string]$target) {
   cmd.exe /d /c "mklink /J `"$link`" `"$target`""
 }
 
+Find-LeftoverProductDirs
+
 if ($Mode -eq "Kill") {
   Stop-OldInstallProcesses
   exit 0
@@ -129,9 +188,14 @@ if ($NewExe -and $NewDir) {
   Rewrite-RunKeys $NewExe
 }
 Remove-OldUninstallKeys
-foreach ($dir in $oldDirs) {
+foreach ($dir in @($script:retiredDirs)) {
   if ($NewDir -and $dir.Equals($NewDir, "OrdinalIgnoreCase")) { continue }
+  $isProgramsLegacy = $false
+  foreach ($legacy in $oldDirs) {
+    if ($dir.Equals($legacy, "OrdinalIgnoreCase")) { $isProgramsLegacy = $true }
+  }
   Remove-OldTree $dir
+  if ($isProgramsLegacy -and $NewDir) { continue }
 }
 if ($NewDir) {
   New-LegacyJunction (Join-Path $localPrograms "hermes-desk") $NewDir

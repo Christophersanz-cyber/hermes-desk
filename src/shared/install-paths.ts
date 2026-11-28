@@ -3,6 +3,8 @@ export const CURRENT_INSTALL_FOLDER = "My Bot";
 export const CURRENT_EXE_NAME = "MyBot.exe";
 export const LEGACY_INSTALL_FOLDERS = ["hermes-desk", "Hermes Desk"] as const;
 export const PROCESS_IMAGE_NAMES = ["MyBot.exe", "My Bot.exe", "Hermes Desk.exe", "hermes-desk.exe"] as const;
+/** Known extra leftover: a portable/copy under the profile, not Programs. */
+export const KNOWN_PROFILE_LEFTOVER = "My Bot .6";
 
 export function programsRoot(localAppData: string): string {
   return `${localAppData.replace(/[\\/]+$/, "")}\\Programs`;
@@ -35,11 +37,32 @@ export function isUnderLegacyInstall(execPath: string, localAppData: string): bo
 
 /** Do not treat the git clone C:\\Project\\hermes-desk as the old install. */
 export function isProjectClonePath(execPath: string): boolean {
-  return /\\project\\hermes-desk\\/i.test(execPath.replace(/\//g, "\\"));
+  const path = execPath.replace(/\//g, "\\");
+  return /\\project\\hermes-desk\\/i.test(path) || /\\project\\hermes-desk$/i.test(path);
 }
 
-export function shortcutShouldRetarget(targetPath: string, localAppData: string): boolean {
+export function isProfileLeftoverFolderName(name: string): boolean {
+  const trimmed = name.trim();
+  if (/^my bot/i.test(trimmed)) return true;
+  return /^hermes-desk$/i.test(trimmed) || /^hermes desk$/i.test(trimmed);
+}
+
+/** Home leftovers such as %USERPROFILE%\My Bot .6 — not AppData, not the git clone. */
+export function isLeftoverHomeProductPath(execPath: string, userProfile: string): boolean {
+  if (isProjectClonePath(execPath)) return false;
+  const path = normalize(execPath);
+  const home = normalize(userProfile);
+  if (path !== home && !path.startsWith(`${home}\\`)) return false;
+  if (path.includes("\\appdata\\")) return false;
+  const parts = path.slice(home.length + 1).split("\\");
+  if (parts.length >= 2 && isProfileLeftoverFolderName(parts[0])) return true;
+  if (parts.length >= 3 && /^(desktop|downloads)$/i.test(parts[0]) && isProfileLeftoverFolderName(parts[1])) return true;
+  return false;
+}
+
+export function shortcutShouldRetarget(targetPath: string, localAppData: string, userProfile = "C:\\Users\\chris"): boolean {
   if (isUnderLegacyInstall(targetPath, localAppData)) return true;
+  if (isLeftoverHomeProductPath(targetPath, userProfile)) return true;
   return /\\release\\win-unpacked\\mybot\.exe$/i.test(targetPath.replace(/\//g, "\\"));
 }
 

@@ -1,6 +1,9 @@
 ; Kill leftover My Bot / hermes-desk processes, then retire Programs\hermes-desk.
 ; 0.9.4 oneClick used productName hermes-desk → %LOCALAPPDATA%\Programs\hermes-desk.
 ; Current builds install to Programs\My Bot. Do not abort a silent install.
+; Also neutralize leftover product folders under %USERPROFILE% matching My Bot* /
+; hermes-desk / Hermes Desk that contain MyBot.exe or hermes-desk.exe, including
+; the known extra dir %USERPROFILE%\My Bot .6. Never delete C:\Project\hermes-desk.
 !macro StopMyBotProcesses
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM MyBot.exe /T'
   Pop $0

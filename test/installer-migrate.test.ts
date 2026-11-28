@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   currentInstallExe,
+  KNOWN_PROFILE_LEFTOVER,
+  isLeftoverHomeProductPath,
+  isProfileLeftoverFolderName,
   isProjectClonePath,
   isUnderLegacyInstall,
   looksLikeMyBotExe,
@@ -10,9 +13,11 @@ import {
 import { shouldKillHolder } from "../src/shared/instance";
 
 const local = "C:\\Users\\chris\\AppData\\Local";
+const home = "C:\\Users\\chris";
 const legacyExe = `${local}\\Programs\\hermes-desk\\hermes-desk.exe`;
 const currentExe = `${local}\\Programs\\My Bot\\MyBot.exe`;
 const cloneUnpacked = "C:\\Project\\hermes-desk\\release\\win-unpacked\\MyBot.exe";
+const profileLeftover = `${home}\\My Bot .6\\MyBot.exe`;
 
 describe("retire Programs\\hermes-desk on install", () => {
   it("treats Programs\\hermes-desk as the live 0.9.4 dir, not the git clone", () => {
@@ -29,10 +34,23 @@ describe("retire Programs\\hermes-desk on install", () => {
   });
 
   it("rewrites Start Menu, Desktop, and Taskbar shortcuts that still target hermes-desk", () => {
-    expect(shortcutShouldRetarget(legacyExe, local)).toBe(true);
-    expect(shortcutShouldRetarget(`${local}\\Programs\\Hermes Desk\\Hermes Desk.exe`, local)).toBe(true);
-    expect(shortcutShouldRetarget(cloneUnpacked, local)).toBe(true);
-    expect(shortcutShouldRetarget(currentExe, local)).toBe(false);
+    expect(shortcutShouldRetarget(legacyExe, local, home)).toBe(true);
+    expect(shortcutShouldRetarget(`${local}\\Programs\\Hermes Desk\\Hermes Desk.exe`, local, home)).toBe(true);
+    expect(shortcutShouldRetarget(cloneUnpacked, local, home)).toBe(true);
+    expect(shortcutShouldRetarget(currentExe, local, home)).toBe(false);
+  });
+
+  it("neutralizes leftover home product dirs such as My Bot .6, not the git clone", () => {
+    expect(KNOWN_PROFILE_LEFTOVER).toBe("My Bot .6");
+    expect(isProfileLeftoverFolderName("My Bot .6")).toBe(true);
+    expect(isProfileLeftoverFolderName("My Bot")).toBe(true);
+    expect(isProfileLeftoverFolderName("hermes-desk")).toBe(true);
+    expect(isLeftoverHomeProductPath(profileLeftover, home)).toBe(true);
+    expect(isLeftoverHomeProductPath(`${home}\\Desktop\\My Bot .6\\hermes-desk.exe`, home)).toBe(true);
+    expect(isLeftoverHomeProductPath(currentExe, home)).toBe(false);
+    expect(isLeftoverHomeProductPath(cloneUnpacked, home)).toBe(false);
+    expect(isProjectClonePath("C:\\Project\\hermes-desk")).toBe(true);
+    expect(shortcutShouldRetarget(profileLeftover, local, home)).toBe(true);
   });
 
   it("lets a newer My Bot kill the tray-hidden hermes-desk 0.9.4", () => {
@@ -67,7 +85,11 @@ describe("retire Programs\\hermes-desk on install", () => {
     expect(retire).toContain("CreateShortcut");
     expect(retire).toContain("TargetPath");
     expect(retire).toContain("Do not touch C:\\Project\\hermes-desk");
+    expect(retire).toContain("My Bot .6");
+    expect(retire).toContain("My Bot*");
     expect(retire).toContain("win-unpacked");
+    expect(installer).toContain("My Bot .6");
+    expect(installer).toContain("C:\\Project\\hermes-desk");
     expect(readFileSync("src/main/index.ts", "utf8")).toContain("hermes-desk.exe");
     expect(readFileSync("src/main/index.ts", "utf8")).toContain("\\\\Programs\\\\hermes-desk\\\\");
   });
