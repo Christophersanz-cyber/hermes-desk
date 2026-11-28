@@ -1,0 +1,21 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+
+export const TRAY_ICON_FILES = ["tray.ico", "tray.png"] as const;
+
+export const TRAY_FALLBACK_DATA_URL =
+  "data:image/png;base64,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";
+
+export function trayIconCandidates(resourcesPath: string, appPath: string): string[] {
+  return [resourcesPath, path.join(appPath, "public")].flatMap((dir) =>
+    TRAY_ICON_FILES.map((name) => path.join(dir, name)),
+  );
+}
+
+export function resolveTrayIconPath(
+  resourcesPath: string,
+  appPath: string,
+  exists: (file: string) => boolean = existsSync,
+): string {
+  return trayIconCandidates(resourcesPath, appPath).find((file) => exists(file)) ?? "";
+}

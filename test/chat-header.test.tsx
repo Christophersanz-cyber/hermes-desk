@@ -106,6 +106,8 @@ describe("chat header", () => {
     expect(notify.querySelector(".app-mark")).toBeTruthy();
     expect(readFileSync("src/renderer/icons.tsx", "utf8")).not.toMatch(/public\/icon\.png/);
     expect(readFileSync("electron-builder.yml", "utf8")).toContain("icon: public/icon.ico");
+    expect(readFileSync("electron-builder.yml", "utf8")).toContain("from: public/tray.ico");
+    expect(readFileSync("src/main/index.ts", "utf8")).toContain("resolveTrayIconPath");
     await act(async () => { button("Notifications").click(); });
     expect(calls).toContain("read");
     expect(document.querySelector(".badge")).toBeNull();

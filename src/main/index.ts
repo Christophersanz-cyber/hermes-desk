@@ -60,6 +60,7 @@ import { electronCipher } from "../hermes/secret-box";
 import { signInConnector } from "./oauth-session";
 import { describeDesktopLaunch, findDesktopApp } from "../shared/desktop-app";
 import { fixWsl, inspectWsl } from "./wsl-config";
+import { resolveTrayIconPath, TRAY_FALLBACK_DATA_URL } from "./tray-icon";
 
 const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "My Bot");
 app.setPath("userData", dataDir);
@@ -1414,12 +1415,9 @@ app.whenReady().then(async () => {
   }
   void companion?.boot();
   fillToolIcons();
-  const iconPath = [
-    path.join(process.resourcesPath, "icon.png"),
-    path.join(app.getAppPath(), "public", "icon.png"),
-  ].find((candidate) => existsSync(candidate)) ?? "";
-  const icon = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
-  tray = new Tray(icon.isEmpty() ? nativeImage.createFromDataURL("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==") : icon);
+  const trayPath = resolveTrayIconPath(process.resourcesPath, app.getAppPath());
+  const icon = trayPath ? nativeImage.createFromPath(trayPath) : nativeImage.createEmpty();
+  tray = new Tray(icon.isEmpty() ? nativeImage.createFromDataURL(TRAY_FALLBACK_DATA_URL) : icon);
   tray.setToolTip("My Bot");
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Show My Bot", click: () => { mainWindow?.show(); mainWindow?.focus(); } },

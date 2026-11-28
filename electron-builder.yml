@@ -11,6 +11,10 @@ files:
 extraResources:
   - from: public/icon.png
     to: icon.png
+  - from: public/tray.ico
+    to: tray.ico
+  - from: public/tray.png
+    to: tray.png
   - from: docker/imagination
     to: docker/imagination
 extraMetadata:
