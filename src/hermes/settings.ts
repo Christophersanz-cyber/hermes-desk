@@ -54,6 +54,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     claudeModel: DEFAULT_CLAUDE_MODEL,
     useClaudeSubscription: true,
     useChatgptSubscription: true,
+    useGrokSubscription: true,
     modelDefault: DEFAULT_MODEL_CHOICE,
     chatModels: {},
     routeTable: DEFAULT_ROUTE_TABLE,
@@ -135,6 +136,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       claudeModel: canonicalClaudeModel(typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL) || DEFAULT_CLAUDE_MODEL,
       useClaudeSubscription: parsed.useClaudeSubscription !== false,
       useChatgptSubscription: parsed.useChatgptSubscription !== false,
+      useGrokSubscription: parsed.useGrokSubscription !== false,
       modelDefault: cleanModelChoice(parsed.modelDefault) ?? DEFAULT_MODEL_CHOICE,
       chatModels: cleanChatModels(parsed.chatModels),
       routeTable: cleanRouteTable(parsed.routeTable),
@@ -255,6 +257,7 @@ export function patchSettings(
   if (typeof patch.claudeModel === "string" && claudeModelAllowed(patch.claudeModel)) next.claudeModel = canonicalClaudeModel(patch.claudeModel) || DEFAULT_CLAUDE_MODEL;
   if (typeof patch.useClaudeSubscription === "boolean") next.useClaudeSubscription = patch.useClaudeSubscription;
   if (typeof patch.useChatgptSubscription === "boolean") next.useChatgptSubscription = patch.useChatgptSubscription;
+  if (typeof patch.useGrokSubscription === "boolean") next.useGrokSubscription = patch.useGrokSubscription;
   const modelDefault = cleanModelChoice(patch.modelDefault);
   if (modelDefault) next.modelDefault = modelDefault;
   if (patch.chatModels && typeof patch.chatModels === "object") {

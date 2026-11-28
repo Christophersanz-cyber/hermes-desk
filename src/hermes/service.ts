@@ -579,6 +579,8 @@ export function createDesk(options: {
       claudeModels: [settings.claudeModel || DEFAULT_CLAUDE_MODEL],
       chatgpt: true,
       chatgptModels: ["chatgpt"],
+      grok: false,
+      grokModels: [],
       nous: Boolean(profileFor("")),
       ollama: listed.installed,
       ollamaModels: listed.models.map((item) => item.name),
@@ -671,6 +673,37 @@ export function createDesk(options: {
       return reply.ok
         ? { ok: true, text: reply.text, model: answerRoute("chatgpt", "api") }
         : { ok: false, error: reply.error };
+    }
+    if (brain === "grok") {
+      const preferred = model || "grok";
+      const sessionKey = `${slug}:grok`;
+      const envKey = Boolean((options.env?.XAI_API_KEY || process.env.XAI_API_KEY || "").trim());
+      if (settings.useGrokSubscription === false) {
+        return { ok: false, error: "Use my Grok subscription is off. Grok Build is how Grok answers." };
+      }
+      const ran = await runSubscriptionTurn({
+        provider: "grok",
+        command: "grok",
+        model: preferred,
+        prompt,
+        history,
+        sessionId: readSubscriptionSession(options.dataDir, sessionKey),
+        signal,
+        run: options.runCli ?? spawnCli,
+        forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+      });
+      if (signal.aborted) return { ok: false, error: "Stopped." };
+      if (ran.ok) {
+        if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
+        return { ok: true, text: ran.text, model: answerRoute("grok", "subscription") };
+      }
+      if (ran.reason === "missing" || ran.reason === "signed-out" || ran.reason === "limit") {
+        notices.get(slug)?.(subscriptionNotice("grok", ran.reason, envKey));
+      }
+      if (ran.reason === "missing") return { ok: false, error: "Grok Build is not installed." };
+      if (ran.reason === "signed-out") return { ok: false, error: "Grok Build is not signed in." };
+      if (ran.reason === "limit") return { ok: false, error: "Grok Build hit its plan limit." };
+      return { ok: false, error: "Grok Build did not answer." };
     }
     if (brain === "nous") {
       const profile = profileFor("");
@@ -1039,6 +1072,8 @@ export function createDesk(options: {
         claudeModels: [settings.claudeModel || DEFAULT_CLAUDE_MODEL],
         chatgpt: probe.codexCli,
         chatgptModels: probe.codexCli ? ["chatgpt"] : [],
+        grok: probe.grokCli,
+        grokModels: probe.grokCli ? ["grok"] : [],
         nous: probe.hermes,
         ollama: probe.ollama,
         ollamaModels: [],
@@ -1995,6 +2030,7 @@ export function createDesk(options: {
       }
       writeSubscriptionSession(options.dataDir, `${slug}:claude`, null);
       writeSubscriptionSession(options.dataDir, `${slug}:chatgpt`, null);
+      writeSubscriptionSession(options.dataDir, `${slug}:grok`, null);
       forgetGatewaySessions(options.dataDir, slug);
       saveMessages(options.dataDir, slug, []);
       return [];

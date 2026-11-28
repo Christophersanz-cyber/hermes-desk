@@ -74,6 +74,7 @@ export type DeskSettings = {
   claudeModel?: string;
   useClaudeSubscription?: boolean;
   useChatgptSubscription?: boolean;
+  useGrokSubscription?: boolean;
   modelDefault?: ModelChoice;
   chatModels?: Record<string, ModelChoice>;
   routeTable?: RouteTable;

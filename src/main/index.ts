@@ -857,7 +857,7 @@ function wireIpc(): void {
   ipcMain.handle("imagination:wsl-fix", wrap(() => fixWsl()));
   ipcMain.handle("subscription:status", wrap(() => readSubscriptionAuth(spawnCli)));
   ipcMain.handle("subscription:login", wrap(async (provider: unknown) => {
-    const command = provider === "chatgpt" ? "codex" : "claude";
+    const command = provider === "chatgpt" ? "codex" : provider === "grok" ? "grok" : "claude";
     const whereOutput = process.platform === "win32" ? await whereCommandOutput(command) : "";
     for (const plan of loginTerminalPlans(command, process.platform, whereOutput)) {
       const opened = await new Promise<boolean>((resolve) => {
@@ -1184,6 +1184,7 @@ async function currentModels(): Promise<ModelAvailability> {
   ]);
   const claudeOn = probe.claudeCli || Boolean(key);
   const chatgptOn = probe.codexCli || Boolean(openai);
+  const grokOn = probe.grokCli;
   const claudeModels = claudeOn
     ? [...new Set([DEFAULT_CLAUDE_MODEL, ...(claudeListed.length ? claudeListed : [DEFAULT_SONNET_MODEL, "claude-haiku-4-5"])])].filter(modelAllowed)
     : [];
@@ -1192,6 +1193,8 @@ async function currentModels(): Promise<ModelAvailability> {
     claudeModels,
     chatgpt: chatgptOn,
     chatgptModels: chatgptOn ? (openaiListed.length ? openaiListed : ["chatgpt"]) : [],
+    grok: grokOn,
+    grokModels: grokOn ? ["grok"] : [],
     nous: probe.hermes,
     ollama: local.installed,
     ollamaModels: local.models.map((item) => item.name).filter(modelAllowed),

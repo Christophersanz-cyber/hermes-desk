@@ -1,6 +1,6 @@
 import { brainAllowed, canonicalClaudeModel, DEFAULT_CLAUDE_MODEL, fallbackOrder, modelLabel } from "./brain";
 
-export const MODEL_PROVIDERS = ["claude", "chatgpt", "nous", "ollama"] as const;
+export const MODEL_PROVIDERS = ["claude", "chatgpt", "grok", "nous", "ollama"] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 
 export const ROUTE_TAGS = ["coding", "reasoning", "quick", "search", "long", "private"] as const;
@@ -24,6 +24,8 @@ export type ModelAvailability = {
   claudeModels: string[];
   chatgpt: boolean;
   chatgptModels: string[];
+  grok: boolean;
+  grokModels: string[];
   nous: boolean;
   ollama: boolean;
   ollamaModels: string[];
@@ -60,11 +62,12 @@ export const DEFAULT_ROUTE_TABLE: RouteTable = {
   private: { provider: "ollama", model: "local" },
 };
 
-const FALLBACK: ModelProvider[] = ["claude", "nous", "chatgpt", "ollama"];
+const FALLBACK: ModelProvider[] = ["claude", "nous", "chatgpt", "grok", "ollama"];
 
 export function modelAllowed(value: string): boolean {
   const id = value.trim();
   if (!id || id.length > 80) return false;
+  if (id === "grok" || id === "grok-build") return true;
   if (/grok|xai|x\.ai/i.test(id)) return false;
   return /^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(id);
 }
@@ -143,6 +146,7 @@ export function fastClaude(ids: readonly string[]): string {
 function connected(provider: ModelProvider, availability: ModelAvailability): boolean {
   if (provider === "claude") return availability.claude;
   if (provider === "chatgpt") return availability.chatgpt;
+  if (provider === "grok") return availability.grok;
   if (provider === "nous") return availability.nous;
   return availability.ollama && availability.ollamaModels.length > 0;
 }
@@ -160,6 +164,11 @@ function modelFor(provider: ModelProvider, requested: string, availability: Mode
     if (requested && requested !== "fast" && models.includes(requested)) return requested;
     return models[0] || "chatgpt";
   }
+  if (provider === "grok") {
+    const models = availability.grokModels.filter(modelAllowed);
+    if (requested && requested !== "fast" && models.includes(requested)) return requested;
+    return models[0] || "grok";
+  }
   if (provider === "nous") return "nous";
   const local = availability.ollamaModels.filter(modelAllowed);
   if (requested && requested !== "local" && requested !== "fast" && local.includes(requested)) return requested;
@@ -169,6 +178,7 @@ function modelFor(provider: ModelProvider, requested: string, availability: Mode
 export function answerRoute(provider: ModelProvider, via: "subscription" | "api"): string {
   if (provider === "claude") return via === "subscription" ? "Claude, your subscription" : "Claude, API key";
   if (provider === "chatgpt") return via === "subscription" ? "ChatGPT, your subscription" : "ChatGPT, API key";
+  if (provider === "grok") return "Grok, your subscription";
   if (provider === "nous") return "Nous";
   return "Ollama";
 }
@@ -178,6 +188,7 @@ export function isAnswerRoute(text: string | null | undefined): boolean {
     || text === "Claude, API key"
     || text === "ChatGPT, your subscription"
     || text === "ChatGPT, API key"
+    || text === "Grok, your subscription"
     || text === "Nous"
     || text === "Ollama";
 }
@@ -185,6 +196,7 @@ export function isAnswerRoute(text: string | null | undefined): boolean {
 export function choiceLabel(provider: ModelProvider, model: string): string {
   if (provider === "claude") return modelLabel(model);
   if (provider === "chatgpt") return model === "chatgpt" ? "ChatGPT" : model;
+  if (provider === "grok") return model === "grok" || model === "grok-build" || !model ? "Grok Build" : model;
   if (provider === "nous") return "Nous";
   return model || "Ollama";
 }
@@ -252,6 +264,16 @@ export function modelGroups(availability: ModelAvailability): ModelGroupView[] {
       connected: availability.chatgpt,
       connect: "settings",
       models: chatModels.map((id) => ({ id, label: id === "chatgpt" ? "ChatGPT" : id })),
+    },
+    {
+      id: "grok",
+      label: "Grok Build",
+      connected: availability.grok,
+      connect: "settings",
+      models: (availability.grokModels.length ? availability.grokModels : ["grok"]).filter(modelAllowed).map((id) => ({
+        id,
+        label: id === "grok" || id === "grok-build" ? "Grok Build" : id,
+      })),
     },
     {
       id: "nous",

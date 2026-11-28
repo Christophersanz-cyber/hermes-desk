@@ -97,7 +97,7 @@ function deskStub(extra: Partial<DeskApi> = {}): DeskApi {
       tools: [],
     }),
     cursorStatus: async () => ({ keySaved: false }),
-    subscriptionStatus: async () => ({ claude: { state: "unknown" }, chatgpt: { state: "unknown" } }),
+    subscriptionStatus: async () => ({ claude: "unknown", chatgpt: "unknown", grok: "missing" }),
     imaginationStatus: async () => ({
       appUp: false,
       comfyUp: false,

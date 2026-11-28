@@ -1,6 +1,6 @@
 export type AuthView = "signed-in" | "signed-out" | "missing";
 
-export const WINDOWS_CLI_NAMES = ["claude", "codex", "cursor-agent"] as const;
+export const WINDOWS_CLI_NAMES = ["claude", "codex", "grok", "cursor-agent"] as const;
 export type WindowsCliName = (typeof WINDOWS_CLI_NAMES)[number];
 
 export function isWindowsCli(name: string): name is WindowsCliName {
@@ -65,8 +65,8 @@ export function windowsSubscriptionLaunch(name: WindowsCliName, args: string[], 
   return { file: "cmd.exe", args: ["/d", "/s", "/c", `"${command}"`], verbatim: true };
 }
 
-export function loginTerminalPlans(command: "claude" | "codex", platform = "win32", whereOutput = ""): { file: string; args: string[] }[] {
-  const title = command === "claude" ? "Claude sign in" : "Codex sign in";
+export function loginTerminalPlans(command: "claude" | "codex" | "grok", platform = "win32", whereOutput = ""): { file: string; args: string[] }[] {
+  const title = command === "claude" ? "Claude sign in" : command === "grok" ? "Grok sign in" : "Codex sign in";
   const child = command === "claude" ? ["auth", "login"] : ["login"];
   if (platform === "win32") {
     const target = windowsCmdFromWhere(command, whereOutput) ?? `${command}.cmd`;

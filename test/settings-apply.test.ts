@@ -22,6 +22,8 @@ const connected: ModelAvailability = {
   claudeModels: [DEFAULT_CLAUDE_MODEL],
   chatgpt: true,
   chatgptModels: ["chatgpt"],
+  grok: false,
+  grokModels: [],
   nous: true,
   ollama: true,
   ollamaModels: ["llama3"],

@@ -36,6 +36,7 @@ export type CustomCapabilityInput = {
 export type HostProbe = {
   claudeCli: boolean;
   codexCli: boolean;
+  grokCli: boolean;
   cursorAgentCli: boolean;
   dockerCli: boolean;
   tailscaleCli: boolean;
@@ -82,6 +83,7 @@ export function emptyProbe(): HostProbe {
   return {
     claudeCli: false,
     codexCli: false,
+    grokCli: false,
     cursorAgentCli: false,
     dockerCli: false,
     tailscaleCli: false,
@@ -123,6 +125,7 @@ export function connectionFor(entry: RegistryTool, probe: HostProbe, live: LiveL
   if (entry.invoke === "hermes") return probe.hermes ? "connected" : "not-connected";
   if (entry.command === "claude") return probe.claudeCli || probe.anthropicKey ? "connected" : "not-connected";
   if (entry.command === "codex") return probe.codexCli ? "connected" : "not-connected";
+  if (entry.command === "grok") return probe.grokCli ? "connected" : "not-connected";
   if (entry.command === "cursor-agent") return probe.cursorAgentCli || probe.cursorKey ? "connected" : "not-connected";
   if (entry.command === "docker") return probe.dockerCli ? "connected" : "not-connected";
   if (entry.invoke === "cli") return "not-connected";

@@ -43,6 +43,15 @@ export function codexExecArgs(model: string, sessionId: string | null): string[]
   return args;
 }
 
+export function grokPrintArgs(model: string, sessionId: string | null, prompt: string): string[] {
+  const args = ["--no-auto-update", "--no-alt-screen", "--always-approve", "--output-format", "json"];
+  const name = model.trim();
+  if (name && name !== "grok" && name !== "fast") args.push("-m", name);
+  if (sessionId) args.push("-r", sessionId);
+  args.push("-p", prompt);
+  return args;
+}
+
 export function subscriptionInput(prompt: string, history: string, resume: boolean): string {
   if (resume || !history.trim()) return prompt;
   return `Earlier messages:\n${history.trim()}\n\n${prompt}`;
@@ -56,7 +65,16 @@ export function earlierTranscript(messages: { role: string; text: string }[]): s
   }).join("\n");
 }
 
-export function subscriptionNotice(provider: "claude" | "chatgpt", reason: "missing" | "signed-out" | "limit", hasKey: boolean): string {
+export function subscriptionNotice(provider: "claude" | "chatgpt" | "grok", reason: "missing" | "signed-out" | "limit", hasKey: boolean): string {
+  if (provider === "grok") {
+    if (reason === "missing") return "Grok Build is not installed. My Bot does not call xAI without the grok CLI.";
+    if (reason === "signed-out") {
+      return hasKey
+        ? "Grok Build is not signed in. The grok CLI can use XAI_API_KEY from the environment."
+        : "Grok Build is not signed in. Sign in from Settings, or set XAI_API_KEY.";
+    }
+    return "Grok Build hit its plan limit.";
+  }
   const app = provider === "claude" ? "Claude Code" : "Codex";
   const key = provider === "claude" ? "Anthropic key" : "OpenAI key";
   const why = reason === "missing" ? "is not installed" : reason === "signed-out" ? "is not signed in" : "hit its plan limit";
@@ -129,6 +147,50 @@ export function codexStreamText(stdout: string): { text: string; sessionId: stri
   return { text: parts.join("\n").trim(), sessionId };
 }
 
+function grokTextField(row: Record<string, unknown>): string {
+  for (const key of ["agentResult", "agent_result", "result", "text", "output", "message"]) {
+    const value = row[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  const content = row.content;
+  if (content && typeof content === "object" && !Array.isArray(content)) {
+    const text = (content as { text?: unknown }).text;
+    if (typeof text === "string" && text.trim()) return text.trim();
+  }
+  return "";
+}
+
+export function grokStreamText(stdout: string): { text: string; sessionId: string | null } {
+  let text = "";
+  let sessionId: string | null = null;
+  const chunks: string[] = [];
+  const take = (row: Record<string, unknown>) => {
+    sessionId = cleanSession(row.sessionId) ?? cleanSession(row.session_id) ?? sessionId;
+    const update = row.sessionUpdate ?? row.session_update;
+    if (update === "agent_message_chunk") {
+      const chunk = grokTextField(row);
+      if (chunk) chunks.push(chunk);
+      return;
+    }
+    const next = grokTextField(row);
+    if (next) text = next;
+  };
+  const trimmed = stdout.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) take(parsed as Record<string, unknown>);
+    } catch {
+      /* A partial object is read as JSON lines instead. */
+    }
+  }
+  if (!text && !chunks.length) {
+    for (const row of readJsonLines(stdout)) take(row);
+  }
+  if (!text && chunks.length) text = chunks.join("");
+  return { text: text.trim(), sessionId };
+}
+
 function sessionsPath(dataDir: string): string {
   return path.join(dataDir, "subscription-sessions.json");
 }
@@ -161,7 +223,7 @@ export function writeSubscriptionSession(dataDir: string, key: string, sessionId
 }
 
 export async function runSubscriptionTurn(options: {
-  provider: "claude" | "chatgpt";
+  provider: "claude" | "chatgpt" | "grok";
   command: string;
   model: string;
   prompt: string;
@@ -171,11 +233,20 @@ export async function runSubscriptionTurn(options: {
   run: CliRun;
   forgetSession?: () => void;
 }): Promise<SubscriptionTurn> {
-  const parse = options.provider === "claude" ? claudeStreamText : codexStreamText;
+  const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
   const once = async (sessionId: string | null) => {
-    const args = options.provider === "claude" ? claudePrintArgs(options.model, sessionId) : codexExecArgs(options.model, sessionId);
     const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId));
-    const result = await options.run({ file: options.command, args, input, signal: options.signal });
+    const args = options.provider === "claude"
+      ? claudePrintArgs(options.model, sessionId)
+      : options.provider === "grok"
+        ? grokPrintArgs(options.model, sessionId, input)
+        : codexExecArgs(options.model, sessionId);
+    const result = await options.run({
+      file: options.command,
+      args,
+      input: options.provider === "grok" ? "" : input,
+      signal: options.signal,
+    });
     return { result, parsed: parse(result.stdout) };
   };
   let { result, parsed } = await once(options.sessionId);
@@ -298,14 +369,15 @@ function spawnDirect(request: CliRequest): Promise<CliResult> {
   });
 }
 
-export async function readSubscriptionAuth(run: CliRun): Promise<{ claude: AuthView; chatgpt: AuthView }> {
+export async function readSubscriptionAuth(run: CliRun): Promise<{ claude: AuthView; chatgpt: AuthView; grok: AuthView }> {
   const probe = async (file: string, args: string[]) => {
     const result = await run({ file, args, input: "", timeoutMs: 8000 });
     return readAuthState(`${result.stdout}\n${result.stderr}`, result.code, result.missing === true);
   };
-  const [claude, chatgpt] = await Promise.all([
+  const [claude, chatgpt, grok] = await Promise.all([
     probe("claude", ["auth", "status"]),
     probe("codex", ["login", "status"]),
+    probe("grok", ["models"]),
   ]);
-  return { claude, chatgpt };
+  return { claude, chatgpt, grok };
 }

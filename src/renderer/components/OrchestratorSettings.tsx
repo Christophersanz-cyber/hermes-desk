@@ -30,7 +30,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
   const [target, setTarget] = useState("");
   const [risks, setRisks] = useState<Risk[]>([]);
   const [modelDraft, setModelDraft] = useState(settings.claudeModel || DEFAULT_CLAUDE_MODEL);
-  const [auth, setAuth] = useState<{ claude: AuthView; chatgpt: AuthView } | null>(null);
+  const [auth, setAuth] = useState<{ claude: AuthView; chatgpt: AuthView; grok: AuthView } | null>(null);
 
   function loadAuth() {
     void window.hermesDesk.subscriptionStatus().then(setAuth).catch(() => setAuth(null));
@@ -52,6 +52,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
   const brain = settings.brain || "claude";
   const claudeSub = settings.useClaudeSubscription !== false;
   const chatgptSub = settings.useChatgptSubscription !== false;
+  const grokSub = settings.useGrokSubscription !== false;
   const active = status
     ? activeModelText(status.label, status.model, status.substituted, status.preferred)
     : "Checking which model answers.";
@@ -79,15 +80,25 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             <button type="button" className="text-btn sign-in" aria-label="Sign in to ChatGPT" onClick={() => { void window.hermesDesk.subscriptionLogin("chatgpt").then(() => loadAuth()).catch((error: Error) => setNotice(error.message)); }}>Sign in</button>
             <button type="button" className={chatgptSub ? "toggle on" : "toggle"} aria-label="Use my subscription for ChatGPT" aria-pressed={chatgptSub} onClick={() => save({ useChatgptSubscription: !chatgptSub })}><i /></button>
           </div>
+          <div className="set-row">
+            <div className="grow">
+              <strong>Use my Grok subscription</strong>
+              <p>Grok Build on this computer answers Grok chats. The grok CLI is required. My Bot does not call xAI without it.</p>
+              <p className="sub-auth" aria-label="Grok subscription status">{auth ? authStatusLabel(auth.grok) : "Checking sign-in"}</p>
+            </div>
+            <button type="button" className="text-btn sign-in" aria-label="Sign in to Grok" onClick={() => { void window.hermesDesk.subscriptionLogin("grok").then(() => loadAuth()).catch((error: Error) => setNotice(error.message)); }}>Sign in</button>
+            <button type="button" className={grokSub ? "toggle on" : "toggle"} aria-label="Use my subscription for Grok" aria-pressed={grokSub} onClick={() => save({ useGrokSubscription: !grokSub })}><i /></button>
+          </div>
           <label className="field">
             <span>Fallback order</span>
             <select aria-label="Fallback order" value={brain} onChange={(event) => {
               const next = event.target.value;
-              if (next === "claude" || next === "nous" || next === "chatgpt" || next === "ollama") save({ brain: next });
+              if (next === "claude" || next === "nous" || next === "chatgpt" || next === "grok" || next === "ollama") save({ brain: next });
             }}>
-              <option value="claude">Claude, then Nous, ChatGPT, Ollama</option>
-              <option value="nous">Nous, then ChatGPT, Ollama</option>
-              <option value="chatgpt">ChatGPT, then Ollama</option>
+              <option value="claude">Claude, then Nous, ChatGPT, Grok, Ollama</option>
+              <option value="nous">Nous, then ChatGPT, Grok, Ollama</option>
+              <option value="chatgpt">ChatGPT, then Grok, Ollama</option>
+              <option value="grok">Grok, then Ollama</option>
               <option value="ollama">Ollama only</option>
             </select>
           </label>
@@ -182,11 +193,12 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
                 <div className="grow"><strong>{TAG_LABEL[tag]}</strong></div>
                 <select aria-label={`${TAG_LABEL[tag]} provider`} value={row.provider} onChange={(event) => {
                   const provider = event.target.value;
-                  if (provider !== "claude" && provider !== "chatgpt" && provider !== "nous" && provider !== "ollama") return;
+                  if (provider !== "claude" && provider !== "chatgpt" && provider !== "grok" && provider !== "nous" && provider !== "ollama") return;
                   save({ routeTable: { ...table, [tag]: { ...row, provider } } });
                 }}>
                   <option value="claude">Claude</option>
                   <option value="chatgpt">ChatGPT</option>
+                  <option value="grok">Grok Build</option>
                   <option value="nous">Nous</option>
                   <option value="ollama">Ollama</option>
                 </select>

@@ -47,11 +47,12 @@ function authLabel(state: ConnectionReport["nousAuth"]): string {
 }
 
 function providerLabel(provider: string | null): string {
-  if (provider === "Claude, your subscription" || provider === "Claude, API key" || provider === "ChatGPT, your subscription" || provider === "ChatGPT, API key") return provider;
+  if (provider === "Claude, your subscription" || provider === "Claude, API key" || provider === "ChatGPT, your subscription" || provider === "ChatGPT, API key" || provider === "Grok, your subscription") return provider;
   if (provider === "nous" || provider === "Nous") return "Nous";
   if (provider === "openai-codex" || provider === "chatgpt" || provider === "ChatGPT") return "ChatGPT";
   if (provider === "ollama" || provider === "Ollama") return "Ollama";
   if (provider === "claude" || provider === "Claude") return "Claude";
+  if (provider === "grok" || provider === "Grok" || provider === "Grok Build") return "Grok Build";
   return "Provider not reported";
 }
 
@@ -231,7 +232,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     <button className="pill" onClick={() => setProfileOpen(true)}>Edit profile</button>
                   </div>
                   <p>Bots run on Hermes on this laptop. The model comes from each Hermes profile. The usual setup is Nous first, with ChatGPT as the fallback. My Bot does not change that unless you save a different provider on that bot.</p>
-                  <p>Tool bots keep their own website logins. My Bot does not sign in to xAI.</p>
+                  <p>Tool bots keep their own website logins. The Grok site tile stays grok.com. Grok in the model picker uses the grok CLI (Grok Build) when it is installed.</p>
                 </div>
               </Group>
               <Group label="Notifications button">

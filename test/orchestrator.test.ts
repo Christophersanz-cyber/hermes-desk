@@ -28,6 +28,7 @@ describe("tool registry", () => {
     expect(listed.find((tool) => tool.id === "ollama")?.connection).toBe("connected");
     expect(listed.find((tool) => tool.id === "docker")?.connection).toBe("connected");
     expect(listed.find((tool) => tool.id === "grok")?.connection).toBe("opens-in-view");
+    expect(connectionFor(listed.find((tool) => tool.id === "grok")!, { ...probe, grokCli: true })).toBe("opens-in-view");
     expect(listed.find((tool) => tool.id === "codex")?.connection).toBe("not-connected");
     expect(listed.find((tool) => tool.id === "cursor")?.connection).toBe("not-connected");
     const cursor = listed.find((tool) => tool.id === "cursor")!;
@@ -45,9 +46,10 @@ describe("tool registry", () => {
 });
 
 describe("orchestrator brain", () => {
-  it("defaults to Claude Opus 4.6 and falls through Nous, ChatGPT, then Ollama", () => {
-    expect(fallbackOrder("claude")).toEqual(["claude", "nous", "chatgpt", "ollama"]);
-    expect(fallbackOrder("nous")).toEqual(["nous", "chatgpt", "ollama"]);
+  it("defaults to Claude Opus 4.6 and falls through Nous, ChatGPT, Grok, then Ollama", () => {
+    expect(fallbackOrder("claude")).toEqual(["claude", "nous", "chatgpt", "grok", "ollama"]);
+    expect(fallbackOrder("nous")).toEqual(["nous", "chatgpt", "grok", "ollama"]);
+    expect(fallbackOrder("grok")).toEqual(["grok", "ollama"]);
     expect(DEFAULT_CLAUDE_MODEL).toBe("claude-opus-4-6");
     expect(DEFAULT_CLAUDE_MODEL).not.toBe("claude-opus-5-5");
     expect(DEFAULT_SONNET_MODEL).toBe("claude-sonnet-4-6");

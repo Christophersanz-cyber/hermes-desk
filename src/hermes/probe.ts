@@ -13,13 +13,14 @@ async function exists(run: CommandRunner, file: string): Promise<boolean> {
 }
 
 export async function probeHost(run: CommandRunner, hermes: boolean): Promise<HostProbe> {
-  const [claudeCli, codexCli, cursorAgentCli, dockerCli, tailscaleCli, ollama] = await Promise.all([
+  const [claudeCli, codexCli, grokCli, cursorAgentCli, dockerCli, tailscaleCli, ollama] = await Promise.all([
     exists(run, "claude"),
     exists(run, "codex"),
+    exists(run, "grok"),
     exists(run, "cursor-agent"),
     exists(run, "docker"),
     exists(run, "tailscale"),
     ollamaModels().then((item) => item.installed).catch(() => false),
   ]);
-  return { claudeCli, codexCli, cursorAgentCli, dockerCli, tailscaleCli, ollama, hermes, anthropicKey: false, cursorKey: false };
+  return { claudeCli, codexCli, grokCli, cursorAgentCli, dockerCli, tailscaleCli, ollama, hermes, anthropicKey: false, cursorKey: false };
 }

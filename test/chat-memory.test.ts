@@ -132,6 +132,8 @@ const claudeOnly: ModelAvailability = {
   claudeModels: ["claude-opus-5-5"],
   chatgpt: false,
   chatgptModels: [],
+  grok: false,
+  grokModels: [],
   nous: false,
   ollama: false,
   ollamaModels: [],

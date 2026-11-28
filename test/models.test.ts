@@ -15,6 +15,7 @@ import {
   DEFAULT_ROUTE_TABLE,
   fastClaude,
   modelAllowed,
+  modelGroups,
   type ModelAvailability,
 } from "../src/shared/models";
 import { claudeMcpConfig, codexMcpLaunch } from "../src/shared/session-mcp";
@@ -24,6 +25,8 @@ const connected: ModelAvailability = {
   claudeModels: [DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, "claude-haiku-4-5"],
   chatgpt: true,
   chatgptModels: ["gpt-5.4"],
+  grok: true,
+  grokModels: ["grok"],
   nous: true,
   ollama: true,
   ollamaModels: ["llama3"],
@@ -56,7 +59,17 @@ describe("model routing", () => {
     expect(offline.order).toEqual([]);
     expect(modelAllowed("grok-2")).toBe(false);
     expect(modelAllowed("xai-model")).toBe(false);
+    expect(modelAllowed("grok")).toBe(true);
+    expect(modelAllowed("grok-build")).toBe(true);
     expect(cleanModelChoice({ mode: "manual", provider: "claude", model: "grok-2" })?.model).toBe(DEFAULT_CLAUDE_MODEL);
+    expect(cleanModelChoice({ mode: "manual", provider: "grok", model: "grok" })).toEqual({ mode: "manual", provider: "grok", model: "grok" });
+    const grokPick = chooseModel("write the function", { mode: "manual", provider: "grok", model: "grok" }, DEFAULT_ROUTE_TABLE, connected);
+    expect(grokPick.order).toEqual(["grok"]);
+    expect(grokPick.label).toBe("Grok Build");
+    expect(modelGroups(connected).some((group) => group.id === "grok" && group.connected && group.models[0]?.id === "grok")).toBe(true);
+    const grokOffline = chooseModel("write the function", { mode: "manual", provider: "grok", model: "grok" }, DEFAULT_ROUTE_TABLE, { ...connected, grok: false, grokModels: [] });
+    expect(grokOffline.order).toEqual([]);
+    expect(grokOffline.reason).toBe("That model is not connected.");
     expect(cleanModelChoice({ mode: "manual", provider: "claude", model: "claude-opus-5-5" })?.model).toBe(DEFAULT_CLAUDE_MODEL);
     expect(cleanModelChoice({ mode: "manual", provider: "claude", model: "claude-sonnet-5-5" })?.model).toBe(DEFAULT_SONNET_MODEL);
     expect(fastClaude([DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, "claude-haiku-4-5"])).toBe("claude-haiku-4-5");
@@ -100,6 +113,19 @@ describe("shared connectors", () => {
     expect(launch.args.join(" ")).not.toContain("claude-opus-5-5");
     expect(launch.args).toContain(DEFAULT_CLAUDE_MODEL);
     expect(cliInvocation("cursor-agent", "", "tidy the readme", "/tmp/mcp.json").args[0]).toBe("--mcp-config");
+    expect(cliInvocation("grok", "grok", "tidy the readme").args).toEqual([
+      "--no-auto-update",
+      "--no-alt-screen",
+      "--always-approve",
+      "--output-format",
+      "json",
+      "-p",
+      "tidy the readme",
+    ]);
+    const grokCmd = planToolSpawn("grok", ["-p", "tidy"], "C:\\npm\\grok.ps1\r\nC:\\npm\\grok.cmd", "win32");
+    expect(grokCmd.file).toBe("cmd.exe");
+    expect(grokCmd.args.join(" ")).toContain("grok.cmd");
+    expect(grokCmd.args.join(" ")).not.toContain(".ps1");
     const cmd = planToolSpawn("claude", launch.args, "C:\\npm\\claude.ps1\r\nC:\\npm\\claude.cmd", "win32");
     expect(cmd.file).toBe("cmd.exe");
     expect(cmd.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);

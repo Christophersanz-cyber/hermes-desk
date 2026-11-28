@@ -11,7 +11,7 @@ export function canonicalClaudeModel(value: string): string {
   return REPLACED_CLAUDE_MODELS[id] ?? id;
 }
 
-export const BRAIN_ORDER = ["claude", "nous", "chatgpt", "ollama"] as const;
+export const BRAIN_ORDER = ["claude", "nous", "chatgpt", "grok", "ollama"] as const;
 export type BrainId = (typeof BRAIN_ORDER)[number];
 
 export function brainAllowed(value: string): value is BrainId {

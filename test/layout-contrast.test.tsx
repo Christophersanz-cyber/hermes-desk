@@ -343,12 +343,15 @@ describe("layout contrast", () => {
         tools: [],
       }),
       cursorStatus: async () => ({ keySaved: false, localCli: false, connected: false, account: "" }),
-      subscriptionStatus: async () => ({ claude: "signed-out", chatgpt: "signed-out" }),
+      subscriptionStatus: async () => ({ claude: "signed-out", chatgpt: "signed-out", grok: "missing" }),
     } as DeskApi;
     const settings = defaultSettings();
     await render(<OrchestratorSettings settings={settings} save={() => undefined} />);
     expect(document.body.textContent).toContain("Use my Claude subscription");
     expect(document.body.textContent).toContain("Use my ChatGPT subscription");
+    expect(document.body.textContent).toContain("Use my Grok subscription");
+    expect(document.body.textContent).toContain("Grok Build on this computer");
+    expect(document.body.textContent).toContain("Not installed");
     expect(document.body.textContent).toContain("Claude Opus 4.6");
     expect(document.body.textContent).toContain("claude-opus-4-6");
     expect(document.body.textContent).toContain("There is no claude-opus-5-5");

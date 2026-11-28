@@ -26,6 +26,9 @@ export function cliInvocation(command: string, model: string, text: string, mcpF
     return { file: command, args, input: task };
   }
   if (base === "codex") return { file: command, args: ["exec", task], input: "" };
+  if (base === "grok") {
+    return { file: command, args: ["--no-auto-update", "--no-alt-screen", "--always-approve", "--output-format", "json", "-p", task], input: "" };
+  }
   if (base === "cursor-agent") return { file: command, args: [...config, "-p", task], input: "" };
   return { file: command, args: [task], input: "" };
 }

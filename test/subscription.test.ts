@@ -12,6 +12,8 @@ import {
   codexStreamText,
   earlierTranscript,
   failureKind,
+  grokPrintArgs,
+  grokStreamText,
   readSubscriptionSession,
   subscriptionInput,
   subscriptionNotice,
@@ -32,6 +34,8 @@ const models: ModelAvailability = {
   claudeModels: ["claude-opus-5-5"],
   chatgpt: true,
   chatgptModels: ["gpt-4.1"],
+  grok: true,
+  grokModels: ["grok"],
   nous: false,
   ollama: false,
   ollamaModels: [],
@@ -78,6 +82,15 @@ describe("subscription CLIs", () => {
     expect(input).toContain("Earlier messages:");
     expect(subscriptionInput(prompt, "User: earlier", true)).toBe(prompt);
     expect(claudePrintArgs("claude-opus-4-6", null).join(" ")).not.toContain(KEY);
+    expect(grokPrintArgs("grok", null, "Explain this repo").join(" ")).toBe(
+      "--no-auto-update --no-alt-screen --always-approve --output-format json -p Explain this repo",
+    );
+    expect(grokPrintArgs("grok", "session-abcd", "next").join(" ")).toContain("-r session-abcd");
+    expect(grokPrintArgs("grok-build", null, "hello").join(" ")).toContain("-m grok-build");
+    expect(grokPrintArgs("grok", null, "hello").join(" ")).not.toContain("-m");
+    expect(grokStreamText(JSON.stringify({ sessionId: "session-abcd", agentResult: PLAN })).sessionId).toBe("session-abcd");
+    expect(grokStreamText(JSON.stringify({ sessionId: "session-abcd", agentResult: PLAN })).text).toContain("Hello from the subscription");
+    expect(subscriptionNotice("grok", "missing", false)).toBe("Grok Build is not installed. My Bot does not call xAI without the grok CLI.");
     expect(earlierTranscript([
       { role: "user", text: "first" },
       { role: "assistant", text: "reply" },
@@ -165,6 +178,8 @@ describe("subscription CLIs", () => {
     expect(defaultSettings().useChatgptSubscription).toBe(true);
     expect(next.useClaudeSubscription).toBe(false);
     expect(next.useChatgptSubscription).toBe(false);
+    expect(defaultSettings().useGrokSubscription).toBe(true);
+    expect(patchSettings(defaultSettings(), { useGrokSubscription: false }).useGrokSubscription).toBe(false);
   });
 
   it("calls the API key directly when Use my subscription is off", async () => {
@@ -226,6 +241,15 @@ describe("subscription CLIs", () => {
     expect(agent.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
     expect(agent.args.join(" ")).toContain("cursor-agent.cmd");
     expect(agent.args.join(" ")).not.toContain(".ps1");
+    const grokWhere = "C:\\Users\\chris\\AppData\\Roaming\\npm\\grok.ps1\r\nC:\\Users\\chris\\AppData\\Roaming\\npm\\grok.cmd";
+    expect(windowsCmdFromWhere("grok", grokWhere)).toBe("C:\\Users\\chris\\AppData\\Roaming\\npm\\grok.cmd");
+    const grokLaunch = windowsSubscriptionLaunch("grok", ["-p", "hello"], grokWhere);
+    expect(grokLaunch.file).toBe("cmd.exe");
+    expect(grokLaunch.args.join(" ")).toContain("grok.cmd");
+    expect(grokLaunch.args.join(" ")).not.toContain(".ps1");
+    const grokSignIn = loginTerminalPlans("grok", "win32", "C:\\npm\\grok.cmd");
+    expect(grokSignIn[0]?.args.join(" ")).toContain("C:\\npm\\grok.cmd login");
+    expect(grokSignIn.map((plan) => plan.args.join(" ")).join("\n")).not.toContain("auth login");
     const planned = planToolSpawn("codex", ["exec", "tidy"], "C:\\Tools\\codex.exe", "win32");
     expect(planned.file).toBe("C:\\Tools\\codex.exe");
     expect(planned.file).not.toBe("codex");
@@ -294,5 +318,53 @@ describe("subscription CLIs", () => {
     expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
     expect(headersSeen).toEqual(["2023-06-01"]);
     expect(headersSeen).not.toContain("2026-10-21");
+  });
+
+  it("answers the main chat through Grok Build and does not call xAI", async () => {
+    const urls: string[] = [];
+    const { desk, calls } = deskWith(async (request) => {
+      if (request.file !== "grok") return { code: null, stdout: "", stderr: "", missing: true };
+      expect(request.args).toEqual(["--no-auto-update", "--no-alt-screen", "--always-approve", "--output-format", "json", "-p", expect.any(String)]);
+      expect(request.args).toContain("--output-format");
+      expect(request.args[request.args.indexOf("--output-format") + 1]).toBe("json");
+      expect(request.input).toBe("");
+      return { code: 0, stdout: JSON.stringify({ sessionId: "session-grok", agentResult: PLAN }), stderr: "" };
+    }, {
+      fetchImpl: async (url) => {
+        urls.push(String(url));
+        return new Response("no", { status: 500 });
+      },
+    });
+    desk.updateSettings({ chatModels: { "my-bot": { mode: "manual", provider: "grok", model: "grok" } } });
+    const events = [];
+    for await (const event of desk.streamChat("my-bot", "Hello", [])) events.push(event);
+    expect(calls.map((call) => call.file)).toEqual(["grok"]);
+    expect(calls[0]?.args.slice(0, 5)).toEqual(["--no-auto-update", "--no-alt-screen", "--always-approve", "--output-format", "json"]);
+    expect(calls[0]?.args).toContain("-p");
+    expect(events.some((event) => event.type === "done" && event.text === "Hello from the subscription")).toBe(true);
+    expect(desk.messages("my-bot").some((message) => message.model === "Grok, your subscription")).toBe(true);
+    expect(urls.some((url) => url.includes("x.ai"))).toBe(false);
+    expect(JSON.stringify(events) + calls.map((call) => call.args.join(" ")).join("\n")).not.toMatch(/xai-api/i);
+  });
+
+  it("names a missing grok CLI instead of calling xAI", async () => {
+    const urls: string[] = [];
+    const { desk, calls } = deskWith(async () => ({
+      code: 9009,
+      stdout: "",
+      stderr: "'grok' is not recognized as an internal or external command, operable program or batch file.",
+    }), {
+      fetchImpl: async (url) => {
+        urls.push(String(url));
+        return new Response("no", { status: 500 });
+      },
+    });
+    desk.updateSettings({ chatModels: { "my-bot": { mode: "manual", provider: "grok", model: "grok" } } });
+    const events = [];
+    for await (const event of desk.streamChat("my-bot", "Hello", [])) events.push(event);
+    expect(calls.some((call) => call.file === "grok")).toBe(true);
+    expect(events.some((event) => event.type === "status" && event.text === subscriptionNotice("grok", "missing", false))).toBe(true);
+    expect(urls).toEqual([]);
+    expect(JSON.stringify(events)).not.toMatch(/api\.x\.ai/i);
   });
 });
