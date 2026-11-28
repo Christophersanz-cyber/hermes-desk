@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { callConnector } from "../src/hermes/connector-api";
-import { authorizeUrl, googleOAuthServer, loopbackRedirectUri, microsoftOAuthServer, oauthLoopbackHost, readCallback, tokenExchangeError, tokenFromResponse, tokenRequestBody } from "../src/hermes/oauth-flow";
+import { authorizeUrl, GOOGLE_REDIRECT_HELP, googleOAuthServer, loopbackRedirectUri, MICROSOFT_REDIRECT_HELP, microsoftOAuthServer, oauthLoopbackHost, readCallback, tokenExchangeError, tokenFromResponse, tokenRequestBody } from "../src/hermes/oauth-flow";
 import { signInConnector } from "../src/main/oauth-session";
 import { connectorCredentialTarget, pickConnectorAccount } from "../src/shared/connectors";
 import { findDesktopApp, tileOpensDesktop } from "../src/shared/desktop-app";
@@ -62,8 +62,18 @@ describe("real connectors", () => {
     }).toString()).not.toContain("client_secret=");
     expect(readCallback("http://127.0.0.1:9/callback?error=access_denied&state=s", "s").error).toMatch(/Test user|Audience|same Client ID/);
     expect(readCallback("http://127.0.0.1:9/callback?state=s", "s")).toEqual({ error: "Sign-in did not return an authorization code." });
-    expect(tokenExchangeError(400, { error: "invalid_request", error_description: "The redirect_uri is not valid. It must match a redirect URI that is registered for the client." }, "Microsoft")).toMatch(/http:\/\/localhost/);
-    expect(readCallback("http://localhost:9/callback?error=invalid_request&error_description=redirect_uri%20is%20not%20valid", "s", "Microsoft").error).toMatch(/Mobile and desktop/);
+    expect(tokenExchangeError(400, { error: "invalid_request", error_description: "The redirect_uri is not valid. It must match a redirect URI that is registered for the client." }, "Microsoft")).toBe(MICROSOFT_REDIRECT_HELP);
+    expect(readCallback("http://localhost:9/callback?error=invalid_request&error_description=redirect_uri%20is%20not%20valid", "s", "Microsoft").error).toBe(MICROSOFT_REDIRECT_HELP);
+    const azureRedirect = {
+      error: "invalid_request",
+      error_description: "AADSTS50011: The redirect URI 'http://localhost:53124/callback' specified in the request does not match the redirect URIs configured for the application. See https://aka.ms/redirectUriMismatchError.",
+    };
+    expect(tokenExchangeError(400, azureRedirect)).toBe(MICROSOFT_REDIRECT_HELP);
+    expect(tokenExchangeError(400, azureRedirect)).not.toMatch(/Google/);
+    expect(tokenExchangeError(400, azureRedirect, "Google")).toBe(MICROSOFT_REDIRECT_HELP);
+    expect(tokenExchangeError(400, { error: "redirect_uri_mismatch" })).toBe(GOOGLE_REDIRECT_HELP);
+    expect(readCallback("http://localhost:9/callback?error=invalid_request&error_description=AADSTS50011%3A%20The%20redirect%20URI%20does%20not%20match", "s").error).toBe(MICROSOFT_REDIRECT_HELP);
+    expect(readCallback("http://localhost:9/callback?error=invalid_request&error_description=AADSTS50011%3A%20The%20redirect%20URI%20does%20not%20match", "s", "Google").error).not.toMatch(/Google rejected/);
   });
 
   it("sends localhost to Microsoft and 127.0.0.1 to Google", async () => {
@@ -91,6 +101,33 @@ describe("real connectors", () => {
     })).resolves.toMatchObject({ token: "EwB" });
     expect(microsoftRedirect).toContain("redirect_uri=http%3A%2F%2Flocalhost");
     expect(microsoftRedirect).not.toContain("127.0.0.1");
+  });
+
+  it("names Microsoft token failures even when the caller forgets the brand", async () => {
+    let tokenUrl = "";
+    await expect(signInConnector({
+      clientId: "11111111-1111-1111-1111-111111111111",
+      scopes: ["Mail.Read"],
+      server: microsoftOAuthServer("common"),
+      brand: "Microsoft",
+      fetchImpl: async (url, init) => {
+        tokenUrl = String(url);
+        void init;
+        return new Response(JSON.stringify({
+          error: "invalid_request",
+          error_description: "The redirect_uri is not valid. It must match a redirect URI that is registered for the client.",
+        }), { status: 400 });
+      },
+      openBrowser: async (url) => {
+        const parsed = new URL(url);
+        expect(parsed.origin).toBe("https://login.microsoftonline.com");
+        const redirect = parsed.searchParams.get("redirect_uri") || "";
+        expect(redirect).toMatch(/^http:\/\/localhost:\d+\/callback$/);
+        await fetch(`http://127.0.0.1:${new URL(redirect).port}/callback?code=MsAuth&state=${parsed.searchParams.get("state")}`);
+      },
+    })).rejects.toThrow(/Microsoft rejected the redirect URI/);
+    expect(tokenUrl).toContain("login.microsoftonline.com");
+    expect(tokenUrl).not.toContain("googleapis.com");
   });
 
   it("exchanges the loopback code with PKCE and surfaces a missing Desktop secret", async () => {

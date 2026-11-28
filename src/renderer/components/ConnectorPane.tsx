@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { connectorById, connectorDisconnect, connectorStorage, oauthClientConfigured, oauthClientHelp, parseOAuthClientId, parseOAuthClientSecret, type ConnectorDef, type ConnectorView } from "../../shared/connectors";
+import { connectorById, connectorDisconnect, connectorStorage, oauthClientConfigured, oauthClientHelp, parseGoogleClientId, parseMicrosoftClientId, parseOAuthClientSecret, type ConnectorDef, type ConnectorView } from "../../shared/connectors";
 import type { DeskSettings } from "../../shared/types";
 import type { CursorStatus } from "../../shared/api";
 import type { ChannelView } from "../../shared/types";
@@ -60,8 +60,8 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
   }
 
   function draftClientId(def: ConnectorDef): string {
-    if (def.provider === "google") return parseOAuthClientId(googleId) || (settings.googleClientId || "").trim();
-    if (def.provider === "microsoft") return parseOAuthClientId(microsoftId) || (settings.microsoftClientId || "").trim();
+    if (def.provider === "google") return parseGoogleClientId(googleId) || parseGoogleClientId(settings.googleClientId || "");
+    if (def.provider === "microsoft") return parseMicrosoftClientId(microsoftId) || parseMicrosoftClientId(settings.microsoftClientId || "");
     return "";
   }
 
@@ -220,7 +220,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
       })}
       <div className="connector-card">
         <h3>Sign-in apps</h3>
-        <p>Google and Microsoft need a Desktop client ID. The ID is not a secret. Desktop JSON also includes a client secret (GOCSPX-…). Google still labels it a secret, but it is not confidential for installed apps. Paste it if Google signed you in but returned no token. A second Google account keeps the same Client ID; add that Gmail as a Test user if the app is in Testing. For Microsoft, Azure Authentication → Mobile and desktop must list http://localhost and http://localhost/callback (no trailing slash). API-key services do not use this.</p>
+        <p>Google and Microsoft need a Desktop client ID. The ID is not a secret. Desktop JSON also includes a client secret (GOCSPX-…). Google still labels it a secret, but it is not confidential for installed apps. Paste it if Google signed you in but returned no token. A second Google account keeps the same Client ID; add that Gmail as a Test user if the app is in Testing. For Microsoft, paste the Azure Application (client) ID — a GUID, not the Google client ID. Azure Authentication → Mobile and desktop must list http://localhost and http://localhost/callback (no trailing slash), and Allow public client flows must be on. API-key services do not use this.</p>
         <label className="field"><span>Google client ID</span><input aria-label="Google client ID" value={googleId} onChange={(event) => {
           const raw = event.target.value;
           setGoogleId(raw);
@@ -230,11 +230,11 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
         <label className="field"><span>Google client secret</span><input aria-label="Google client secret" type="password" autoComplete="off" value={googleSecret} onChange={(event) => setGoogleSecret(event.target.value)} /></label>
         <label className="field"><span>Microsoft client ID</span><input aria-label="Microsoft client ID" value={microsoftId} onChange={(event) => setMicrosoftId(event.target.value)} /></label>
         <button className="text-btn primary" type="button" onClick={() => {
-          const google = parseOAuthClientId(googleId);
+          const google = parseGoogleClientId(googleId);
           const secret = parseOAuthClientSecret(googleSecret) || parseOAuthClientSecret(googleId);
-          const microsoft = parseOAuthClientId(microsoftId);
+          const microsoft = parseMicrosoftClientId(microsoftId);
           if (googleId.trim() && !google) {
-            setNotice("That Google client ID is not valid. Paste the client ID, or the Desktop JSON file.");
+            setNotice("That Google client ID is not valid. Paste the Desktop client ID ending in .apps.googleusercontent.com, or the Desktop JSON file.");
             return;
           }
           if (googleSecret.trim() && !secret) {
@@ -242,7 +242,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
             return;
           }
           if (microsoftId.trim() && !microsoft) {
-            setNotice("That Microsoft client ID is not valid. Paste the Application (client) ID from Azure.");
+            setNotice("That Microsoft client ID is not valid. Paste the Application (client) ID from Azure — a GUID. A Google client ID will not work for Outlook.");
             return;
           }
           void save({ googleClientId: google, googleClientSecret: secret, microsoftClientId: microsoft }).then(() => setNotice("Saved the client IDs."));

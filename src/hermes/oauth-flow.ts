@@ -9,12 +9,47 @@ export type OAuthServer = {
 
 export type OAuthBrand = "Google" | "Microsoft";
 
+const MICROSOFT_HOST = /login\.microsoftonline\.com|login\.microsoft\.com|sts\.windows\.net/i;
+
+export const GOOGLE_REDIRECT_HELP =
+  "Google rejected the redirect URI. My Bot uses http://127.0.0.1 with a random port. That is allowed for Desktop clients. Web clients need the exact URI. Recreate the client as type Desktop app.";
+
+export const MICROSOFT_REDIRECT_HELP =
+  "Microsoft rejected the redirect URI (AADSTS50011). My Bot sends http://localhost:<port>/callback. In Azure → App registration → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows.";
+
 export function oauthBrand(server: OAuthServer): OAuthBrand {
-  return server.authorizationEndpoint.includes("login.microsoftonline.com") ? "Microsoft" : "Google";
+  const haystack = `${server.authorizationEndpoint}\n${server.tokenEndpoint}`;
+  return MICROSOFT_HOST.test(haystack) ? "Microsoft" : "Google";
 }
 
-export function oauthLoopbackHost(server: OAuthServer): "localhost" | "127.0.0.1" {
-  return oauthBrand(server) === "Microsoft" ? "localhost" : "127.0.0.1";
+export function oauthLoopbackHost(server: OAuthServer, brand: OAuthBrand = oauthBrand(server)): "localhost" | "127.0.0.1" {
+  return brand === "Microsoft" ? "localhost" : "127.0.0.1";
+}
+
+export function microsoftOAuthError(code: string, detail: string): boolean {
+  const combined = `${code} ${detail}`;
+  return /aadsts\d+/i.test(combined)
+    || MICROSOFT_HOST.test(combined)
+    || /must match a redirect uri that is registered for the client/i.test(combined)
+    || /reply url/i.test(combined);
+}
+
+export function redirectUriFailed(code: string, detail: string): boolean {
+  const combined = `${code} ${detail}`.toLowerCase();
+  return code === "redirect_uri_mismatch"
+    || combined.includes("redirect_uri")
+    || combined.includes("redirect uri")
+    || combined.includes("aadsts50011")
+    || combined.includes("reply url");
+}
+
+export function resolveOAuthBrand(brand: OAuthBrand | undefined, code = "", detail = ""): OAuthBrand {
+  if (microsoftOAuthError(code, detail)) return "Microsoft";
+  return brand === "Microsoft" ? "Microsoft" : "Google";
+}
+
+export function redirectMismatchMessage(brand: OAuthBrand): string {
+  return brand === "Microsoft" ? MICROSOFT_REDIRECT_HELP : GOOGLE_REDIRECT_HELP;
 }
 
 export function loopbackRedirectUri(host: string, port: number): string {
@@ -77,17 +112,15 @@ export function readCallback(raw: string, expectedState: string, brand: OAuthBra
   const denied = url.searchParams.get("error")?.trim() || "";
   if (denied) {
     const detail = url.searchParams.get("error_description")?.trim() || "";
+    const resolved = resolveOAuthBrand(brand, denied, detail);
     if (denied === "access_denied") {
-      if (brand === "Microsoft") return { error: "Microsoft sign-in was cancelled or denied. Try Continue again and pick the account. If Azure says the redirect URI is not valid, add http://localhost and http://localhost/callback under Authentication → Mobile and desktop applications." };
+      if (resolved === "Microsoft") return { error: "Microsoft sign-in was cancelled or denied. Try Continue again and pick the account. If Azure says the redirect URI is not valid, add http://localhost and http://localhost/callback under Authentication → Mobile and desktop applications, and turn on Allow public client flows." };
       return { error: "Google did not authorize this account (access_denied). If you cancelled, try Continue again and pick the other Gmail. If the app is unverified or the consent screen is in Testing, add that second Gmail as a Test user on Google Cloud → OAuth consent screen → Audience. Keep the same Client ID — do not replace it." };
     }
-    if (denied === "redirect_uri_mismatch" || /redirect_uri/i.test(detail)) {
-      if (brand === "Microsoft") {
-        return { error: "Microsoft rejected the redirect URI. My Bot sends http://localhost:<port>/callback. In Azure → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Azure matches any port on http://localhost for public clients. http://127.0.0.1 does not get that exception." };
-      }
-      return { error: "Google rejected the redirect URI. Recreate the OAuth client as type Desktop app. Desktop clients allow http://127.0.0.1 with any port. Web clients do not." };
+    if (redirectUriFailed(denied, detail)) {
+      return { error: redirectMismatchMessage(resolved) };
     }
-    return { error: `${brand} sign-in failed (${denied}${detail ? `: ${detail}` : ""}).` };
+    return { error: `${resolved} sign-in failed (${denied}${detail ? `: ${detail}` : ""}).` };
   }
   if (url.searchParams.get("state") !== expectedState) return { error: "Sign-in did not match this attempt." };
   const code = url.searchParams.get("code")?.trim() || "";
@@ -209,27 +242,25 @@ export function tokenExchangeError(status: number, body: unknown, brand: OAuthBr
   const code = typeof row?.error === "string" ? row.error.trim() : "";
   const detail = typeof row?.error_description === "string" ? row.error_description.trim() : "";
   const combined = `${code} ${detail}`.toLowerCase();
-  if (brand === "Google" && (status === 401 || code === "invalid_client" || combined.includes("client_secret"))) {
+  const resolved = resolveOAuthBrand(brand, code, detail);
+  if (resolved === "Google" && (status === 401 || code === "invalid_client" || combined.includes("client_secret"))) {
     return "Google rejected the client. Desktop OAuth JSON includes a client secret (GOCSPX-…). Paste it under Sign-in apps. Google still labels it a secret, but it is not treated as confidential for installed apps. My Bot already sends PKCE.";
   }
-  if (code === "redirect_uri_mismatch" || combined.includes("redirect_uri")) {
-    if (brand === "Microsoft") {
-      return "Microsoft rejected the redirect URI. My Bot sends http://localhost:<port>/callback. In Azure → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Azure matches any port on http://localhost for public clients. Do not register a Web platform redirect.";
-    }
-    return "Google rejected the redirect URI. My Bot uses http://127.0.0.1 with a random port. That is allowed for Desktop clients. Web clients need the exact URI. Recreate the client as type Desktop app.";
+  if (redirectUriFailed(code, detail)) {
+    return redirectMismatchMessage(resolved);
   }
   if (code === "invalid_grant") {
-    return `${brand} rejected the sign-in code (invalid_grant). Try Continue again. If it keeps failing, the client ID may not match this app.`;
+    return `${resolved} rejected the sign-in code (invalid_grant). Try Continue again. If it keeps failing, the client ID may not match this app.`;
   }
   if (code === "invalid_request" && detail) {
-    return `${brand} rejected the token request: ${detail}`;
+    return `${resolved} rejected the token request: ${detail}`;
   }
   if (code) {
-    return `${brand} token error (${code}${detail ? `: ${detail}` : ""}; HTTP ${status || 0}).`;
+    return `${resolved} token error (${code}${detail ? `: ${detail}` : ""}; HTTP ${status || 0}).`;
   }
-  if (!body) return `${brand}'s token URL did not return JSON (HTTP ${status || 0}).`;
-  if (status && status !== 200) return `${brand}'s token URL returned HTTP ${status} with no access token.`;
-  return `${brand} signed you in, but the token response had no access_token.`;
+  if (!body) return `${resolved}'s token URL did not return JSON (HTTP ${status || 0}).`;
+  if (status && status !== 200) return `${resolved}'s token URL returned HTTP ${status} with no access token.`;
+  return `${resolved} signed you in, but the token response had no access_token.`;
 }
 
 export function packToken(token: SavedToken): string {

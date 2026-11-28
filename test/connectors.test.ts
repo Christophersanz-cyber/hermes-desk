@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { CONNECTORS, connectorEndpoint, MICROSOFT_REDIRECT_URIS, microsoftEndpoint, oauthClientConfigured, oauthClientHelp, parseOAuthClientId, parseOAuthClientSecret } from "../src/shared/connectors";
+import { CONNECTORS, connectorEndpoint, MICROSOFT_REDIRECT_URIS, microsoftEndpoint, oauthClientConfigured, oauthClientHelp, oauthClientWrongProvider, parseGoogleClientId, parseMicrosoftClientId, parseOAuthClientId, parseOAuthClientSecret } from "../src/shared/connectors";
 import { mergeClaudeConfig, writeClaudeDesktopConfig } from "../src/hermes/claude-desktop";
 import { ConnectorVault } from "../src/hermes/connector-store";
 import { encodeFrame, pushFrames } from "../src/hermes/mcp-frame";
@@ -77,6 +77,15 @@ describe("connector catalog", () => {
     expect(oauthClientHelp("google")).toMatch(/Desktop app/);
     expect(oauthClientHelp("microsoft")).toMatch(/Application \(client\) ID/);
     expect(oauthClientHelp("microsoft")).toMatch(/http:\/\/localhost\/callback/);
+    expect(oauthClientHelp("microsoft")).toMatch(/Allow public client flows/);
+    expect(oauthClientHelp("microsoft")).not.toMatch(/Google rejected/);
+    expect(parseGoogleClientId("123456789-abc.apps.googleusercontent.com")).toBe("123456789-abc.apps.googleusercontent.com");
+    expect(parseGoogleClientId("11111111-1111-1111-1111-111111111111")).toBe("");
+    expect(parseMicrosoftClientId("11111111-1111-1111-1111-111111111111")).toBe("11111111-1111-1111-1111-111111111111");
+    expect(parseMicrosoftClientId("123456789-abc.apps.googleusercontent.com")).toBe("");
+    expect(oauthClientWrongProvider("microsoft", "123456789-abc.apps.googleusercontent.com")).toMatch(/Azure Application/);
+    expect(oauthClientWrongProvider("google", "11111111-1111-1111-1111-111111111111")).toMatch(/Google Desktop/);
+    expect(oauthClientWrongProvider("microsoft", "11111111-1111-1111-1111-111111111111")).toBe("");
     expect(oauthClientHelp("google")).toMatch(/same Client ID/);
     expect(oauthClientHelp("google")).toMatch(/Audience/);
     expect([...MICROSOFT_REDIRECT_URIS]).toEqual([

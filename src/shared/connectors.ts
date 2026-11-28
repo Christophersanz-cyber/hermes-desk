@@ -358,6 +358,29 @@ export function parseOAuthClientId(value: string): string {
   return candidate;
 }
 
+export function parseGoogleClientId(value: string): string {
+  const id = parseOAuthClientId(value);
+  return id.includes(".apps.googleusercontent.com") ? id : "";
+}
+
+export function parseMicrosoftClientId(value: string): string {
+  const id = parseOAuthClientId(value);
+  if (!id || id.includes(".apps.googleusercontent.com")) return "";
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : "";
+}
+
+export function oauthClientWrongProvider(provider: ConnectorProvider, clientId: string): string {
+  const id = clientId.trim();
+  if (!id) return "";
+  if (provider === "microsoft" && (parseGoogleClientId(id) || id.includes(".apps.googleusercontent.com"))) {
+    return "That ID is a Google OAuth client. Outlook, OneDrive, and Outlook Calendar need the Azure Application (client) ID under Microsoft client ID. A Google Desktop client ID will not sign in to Microsoft.";
+  }
+  if (provider === "google" && parseMicrosoftClientId(id)) {
+    return "That ID looks like an Azure Application (client) ID. Gmail, Drive, and Calendar need a Google Desktop client ID ending in .apps.googleusercontent.com.";
+  }
+  return "";
+}
+
 export function parseOAuthClientSecret(value: string): string {
   const text = value.trim();
   if (!text) return "";
@@ -387,7 +410,7 @@ export function oauthClientHelp(provider: ConnectorProvider): string {
     return "Add a Google client ID in Settings → Connectors → Sign-in apps. Create an OAuth client ID of type Desktop app (not Web, not an AI agent). Enable the Gmail API. A second Gmail uses the same Client ID — do not replace it. If the consent screen is in Testing, add every Gmail as a Test user on the OAuth consent Audience page. Desktop JSON also has a client secret (GOCSPX-…); paste that too if Google signed you in but returned no token. My Bot uses http://127.0.0.1 on a loopback port with PKCE.";
   }
   if (provider === "microsoft") {
-    return "Add a Microsoft client ID in Settings → Connectors → Sign-in apps. In Azure register a public client (Mobile and desktop applications) and paste the Application (client) ID. Under Authentication add these Redirect URIs, no trailing slash: http://localhost , http://localhost/callback , http://127.0.0.1 , http://127.0.0.1/callback . My Bot sends http://localhost:<random-port>/callback. Azure matches any port on http://localhost for public clients; http://127.0.0.1 does not. Turn on Allow public client flows. Continue does not open Microsoft until that ID is saved.";
+    return "Add a Microsoft client ID in Settings → Connectors → Sign-in apps. In Azure register a public client (Mobile and desktop applications) and paste the Application (client) ID — a GUID, not a Google client ID. Under Authentication add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows. My Bot sends http://localhost:<random-port>/callback. Azure matches any port on http://localhost for public clients; http://127.0.0.1 does not. Continue does not open Microsoft until that ID is saved.";
   }
   return "Add the client ID in Settings → Connectors → Sign-in apps before connecting.";
 }

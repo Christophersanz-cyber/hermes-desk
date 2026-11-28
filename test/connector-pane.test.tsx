@@ -149,6 +149,46 @@ describe("Gmail consent Continue", () => {
     expect(connected).toEqual([]);
   });
 
+  it("does not treat a Google client ID as enough for Outlook", async () => {
+    const connected = stubDesk({ items: [view({ connectorId: "outlook" })] });
+    const settings = defaultSettings();
+    settings.tools = resolveTools(defaultToolsDocument());
+    settings.googleClientId = "123456789-abc.apps.googleusercontent.com";
+    settings.microsoftClientId = "123456789-abc.apps.googleusercontent.com";
+    await render(<ConnectorsPage settings={settings} save={async () => undefined} />);
+    const connect = [...document.querySelectorAll("button")].find((node) => node.textContent === "Connect");
+    await act(async () => { connect?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const dialog = document.querySelector("[aria-label='Connect Outlook']");
+    expect(dialog?.textContent).toContain("Application (client) ID");
+    expect(dialog?.textContent).not.toContain("Google rejected the redirect URI");
+    const continueBtn = [...dialog!.querySelectorAll("button")].find((node) => node.textContent?.startsWith("Continue to Outlook"));
+    expect((continueBtn as HTMLButtonElement).disabled).toBe(true);
+    expect(connected).toEqual([]);
+  });
+
+  it("shows a Microsoft redirect error on Outlook instead of the Google helper", async () => {
+    stubDesk({
+      items: [view({ connectorId: "outlook" })],
+      connect: async () => {
+        throw new Error("Microsoft rejected the redirect URI (AADSTS50011). My Bot sends http://localhost:<port>/callback. In Azure → App registration → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows.");
+      },
+    });
+    const settings = defaultSettings();
+    settings.tools = resolveTools(defaultToolsDocument());
+    settings.microsoftClientId = "11111111-1111-1111-1111-111111111111";
+    await render(<ConnectorsPage settings={settings} save={async () => undefined} />);
+    const connect = [...document.querySelectorAll("button")].find((node) => node.textContent === "Connect");
+    await act(async () => { connect?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    const continueBtn = [...document.querySelectorAll("button")].find((node) => node.textContent === "Continue to Outlook");
+    await act(async () => { continueBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const dialog = document.querySelector("[aria-label='Connect Outlook']");
+    expect(dialog?.querySelector("[role='alert']")?.textContent).toMatch(/AADSTS50011|http:\/\/localhost/);
+    expect(dialog?.querySelector("[role='alert']")?.textContent).not.toMatch(/Google rejected/);
+    expect(dialog?.querySelector("[role='alert']")?.textContent).not.toMatch(/127\.0\.0\.1/);
+  });
+
   it("asks for an API key in the GitHub sheet instead of silently continuing", async () => {
     const saved: string[] = [];
     stubDesk({

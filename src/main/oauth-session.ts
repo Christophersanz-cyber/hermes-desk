@@ -9,6 +9,7 @@ import {
   tokenExchangeError,
   tokenFromResponse,
   tokenRequestBody,
+  type OAuthBrand,
   type OAuthServer,
   type SavedToken,
 } from "../hermes/oauth-flow";
@@ -31,14 +32,15 @@ export async function signInConnector(options: {
   clientSecret?: string;
   scopes: string[];
   server: OAuthServer;
+  brand?: OAuthBrand;
   extra?: Record<string, string>;
   openBrowser: (url: string) => void | Promise<void>;
   fetchImpl?: FetchLike;
 }): Promise<SavedToken> {
   const clientId = options.clientId.trim();
   if (!clientId) throw new Error("Add the client ID in Settings, on the Connectors page, before connecting.");
-  const brand = oauthBrand(options.server);
-  const loopback = oauthLoopbackHost(options.server);
+  const brand = options.brand ?? oauthBrand(options.server);
+  const loopback = oauthLoopbackHost(options.server, brand);
   const ipv4 = await listenOn("127.0.0.1", 0);
   const port = ipv4.port;
   let ipv6: http.Server | undefined;

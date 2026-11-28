@@ -41,7 +41,7 @@ import { createDesk, type Desk } from "../hermes/service";
 import { saveMessages } from "../hermes/messages";
 import { recordUsage } from "../hermes/usage-log";
 import { loadSettings } from "../hermes/settings";
-import { connectorById, connectorCredentialTarget, connectorEndpoint, oauthClientHelp, pickConnectorAccount } from "../shared/connectors";
+import { connectorById, connectorCredentialTarget, connectorEndpoint, oauthClientHelp, oauthClientWrongProvider, pickConnectorAccount } from "../shared/connectors";
 import { callConnector } from "../hermes/connector-api";
 import { exchangeCredential, launchPowerShell } from "./credentials";
 import { endpointAllowed } from "../shared/registry";
@@ -632,13 +632,17 @@ function wireIpc(): void {
     if (!clientId.trim()) {
       throw new Error(oauthClientHelp(def.provider));
     }
-    const server = def.provider === "google" ? googleOAuthServer() : microsoftOAuthServer(account.tenant || "common");
+    const wrongId = oauthClientWrongProvider(def.provider, clientId);
+    if (wrongId) throw new Error(wrongId);
+    const brand = def.provider === "microsoft" ? "Microsoft" as const : "Google" as const;
+    const server = brand === "Google" ? googleOAuthServer() : microsoftOAuthServer(account.tenant || "common");
     const token = await signInConnector({
       clientId: clientId.trim(),
-      clientSecret: def.provider === "google" ? (settings.googleClientSecret || "") : "",
+      clientSecret: brand === "Google" ? (settings.googleClientSecret || "") : "",
       scopes: def.consent.scopes,
       server,
-      extra: def.provider === "google"
+      brand,
+      extra: brand === "Google"
         ? { access_type: "offline", prompt: "select_account consent" }
         : { prompt: "select_account" },
       openBrowser: async (url) => {
