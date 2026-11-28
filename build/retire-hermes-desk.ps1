@@ -1,7 +1,7 @@
-# Retire the 0.9.4 per-user install at %LOCALAPPDATA%\Programs\hermes-desk.
-# Current builds install to Programs\My Bot. Do not touch C:\Project\hermes-desk.
-# Also neutralize leftover product folders under %USERPROFILE% (My Bot*, hermes-desk,
-# Hermes Desk) that contain MyBot.exe or hermes-desk.exe, including My Bot .6.
+# Canonical install is %LOCALAPPDATA%\Programs\My Bot\MyBot.exe.
+# oneClick per-user otherwise reuses Programs\hermes-desk (package.json name + old
+# InstallLocation). Do not delete that live tree until MyBot.exe is in My Bot.
+# Do not touch C:\Project\hermes-desk. Leftover home copy: My Bot .6.
 param(
   [ValidateSet("Kill", "Install", "Uninstall")]
   [string]$Mode = "Install",
@@ -11,12 +11,22 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 $localPrograms = Join-Path $env:LOCALAPPDATA "Programs"
+$canonicalDir = Join-Path $localPrograms "My Bot"
+$canonicalExe = Join-Path $canonicalDir "MyBot.exe"
+if (-not $NewDir) { $NewDir = $canonicalDir }
+if (-not $NewExe) { $NewExe = $canonicalExe }
 $oldDirs = @(
   (Join-Path $localPrograms "hermes-desk"),
-  (Join-Path $localPrograms "Hermes Desk")
+  (Join-Path $localPrograms "Hermes Desk"),
+  (Join-Path $localPrograms "MyBot")
 )
 $imageNames = @("MyBot.exe", "My Bot.exe", "Hermes Desk.exe", "hermes-desk.exe")
 $script:retiredDirs = New-Object System.Collections.Generic.List[string]
+
+function Test-SameDir([string]$left, [string]$right) {
+  if (-not $left -or -not $right) { return $false }
+  return $left.TrimEnd("\").Equals($right.TrimEnd("\"), "OrdinalIgnoreCase")
+}
 
 function Test-ProtectedClone([string]$path) {
   if (-not $path) { return $false }
@@ -24,10 +34,15 @@ function Test-ProtectedClone([string]$path) {
   return $normalized -match '(?i)\\Project\\hermes-desk(\\|$)'
 }
 
+function Test-CanonicalDir([string]$path) {
+  return (Test-SameDir $path $canonicalDir) -or (Test-SameDir $path $NewDir)
+}
+
 function Test-LeftoverFolderName([string]$name) {
   if (-not $name) { return $false }
+  if ($name -eq "My Bot") { return $false }
   if ($name -like "My Bot*") { return $true }
-  return $name -eq "hermes-desk" -or $name -eq "Hermes Desk"
+  return $name -eq "hermes-desk" -or $name -eq "Hermes Desk" -or $name -eq "MyBot"
 }
 
 function Test-HasProductExe([string]$dir) {
@@ -40,7 +55,7 @@ function Test-HasProductExe([string]$dir) {
 function Add-RetiredDir([string]$dir) {
   if (-not $dir) { return }
   if (Test-ProtectedClone $dir) { return }
-  if ($NewDir -and $dir.Equals($NewDir, "OrdinalIgnoreCase")) { return }
+  if (Test-CanonicalDir $dir) { return }
   foreach ($existing in $script:retiredDirs) {
     if ($existing.Equals($dir, "OrdinalIgnoreCase")) { return }
   }
@@ -66,18 +81,14 @@ function Find-LeftoverProductDirs {
   }
 }
 
-function Test-ReparsePoint([string]$path) {
-  if (-not (Test-Path -LiteralPath $path)) { return $false }
-  $item = Get-Item -LiteralPath $path -Force
-  return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
-}
-
 function Test-OldInstallPath([string]$path) {
   if (-not $path) { return $false }
   if (Test-ProtectedClone $path) {
     return $path -match '(?i)\\release\\win-unpacked\\MyBot\.exe$'
   }
+  if (Test-CanonicalDir $path) { return $false }
   $normalized = $path.Replace("/", "\")
+  if ($normalized.StartsWith($canonicalDir, "CurrentCultureIgnoreCase")) { return $false }
   foreach ($dir in $script:retiredDirs) {
     if ($normalized.StartsWith($dir, "CurrentCultureIgnoreCase")) { return $true }
     if ($normalized.Equals($dir, "CurrentCultureIgnoreCase")) { return $true }
@@ -91,6 +102,7 @@ function Stop-OldInstallProcesses {
   Get-CimInstance Win32_Process | Where-Object {
     $name = $_.Name
     $path = $_.ExecutablePath
+    if ($path -and $path.StartsWith($canonicalDir, "CurrentCultureIgnoreCase")) { return $false }
     if ($imageNames -contains $name) { return $true }
     return Test-OldInstallPath $path
   } | ForEach-Object {
@@ -101,13 +113,40 @@ function Stop-OldInstallProcesses {
 function Remove-OldTree([string]$path) {
   if (-not $path -or -not (Test-Path -LiteralPath $path)) { return }
   if (Test-ProtectedClone $path) { return }
-  if ($NewDir -and $path.Equals($NewDir, "OrdinalIgnoreCase")) { return }
-  if (Test-ReparsePoint $path) {
-    cmd.exe /d /c "rmdir `"$path`""
-    return
-  }
+  if (Test-CanonicalDir $path) { return }
+  # rmdir without /s unlinks a junction and does not follow it into Programs\My Bot.
+  cmd.exe /d /c "rmdir `"$path`""
+  if (-not (Test-Path -LiteralPath $path)) { return }
   Get-ChildItem -LiteralPath $path -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
   Remove-Item -LiteralPath $path -Recurse -Force
+}
+
+function Copy-Tree([string]$from, [string]$to) {
+  if (-not (Test-Path -LiteralPath $from)) { return }
+  if (Test-SameDir $from $to) { return }
+  New-Item -ItemType Directory -Path $to -Force | Out-Null
+  Copy-Item -Path (Join-Path $from "*") -Destination $to -Recurse -Force
+}
+
+function Ensure-CanonicalInstall {
+  if (Test-Path -LiteralPath $canonicalExe) { return }
+  $sources = @(
+    $NewDir,
+    (Join-Path $localPrograms "hermes-desk"),
+    (Join-Path $localPrograms "MyBot"),
+    (Join-Path $localPrograms "Hermes Desk")
+  )
+  foreach ($src in $sources) {
+    if (Test-CanonicalDir $src) { continue }
+    $srcExe = Join-Path $src "MyBot.exe"
+    if (-not (Test-Path -LiteralPath $srcExe)) { $srcExe = Join-Path $src "hermes-desk.exe" }
+    if (-not (Test-Path -LiteralPath $srcExe)) { continue }
+    Copy-Tree $src $canonicalDir
+    if (Test-Path -LiteralPath $canonicalExe) { return }
+    $dest = Join-Path $canonicalDir "MyBot.exe"
+    if (-not (Test-Path -LiteralPath $dest)) { Copy-Item -LiteralPath $srcExe -Destination $dest -Force }
+    if (Test-Path -LiteralPath $canonicalExe) { return }
+  }
 }
 
 function Rewrite-Shortcuts([string]$exe, [string]$dir) {
@@ -155,6 +194,7 @@ function Remove-OldUninstallKeys {
     $row = Get-ItemProperty $_.PSPath
     $name = [string]$row.DisplayName
     $location = [string]$row.InstallLocation
+    if (Test-CanonicalDir $location) { return }
     if ((Test-OldInstallPath $location) -or $name -eq "hermes-desk" -or $name -eq "Hermes Desk") {
       Remove-Item $_.PSPath -Recurse -Force
     }
@@ -163,8 +203,8 @@ function Remove-OldUninstallKeys {
 
 function New-LegacyJunction([string]$link, [string]$target) {
   if (-not $target -or -not (Test-Path -LiteralPath $target)) { return }
+  if (Test-SameDir $link $target) { return }
   if (Test-Path -LiteralPath $link) { return }
-  if ($link.Equals($target, "OrdinalIgnoreCase")) { return }
   cmd.exe /d /c "mklink /J `"$link`" `"$target`""
 }
 
@@ -177,27 +217,19 @@ if ($Mode -eq "Kill") {
 
 if ($Mode -eq "Uninstall") {
   foreach ($dir in $oldDirs) {
-    if (Test-ReparsePoint $dir) { cmd.exe /d /c "rmdir `"$dir`"" }
+    cmd.exe /d /c "rmdir `"$dir`""
   }
   exit 0
 }
 
 Stop-OldInstallProcesses
-if ($NewExe -and $NewDir) {
-  Rewrite-Shortcuts $NewExe $NewDir
-  Rewrite-RunKeys $NewExe
-}
+Ensure-CanonicalInstall
+if (-not (Test-Path -LiteralPath $canonicalExe)) { exit 1 }
+Rewrite-Shortcuts $canonicalExe $canonicalDir
+Rewrite-RunKeys $canonicalExe
 Remove-OldUninstallKeys
 foreach ($dir in @($script:retiredDirs)) {
-  if ($NewDir -and $dir.Equals($NewDir, "OrdinalIgnoreCase")) { continue }
-  $isProgramsLegacy = $false
-  foreach ($legacy in $oldDirs) {
-    if ($dir.Equals($legacy, "OrdinalIgnoreCase")) { $isProgramsLegacy = $true }
-  }
   Remove-OldTree $dir
-  if ($isProgramsLegacy -and $NewDir) { continue }
 }
-if ($NewDir) {
-  New-LegacyJunction (Join-Path $localPrograms "hermes-desk") $NewDir
-}
+New-LegacyJunction (Join-Path $localPrograms "hermes-desk") $canonicalDir
 Stop-OldInstallProcesses

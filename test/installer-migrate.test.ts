@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   currentInstallExe,
   KNOWN_PROFILE_LEFTOVER,
+  ONECLICK_FALLBACK_FOLDER,
   isLeftoverHomeProductPath,
   isProfileLeftoverFolderName,
   isProjectClonePath,
@@ -22,6 +23,7 @@ const profileLeftover = `${home}\\My Bot .6\\MyBot.exe`;
 describe("retire Programs\\hermes-desk on install", () => {
   it("treats Programs\\hermes-desk as the live 0.9.4 dir, not the git clone", () => {
     expect(currentInstallExe(local)).toBe(currentExe);
+    expect(ONECLICK_FALLBACK_FOLDER).toBe("hermes-desk");
     expect(isUnderLegacyInstall(legacyExe, local)).toBe(true);
     expect(isUnderLegacyInstall(`${local}\\Programs\\hermes-desk\\MyBot.exe`, local)).toBe(true);
     expect(isUnderLegacyInstall(currentExe, local)).toBe(false);
@@ -69,6 +71,11 @@ describe("retire Programs\\hermes-desk on install", () => {
     expect(builder).toContain("shortcutName: My Bot");
     expect(builder).toContain("include: build/installer.nsh");
     expect(builder).toContain("artifactName: MyBot-${version}-win-x64-setup.exe");
+    expect(installer).toContain("!macro preInit");
+    expect(installer).toContain('InstallLocation "$LOCALAPPDATA\\Programs\\My Bot"');
+    expect(installer).toContain('StrCpy $R9 "$LOCALAPPDATA\\Programs\\My Bot"');
+    expect(installer).toContain("CopyFiles /SILENT");
+    expect(installer).toContain('CreateShortCut "$SMPROGRAMS\\My Bot.lnk"');
     expect(installer).toContain("!macro customInit");
     expect(installer).toContain("!macro customCheckAppRunning");
     expect(installer).toContain("!macro customInstall");
@@ -78,6 +85,10 @@ describe("retire Programs\\hermes-desk on install", () => {
     expect(installer).toContain('-Mode Install');
     expect(installer).toContain("$INSTDIR\\MyBot.exe");
     expect(installer).not.toContain("Quit");
+    expect(retire).toContain('Join-Path $localPrograms "My Bot"');
+    expect(retire).toContain("Test-CanonicalDir");
+    expect(retire).toContain("Ensure-CanonicalInstall");
+    expect(retire).toContain("if (Test-CanonicalDir $path) { return }");
     expect(retire).toContain('Join-Path $localPrograms "hermes-desk"');
     expect(retire).toContain("hermes-desk.exe");
     expect(retire).toContain("mklink /J");

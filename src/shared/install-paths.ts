@@ -1,6 +1,8 @@
 /** Per-user install dirs. 0.9.4 lived in Programs\hermes-desk; current builds use Programs\My Bot. */
 export const CURRENT_INSTALL_FOLDER = "My Bot";
 export const CURRENT_EXE_NAME = "MyBot.exe";
+/** electron-builder oneClick per-user APP_FILENAME is package.json name unless preInit overrides. */
+export const ONECLICK_FALLBACK_FOLDER = "hermes-desk";
 export const LEGACY_INSTALL_FOLDERS = ["hermes-desk", "Hermes Desk"] as const;
 export const PROCESS_IMAGE_NAMES = ["MyBot.exe", "My Bot.exe", "Hermes Desk.exe", "hermes-desk.exe"] as const;
 /** Known extra leftover: a portable/copy under the profile, not Programs. */

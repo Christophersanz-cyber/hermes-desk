@@ -1,9 +1,16 @@
 ; Kill leftover My Bot / hermes-desk processes, then retire Programs\hermes-desk.
 ; 0.9.4 oneClick used productName hermes-desk → %LOCALAPPDATA%\Programs\hermes-desk.
-; Current builds install to Programs\My Bot. Do not abort a silent install.
-; Also neutralize leftover product folders under %USERPROFILE% matching My Bot* /
-; hermes-desk / Hermes Desk that contain MyBot.exe or hermes-desk.exe, including
-; the known extra dir %USERPROFILE%\My Bot .6. Never delete C:\Project\hermes-desk.
+; electron-builder oneClick per-user still uses package.json name as APP_FILENAME
+; (hermes-desk) and reuses HKCU InstallLocation, so /S would keep writing into
+; Programs\hermes-desk and never create Programs\My Bot. preInit forces the
+; canonical dir. Do not abort a silent install. Never delete C:\Project\hermes-desk.
+; Leftover home copies include %USERPROFILE%\My Bot .6.
+!macro preInit
+  SetRegView 64
+  WriteRegExpandStr HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation "$LOCALAPPDATA\Programs\My Bot"
+  WriteRegExpandStr HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation "$LOCALAPPDATA\Programs\My Bot"
+!macroend
+
 !macro StopMyBotProcesses
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM MyBot.exe /T'
   Pop $0
@@ -54,12 +61,22 @@
 !macro customInstall
   !insertmacro DeployRetireScript
   !insertmacro StopMyBotProcesses
-  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Install -NewDir "$INSTDIR" -NewExe "$INSTDIR\MyBot.exe"'
+  StrCpy $R9 "$LOCALAPPDATA\Programs\My Bot"
+  CreateDirectory "$R9"
+  IfFileExists "$INSTDIR\MyBot.exe" 0 skip_copy
+    StrCmp "$INSTDIR" "$R9" skip_copy
+    CopyFiles /SILENT "$INSTDIR\*.*" "$R9"
+  skip_copy:
+  nsExec::Exec '"$SYSDIR\cmd.exe" /C ""$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Install -NewDir "$R9" -NewExe "$R9\MyBot.exe""'
   Pop $0
+  IfFileExists "$R9\MyBot.exe" 0 skip_links
+    CreateShortCut "$SMPROGRAMS\My Bot.lnk" "$R9\MyBot.exe"
+    CreateShortCut "$DESKTOP\My Bot.lnk" "$R9\MyBot.exe"
+  skip_links:
 !macroend
 
 !macro customUnInstall
   !insertmacro DeployRetireScript
-  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Uninstall -NewDir "$INSTDIR"'
+  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Uninstall'
   Pop $0
 !macroend
