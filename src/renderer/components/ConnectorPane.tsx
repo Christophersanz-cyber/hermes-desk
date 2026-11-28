@@ -220,7 +220,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
       })}
       <div className="connector-card">
         <h3>Sign-in apps</h3>
-        <p>Google and Microsoft need a Desktop client ID. The ID is not a secret. Desktop JSON also includes a client secret (GOCSPX-…). Google still labels it a secret, but it is not confidential for installed apps. Paste it if Google signed you in but returned no token. API-key services do not use this.</p>
+        <p>Google and Microsoft need a Desktop client ID. The ID is not a secret. Desktop JSON also includes a client secret (GOCSPX-…). Google still labels it a secret, but it is not confidential for installed apps. Paste it if Google signed you in but returned no token. A second Google account keeps the same Client ID; add that Gmail as a Test user if the app is in Testing. For Microsoft, Azure Authentication → Mobile and desktop must list http://localhost and http://localhost/callback (no trailing slash). API-key services do not use this.</p>
         <label className="field"><span>Google client ID</span><input aria-label="Google client ID" value={googleId} onChange={(event) => {
           const raw = event.target.value;
           setGoogleId(raw);

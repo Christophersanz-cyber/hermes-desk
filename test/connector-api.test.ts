@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { callConnector } from "../src/hermes/connector-api";
-import { authorizeUrl, googleOAuthServer, readCallback, tokenExchangeError, tokenFromResponse, tokenRequestBody } from "../src/hermes/oauth-flow";
+import { authorizeUrl, googleOAuthServer, loopbackRedirectUri, microsoftOAuthServer, oauthLoopbackHost, readCallback, tokenExchangeError, tokenFromResponse, tokenRequestBody } from "../src/hermes/oauth-flow";
 import { signInConnector } from "../src/main/oauth-session";
 import { connectorCredentialTarget, pickConnectorAccount } from "../src/shared/connectors";
 import { findDesktopApp, tileOpensDesktop } from "../src/shared/desktop-app";
@@ -60,8 +60,37 @@ describe("real connectors", () => {
       clientId: "desktop",
       verifier: "verifier",
     }).toString()).not.toContain("client_secret=");
-    expect(readCallback("http://127.0.0.1:9/callback?error=access_denied&state=s", "s")).toEqual({ error: "Google sign-in was cancelled." });
+    expect(readCallback("http://127.0.0.1:9/callback?error=access_denied&state=s", "s").error).toMatch(/Test user|Audience|same Client ID/);
     expect(readCallback("http://127.0.0.1:9/callback?state=s", "s")).toEqual({ error: "Sign-in did not return an authorization code." });
+    expect(tokenExchangeError(400, { error: "invalid_request", error_description: "The redirect_uri is not valid. It must match a redirect URI that is registered for the client." }, "Microsoft")).toMatch(/http:\/\/localhost/);
+    expect(readCallback("http://localhost:9/callback?error=invalid_request&error_description=redirect_uri%20is%20not%20valid", "s", "Microsoft").error).toMatch(/Mobile and desktop/);
+  });
+
+  it("sends localhost to Microsoft and 127.0.0.1 to Google", async () => {
+    expect(oauthLoopbackHost(googleOAuthServer())).toBe("127.0.0.1");
+    expect(oauthLoopbackHost(microsoftOAuthServer("common"))).toBe("localhost");
+    expect(loopbackRedirectUri("localhost", 53124)).toBe("http://localhost:53124/callback");
+    let microsoftRedirect = "";
+    await expect(signInConnector({
+      clientId: "11111111-1111-1111-1111-111111111111",
+      scopes: ["Mail.Read"],
+      server: microsoftOAuthServer("common"),
+      fetchImpl: async (_url, init) => {
+        microsoftRedirect = String(init?.body);
+        return new Response(JSON.stringify({ access_token: "EwB", expires_in: 3600 }), { status: 200 });
+      },
+      extra: { prompt: "select_account" },
+      openBrowser: async (url) => {
+        const parsed = new URL(url);
+        const redirect = parsed.searchParams.get("redirect_uri") || "";
+        expect(redirect).toMatch(/^http:\/\/localhost:\d+\/callback$/);
+        expect(parsed.searchParams.get("prompt")).toBe("select_account");
+        const port = new URL(redirect).port;
+        await fetch(`http://127.0.0.1:${port}/callback?code=MsAuth&state=${parsed.searchParams.get("state")}`);
+      },
+    })).resolves.toMatchObject({ token: "EwB" });
+    expect(microsoftRedirect).toContain("redirect_uri=http%3A%2F%2Flocalhost");
+    expect(microsoftRedirect).not.toContain("127.0.0.1");
   });
 
   it("exchanges the loopback code with PKCE and surfaces a missing Desktop secret", async () => {
@@ -114,7 +143,7 @@ describe("real connectors", () => {
       "challenge",
       "state",
       "openid email https://www.googleapis.com/auth/gmail.readonly",
-      { access_type: "offline", prompt: "consent" },
+      { access_type: "offline", prompt: "select_account consent" },
     ));
     expect(url.origin).toBe("https://accounts.google.com");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");

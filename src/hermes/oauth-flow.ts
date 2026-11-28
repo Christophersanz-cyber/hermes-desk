@@ -7,6 +7,20 @@ export type OAuthServer = {
   registrationEndpoint: string;
 };
 
+export type OAuthBrand = "Google" | "Microsoft";
+
+export function oauthBrand(server: OAuthServer): OAuthBrand {
+  return server.authorizationEndpoint.includes("login.microsoftonline.com") ? "Microsoft" : "Google";
+}
+
+export function oauthLoopbackHost(server: OAuthServer): "localhost" | "127.0.0.1" {
+  return oauthBrand(server) === "Microsoft" ? "localhost" : "127.0.0.1";
+}
+
+export function loopbackRedirectUri(host: string, port: number): string {
+  return `http://${host}:${port}/callback`;
+}
+
 type FetchLike = typeof fetch;
 
 function httpsUrl(value: unknown): string {
@@ -53,7 +67,7 @@ export function microsoftOAuthServer(tenant: string): OAuthServer {
   };
 }
 
-export function readCallback(raw: string, expectedState: string): { code: string } | { error: string } {
+export function readCallback(raw: string, expectedState: string, brand: OAuthBrand = "Google"): { code: string } | { error: string } {
   let url: URL;
   try {
     url = new URL(raw);
@@ -63,11 +77,17 @@ export function readCallback(raw: string, expectedState: string): { code: string
   const denied = url.searchParams.get("error")?.trim() || "";
   if (denied) {
     const detail = url.searchParams.get("error_description")?.trim() || "";
-    if (denied === "access_denied") return { error: "Google sign-in was cancelled." };
+    if (denied === "access_denied") {
+      if (brand === "Microsoft") return { error: "Microsoft sign-in was cancelled or denied. Try Continue again and pick the account. If Azure says the redirect URI is not valid, add http://localhost and http://localhost/callback under Authentication → Mobile and desktop applications." };
+      return { error: "Google did not authorize this account (access_denied). If you cancelled, try Continue again and pick the other Gmail. If the app is unverified or the consent screen is in Testing, add that second Gmail as a Test user on Google Cloud → OAuth consent screen → Audience. Keep the same Client ID — do not replace it." };
+    }
     if (denied === "redirect_uri_mismatch" || /redirect_uri/i.test(detail)) {
+      if (brand === "Microsoft") {
+        return { error: "Microsoft rejected the redirect URI. My Bot sends http://localhost:<port>/callback. In Azure → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Azure matches any port on http://localhost for public clients. http://127.0.0.1 does not get that exception." };
+      }
       return { error: "Google rejected the redirect URI. Recreate the OAuth client as type Desktop app. Desktop clients allow http://127.0.0.1 with any port. Web clients do not." };
     }
-    return { error: `Google sign-in failed (${denied}${detail ? `: ${detail}` : ""}).` };
+    return { error: `${brand} sign-in failed (${denied}${detail ? `: ${detail}` : ""}).` };
   }
   if (url.searchParams.get("state") !== expectedState) return { error: "Sign-in did not match this attempt." };
   const code = url.searchParams.get("code")?.trim() || "";
@@ -184,29 +204,32 @@ export function tokenRequestBody(input: {
   return body;
 }
 
-export function tokenExchangeError(status: number, body: unknown): string {
+export function tokenExchangeError(status: number, body: unknown, brand: OAuthBrand = "Google"): string {
   const row = body && typeof body === "object" ? body as { error?: unknown; error_description?: unknown } : null;
   const code = typeof row?.error === "string" ? row.error.trim() : "";
   const detail = typeof row?.error_description === "string" ? row.error_description.trim() : "";
   const combined = `${code} ${detail}`.toLowerCase();
-  if (status === 401 || code === "invalid_client" || combined.includes("client_secret")) {
+  if (brand === "Google" && (status === 401 || code === "invalid_client" || combined.includes("client_secret"))) {
     return "Google rejected the client. Desktop OAuth JSON includes a client secret (GOCSPX-…). Paste it under Sign-in apps. Google still labels it a secret, but it is not treated as confidential for installed apps. My Bot already sends PKCE.";
   }
   if (code === "redirect_uri_mismatch" || combined.includes("redirect_uri")) {
+    if (brand === "Microsoft") {
+      return "Microsoft rejected the redirect URI. My Bot sends http://localhost:<port>/callback. In Azure → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Azure matches any port on http://localhost for public clients. Do not register a Web platform redirect.";
+    }
     return "Google rejected the redirect URI. My Bot uses http://127.0.0.1 with a random port. That is allowed for Desktop clients. Web clients need the exact URI. Recreate the client as type Desktop app.";
   }
   if (code === "invalid_grant") {
-    return "Google rejected the sign-in code (invalid_grant). Try Continue again. If it keeps failing, the client ID may not match this Desktop app.";
+    return `${brand} rejected the sign-in code (invalid_grant). Try Continue again. If it keeps failing, the client ID may not match this app.`;
   }
   if (code === "invalid_request" && detail) {
-    return `Google rejected the token request: ${detail}`;
+    return `${brand} rejected the token request: ${detail}`;
   }
   if (code) {
-    return `Google token error (${code}${detail ? `: ${detail}` : ""}; HTTP ${status || 0}).`;
+    return `${brand} token error (${code}${detail ? `: ${detail}` : ""}; HTTP ${status || 0}).`;
   }
-  if (!body) return `Google's token URL did not return JSON (HTTP ${status || 0}).`;
-  if (status && status !== 200) return `Google's token URL returned HTTP ${status} with no access token.`;
-  return "Google signed you in, but the token response had no access_token.";
+  if (!body) return `${brand}'s token URL did not return JSON (HTTP ${status || 0}).`;
+  if (status && status !== 200) return `${brand}'s token URL returned HTTP ${status} with no access token.`;
+  return `${brand} signed you in, but the token response had no access_token.`;
 }
 
 export function packToken(token: SavedToken): string {

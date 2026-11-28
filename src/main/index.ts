@@ -638,7 +638,9 @@ function wireIpc(): void {
       clientSecret: def.provider === "google" ? (settings.googleClientSecret || "") : "",
       scopes: def.consent.scopes,
       server,
-      extra: def.provider === "google" ? { access_type: "offline", prompt: "consent" } : {},
+      extra: def.provider === "google"
+        ? { access_type: "offline", prompt: "select_account consent" }
+        : { prompt: "select_account" },
       openBrowser: async (url) => {
         await shell.openExternal(url);
       },

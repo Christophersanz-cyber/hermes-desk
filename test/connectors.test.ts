@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { CONNECTORS, connectorEndpoint, microsoftEndpoint, oauthClientConfigured, oauthClientHelp, parseOAuthClientId, parseOAuthClientSecret } from "../src/shared/connectors";
+import { CONNECTORS, connectorEndpoint, MICROSOFT_REDIRECT_URIS, microsoftEndpoint, oauthClientConfigured, oauthClientHelp, parseOAuthClientId, parseOAuthClientSecret } from "../src/shared/connectors";
 import { mergeClaudeConfig, writeClaudeDesktopConfig } from "../src/hermes/claude-desktop";
 import { ConnectorVault } from "../src/hermes/connector-store";
 import { encodeFrame, pushFrames } from "../src/hermes/mcp-frame";
@@ -76,6 +76,16 @@ describe("connector catalog", () => {
     expect(oauthClientHelp("google")).toMatch(/Sign-in apps/);
     expect(oauthClientHelp("google")).toMatch(/Desktop app/);
     expect(oauthClientHelp("microsoft")).toMatch(/Application \(client\) ID/);
+    expect(oauthClientHelp("microsoft")).toMatch(/http:\/\/localhost\/callback/);
+    expect(oauthClientHelp("google")).toMatch(/same Client ID/);
+    expect(oauthClientHelp("google")).toMatch(/Audience/);
+    expect([...MICROSOFT_REDIRECT_URIS]).toEqual([
+      "http://localhost",
+      "http://localhost/callback",
+      "http://127.0.0.1",
+      "http://127.0.0.1/callback",
+    ]);
+    expect(MICROSOFT_REDIRECT_URIS.some((uri) => uri.endsWith("/"))).toBe(false);
     expect(parseOAuthClientId('{"client_id":"123456789-abc.apps.googleusercontent.com"}')).toBe("123456789-abc.apps.googleusercontent.com");
     expect(parseOAuthClientId("not a client id!!!")).toBe("");
     expect(parseOAuthClientSecret('{"installed":{"client_id":"123456789-abc.apps.googleusercontent.com","client_secret":"GOCSPX-desktopsecret"}}')).toBe("GOCSPX-desktopsecret");

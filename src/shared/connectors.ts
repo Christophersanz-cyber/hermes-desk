@@ -375,12 +375,19 @@ export function oauthClientConfigured(def: ConnectorDef, googleClientId = "", mi
   return true;
 }
 
+export const MICROSOFT_REDIRECT_URIS = [
+  "http://localhost",
+  "http://localhost/callback",
+  "http://127.0.0.1",
+  "http://127.0.0.1/callback",
+] as const;
+
 export function oauthClientHelp(provider: ConnectorProvider): string {
   if (provider === "google") {
-    return "Add a Google client ID in Settings → Connectors → Sign-in apps. Create an OAuth client ID of type Desktop app (not Web, not an AI agent). Enable the Gmail API. If the consent screen is in Testing, add your Google account as a test user. Desktop JSON also has a client secret (GOCSPX-…); paste that too if Google signed you in but returned no token. My Bot uses http://127.0.0.1 on a loopback port with PKCE.";
+    return "Add a Google client ID in Settings → Connectors → Sign-in apps. Create an OAuth client ID of type Desktop app (not Web, not an AI agent). Enable the Gmail API. A second Gmail uses the same Client ID — do not replace it. If the consent screen is in Testing, add every Gmail as a Test user on the OAuth consent Audience page. Desktop JSON also has a client secret (GOCSPX-…); paste that too if Google signed you in but returned no token. My Bot uses http://127.0.0.1 on a loopback port with PKCE.";
   }
   if (provider === "microsoft") {
-    return "Add a Microsoft client ID in Settings → Connectors → Sign-in apps. In Azure register a public client (mobile and desktop) and paste the Application (client) ID. Redirect URI is http://127.0.0.1. Continue does not open Microsoft until that ID is saved.";
+    return "Add a Microsoft client ID in Settings → Connectors → Sign-in apps. In Azure register a public client (Mobile and desktop applications) and paste the Application (client) ID. Under Authentication add these Redirect URIs, no trailing slash: http://localhost , http://localhost/callback , http://127.0.0.1 , http://127.0.0.1/callback . My Bot sends http://localhost:<random-port>/callback. Azure matches any port on http://localhost for public clients; http://127.0.0.1 does not. Turn on Allow public client flows. Continue does not open Microsoft until that ID is saved.";
   }
   return "Add the client ID in Settings → Connectors → Sign-in apps before connecting.";
 }

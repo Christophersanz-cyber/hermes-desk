@@ -1,6 +1,9 @@
 import http from "node:http";
 import {
   authorizeUrl,
+  loopbackRedirectUri,
+  oauthBrand,
+  oauthLoopbackHost,
   pkcePair,
   readCallback,
   tokenExchangeError,
@@ -11,6 +14,17 @@ import {
 } from "../hermes/oauth-flow";
 
 type FetchLike = typeof fetch;
+
+function listenOn(host: string, port: number): Promise<{ server: http.Server; port: number }> {
+  const server = http.createServer();
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      const address = server.address();
+      resolve({ server, port: address && typeof address === "object" ? address.port : 0 });
+    });
+  });
+}
 
 export async function signInConnector(options: {
   clientId: string;
@@ -23,15 +37,20 @@ export async function signInConnector(options: {
 }): Promise<SavedToken> {
   const clientId = options.clientId.trim();
   if (!clientId) throw new Error("Add the client ID in Settings, on the Connectors page, before connecting.");
-  const loop = http.createServer();
-  const port = await new Promise<number>((resolve, reject) => {
-    loop.once("error", reject);
-    loop.listen(0, "127.0.0.1", () => {
-      const address = loop.address();
-      resolve(address && typeof address === "object" ? address.port : 0);
-    });
-  });
-  const redirect = `http://127.0.0.1:${port}/callback`;
+  const brand = oauthBrand(options.server);
+  const loopback = oauthLoopbackHost(options.server);
+  const ipv4 = await listenOn("127.0.0.1", 0);
+  const port = ipv4.port;
+  let ipv6: http.Server | undefined;
+  if (loopback === "localhost") {
+    try {
+      ipv6 = (await listenOn("::1", port)).server;
+    } catch {
+      ipv6 = undefined;
+    }
+  }
+  const servers = ipv6 ? [ipv4.server, ipv6] : [ipv4.server];
+  const redirect = loopbackRedirectUri(loopback, port);
   const pair = pkcePair();
   const auth = authorizeUrl(options.server, clientId, redirect, pair.challenge, pair.state, options.scopes.join(" "), options.extra);
   const code = await new Promise<string>((resolve, reject) => {
@@ -44,10 +63,15 @@ export async function signInConnector(options: {
       else resolve(value);
     };
     const timer = setTimeout(() => finish(new Error("Sign-in was not finished.")), 180_000);
-    loop.on("request", (req, res) => {
-      const host = req.headers.host ?? `127.0.0.1:${port}`;
+    const onRequest: http.RequestListener = (req, res) => {
+      if ((req.url ?? "").startsWith("/favicon")) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      const host = req.headers.host ?? `${loopback}:${port}`;
       const target = `http://${host}${req.url ?? ""}`;
-      const result = readCallback(target, pair.state);
+      const result = readCallback(target, pair.state, brand);
       res.statusCode = 200;
       res.setHeader("content-type", "text/plain; charset=utf-8");
       if ("code" in result) {
@@ -57,7 +81,8 @@ export async function signInConnector(options: {
       }
       res.end("My Bot could not finish sign-in.");
       if (/\berror=/.test(req.url ?? "")) finish(new Error(result.error));
-    });
+    };
+    for (const server of servers) server.on("request", onRequest);
     try {
       const opened = options.openBrowser(auth);
       if (opened && typeof (opened as Promise<void>).then === "function") {
@@ -69,7 +94,7 @@ export async function signInConnector(options: {
       finish(error instanceof Error ? error : new Error("The browser did not open."));
     }
   }).finally(() => {
-    loop.close();
+    for (const server of servers) server.close();
   });
   const fetchImpl = options.fetchImpl ?? fetch;
   let response: Response;
@@ -86,10 +111,10 @@ export async function signInConnector(options: {
       }),
     });
   } catch {
-    throw new Error("My Bot could not reach Google's token URL. Check the network and try Continue again.");
+    throw new Error(`My Bot could not reach ${brand}'s token URL. Check the network and try Continue again.`);
   }
   const body = await response.json().catch(() => null);
   const token = tokenFromResponse(body, { tokenEndpoint: options.server.tokenEndpoint, clientId }, Date.now());
-  if (!response.ok || !token) throw new Error(tokenExchangeError(response.status, body));
+  if (!response.ok || !token) throw new Error(tokenExchangeError(response.status, body, brand));
   return token;
 }
