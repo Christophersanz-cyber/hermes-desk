@@ -33,6 +33,9 @@ const closed: ToolOverlayFlags = {
   editTool: false,
   clearChat: false,
   deleteBot: false,
+  addMenu: false,
+  accountOpen: false,
+  botMenu: false,
 };
 
 const space: BotSummary = {
@@ -127,6 +130,10 @@ describe("layout contrast", () => {
     expect(css).not.toContain("#8eb6ff");
     expect(css).toContain("max-width: 1119px");
     expect(css).toContain("grid-template-columns: auto minmax(0, 1fr) auto");
+    expect(css).toContain(".shell.rail-hidden .sidebar");
+    expect(css).toContain(".shell.compact .pin-cell span { display: none; }");
+    expect(css).toMatch(/\.rail-flyout \{[^}]*z-index: 80/);
+    expect(css).toMatch(/\.menu \{[^}]*z-index: 60/);
 
     const dark = tokens(theme, ":root");
     const light = tokens(theme, ':root\\[data-theme="light"\\]');

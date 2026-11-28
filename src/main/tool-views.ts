@@ -1,4 +1,6 @@
 import { BaseWindow, session, WebContentsView, shell, type WebContents } from "electron";
+import { IMAGINATION_TOOL_ID } from "../shared/imagination";
+import { imaginationPackFix } from "../shared/imagination-pack";
 import { navigationAllowed, oauthRedirectPolicy, SIGN_IN_REDIRECT_MESSAGE, toolSessionPartition, type ToolSpec } from "../shared/tools";
 
 const views = new Map<string, WebContentsView>();
@@ -78,6 +80,22 @@ function attachGuards(contents: WebContents, id: string): void {
   contents.on("did-create-window", (popup) => {
     attachGuards(popup.webContents, id);
   });
+  if (id === IMAGINATION_TOOL_ID) attachPackFix(contents);
+}
+
+function attachPackFix(contents: WebContents): void {
+  const { css, script } = imaginationPackFix();
+  let painted = false;
+  const run = () => {
+    if (!painted) {
+      painted = true;
+      void contents.insertCSS(css).catch(() => { painted = false; });
+    }
+    void contents.executeJavaScript(script, true).catch(() => undefined);
+  };
+  contents.on("did-finish-load", run);
+  contents.on("did-navigate-in-page", run);
+  contents.on("dom-ready", run);
 }
 
 export type ToolBounds = { x: number; y: number; width: number; height: number };
@@ -127,6 +145,7 @@ export function showToolView(win: BaseWindow, tool: ToolSpec, bounds: ToolBounds
 export function hideToolViews(win: BaseWindow): void {
   shown = null;
   for (const view of views.values()) {
+    try { view.setVisible(false); } catch { /* destroyed */ }
     try { win.contentView.removeChildView(view); } catch { /* already detached */ }
   }
 }

@@ -33,6 +33,8 @@ export type WindowState = {
   height: number;
   maximized: boolean;
   rightOpen: boolean;
+  leftOpen?: boolean;
+  compact?: boolean;
 };
 
 export type DeskSettings = {

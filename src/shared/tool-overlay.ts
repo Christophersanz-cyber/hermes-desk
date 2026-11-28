@@ -10,9 +10,12 @@ export type ToolOverlayFlags = {
   editTool: boolean;
   clearChat: boolean;
   deleteBot: boolean;
+  addMenu: boolean;
+  accountOpen: boolean;
+  botMenu: boolean;
 };
 
-/** Native tool tiles paint above React. Hide them while any of these modals is open. */
+/** Native tool tiles paint above React. Hide them while any of these overlays is open. */
 export function toolOverlayHidden(flags: ToolOverlayFlags): boolean {
   return Object.values(flags).some(Boolean);
 }

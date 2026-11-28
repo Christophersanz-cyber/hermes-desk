@@ -43,8 +43,9 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run build && npx electron-builder --win --x64 --publish never
-      # The log is the proof. Each installer is about 225 MB, and Free artifact
-      # storage (500 MB) is already full, so CreateArtifact fails for any new upload.
+      # The log is the proof. Installers ship as a GitHub Release (not counted
+      # against the 500 MB Actions artifact quota). The 1-day artifact below is
+      # only a hop from this job to publish. Check now reads latest.yml there.
       - name: Prove the Windows package
         shell: pwsh
         run: |

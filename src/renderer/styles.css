@@ -31,8 +31,16 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   border-right: 1px solid var(--line);
   transition: width var(--dur) var(--ease);
   min-width: 0;
+  overflow: hidden;
+  position: relative;
+  z-index: 4;
 }
 .shell.compact .sidebar { width: var(--sidebar-compact); }
+.shell.rail-hidden .sidebar {
+  width: 0;
+  border-right: 0;
+  pointer-events: none;
+}
 .shell.compact .filter-wrap { display: none; }
 .shell.compact .search-launch { flex: none; width: 36px; padding: 0; justify-content: center; }
 .shell.compact .bot-copy,
@@ -40,7 +48,9 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .shell.compact .search-launch span,
 .shell.compact .search-launch kbd,
 .shell.compact .account-copy,
-.shell.compact .sidebar-note { display: none; }
+.shell.compact .sidebar-note,
+.shell.compact .pin-cell span { display: none; }
+.shell.compact .pin-cell { min-height: 72px; padding: 6px 4px; }
 
 .sidebar-top {
   display: flex;
@@ -276,8 +286,49 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   border: 1px solid var(--line);
   border-radius: var(--r-control);
   box-shadow: var(--shadow);
-  z-index: 5;
+  z-index: 60;
 }
+.menu-dismiss {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+.show-rail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+}
+.rail-flyout {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(8, 10, 14, 0.45);
+  -webkit-app-region: no-drag;
+}
+.rail-flyout-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(320px, calc(100% - 48px));
+  background: var(--sidebar);
+  color: var(--text);
+  border-right: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  z-index: 81;
+}
+.rail-flyout-panel .skill-list { flex: 1; overflow: auto; min-width: 0; }
+.rail-flyout-panel .skill-list button { overflow: hidden; text-overflow: ellipsis; }
 .menu button {
   width: 100%;
   text-align: left;
@@ -1082,7 +1133,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .tool-form { width: min(460px, 100%); display: flex; flex-direction: column; gap: 12px; }
 .tool-icon-row { display: flex; align-items: center; gap: 12px; }
 .tool-set-row { cursor: grab; }
-.menu.tool-menu { z-index: 40; }
+.menu.tool-menu,
+.menu.bot-menu { z-index: 90; }
 .kbd { border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; font-size: 12px; }
 .imagine-card, .imagine-panel, .imagine-settings { color: var(--text); background: var(--bg); }
 .imagine-settings select, .imagine-settings input { color: var(--text); background: var(--bg); }
@@ -1120,13 +1172,15 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 @media (max-width: 1119px) {
   .shell { position: relative; }
   .shell .sidebar { width: var(--sidebar-compact); }
+  .shell.rail-hidden .sidebar { width: 0; border-right: 0; }
   .shell .filter-wrap,
   .shell .bot-copy,
   .shell .section-label,
   .shell .search-launch span,
   .shell .search-launch kbd,
   .shell .account-copy,
-  .shell .sidebar-note { display: none; }
+  .shell .sidebar-note,
+  .shell .pin-cell span { display: none; }
   .shell .search-launch { flex: none; width: 36px; padding: 0; justify-content: center; }
   .shell .bot-row { grid-template-columns: var(--avatar); justify-content: center; }
   .shell .pin-grid { grid-template-columns: 1fr; }

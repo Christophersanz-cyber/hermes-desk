@@ -1,4 +1,4 @@
-import { CHECK_INTERVAL_MS, NO_TOKEN_DETAIL, blankUpdate, canInstall, redactSecret, reduceUpdate, type FeedEvent, type UpdateView } from "../shared/updates";
+import { CHECK_INTERVAL_MS, NO_TOKEN_DETAIL, UNPACKAGED_DETAIL, blankUpdate, canInstall, redactSecret, reduceUpdate, type FeedEvent, type UpdateView } from "../shared/updates";
 
 export type UpdateFeed = {
   configure: (token: string) => void;
@@ -58,9 +58,16 @@ export function createUpdateController(options: {
     },
     async check() {
       const ready = await loadToken();
-      if (!ready || !token) return state;
       if (!options.packaged) {
-        emit({ ...blankUpdate(options.version, true, false, options.portable), phase: "current", detail: "This build does not check GitHub." });
+        emit({
+          ...blankUpdate(options.version, Boolean(token), false, options.portable),
+          phase: "blocked",
+          detail: UNPACKAGED_DETAIL,
+        });
+        return state;
+      }
+      if (!ready || !token) {
+        emit({ ...blankUpdate(options.version, false, true, options.portable), phase: "blocked", detail: NO_TOKEN_DETAIL });
         return state;
       }
       options.feed.configure(token);

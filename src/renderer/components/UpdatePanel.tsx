@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { canInstall, NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
+import { canInstall, NO_TOKEN_DETAIL, UNPACKAGED_DETAIL, type UpdateView } from "../../shared/updates";
 
 export function UpdatePanel({
   view,
@@ -21,10 +21,13 @@ export function UpdatePanel({
         <div className="set-row">
           <div className="grow">
             <strong>Version {view.current}</strong>
-            <p>{view.tokenSaved ? (view.detail || "Check GitHub for a published release.") : NO_TOKEN_DETAIL}</p>
+            <p>{view.detail || (view.tokenSaved ? "Check now looks for a GitHub Release. Actions artifacts are not used." : NO_TOKEN_DETAIL)}</p>
           </div>
-          <button className="text-btn" type="button" onClick={onCheck}>Check now</button>
+          <button className="text-btn" type="button" disabled={view.phase === "checking"} aria-busy={view.phase === "checking"} onClick={onCheck}>
+            {view.phase === "checking" ? "Checking…" : "Check now"}
+          </button>
         </div>
+        {!view.packaged && <p className="meta">{view.detail || UNPACKAGED_DETAIL}</p>}
         {view.phase === "downloading" && <p className="meta">Downloading {view.percent ?? 0}%.</p>}
         {view.notes && <p className="meta">What’s new: {view.notes}</p>}
         {view.portable && view.phase === "ready" && <p className="meta">The portable app does not replace itself. Install My Bot from the setup file to restart into an update.</p>}

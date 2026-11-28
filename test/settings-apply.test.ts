@@ -122,6 +122,25 @@ describe("settings that apply", () => {
     expect(hermesProfileBots([{ slug: "my-bot" }, { slug: "mail" }]).map((bot) => bot.slug)).toEqual(["mail"]);
   });
 
+  it("persists hiding the left rail and keeps honest update and language copy", () => {
+    const hidden = patchSettings(defaultSettings(), { window: { ...defaultSettings().window, leftOpen: false, compact: true } });
+    expect(hidden.window.leftOpen).toBe(false);
+    expect(hidden.window.compact).toBe(true);
+    expect(patchSettings(hidden, { window: { ...hidden.window, leftOpen: true } }).window.leftOpen).toBe(true);
+    const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
+    expect(settings).toContain("English is the only language in this build.");
+    expect(settings).toContain("This is not a switch");
+    expect(settings).toContain("There is no device list to manage.");
+    expect(settings).toContain("Not built. My Bot does not import another assistant's memory.");
+    expect(settings).toContain("Not built. Tool sites keep their own permissions.");
+    const panel = readFileSync(path.join(root, "src/renderer/components/UpdatePanel.tsx"), "utf8");
+    expect(panel).toContain("Check now looks for a GitHub Release");
+    expect(panel).toContain("disabled={view.phase === \"checking\"}");
+    const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
+    expect(workflow).toContain("GitHub Release");
+    expect(workflow).toContain("retention-days: 1");
+  });
+
   it("does not offer a Hermes computer for My Bot and only opens a saved file", () => {
     const data = mkdtempSync(path.join(tmpdir(), "settings-files-"));
     const desk = createDesk({ dataDir: data });

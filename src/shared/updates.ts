@@ -2,7 +2,20 @@ export const UPDATE_OWNER = "Christophersanz-cyber";
 export const UPDATE_REPO = "hermes-desk";
 export const CREDENTIAL_TARGET = "My Bot GitHub updates";
 export const NO_TOKEN_DETAIL = "Updates need GitHub access: add a read-only token.";
+export const UNPACKAGED_DETAIL = "This copy is not an installed My Bot. Check now reads GitHub Releases after you install the setup from a Release.";
+export const NO_RELEASE_DETAIL = "No GitHub Release is published for My Bot yet. Check now looks at Releases, not Actions artifacts.";
+export const PRIVATE_REPO_DETAIL = "GitHub refused access. This repository is private — save a read-only token.";
+export const NETWORK_DETAIL = "Could not reach GitHub to check for a Release.";
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+export function explainFeedError(detail: string): string {
+  const text = detail.toLowerCase();
+  if (!detail.trim()) return "The check did not finish.";
+  if (/(enotfound|econnreset|etimedout|enetunreach|network|offline|getaddrinfo)/.test(text)) return NETWORK_DETAIL;
+  if (/(401|403|unauthorized|bad credentials|requires authentication|private)/.test(text)) return PRIVATE_REPO_DETAIL;
+  if (/(404|not found|no published versions|latest\.yml|cannot find|http 404)/.test(text)) return NO_RELEASE_DETAIL;
+  return detail;
+}
 
 export type UpdatePhase = "idle" | "checking" | "current" | "downloading" | "ready" | "blocked" | "error";
 
@@ -77,7 +90,7 @@ export function reduceUpdate(state: UpdateView, event: FeedEvent, secret: string
   if (event.type === "current") {
     return { ...state, phase: "current", latest: state.current, percent: null, detail: "You're up to date." };
   }
-  return { ...state, phase: "error", detail: redactSecret(event.detail, secret) || "The check did not finish." };
+  return { ...state, phase: "error", detail: redactSecret(explainFeedError(event.detail), secret) || "The check did not finish." };
 }
 
 export function canInstall(state: UpdateView): boolean {

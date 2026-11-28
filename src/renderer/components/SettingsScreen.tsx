@@ -327,7 +327,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       {ACCENT_PRESETS.filter((accent) => accentAllowed(accent.value, settings.theme) || accent.value.toLowerCase() === settings.accent.toLowerCase()).map((accent) => <option key={accent.id} value={accent.value}>{accent.label}</option>)}
                     </select>
                   </Row>
-                  <Row title="Language">
+                  <Row title="Language" sub="English is the only language in this build.">
                     <span className="set-value">English</span>
                   </Row>
                   <Row title="Check Spelling While Typing" sub="Applies as soon as you switch it.">
@@ -440,10 +440,10 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                         <strong>{boot?.hostname || "This computer"}</strong>
                         <p>{gateway.reachable ? <><i className="device-dot" />Computer · Online now</> : "Computer · Gateway not running"}</p>
                       </div>
-                      <button className="icon-btn" aria-label="Device menu" onClick={() => setDeviceMenu((open) => !open)}>···</button>
+                      <button className="icon-btn" type="button" aria-expanded={deviceMenu} aria-label="About this computer" onClick={() => setDeviceMenu((open) => !open)}>···</button>
                     </div>
                   )}
-                  {deviceMenu && <p className="meta">My Bot is attached only to the Hermes gateway on this computer. It will not start a second gateway.</p>}
+                  {deviceMenu && <p className="meta">My Bot is attached only to the Hermes gateway on this computer. It will not start a second gateway. There is no device list to manage.</p>}
                 </div>
               </Group>
               <Group label="Bot's computer">
@@ -489,8 +489,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             <>
               <Group label="Approvals">
                 <div className="set-card">
-                  <Row title="Approvals" sub="Allow rules skip the prompt only when the whole command matches. Ask rules always stop. Anything else risky still waits for Once or Deny.">
-                    <span className="status-pill on">Auto-review</span>
+                  <Row title="Approvals" sub="Allow rules skip the prompt only when the whole command matches. Ask rules always stop. Anything else risky still waits for Once or Deny. This is not a switch — add ask or allow rules below.">
+                    <span className="set-value">Auto-review on</span>
                   </Row>
                 </div>
               </Group>

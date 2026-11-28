@@ -47,7 +47,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     bots: {},
     drafts: {},
     readAt: {},
-    window: { width: 1280, height: 840, maximized: false, rightOpen: true },
+    window: { width: 1280, height: 840, maximized: false, rightOpen: true, leftOpen: true, compact: false },
     lastProfile: null,
     brain: "claude",
     claudeModel: DEFAULT_CLAUDE_MODEL,
@@ -109,7 +109,13 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       drafts: { ...base.drafts, ...(parsed.drafts ?? {}) },
       readAt: { ...(parsed.readAt ?? {}) },
       headerIcon: parsed.headerIcon === "bell" || parsed.headerIcon === "mic" ? parsed.headerIcon : "logo",
-      window: { ...base.window, ...(parsed.window ?? {}) },
+      window: {
+        ...base.window,
+        ...(parsed.window ?? {}),
+        rightOpen: parsed.window?.rightOpen !== false,
+        leftOpen: parsed.window?.leftOpen !== false,
+        compact: parsed.window?.compact === true,
+      },
       sections: Array.isArray(parsed.sections) ? parsed.sections : [],
       pinned: Array.isArray(parsed.pinned) ? parsed.pinned.map(String) : [],
       pinnedTools: Array.isArray(parsed.pinnedTools)
@@ -230,7 +236,15 @@ export function patchSettings(
   if (patch.bots && typeof patch.bots === "object") next.bots = mergeBots(current.bots, patch.bots);
   if (patch.drafts && typeof patch.drafts === "object") next.drafts = { ...current.drafts, ...patch.drafts };
   if (patch.readAt && typeof patch.readAt === "object") next.readAt = { ...current.readAt, ...patch.readAt };
-  if (patch.window && typeof patch.window === "object") next.window = { ...current.window, ...patch.window };
+  if (patch.window && typeof patch.window === "object") {
+    const merged = { ...current.window, ...patch.window };
+    next.window = {
+      ...merged,
+      rightOpen: merged.rightOpen !== false,
+      leftOpen: merged.leftOpen !== false,
+      compact: merged.compact === true,
+    };
+  }
   if (typeof patch.brain === "string" && brainAllowed(patch.brain)) next.brain = patch.brain;
   if (typeof patch.claudeModel === "string" && claudeModelAllowed(patch.claudeModel)) next.claudeModel = canonicalClaudeModel(patch.claudeModel) || DEFAULT_CLAUDE_MODEL;
   if (typeof patch.useClaudeSubscription === "boolean") next.useClaudeSubscription = patch.useClaudeSubscription;

@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DeskApi } from "../src/shared/api";
-import { NO_TOKEN_DETAIL, blankUpdate } from "../src/shared/updates";
+import { NO_TOKEN_DETAIL, UNPACKAGED_DETAIL, blankUpdate } from "../src/shared/updates";
 import { AvatarFace } from "../src/renderer/components/AvatarFace";
 import { UpdatePanel } from "../src/renderer/components/UpdatePanel";
 
@@ -54,6 +54,25 @@ describe("update and avatar surfaces", () => {
     });
     expect(saved).toEqual(["ghp_secret_value"]);
     expect(document.querySelector<HTMLInputElement>('[aria-label="Connect GitHub for updates"]')?.value).toBe("");
+  });
+
+  it("shows a truthful Check now result instead of a silent no-op", async () => {
+    const checks: number[] = [];
+    await render(
+      <UpdatePanel
+        view={{ ...blankUpdate("0.9.6", true, false, false), phase: "blocked", detail: UNPACKAGED_DETAIL }}
+        onCheck={() => { checks.push(1); }}
+        onInstall={() => undefined}
+        onSaveToken={() => undefined}
+      />,
+    );
+    expect(document.body.textContent).toContain(UNPACKAGED_DETAIL);
+    await act(async () => {
+      const button = [...document.querySelectorAll("button")].find((node) => node.textContent === "Check now");
+      button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(checks).toEqual([1]);
+    expect(document.body.textContent).not.toContain("You're up to date.");
   });
 
   it("shows a saved avatar path as soon as the file can be read", async () => {

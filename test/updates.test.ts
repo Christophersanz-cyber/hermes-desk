@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { exchangeCredential, powershellArgs } from "../src/main/credentials";
 import { createUpdateController, type UpdateFeed } from "../src/main/update-controller";
 import { handoverDecision, incomingVersion, retryLock } from "../src/shared/instance";
-import { CHECK_INTERVAL_MS, CREDENTIAL_TARGET, NO_TOKEN_DETAIL, blankUpdate, canInstall, notesLine, reduceUpdate } from "../src/shared/updates";
+import { CHECK_INTERVAL_MS, CREDENTIAL_TARGET, NETWORK_DETAIL, NO_RELEASE_DETAIL, NO_TOKEN_DETAIL, PRIVATE_REPO_DETAIL, UNPACKAGED_DETAIL, blankUpdate, canInstall, explainFeedError, notesLine, reduceUpdate } from "../src/shared/updates";
 import { readUpdateToken } from "../src/main/credentials";
 
 const SECRET = "ghp_secret_value";
@@ -61,6 +61,8 @@ describe("GitHub updates", () => {
     expect(controller.view().detail).toBe(NO_TOKEN_DETAIL);
     await controller.check();
     expect(remote.calls).toEqual([]);
+    expect(controller.view().phase).toBe("blocked");
+    expect(controller.view().detail).toBe(NO_TOKEN_DETAIL);
     await controller.saveToken("   ");
     expect(stored).toBeNull();
     await controller.saveToken(SECRET);
@@ -88,7 +90,8 @@ describe("GitHub updates", () => {
     });
     await dev.check();
     expect(remote.calls).toEqual([]);
-    expect(dev.view().detail).toBe("This build does not check GitHub.");
+    expect(dev.view().phase).toBe("blocked");
+    expect(dev.view().detail).toBe(UNPACKAGED_DETAIL);
 
     const portable = createUpdateController({
       version: "0.6.1",
@@ -116,5 +119,9 @@ describe("GitHub updates", () => {
     expect(remote.calls).toContain("install");
     expect(reduceUpdate(blankUpdate("0.6.1", true), { type: "progress", percent: 40 }, null).detail).toBe("Downloading 40%.");
     expect(CHECK_INTERVAL_MS).toBe(6 * 60 * 60 * 1000);
+    expect(explainFeedError("ENOTFOUND github.com")).toBe(NETWORK_DETAIL);
+    expect(explainFeedError("HttpError: 404 latest.yml")).toBe(NO_RELEASE_DETAIL);
+    expect(explainFeedError("401 Unauthorized")).toBe(PRIVATE_REPO_DETAIL);
+    expect(reduceUpdate(blankUpdate("0.9.6", true), { type: "failed", detail: "Cannot find latest.yml" }, null).detail).toBe(NO_RELEASE_DETAIL);
   });
 });
