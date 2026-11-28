@@ -146,7 +146,7 @@ export function InfoPane({
                 </div>
               ))}
               {!bot.protected && bot.slug !== "my-bot" && (
-                <form className="card-row" aria-label="Create routine" onSubmit={(event) => {
+                <form className="routine-form" aria-label="Create routine" onSubmit={(event) => {
                   event.preventDefault();
                   void window.hermesDesk.createCron(bot.slug, { name: jobName, schedule: jobSchedule, prompt: jobPrompt }).then(() => {
                     setJobName("");
@@ -184,6 +184,7 @@ export function InfoPane({
                 </div>
               ))}
               {!routines.length && <div className="empty">No event routines.</div>}
+              <div className="routine-form">
               <label className="field"><span>Name</span><input aria-label="Routine name" value={routineName} onChange={(event) => setRoutineName(event.target.value)} /></label>
               <label className="field"><span>When a message contains</span><input aria-label="Routine match" value={routineMatch} onChange={(event) => setRoutineMatch(event.target.value)} /></label>
               <label className="field"><span>Instruction</span><textarea aria-label="Routine instruction" rows={3} value={routinePrompt} onChange={(event) => setRoutinePrompt(event.target.value)} /></label>
@@ -201,6 +202,7 @@ export function InfoPane({
                   return window.hermesDesk.routines(bot.slug);
                 }).then(setRoutines).catch((error: Error) => setNotice(error.message));
               }}>{routineId ? "Save routine" : "Add routine"}</button>
+              </div>
             </section>
             {!suggestHidden && (
               <>

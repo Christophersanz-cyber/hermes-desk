@@ -152,8 +152,12 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   useEffect(() => {
     if (page === "Computer") void window.hermesDesk.gateway().then(setGateway);
     if (page === "Usage") void window.hermesDesk.usage().then(setUsage);
-    if (page === "Computer" || page === "Memory" || page === "Skills") {
+    if (page === "Computer" || page === "Memory" || page === "Skills" || page === "Tools") {
       void window.hermesDesk.listBots().then((bots) => {
+        if (page === "Tools") {
+          setProfiles(bots);
+          return;
+        }
         const hermesOnly = page === "Computer" || page === "Skills";
         const visible = (hermesOnly ? hermesProfileBots(bots) : bots).filter((bot) => !bot.hidden);
         setProfiles(visible);
@@ -548,6 +552,37 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
           {page === "Tools" && (
             <>
               <OrchestratorSettings settings={settings} save={save} />
+              {(() => {
+                const hiddenTools = settings.tools.filter((tool) => tool.hidden);
+                const hiddenBots = profiles.filter((bot) => settings.hidden.includes(bot.slug) && bot.slug !== "my-bot");
+                if (!hiddenTools.length && !hiddenBots.length) return null;
+                return (
+                  <Group label="Hidden from the side rail">
+                    <div className="set-card">
+                      {hiddenTools.map((tool) => (
+                        <div key={`tool-${tool.id}`} className="set-row">
+                          <ToolFace tool={tool} />
+                          <div className="grow">
+                            <strong>{tool.name}</strong>
+                            <p>Hidden tool. It stays in Settings until you show it on the rail.</p>
+                          </div>
+                          <button className="pill" type="button" onClick={() => void window.hermesDesk.restoreTool(tool.id)}>Unhide</button>
+                        </div>
+                      ))}
+                      {hiddenBots.map((bot) => (
+                        <div key={`bot-${bot.slug}`} className="set-row">
+                          <AvatarFace value={bot.avatar} name={bot.displayName} />
+                          <div className="grow">
+                            <strong>{bot.displayName}</strong>
+                            <p>Hidden bot. It stays in Settings until you show it on the rail.</p>
+                          </div>
+                          <button className="pill" type="button" onClick={() => void save({ hidden: settings.hidden.filter((id) => id !== bot.slug) })}>Unhide</button>
+                        </div>
+                      ))}
+                    </div>
+                  </Group>
+                );
+              })()}
               <Group label="Tool bots" action={<button className="pill" onClick={() => setToolEditor("new")}>Add tool</button>}>
                 <div className="set-card">
                   {settings.tools.map((tool) => (
@@ -576,6 +611,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       </div>
                       {tool.id === "cursor" && <button className="pill" onClick={() => { window.dispatchEvent(new CustomEvent("mybot-open", { detail: "cursor-cloud" })); window.location.hash = ""; }}>Cloud agents</button>}
                       {tool.id === "ollama" && <button className="pill" onClick={() => { window.dispatchEvent(new CustomEvent("mybot-open", { detail: "ollama" })); window.location.hash = ""; }}>Open</button>}
+                      {tool.hidden && <button className="pill" type="button" onClick={() => void window.hermesDesk.restoreTool(tool.id)}>Unhide</button>}
                       <button className="pill" onClick={(event) => setToolMenu({ tool, x: event.clientX, y: event.clientY })}>Edit</button>
                     </div>
                   ))}

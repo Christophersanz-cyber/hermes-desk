@@ -8,6 +8,7 @@ import {
   DASHBOARD_TOOL_IDS,
   defaultToolsDocument,
   hideOrRemoveTool,
+  restoreHiddenTool,
   navigationAllowed,
   oauthRedirectPolicy,
   onSideRail,
@@ -93,6 +94,14 @@ describe("tool navigation", () => {
     const tools = resolveTools(doc);
     expect(tools.find((tool) => tool.id === "cursor")).toMatchObject({ name: "Cursor", hidden: false });
     expect(tools.some((tool) => tool.name === "Notes")).toBe(true);
+  });
+
+  it("hides Your Imagination until restore", () => {
+    const hidden = hideOrRemoveTool(defaultToolsDocument(), "your-imagination");
+    expect(resolveTools(hidden).find((tool) => tool.id === "your-imagination")).toMatchObject({ hidden: true });
+    expect(resolveTools(hidden).filter((tool) => !tool.hidden && onSideRail(tool.id)).map((tool) => tool.id)).not.toContain("your-imagination");
+    const shown = restoreHiddenTool(hidden, "your-imagination");
+    expect(resolveTools(shown).find((tool) => tool.id === "your-imagination")).toMatchObject({ hidden: false });
   });
 
   it("stores the tool list in tools.json", () => {

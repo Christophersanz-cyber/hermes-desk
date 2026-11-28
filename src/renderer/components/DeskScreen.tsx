@@ -7,12 +7,12 @@ import { repliesSpoken } from "../../shared/voice";
 import { formatClock } from "../../shared/time";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
-import { layoutNarrow, leftRailOpen, NARROW_LAYOUT_PX, sidebarCompact } from "../../shared/layout";
+import { layoutNarrow, NARROW_LAYOUT_PX, sidebarCompact } from "../../shared/layout";
 import { isDashboardTool, onSideRail, type ToolSpec } from "../../shared/tools";
 import { toolOverlayHidden } from "../../shared/tool-overlay";
 import { clampToolBounds } from "../../shared/tool-bounds";
 import { ModelPicker } from "./ModelPicker";
-import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PanelIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
+import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
 import { ChatHeader } from "./ChatHeader";
 import { InfoPane } from "./InfoPane";
@@ -142,7 +142,6 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [filter, setFilter] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(settings.window.rightOpen);
-  const [leftOpen, setLeftOpen] = useState(leftRailOpen(settings.window));
   const [tab, setTab] = useState<"activity" | "library" | "skills" | "memory">("activity");
   const [mode, setMode] = useState<"hermes" | "tool">("hermes");
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -176,6 +175,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [clearBot, setClearBot] = useState<BotSummary | null>(null);
   const [deleteSlug, setDeleteSlug] = useState<string | null>(null);
   const botsRef = useRef(bots);
+  const hiddenRef = useRef(new Set(settings.hidden));
   const [streaming, setStreaming] = useState("");
   const [working, setWorking] = useState(false);
   const [parentId, setParentId] = useState<string | null>(null);
@@ -209,6 +209,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }, []);
 
   useEffect(() => { void refreshBots(); void window.hermesDesk.gateway().then(setGateway); }, [refreshBots, settings.hermesHome, settings.hermesBin]);
+  useEffect(() => { void refreshBots(); }, [refreshBots, settings.hidden]);
   useEffect(() => window.hermesDesk.onApproval(setPendingApproval), []);
   useEffect(() => window.hermesDesk.onCursor((watch) => {
     setCursorLive(watch);
@@ -259,23 +260,18 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       if (meta && (event.key === "\\" || (event.altKey && key === "b"))) { event.preventDefault(); setRightOpen((open) => !open); }
       if (meta && key === "b" && !event.altKey && !event.shiftKey) {
         event.preventDefault();
-        setLeftOpen((open) => {
-          if (!open) return true;
-          setCompact((value) => !value);
-          return true;
-        });
+        setCompact((value) => !value);
       }
-      if (meta && event.shiftKey && key === "b") { event.preventDefault(); setLeftOpen((open) => !open); }
       if (meta && key === "i" && !event.shiftKey) { event.preventDefault(); document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus(); }
       if (meta && key === "/") { event.preventDefault(); setShortcutsOpen(true); }
       if (meta && event.shiftKey && key === "f") { event.preventDefault(); setFilterOpen(true); }
       if (meta && /^[1-9]$/.test(event.key)) {
-        const next = botsRef.current.filter((item) => !item.hidden)[Number(event.key) - 1];
+        const next = botsRef.current.filter((item) => !hiddenRef.current.has(item.slug))[Number(event.key) - 1];
         if (next) { event.preventDefault(); setSelected(next.slug); }
       }
       if (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp") && !(event.target instanceof HTMLTextAreaElement)) {
         event.preventDefault();
-        const list = botsRef.current.filter((item) => !item.hidden);
+        const list = botsRef.current.filter((item) => !hiddenRef.current.has(item.slug));
         const index = list.findIndex((item) => item.slug === selectedRef.current);
         const step = event.key === "ArrowDown" ? 1 : -1;
         const next = list[(index + step + list.length) % Math.max(list.length, 1)];
@@ -290,8 +286,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const windowState = useRef(settings.window);
   windowState.current = settings.window;
   useEffect(() => {
-    void window.hermesDesk.updateSettings({ window: { ...windowState.current, rightOpen, leftOpen, compact } });
-  }, [rightOpen, leftOpen, compact]);
+    void window.hermesDesk.updateSettings({ window: { ...windowState.current, rightOpen, leftOpen: true, compact } });
+  }, [rightOpen, compact]);
 
   useEffect(() => {
     const capture = (phase: string) => {
@@ -480,7 +476,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     const sendBounds = () => {
       const box = node.getBoundingClientRect();
       const rail = document.querySelector(".sidebar")?.getBoundingClientRect();
-      void window.hermesDesk.showTool(toolId, clampToolBounds(box, leftOpen && rail ? rail.right : 0));
+      void window.hermesDesk.showTool(toolId, clampToolBounds(box, rail ? rail.right : 0));
     };
     sendBounds();
     const observer = new ResizeObserver(sendBounds);
@@ -491,7 +487,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       window.removeEventListener("resize", sendBounds);
       void window.hermesDesk.hideTool();
     };
-  }, [mode, toolId, rightOpen, leftOpen, compact, cursorCloud, hideToolOverlay]);
+  }, [mode, toolId, rightOpen, compact, cursorCloud, hideToolOverlay]);
 
   const onEvent = useRef<(event: ChatEvent) => void>(() => undefined);
   onEvent.current = applyEvent;
@@ -601,6 +597,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }
 
   botsRef.current = bots;
+  const hiddenIds = useMemo(() => new Set(settings.hidden), [settings.hidden]);
+  hiddenRef.current = hiddenIds;
+  const botOnRail = (item: BotSummary) => !hiddenIds.has(item.slug);
   const bot = bots.find((item) => item.slug === selected) ?? null;
   const tools = useMemo(() => settings.tools.filter((tool) => !tool.hidden || isDashboardTool(tool.id)).map((tool) => (
     tool.id === "your-imagination" && iconPreview ? { ...tool, iconData: iconPreview, pinned: true } : tool
@@ -618,17 +617,17 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     const query = filter.trim().toLowerCase();
     return bots.filter((item) => !query || `${item.displayName} ${item.title} ${item.preview}`.toLowerCase().includes(query));
   }, [bots, filter]);
-  const rail = visible.filter((item) => item.slug !== "my-bot");
+  const rail = visible.filter((item) => item.slug !== "my-bot" && botOnRail(item));
   const orchestrator = bots.find((item) => item.slug === "my-bot") ?? null;
-  const pinned = rail.filter((item) => item.pinned && !item.hidden);
+  const pinned = rail.filter((item) => item.pinned);
   const pinnedSlugs = new Set(pinned.map((item) => item.slug));
   const filed = new Set<string>();
   const folders = settings.sections.map((section) => {
-    const members = rail.filter((item) => !item.hidden && item.sectionId === section.id);
+    const members = rail.filter((item) => item.sectionId === section.id);
     for (const item of members) filed.add(item.slug);
     return { section, members };
   });
-  const loose = rail.filter((item) => !item.hidden && !pinnedSlugs.has(item.slug) && !filed.has(item.slug));
+  const loose = rail.filter((item) => !pinnedSlugs.has(item.slug) && !filed.has(item.slug));
   const toolQuery = filter.trim().toLowerCase();
   const toolMatches = (tool: ToolSpec) => !toolQuery || tool.name.toLowerCase().includes(toolQuery);
   const railTools = tools.filter((tool) => !tool.hidden && onSideRail(tool.id));
@@ -720,6 +719,26 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       pinned: item.pinned ? settings.pinned.filter((slug) => slug !== item.slug) : [...settings.pinned, item.slug],
     }).then(refreshBots);
   }
+  function hideRailBot(item: BotSummary) {
+    if (item.slug === "my-bot") return;
+    const hidden = settings.hidden.includes(item.slug) ? settings.hidden : [...settings.hidden, item.slug];
+    hiddenRef.current = new Set(hidden);
+    void window.hermesDesk.updateSettings({ hidden }).then(() => {
+      if (selectedRef.current === item.slug) {
+        const leftover = botsRef.current.filter((bot) => !hiddenRef.current.has(bot.slug) && bot.slug !== item.slug);
+        const home = leftover.find((bot) => bot.slug === "my-bot") ?? leftover[0];
+        if (home) setSelected(home.slug);
+      }
+      return refreshBots();
+    });
+  }
+  function hideRailTool(tool: ToolSpec) {
+    if (toolId === tool.id) {
+      setMode("hermes");
+      setToolId(null);
+    }
+    void window.hermesDesk.removeTool(tool.id);
+  }
   function dropTool(targetId: string) {
     if (!dragTool || dragTool === targetId) return;
     const ids = settings.tools.map((tool) => tool.id);
@@ -759,7 +778,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     void navigator.clipboard?.writeText(text);
   }
   return (
-    <div className={`${compact ? "shell compact" : "shell"}${leftOpen ? "" : " rail-hidden"}${tab === "skills" && rightOpen ? " skills-wide" : ""}`}>
+    <div className={`${compact ? "shell compact" : "shell"}${tab === "skills" && rightOpen ? " skills-wide" : ""}`}>
       <aside className="sidebar" aria-label="Bots">
         <div className="sidebar-top">
           <button className="search-launch" aria-label="Search" aria-expanded={switcher} onClick={() => setSwitcher((open) => !open)}><SearchIcon /></button>
@@ -880,7 +899,6 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <div className="menu" role="menu">
               <button onClick={() => { setAccountOpen(false); void window.hermesDesk.openSettings(); }}>Settings</button>
               <button onClick={() => { setAccountOpen(false); setShortcutsOpen(true); }}>Keyboard shortcuts</button>
-              <button onClick={() => { setAccountOpen(false); setLeftOpen(false); }}>Hide sidebar</button>
             </div>
             </>
           )}
@@ -889,15 +907,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               <AvatarFace value={account.avatar} name={account.displayName || accountName} />
               <span className="account-copy"><strong>{account.displayName || accountName}</strong></span>
             </button>
-            <button className="icon-btn" aria-label="Hide sidebar" onClick={() => { setAccountOpen(false); setLeftOpen(false); }}>Hide</button>
             <button className="icon-btn" aria-label="Menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((open) => !open)}><GridIcon /></button>
           </div>
         </div>
       </aside>
       <main className="chat">
-        {!leftOpen && (
-          <button className="icon-btn show-rail" type="button" aria-label="Show sidebar" onClick={() => setLeftOpen(true)}><PanelIcon /></button>
-        )}
         {launchToast && <div className="launch-toast" role="status">{launchToast}</div>}
         {pendingApproval && (
           <div className="error-card approve-banner" role="alert">
@@ -944,7 +958,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               onHome={() => {
                 setMode("hermes");
                 setParentId(null);
-                const visible = bots.filter((item) => !item.hidden);
+                const visible = bots.filter((item) => botOnRail(item));
                 const home = visible.find((item) => item.slug === settings.lastProfile) ?? visible.find((item) => item.pinned) ?? visible[0];
                 if (home) setSelected(home.slug);
                 if (window.location.hash) window.location.hash = "";
@@ -1149,9 +1163,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       )}
       {switcher && (
         <Switcher
-          bots={bots.filter((item) => !item.hidden)}
+          bots={bots.filter((item) => botOnRail(item))}
           tools={tools.filter((tool) => !tool.hidden && onSideRail(tool.id))}
-          offset={leftOpen ? (compact ? "var(--sidebar-compact)" : "var(--sidebar-width)") : "0px"}
+          offset={compact ? "var(--sidebar-compact)" : "var(--sidebar-width)"}
           onClose={() => setSwitcher(false)}
           onPickBot={(slug) => { setMode("hermes"); setSelected(slug); setSwitcher(false); }}
           onPickTool={(id) => { setCursorCloud(false); setMode("tool"); setToolId(id); setSwitcher(false); }}
@@ -1165,7 +1179,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <p>Each bot in the group answers in this chat. A failure stays as that bot’s error.</p>
             <label className="field"><span>Name</span><input aria-label="Group name" value={groupName} onChange={(event) => setGroupName(event.target.value)} /></label>
             <div className="set-card">
-              {bots.filter((item) => !item.hidden).map((item) => (
+              {bots.filter((item) => botOnRail(item)).map((item) => (
                 <label key={item.slug} className="check-row">
                   <input type="checkbox" checked={groupMembers.includes(item.slug)} onChange={(event) => {
                     setGroupMembers((current) => event.target.checked ? [...current, item.slug] : current.filter((slug) => slug !== item.slug));
@@ -1205,6 +1219,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           onEdit={() => setToolEditor(toolMenu.tool)}
           onCloud={() => { setCursorCloud(true); setMode("tool"); setToolId("cursor"); }}
           onOpenApp={openCursorApp}
+          onHide={() => hideRailTool(toolMenu.tool)}
         />
       )}
       {shortcutsOpen && <Shortcuts sendWithCtrlEnter={settings.sendWithCtrlEnter} onClose={() => setShortcutsOpen(false)} />}
@@ -1222,6 +1237,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           }}
           onClear={() => { setClearBot(botMenu.bot); setBotMenu(null); }}
           onPin={() => { togglePin(botMenu.bot); setBotMenu(null); }}
+          onHide={() => { hideRailBot(botMenu.bot); setBotMenu(null); }}
           onDelete={() => { setDeleteSlug(botMenu.bot.slug); setBotMenu(null); }}
         />
       )}
@@ -1291,6 +1307,7 @@ function BotMenu({
   onClose,
   onClear,
   onPin,
+  onHide,
   onDelete,
   onExport,
 }: {
@@ -1301,6 +1318,7 @@ function BotMenu({
   onClose: () => void;
   onClear: () => void;
   onPin: () => void;
+  onHide: () => void;
   onDelete: () => void;
   onExport: () => void;
 }) {
@@ -1314,12 +1332,13 @@ function BotMenu({
     return () => window.removeEventListener("mousedown", close);
   }, [onClose]);
   const left = Math.max(8, Math.min(x, window.innerWidth - 236));
-  const top = Math.max(8, Math.min(y, window.innerHeight - 160));
+  const top = Math.max(8, Math.min(y, window.innerHeight - 220));
   return (
     <div className="menu bot-menu" role="menu" aria-label={`${bot.displayName} actions`} style={{ position: "fixed", left, top, bottom: "auto", zIndex: 50 }}>
       <button onClick={onClear}>Clear chat</button>
       {bot.slug !== "my-bot" && <button onClick={onExport}>Export setup</button>}
       {bot.slug !== "my-bot" && <button onClick={onPin}>{bot.pinned ? "Unpin" : "Pin"}</button>}
+      {bot.slug !== "my-bot" && <button onClick={onHide}>Hide</button>}
       {row && <button onClick={onDelete}>Delete</button>}
     </div>
   );
@@ -1331,7 +1350,6 @@ function Shortcuts({ sendWithCtrlEnter, onClose }: { sendWithCtrlEnter: boolean;
     ["Ctrl Shift F", "Filter bots"],
     ["Ctrl N", "New bot"],
     ["Ctrl B", "Compact sidebar"],
-    ["Ctrl Shift B", "Hide or show the sidebar"],
     ["Ctrl I", "Focus the composer"],
     ["Ctrl Shift I", "Conversation details"],
     ["Ctrl Alt B", "Conversation details"],

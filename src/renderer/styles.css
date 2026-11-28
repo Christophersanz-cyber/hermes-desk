@@ -36,11 +36,6 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   z-index: 4;
 }
 .shell.compact .sidebar { width: var(--sidebar-compact); }
-.shell.rail-hidden .sidebar {
-  width: 0;
-  border-right: 0;
-  pointer-events: none;
-}
 .shell.compact .filter-wrap { display: none; }
 .shell.compact .search-launch { flex: none; width: 36px; padding: 0; justify-content: center; }
 .shell.compact .bot-copy,
@@ -817,6 +812,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   border-radius: 12px;
   padding: 8px 16px;
   margin: 0 0 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 .pane-label, .card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--label); }
 .computer-thumb { height: 72px; border-radius: 8px; background: var(--code-bg); margin: 8px 0; }
@@ -850,6 +847,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .card-row {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   border: 0;
@@ -857,10 +855,39 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   color: var(--text);
   text-align: left;
   padding: 8px 0;
+  min-width: 0;
+}
+.routine-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 0;
+}
+.routine-form .field { margin: 0; min-width: 0; }
+.routine-form .field input,
+.routine-form .field textarea {
+  width: 100%;
+  min-width: 0;
+  display: block;
+}
+.routine-form .meta {
+  margin: 0;
+  white-space: normal;
+  overflow: visible;
+}
+.routine-form .text-btn {
+  align-self: flex-start;
+  flex: none;
+  white-space: nowrap;
+  overflow: visible;
 }
 .card-row .grow { flex: 1; min-width: 0; }
 .card-row strong, .card-row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-row span { color: var(--text-soft); font-size: 13px; }
+.card-row > .text-btn { flex: none; white-space: nowrap; }
 .toggle {
   width: 32px;
   height: 20px;
@@ -1172,7 +1199,6 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 @media (max-width: 1119px) {
   .shell { position: relative; }
   .shell .sidebar { width: var(--sidebar-compact); }
-  .shell.rail-hidden .sidebar { width: 0; border-right: 0; }
   .shell .filter-wrap,
   .shell .bot-copy,
   .shell .section-label,

@@ -128,11 +128,13 @@ describe("settings that apply", () => {
     expect(hermesProfileBots([{ slug: "my-bot" }, { slug: "mail" }]).map((bot) => bot.slug)).toEqual(["mail"]);
   });
 
-  it("persists hiding the left rail and keeps honest update and language copy", () => {
-    const hidden = patchSettings(defaultSettings(), { window: { ...defaultSettings().window, leftOpen: false, compact: true } });
-    expect(hidden.window.leftOpen).toBe(false);
-    expect(hidden.window.compact).toBe(true);
-    expect(patchSettings(hidden, { window: { ...hidden.window, leftOpen: true } }).window.leftOpen).toBe(true);
+  it("persists hidden bot ids and compact sidebar, and keeps honest update and language copy", () => {
+    const hidden = patchSettings(defaultSettings(), { hidden: ["space", "front-desk"] });
+    expect(hidden.hidden).toEqual(["space", "front-desk"]);
+    expect(patchSettings(hidden, { hidden: ["front-desk"] }).hidden).toEqual(["front-desk"]);
+    expect(patchSettings(hidden, { hidden: [] }).hidden).toEqual([]);
+    const compact = patchSettings(defaultSettings(), { window: { ...defaultSettings().window, compact: true } });
+    expect(compact.window.compact).toBe(true);
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
     expect(settings).toContain("English is the only language in this build.");
     expect(settings).toContain("This is not a switch");

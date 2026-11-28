@@ -226,6 +226,7 @@ export function ToolMenu({
   onEdit,
   onCloud,
   onOpenApp,
+  onHide,
 }: {
   tool: ToolSpec;
   x: number;
@@ -234,6 +235,7 @@ export function ToolMenu({
   onEdit: () => void;
   onCloud?: () => void;
   onOpenApp?: () => void;
+  onHide?: () => void;
 }) {
   const [confirm, setConfirm] = useState<"reset" | "remove" | null>(null);
   const [menuError, setMenuError] = useState("");
@@ -294,7 +296,13 @@ export function ToolMenu({
       <button onClick={() => setConfirm("reset")}>Reset session</button>
       {tool.builtin && tool.hidden
         ? <button onClick={() => void window.hermesDesk.restoreTool(tool.id).then(() => onClose())}>Restore</button>
-        : <button onClick={() => setConfirm("remove")}>{tool.builtin ? "Hide" : "Remove"}</button>}
+        : tool.builtin
+          ? <button onClick={() => {
+            if (onHide) onHide();
+            else void window.hermesDesk.removeTool(tool.id);
+            onClose();
+          }}>Hide</button>
+          : <button onClick={() => setConfirm("remove")}>Remove</button>}
     </div>
   );
 }
