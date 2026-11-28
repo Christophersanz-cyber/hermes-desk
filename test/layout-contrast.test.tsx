@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { defaultSettings } from "../src/hermes/settings";
 import { OrchestratorSettings } from "../src/renderer/components/OrchestratorSettings";
 import { DeskScreen } from "../src/renderer/components/DeskScreen";
+import { SettingsScreen } from "../src/renderer/components/SettingsScreen";
 import type { DeskApi } from "../src/shared/api";
 import { contrast } from "../src/shared/accent";
 import { CHROME, resolveChromeTheme, titleBarColors } from "../src/shared/chrome";
@@ -135,6 +136,9 @@ describe("layout contrast", () => {
     expect(css).toContain(".shell.compact .pin-cell span { display: none; }");
     expect(css).toMatch(/\.rail-flyout \{[^}]*z-index: 80/);
     expect(css).toMatch(/\.menu \{[^}]*z-index: 60/);
+    expect(css).toMatch(/\.commit-field \{[^}]*flex-direction: column/);
+    expect(css).toContain(".commit-field input");
+    expect(css).toMatch(/\.commit-field input(?:,\s*\.set-row \.commit-field input)? \{[^}]*width: 100%/);
 
     const dark = tokens(theme, ":root");
     const light = tokens(theme, ':root\\[data-theme="light"\\]');
@@ -223,6 +227,46 @@ describe("layout contrast", () => {
     expect(share).toBeTruthy();
     await act(async () => { share?.click(); });
     expect(document.body.textContent).toContain("There is nothing to copy.");
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.querySelector(".launch-toast")).toBeNull();
+  });
+
+  it("does not pin a cancelled export in the chat", async () => {
+    window.innerWidth = 1400;
+    window.hermesDesk = deskStub({
+      listBots: async () => [space],
+      exportTemplate: async () => ({ ok: false, message: "Export was cancelled." }),
+    });
+    const settings = defaultSettings();
+    settings.tools = resolveTools(defaultToolsDocument());
+    settings.lastProfile = "space";
+    await render(<DeskScreen settings={settings} />);
+    const row = [...document.querySelectorAll(".bot-row, .pin-cell")].find((node) => node.textContent?.includes("Space"));
+    await act(async () => { row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 80 })); });
+    const exp = [...document.querySelectorAll(".bot-menu button")].find((node) => node.textContent === "Export setup");
+    expect(exp).toBeTruthy();
+    await act(async () => { exp?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).not.toContain("Export was cancelled.");
+    expect(document.querySelector(".launch-toast")).toBeNull();
+  });
+
+  it("shows a full-width timezone field in Settings", async () => {
+    window.hermesDesk = deskStub({
+      connections: async () => ({
+        reachable: false,
+        hermesVersion: null,
+        nousAuth: "not-reported",
+        chatgptAuth: "not-reported",
+        bots: [],
+      }),
+    });
+    await render(<SettingsScreen settings={defaultSettings()} />);
+    const input = document.querySelector<HTMLInputElement>('[aria-label="Timezone"]');
+    expect(input).toBeTruthy();
+    expect(input?.value).toBe("system");
+    expect(input?.closest(".commit-field")).toBeTruthy();
+    expect(input?.closest(".commit-field")?.textContent).toContain("Shown on message times");
   });
 
   it("names the Claude and ChatGPT subscription rows differently", async () => {
@@ -243,6 +287,9 @@ describe("layout contrast", () => {
     await render(<OrchestratorSettings settings={settings} save={() => undefined} />);
     expect(document.body.textContent).toContain("Use my Claude subscription");
     expect(document.body.textContent).toContain("Use my ChatGPT subscription");
+    expect(document.body.textContent).toContain("Claude Opus 4.6");
+    expect(document.body.textContent).toContain("claude-opus-4-6");
+    expect(document.body.textContent).toContain("There is no claude-opus-5-5");
     const titles = [...document.querySelectorAll(".set-row strong")].map((node) => node.textContent);
     expect(titles.filter((title) => title === "Use my subscription")).toEqual([]);
   });

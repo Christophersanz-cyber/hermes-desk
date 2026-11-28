@@ -277,7 +277,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         const next = list[(index + step + list.length) % Math.max(list.length, 1)];
         if (next) setSelected(next.slug);
       }
-      if (event.key === "Escape") { setSwitcher(false); setCreating(false); setAccountOpen(false); setAddMenu(false); setShortcutsOpen(false); setBotMenu(null); setClearBot(null); setDeleteSlug(null); if (window.location.hash.startsWith("#/settings")) window.location.hash = ""; }
+      if (event.key === "Escape") { setLaunchToast(""); setSwitcher(false); setCreating(false); setAccountOpen(false); setAddMenu(false); setShortcutsOpen(false); setBotMenu(null); setClearBot(null); setDeleteSlug(null); if (window.location.hash.startsWith("#/settings")) window.location.hash = ""; }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -643,12 +643,18 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     setToolId(tool.id);
   }
 
+  function noticeToast(message: string, ms = 4000) {
+    const text = message.trim();
+    if (!text || /cancell?ed\.?$/i.test(text)) return;
+    setLaunchToast(text);
+    window.setTimeout(() => setLaunchToast((current) => current === text ? "" : current), ms);
+  }
+
   function openCursorApp() {
     void window.hermesDesk.openDesktopApp("cursor").then((result) => {
-      setLaunchToast(result.detail);
-      window.setTimeout(() => setLaunchToast((current) => current === result.detail ? "" : current), 4000);
+      noticeToast(result.detail);
     }).catch(() => {
-      setLaunchToast("Cursor could not be opened.");
+      noticeToast("Cursor could not be opened.");
     });
   }
 
@@ -771,8 +777,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   function shareLatest() {
     const text = [...messages].reverse().find((message) => message.role === "assistant")?.text.trim() ?? "";
     if (!text) {
-      setLaunchToast("There is nothing to copy.");
-      window.setTimeout(() => setLaunchToast((current) => current === "There is nothing to copy." ? "" : current), 3200);
+      noticeToast("There is nothing to copy.", 3200);
       return;
     }
     void navigator.clipboard?.writeText(text);
@@ -793,9 +798,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               <button onClick={() => {
                 setAddMenu(false);
                 void window.hermesDesk.importTemplate().then((result) => {
-                  setLaunchToast(result.message);
+                  noticeToast(result.message);
                   void refreshBots();
-                }).catch((error: Error) => setLaunchToast(error.message));
+                }).catch((error: Error) => noticeToast(error.message));
               }}>Import bot</button>
             </div>
             </>
@@ -912,7 +917,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         </div>
       </aside>
       <main className="chat">
-        {launchToast && <div className="launch-toast" role="status">{launchToast}</div>}
+        {launchToast && (
+          <button type="button" className="launch-toast" role="status" aria-label="Dismiss notice" onClick={() => setLaunchToast("")}>{launchToast}</button>
+        )}
         {pendingApproval && (
           <div className="error-card approve-banner" role="alert">
             <strong>Approve {pendingApproval.title}</strong>
@@ -1196,7 +1203,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                   await refreshBots();
                   setMode("hermes");
                   setSelected(`group-${group.id}`);
-                }).catch((error: Error) => setLaunchToast(error.message));
+                }).catch((error: Error) => noticeToast(error.message));
               }}>Create group</button>
               <button className="text-btn" type="button" onClick={() => setGroupDraft(false)}>Cancel</button>
             </div>
@@ -1233,7 +1240,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           onExport={() => {
             const slug = botMenu.bot.slug;
             setBotMenu(null);
-            void window.hermesDesk.exportTemplate(slug).then((result) => setLaunchToast(result.message)).catch((error: Error) => setLaunchToast(error.message));
+            void window.hermesDesk.exportTemplate(slug).then((result) => noticeToast(result.message)).catch((error: Error) => noticeToast(error.message));
           }}
           onClear={() => { setClearBot(botMenu.bot); setBotMenu(null); }}
           onPin={() => { togglePin(botMenu.bot); setBotMenu(null); }}

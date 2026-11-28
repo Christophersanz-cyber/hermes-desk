@@ -858,19 +858,21 @@ function CommitField({
     setError(message ? plainError(message, "Could not save.") : "");
   }
   return (
-    <div className="set-row">
-      <label className="field grow">
+    <div className="commit-field">
+      <label className="field">
         <span>{label}</span>
-        <input
-          aria-label={aria}
-          value={draft}
-          placeholder={placeholder}
-          onFocus={() => { focused.current = true; }}
-          onChange={(event) => { setDraft(event.target.value); setError(""); }}
-          onBlur={() => { focused.current = false; void commit(draft); }}
-        />
+        <span className="commit-field-line">
+          <input
+            aria-label={aria}
+            value={draft}
+            placeholder={placeholder}
+            onFocus={() => { focused.current = true; }}
+            onChange={(event) => { setDraft(event.target.value); setError(""); }}
+            onBlur={() => { focused.current = false; void commit(draft); }}
+          />
+          {browse && <button className="text-btn" type="button" onClick={() => { void browse().then((picked) => { if (picked) { setDraft(picked); void commit(picked); } }); }}>Browse</button>}
+        </span>
       </label>
-      {browse && <button className="text-btn" type="button" onClick={() => { void browse().then((picked) => { if (picked) { setDraft(picked); void commit(picked); } }); }}>Browse</button>}
       {hint && <p className="meta">{hint}</p>}
       {error && <p role="alert">{error}</p>}
     </div>

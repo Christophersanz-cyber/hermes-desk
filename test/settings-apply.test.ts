@@ -55,6 +55,9 @@ describe("settings that apply", () => {
     expect(next.timezone).toBe("America/New_York");
     expect(() => patchSettings(defaultSettings(), { timezone: "America/" })).toThrow(/America\/New_York/);
     expect(formatClock("2026-01-15T15:00:00.000Z", "America/New_York", "en-US")).toContain("10:00");
+    const css = readFileSync(path.join(root, "src/renderer/styles.css"), "utf8");
+    expect(css).toMatch(/\.commit-field \{[^}]*flex-direction: column/);
+    expect(css).toContain("width: 100%");
   });
 
   it("accepts the built-in accents and rejects black on the dark theme", () => {

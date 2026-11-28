@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { OrchestratorStatus } from "../../shared/api";
-import { DEFAULT_CLAUDE_MODEL } from "../../shared/brain";
+import { DEFAULT_CLAUDE_MODEL, modelLabel } from "../../shared/brain";
 import { activeModelText, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, ROUTE_TAGS, type RouteTag } from "../../shared/models";
 import { authStatusLabel, type AuthView } from "../../shared/subscription-auth";
 import type { DeskSettings } from "../../shared/types";
@@ -47,6 +47,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
     window.addEventListener("focus", loadAuth);
     return () => window.removeEventListener("focus", loadAuth);
   }, []);
+  useEffect(() => setModelDraft(settings.claudeModel || DEFAULT_CLAUDE_MODEL), [settings.claudeModel]);
 
   const brain = settings.brain || "claude";
   const claudeSub = settings.useClaudeSubscription !== false;
@@ -110,6 +111,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
               if (/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(next)) save({ claudeModel: next });
             }} />
           </label>
+          <p className="meta">Auto uses {modelLabel(settings.claudeModel || DEFAULT_CLAUDE_MODEL)} ({settings.claudeModel || DEFAULT_CLAUDE_MODEL}). Anthropic's current Opus id is {DEFAULT_CLAUDE_MODEL}. There is no claude-opus-5-5.</p>
           <p>Active model: {active}</p>
           <label className="field">
             <span>Anthropic key</span>

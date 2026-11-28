@@ -787,7 +787,7 @@ function wireIpc(): void {
     const options = { defaultPath: `${String(slug ?? "bot")}.mybot.json`, filters: [{ name: "My Bot template", extensions: ["json"] }] };
     const parent = BrowserWindow.getFocusedWindow();
     const picked = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
-    if (picked.canceled || !picked.filePath) return { ok: false, message: "Export was cancelled." };
+    if (picked.canceled || !picked.filePath) return { ok: false, message: "" };
     writeFileSync(picked.filePath, `${JSON.stringify(doc, null, 2)}\n`);
     return { ok: true, message: "Saved the template. It has the setup and no keys." };
   }));
@@ -795,7 +795,7 @@ function wireIpc(): void {
     const options = { properties: ["openFile" as const], filters: [{ name: "My Bot template", extensions: ["json"] }] };
     const parent = BrowserWindow.getFocusedWindow();
     const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
-    if (picked.canceled || !picked.filePaths[0]) return { ok: false, message: "Import was cancelled.", slug: "" };
+    if (picked.canceled || !picked.filePaths[0]) return { ok: false, message: "", slug: "" };
     const slug = await desk.importTemplate(readFileSync(picked.filePaths[0], "utf8"));
     return { ok: true, message: `Imported ${slug}.`, slug };
   }));
