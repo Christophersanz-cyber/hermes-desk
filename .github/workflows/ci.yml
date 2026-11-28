@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   check:
@@ -43,8 +44,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run build && npx electron-builder --win --x64 --publish never
-      # The log is the proof. Each installer is about 225 MB, and Free artifact
-      # storage (500 MB) is already full, so CreateArtifact fails for any new upload.
+      # The log lists every installer. Each one is about 225 MB, so the step
+      # below stores only the NSIS setup, and only for one day.
       - name: Prove the Windows package
         shell: pwsh
         run: |
@@ -65,8 +66,17 @@ jobs:
               Write-Output ("{0}`t{1}`t{2}" -f $file.Name, $file.Length, $hash)
             }
           }
-      # Publish is the only consumer. Other pushes, including this pull request's
-      # branch, keep the build and the proof above and do not store the installers.
+      # One setup exe for the owner. Push and manual runs of this branch upload
+      # it. Pull requests and every other feature branch do not.
+      - name: Upload Windows setup
+        uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/cursor/upload-win-installer-1cf1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        with:
+          name: MyBot-windows-setup
+          retention-days: 1
+          path: release/MyBot-*-win-x64-setup.exe
+          if-no-files-found: error
+      # Publish still needs the setup, the portable build, the blockmap, and latest.yml.
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         with:
