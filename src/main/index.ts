@@ -41,7 +41,7 @@ import { createDesk, type Desk } from "../hermes/service";
 import { saveMessages } from "../hermes/messages";
 import { recordUsage } from "../hermes/usage-log";
 import { loadSettings } from "../hermes/settings";
-import { connectorById, connectorCredentialTarget, connectorEndpoint, pickConnectorAccount } from "../shared/connectors";
+import { connectorById, connectorCredentialTarget, connectorEndpoint, oauthClientHelp, pickConnectorAccount } from "../shared/connectors";
 import { callConnector } from "../hermes/connector-api";
 import { exchangeCredential, launchPowerShell } from "./credentials";
 import { endpointAllowed } from "../shared/registry";
@@ -591,6 +591,7 @@ function wireIpc(): void {
   ipcMain.handle("connectors:save-key", wrap(async (id: unknown, secret: unknown) => {
     const accountId = String(id ?? "");
     const value = typeof secret === "string" ? secret : "";
+    if (!value.trim()) throw new Error("Paste an API key in this sheet, then Continue.");
     vault.savePlain(accountId, value);
     if (process.platform === "win32") {
       await exchangeCredential("write", connectorCredentialTarget(accountId), value, launchPowerShell);
@@ -629,9 +630,7 @@ function wireIpc(): void {
     const settings = desk.getSettings();
     const clientId = def.provider === "google" ? (settings.googleClientId || "") : (settings.microsoftClientId || "");
     if (!clientId.trim()) {
-      throw new Error(def.provider === "google"
-        ? "Add a Google client ID on the Connectors page first."
-        : "Add a Microsoft client ID on the Connectors page first.");
+      throw new Error(oauthClientHelp(def.provider));
     }
     const server = def.provider === "google" ? googleOAuthServer() : microsoftOAuthServer(account.tenant || "common");
     const token = await signInConnector({
@@ -639,7 +638,9 @@ function wireIpc(): void {
       scopes: def.consent.scopes,
       server,
       extra: def.provider === "google" ? { access_type: "offline", prompt: "consent" } : {},
-      openBrowser: (url) => { void shell.openExternal(url); },
+      openBrowser: async (url) => {
+        await shell.openExternal(url);
+      },
     });
     await storeConnectorToken(accountId, token);
     const identity = await accountIdentity(def.provider, token.token);

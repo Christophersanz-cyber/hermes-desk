@@ -6,7 +6,7 @@ export async function signInConnector(options: {
   scopes: string[];
   server: OAuthServer;
   extra?: Record<string, string>;
-  openBrowser: (url: string) => void;
+  openBrowser: (url: string) => void | Promise<void>;
 }): Promise<SavedToken> {
   const clientId = options.clientId.trim();
   if (!clientId) throw new Error("Add the client ID in Settings, on the Connectors page, before connecting.");
@@ -40,7 +40,12 @@ export async function signInConnector(options: {
       if ("code" in result) finish(null, result.code);
     });
     try {
-      options.openBrowser(auth);
+      const opened = options.openBrowser(auth);
+      if (opened && typeof (opened as Promise<void>).then === "function") {
+        void Promise.resolve(opened).catch((error: unknown) => {
+          finish(error instanceof Error ? error : new Error("The browser did not open."));
+        });
+      }
     } catch (error) {
       finish(error instanceof Error ? error : new Error("The browser did not open."));
     }

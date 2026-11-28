@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { connectorById, connectorDisconnect, connectorStorage, type ConnectorView } from "../../shared/connectors";
+import { connectorById, connectorDisconnect, connectorStorage, oauthClientConfigured, oauthClientHelp, parseOAuthClientId, type ConnectorDef, type ConnectorView } from "../../shared/connectors";
 import type { DeskSettings } from "../../shared/types";
 import type { CursorStatus } from "../../shared/api";
 import type { ChannelView } from "../../shared/types";
@@ -23,12 +23,16 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
   const [googleId, setGoogleId] = useState(settings.googleClientId || "");
   const [microsoftId, setMicrosoftId] = useState(settings.microsoftClientId || "");
   const [preview, setPreview] = useState(false);
+  const [consentError, setConsentError] = useState("");
+  const [consentBusy, setConsentBusy] = useState(false);
 
   function reload() {
     void window.hermesDesk.connectors().then(setItems).catch((error: unknown) => setNotice(plainError(error, "The connector list could not be read.")));
   }
 
   useEffect(() => { reload(); }, []);
+  useEffect(() => { setGoogleId(settings.googleClientId || ""); }, [settings.googleClientId]);
+  useEffect(() => { setMicrosoftId(settings.microsoftClientId || ""); }, [settings.microsoftClientId]);
   useEffect(() => {
     const hook = (phase: string) => {
       const gmail = items.find((item) => item.connectorId === "gmail") ?? previewGmail();
@@ -51,6 +55,70 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
     const base = Array.isArray(current) ? current : items.filter((item) => item.status === "connected").map((item) => item.id);
     const next = [...new Set([...base, id])];
     await save({ bots: { "my-bot": { connectorAccounts: next } } });
+  }
+
+  function draftClientId(def: ConnectorDef): string {
+    if (def.provider === "google") return parseOAuthClientId(googleId) || (settings.googleClientId || "").trim();
+    if (def.provider === "microsoft") return parseOAuthClientId(microsoftId) || (settings.microsoftClientId || "").trim();
+    return "";
+  }
+
+  function oauthBlocked(item: ConnectorView): string {
+    const def = connectorById(item.connectorId);
+    if (!def || def.auth !== "oauth") return "";
+    const google = def.provider === "google" ? draftClientId(def) : "";
+    const microsoft = def.provider === "microsoft" ? draftClientId(def) : "";
+    if (oauthClientConfigured(def, google, microsoft)) return "";
+    return oauthClientHelp(def.provider);
+  }
+
+  async function continueConnect() {
+    if (!consent || consentBusy) return;
+    const def = connectorById(consent.connectorId);
+    setConsentError("");
+    if (consent.auth === "api-key" && !key.trim()) {
+      setConsentError("Paste an API key in this sheet, then Continue.");
+      return;
+    }
+    if (def?.auth === "oauth") {
+      const draft = draftClientId(def);
+      if (!draft) {
+        setConsentError(oauthClientHelp(def.provider));
+        return;
+      }
+      const saved = def.provider === "google" ? (settings.googleClientId || "").trim() : (settings.microsoftClientId || "").trim();
+      if (saved !== draft) {
+        try {
+          await save(def.provider === "google" ? { googleClientId: draft } : { microsoftClientId: draft });
+        } catch (error: unknown) {
+          setConsentError(plainError(error, "The client ID could not be saved."));
+          return;
+        }
+      }
+    }
+    setConsentBusy(true);
+    try {
+      if (consent.auth === "api-key") await window.hermesDesk.saveConnectorKey(consent.id, key);
+      else await window.hermesDesk.connectConnector(consent.id);
+      await grant(consent.id);
+      setConsent(null);
+      setConsentBusy(false);
+      reload();
+    } catch (error: unknown) {
+      const message = plainError(error, "The connection did not finish.");
+      setConsentError(message);
+      setNotice(message);
+      setConsentBusy(false);
+    }
+  }
+
+  function openConsent(account: ConnectorView) {
+    setKey("");
+    setDetails(false);
+    setAllowMine(true);
+    setConsentError("");
+    setConsentBusy(false);
+    setConsent(account);
   }
 
   const connected = items.filter((item) => item.status === "connected");
@@ -99,6 +167,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
             <h3>{first.name}</h3>
             {preview && connectorId === "gmail" && <p>Preview. These two accounts are examples, not a live sign-in.</p>}
             <p>{first.blurb}</p>
+            {oauthBlocked(first) && <p className="consent-error" role="status">{oauthBlocked(first)}</p>}
             {accounts.map((account) => (
               <div key={account.id} className="connector-account">
                 <strong>{account.label || account.identity || "Account"}</strong>
@@ -126,8 +195,8 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
                   My Bot may use this
                 </label>
                 <div className="row-actions">
-                  {account.status !== "connected" && <button className="text-btn primary" type="button" onClick={() => { setKey(""); setDetails(false); setAllowMine(true); setConsent(account); }}>Connect</button>}
-                  {account.status === "connected" && <button className="text-btn" type="button" onClick={() => { setKey(""); setDetails(false); setAllowMine(true); setConsent(account); }}>Reconnect</button>}
+                  {account.status !== "connected" && <button className="text-btn primary" type="button" onClick={() => openConsent(account)}>Connect</button>}
+                  {account.status === "connected" && <button className="text-btn" type="button" onClick={() => openConsent(account)}>Reconnect</button>}
                   {account.status === "connected" && <button className="text-btn" type="button" onClick={() => void window.hermesDesk.testConnector(account.id).then((result) => setTests((current) => ({ ...current, [account.id]: result }))).catch((error: unknown) => setTests((current) => ({ ...current, [account.id]: plainError(error, "The test did not finish.") })))}>Test</button>}
                   {account.status === "connected" && !account.preferred && <button className="text-btn" type="button" onClick={() => void window.hermesDesk.patchConnector(account.id, { preferred: true }).then(reload)}>Make default</button>}
                   {account.status === "connected" && <button className="text-btn" type="button" onClick={() => setDrop(account)}>Disconnect</button>}
@@ -151,16 +220,35 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
         <p>Google and Microsoft need a desktop client ID. The ID is not a secret. API-key services do not use it.</p>
         <label className="field"><span>Google client ID</span><input aria-label="Google client ID" value={googleId} onChange={(event) => setGoogleId(event.target.value)} /></label>
         <label className="field"><span>Microsoft client ID</span><input aria-label="Microsoft client ID" value={microsoftId} onChange={(event) => setMicrosoftId(event.target.value)} /></label>
-        <button className="text-btn primary" type="button" onClick={() => void save({ googleClientId: googleId.trim(), microsoftClientId: microsoftId.trim() }).then(() => setNotice("Saved the client IDs."))}>Save client IDs</button>
+        <button className="text-btn primary" type="button" onClick={() => {
+          const google = parseOAuthClientId(googleId);
+          const microsoft = parseOAuthClientId(microsoftId);
+          if (googleId.trim() && !google) {
+            setNotice("That Google client ID is not valid. Paste the client ID only, like 123.apps.googleusercontent.com.");
+            return;
+          }
+          if (microsoftId.trim() && !microsoft) {
+            setNotice("That Microsoft client ID is not valid. Paste the Application (client) ID from Azure.");
+            return;
+          }
+          void save({ googleClientId: google, microsoftClientId: microsoft }).then(() => setNotice("Saved the client IDs."));
+        }}>Save client IDs</button>
       </div>
       {notice && <p role="status">{notice}</p>}
-      {consent && <ConsentSheet item={consent} details={details} allowMine={allowMine} apiKey={key} onDetails={() => setDetails((open) => !open)} onAllow={setAllowMine} onKey={setKey} onCancel={() => setConsent(null)} onContinue={() => {
-        const finish = () => { setConsent(null); reload(); };
-        const run = consent.auth === "api-key"
-          ? window.hermesDesk.saveConnectorKey(consent.id, key)
-          : window.hermesDesk.connectConnector(consent.id);
-        void run.then(() => grant(consent.id)).then(finish).catch((error: unknown) => setNotice(plainError(error, "The connection did not finish.")));
-      }} />}
+      {consent && <ConsentSheet
+        item={consent}
+        details={details}
+        allowMine={allowMine}
+        apiKey={key}
+        error={consentError || oauthBlocked(consent)}
+        busy={consentBusy}
+        blocked={Boolean(oauthBlocked(consent)) && !consentError}
+        onDetails={() => setDetails((open) => !open)}
+        onAllow={setAllowMine}
+        onKey={setKey}
+        onCancel={() => { setConsent(null); setConsentError(""); setConsentBusy(false); }}
+        onContinue={() => { void continueConnect(); }}
+      />}
       {drop && (
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Disconnect account">
           <div className="modal consent-sheet">
@@ -168,7 +256,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
             <p>{connectorById(drop.connectorId) ? connectorDisconnect(connectorById(drop.connectorId)!) : "My Bot will delete the saved sign-in."}</p>
             <div className="row-actions">
               <button className="text-btn" type="button" onClick={() => setDrop(null)}>Cancel</button>
-              <button className="text-btn primary" type="button" onClick={() => void window.hermesDesk.disconnectConnector(drop.id).then(() => { setDrop(null); reload(); })}>Disconnect</button>
+              <button className="text-btn primary" type="button" onClick={() => void window.hermesDesk.disconnectConnector(drop.id).then(() => { setDrop(null); reload(); }).catch((error: unknown) => setNotice(plainError(error, "The account was not disconnected.")))}>Disconnect</button>
             </div>
           </div>
         </div>
@@ -273,6 +361,9 @@ function ConsentSheet({
   details,
   allowMine,
   apiKey,
+  error,
+  busy,
+  blocked,
   onDetails,
   onAllow,
   onKey,
@@ -283,6 +374,9 @@ function ConsentSheet({
   details: boolean;
   allowMine: boolean;
   apiKey: string;
+  error: string;
+  busy: boolean;
+  blocked: boolean;
   onDetails: () => void;
   onAllow: (value: boolean) => void;
   onKey: (value: string) => void;
@@ -291,6 +385,7 @@ function ConsentSheet({
 }) {
   const def = connectorById(item.connectorId);
   const consent = def?.consent;
+  const continueDisabled = busy || (blocked && item.auth === "oauth");
   return (
     <div className="modal-back" role="dialog" aria-modal="true" aria-label={`Connect ${item.name}`}>
       <div className="modal consent-sheet">
@@ -312,10 +407,13 @@ function ConsentSheet({
         {item.auth === "api-key" && (
           <label className="field"><span>API key</span><input aria-label="API key" type="password" value={apiKey} onChange={(event) => onKey(event.target.value)} /></label>
         )}
+        {error && <p className="consent-error" role="alert">{error}</p>}
         <label className="check-row"><input type="checkbox" checked={allowMine} onChange={(event) => onAllow(event.target.checked)} /> Let My Bot use this account</label>
         <div className="row-actions">
-          <button className="text-btn" type="button" onClick={onCancel}>Cancel</button>
-          <button className="text-btn primary" type="button" onClick={onContinue}>Continue to {item.name}</button>
+          <button className="text-btn" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className="text-btn primary" type="button" onClick={onContinue} disabled={continueDisabled}>
+            {busy ? `Opening ${item.name}…` : `Continue to ${item.name}`}
+          </button>
         </div>
       </div>
     </div>

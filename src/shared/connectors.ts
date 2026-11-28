@@ -349,6 +349,32 @@ export function connectorStorage(): string {
   return STORAGE;
 }
 
+export function parseOAuthClientId(value: string): string {
+  const text = value.trim();
+  if (!text) return "";
+  const fromJson = /"client_id"\s*:\s*"([^"]+)"/.exec(text);
+  const candidate = (fromJson?.[1] || text).trim();
+  if (!/^[A-Za-z0-9._~-]{8,200}$/.test(candidate)) return "";
+  return candidate;
+}
+
+export function oauthClientConfigured(def: ConnectorDef, googleClientId = "", microsoftClientId = ""): boolean {
+  if (def.auth !== "oauth") return true;
+  if (def.provider === "google") return Boolean(googleClientId.trim());
+  if (def.provider === "microsoft") return Boolean(microsoftClientId.trim());
+  return true;
+}
+
+export function oauthClientHelp(provider: ConnectorProvider): string {
+  if (provider === "google") {
+    return "Add a Google client ID in Settings → Connectors → Sign-in apps. In Google Cloud Console create an OAuth client ID of type Desktop app, enable Gmail (and Calendar or Drive if you use those), then paste the client ID. My Bot opens http://127.0.0.1 on a loopback port. Continue does not open Google until that ID is saved.";
+  }
+  if (provider === "microsoft") {
+    return "Add a Microsoft client ID in Settings → Connectors → Sign-in apps. In Azure register a public client (mobile and desktop) and paste the Application (client) ID. Redirect URI is http://127.0.0.1. Continue does not open Microsoft until that ID is saved.";
+  }
+  return "Add the client ID in Settings → Connectors → Sign-in apps before connecting.";
+}
+
 export function connectorDisconnect(def: ConnectorDef): string {
   return def.provider === "google" ? REVOKE_GOOGLE : REVOKE_LOCAL;
 }

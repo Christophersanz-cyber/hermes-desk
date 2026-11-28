@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { callConnector } from "../src/hermes/connector-api";
 import { authorizeUrl, googleOAuthServer } from "../src/hermes/oauth-flow";
+import { signInConnector } from "../src/main/oauth-session";
 import { connectorCredentialTarget, pickConnectorAccount } from "../src/shared/connectors";
 import { findDesktopApp, tileOpensDesktop } from "../src/shared/desktop-app";
 import { readWslMemory, wslConfigWithMemory } from "../src/shared/wsl-memory";
@@ -13,6 +14,23 @@ import path from "node:path";
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 describe("real connectors", () => {
+  it("fails OAuth immediately when the client ID or browser is missing", async () => {
+    await expect(signInConnector({
+      clientId: "",
+      scopes: ["email"],
+      server: googleOAuthServer(),
+      openBrowser: () => undefined,
+    })).rejects.toThrow(/client ID/);
+    await expect(signInConnector({
+      clientId: "123456789-abc.apps.googleusercontent.com",
+      scopes: ["email"],
+      server: googleOAuthServer(),
+      openBrowser: async () => {
+        throw new Error("The browser did not open.");
+      },
+    })).rejects.toThrow(/browser did not open/);
+  });
+
   it("asks Google for the least Gmail scopes and a PKCE challenge", () => {
     const url = new URL(authorizeUrl(
       googleOAuthServer(),

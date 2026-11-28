@@ -12,6 +12,7 @@ import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
 import { BUILTIN_TOOLS, normalizeToolList } from "../shared/tools";
+import { parseOAuthClientId } from "../shared/connectors";
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
 
@@ -84,9 +85,7 @@ function cleanCapabilities(value: unknown): RegistryTool[] {
 }
 
 function cleanClientId(value: string): string {
-  const text = value.trim();
-  if (!/^[A-Za-z0-9._~-]{0,200}$/.test(text)) return "";
-  return text;
+  return parseOAuthClientId(value);
 }
 
 function settingsPath(dataDir: string): string {

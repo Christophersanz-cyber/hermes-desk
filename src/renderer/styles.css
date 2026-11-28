@@ -742,6 +742,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .dashboard-open span, .dashboard-open .avatar { color: var(--text); }
 .dashboard-open .avatar { width: 44px; height: 44px; background: var(--elevated); }
 .connector-card .text-btn.primary, .consent-sheet .text-btn.primary { background: var(--text); color: var(--bg); }
+.consent-sheet .text-btn:disabled, .connector-card .text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.consent-sheet .consent-error, .connector-card .consent-error { color: var(--danger); }
 .connector-account { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .check-row { display: flex; gap: 8px; align-items: center; color: var(--text); }
 .launch-toast {

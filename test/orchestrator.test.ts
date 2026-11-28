@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ANTHROPIC_VERSION, claudeMessages } from "../src/hermes/claude";
 import { BRAIN_ORDER, DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, fallbackOrder, pickClaudeModel } from "../src/shared/brain";
-import { mayRun, parsePlan, routeRequest, summarizeInput } from "../src/shared/planner";
+import { mayRun, parsePlan, routeRequest, summarizeInput, wantsConnector } from "../src/shared/planner";
 import { BUILTIN_CAPABILITIES, assembleRegistry, connectionFor, customCapability, emptyProbe } from "../src/shared/registry";
+import { connectorById, connectorCapability } from "../src/shared/connectors";
 import { orchestrate } from "../src/hermes/orchestrator";
 
 const tools = assembleRegistry({});
@@ -136,5 +137,51 @@ describe("planner routing", () => {
   it("keeps secrets out of the timeline summary", () => {
     expect(summarizeInput("token sk-ant-api03-supersecretvalue")).not.toContain("supersecretvalue");
     expect(summarizeInput("token sk-ant-api03-supersecretvalue")).toContain("[redacted]");
+  });
+
+  it("routes Gmail on any planner brain and waits for Approve before send", async () => {
+    const gmail = connectorCapability(connectorById("gmail")!, true)!;
+    const catalog = [...tools, gmail];
+    const search = routeRequest("search gmail for invoices", catalog);
+    expect(search.steps.map((step) => `${step.toolId}:${step.action}`)).toContain("gmail:search");
+    expect(search.steps.find((step) => step.toolId === "gmail")?.risky).toBe(false);
+    expect(wantsConnector("what's in my inbox", catalog)).toBe(true);
+    const send = parsePlan(JSON.stringify({ steps: [{ tool: "gmail", action: "send", input: "to: ada@example.com" }], direct: "" }), catalog);
+    expect(send?.steps[0]?.risky).toBe(true);
+    expect(mayRun(send!.steps[0], false)).toBe(false);
+    for (const brain of ["claude", "chatgpt", "nous"] as const) {
+      const invoked: string[] = [];
+      await orchestrate({
+        text: "search gmail for invoices",
+        memory: "",
+        tools: catalog,
+        order: [brain],
+        ask: async () => ({ ok: true, text: JSON.stringify({ steps: [{ tool: "gmail", action: "search", input: "invoices" }], direct: "" }), model: brain }),
+        invoke: async (step) => {
+          invoked.push(`${step.toolId}:${step.action}`);
+          return "Found 1 message.";
+        },
+        approve: async () => false,
+        onStep: () => undefined,
+        onBackground: () => undefined,
+      });
+      expect(invoked).toEqual(["gmail:search"]);
+      const sent: string[] = [];
+      await orchestrate({
+        text: "send gmail to ada@example.com",
+        memory: "",
+        tools: catalog,
+        order: [brain],
+        ask: async () => ({ ok: true, text: JSON.stringify({ steps: [{ tool: "gmail", action: "send", input: "to: ada@example.com" }], direct: "" }), model: brain }),
+        invoke: async (step) => {
+          sent.push(step.toolId);
+          return "Sent.";
+        },
+        approve: async () => false,
+        onStep: () => undefined,
+        onBackground: () => undefined,
+      });
+      expect(sent).toEqual([]);
+    }
   });
 });

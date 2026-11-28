@@ -25,7 +25,7 @@ import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
 import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, type ModelAvailability, type ModelChoice, type ModelProvider } from "../shared/models";
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
-import { mayRun, riskIn, summarizeInput, type PlanStep } from "../shared/planner";
+import { mayRun, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
 import { outgoingMail, outgoingRoute } from "../shared/outgoing";
 import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
@@ -1635,7 +1635,9 @@ export function createDesk(options: {
         }
         const modelNote = [shared, routine, note].filter(Boolean).join("\n\n");
         const selection = chatChoice(slug);
-        if (slug !== ORCHESTRATOR_ID && slug !== "mail" && selection.mode === "manual") {
+        const catalog = capabilityList();
+        const useOrchestrator = slug === ORCHESTRATOR_ID || wantsConnector(body, catalog);
+        if (!useOrchestrator && slug !== "mail" && selection.mode === "manual") {
           try {
             const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
             if (!decision.provider) throw new Error(decision.reason);
@@ -1670,7 +1672,7 @@ export function createDesk(options: {
           finishQueue();
           return;
         }
-        if (slug === ORCHESTRATOR_ID) {
+        if (useOrchestrator) {
           try {
             const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
             if (!decision.provider || !decision.order.length) {
@@ -1699,7 +1701,7 @@ export function createDesk(options: {
             const result = await orchestrate({
               text: modelNote,
               memory,
-              tools: capabilityList(),
+              tools: catalog,
               order: decision.order,
               ask: (brain, prompt) => askBrain(brain, brain === decision.provider ? decision.model : "", prompt, controller.signal, slug, gate),
               requiresAsk: (step) => reviewDecision(settings.autoReview, step) === "ask",

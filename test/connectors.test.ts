@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { CONNECTORS, connectorEndpoint, microsoftEndpoint } from "../src/shared/connectors";
+import { CONNECTORS, connectorEndpoint, microsoftEndpoint, oauthClientConfigured, oauthClientHelp, parseOAuthClientId } from "../src/shared/connectors";
 import { mergeClaudeConfig, writeClaudeDesktopConfig } from "../src/hermes/claude-desktop";
 import { ConnectorVault } from "../src/hermes/connector-store";
 import { encodeFrame, pushFrames } from "../src/hermes/mcp-frame";
@@ -65,6 +65,19 @@ describe("connector catalog", () => {
     expect(gmail?.tools.map((tool) => tool.id)).toEqual(["search", "read", "labels", "draft", "send"]);
     const outlook = CONNECTORS.find((item) => item.id === "outlook");
     expect(outlook && connectorEndpoint(outlook)).toBe("https://graph.microsoft.com/v1.0");
+  });
+
+  it("names the missing Google or Microsoft client ID instead of treating OAuth as ready", () => {
+    const gmail = CONNECTORS.find((item) => item.id === "gmail")!;
+    const outlook = CONNECTORS.find((item) => item.id === "outlook")!;
+    expect(oauthClientConfigured(gmail, "", "")).toBe(false);
+    expect(oauthClientConfigured(gmail, "123456789-abc.apps.googleusercontent.com", "")).toBe(true);
+    expect(oauthClientConfigured(outlook, "123456789-abc.apps.googleusercontent.com", "")).toBe(false);
+    expect(oauthClientHelp("google")).toMatch(/Sign-in apps/);
+    expect(oauthClientHelp("google")).toMatch(/Desktop app/);
+    expect(oauthClientHelp("microsoft")).toMatch(/Application \(client\) ID/);
+    expect(parseOAuthClientId('{"client_id":"123456789-abc.apps.googleusercontent.com"}')).toBe("123456789-abc.apps.googleusercontent.com");
+    expect(parseOAuthClientId("not a client id!!!")).toBe("");
   });
 
   it("stores a key as ciphertext and never returns it in the view", () => {

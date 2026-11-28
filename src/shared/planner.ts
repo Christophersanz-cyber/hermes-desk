@@ -1,4 +1,5 @@
 import { redact } from "../hermes/redact";
+import { connectorById } from "./connectors";
 import type { RegistryTool, Risk } from "./registry";
 
 export type PlanStep = {
@@ -53,11 +54,25 @@ function backgroundFor(tool: RegistryTool, action: string): boolean {
   return tool.kind === "code" || tool.kind === "task" || tool.kind === "deploy";
 }
 
+const READ_ACTIONS = new Set([
+  "search", "read", "list", "labels", "test", "free", "ask", "repos", "issues", "pulls",
+  "projects", "deployments", "domains", "download", "draft",
+]);
+
 function stepFor(tool: RegistryTool, action: string, input: string, index: number): PlanStep {
   const act = tool.id === "imagine" && (action === "delete" || action === "remove") ? "interrupt" : action;
   const imagineClear = tool.id === "imagine" && act === "clear";
   const imagineInterrupt = tool.id === "imagine" && act === "interrupt";
-  const risk = imagineClear ? "delete" : imagineInterrupt ? null : (riskIn(`${act} ${input}`, tool) ?? (tool.risks.includes(act as Risk) ? act as Risk : null));
+  const sendAct = (act === "send" || act === "create") && tool.risks.includes("send");
+  const risk = imagineClear
+    ? "delete"
+    : imagineInterrupt
+      ? null
+      : sendAct
+        ? "send"
+        : READ_ACTIONS.has(act)
+          ? (riskIn(`${act} ${input}`, tool) === "delete" ? "delete" : null)
+          : (riskIn(`${act} ${input}`, tool) ?? (tool.risks.includes(act as Risk) ? act as Risk : null));
   return {
     id: `step-${index + 1}`,
     toolId: tool.id,
@@ -141,9 +156,11 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
   if (wants(text, /\bcursor\b/i)) add(find("cursor"), "edit", text);
   if (wants(text, /\bcodex\b/i)) add(find("codex"), "edit", text);
   if (wants(text, /\bchatgpt\b/i)) add(find("chatgpt"), "ask", text);
-  if (wants(text, /\bgmail\b/i)) add(find("gmail"), mailAction(text), text);
-  if (wants(text, /\bgoogle calendar\b/i)) add(find("gcalendar"), calendarAction(text), text);
-  if (wants(text, /\bgoogle drive\b/i)) add(find("gdrive"), driveAction(text), text);
+  if (find("gmail") && wants(text, /\b(gmail|google mail)\b/i)) add(find("gmail"), mailAction(text), text);
+  else if (find("gmail") && wants(text, /\b(inbox|e-?mails?)\b/i) && !wants(text, /\boutlook\b/i)) add(find("gmail"), mailAction(text), text);
+  if (find("gcalendar") && wants(text, /\b(google calendar|gcal)\b/i)) add(find("gcalendar"), calendarAction(text), text);
+  else if (find("gcalendar") && wants(text, /\bcalendar\b/i) && !wants(text, /\boutlook\b/i)) add(find("gcalendar"), calendarAction(text), text);
+  if (wants(text, /\bgoogle drive\b/i) || (find("gdrive") && wants(text, /\b(my drive|google drive)\b/i))) add(find("gdrive"), driveAction(text), text);
   if (wants(text, /\boutlook calendar\b/i)) add(find("outlook-calendar"), calendarAction(text), text);
   if (wants(text, /\boutlook\b/i)) add(find("outlook"), mailAction(text), text);
   if (wants(text, /\bonedrive\b/i)) add(find("onedrive"), driveAction(text), text);
@@ -168,11 +185,16 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
   }
   if (wants(text, /\bfront desk\b/i)) add(find("front-desk"), "ask", text);
   if (wants(text, /\bvercel\b|\bdeploy\b/i)) add(find("vercel"), "deploy", text);
-  if (wants(text, /\bresend\b|\bemail\b|\bsend (an |the )?mail\b/i)) add(find("resend") ?? find("mail"), "send", text);
+  if (wants(text, /\bresend\b/i)) add(find("resend"), "send", text);
+  else if (!find("gmail") && !find("outlook") && wants(text, /\bemail\b|\bsend (an |the )?mail\b/i)) add(find("resend") ?? find("mail"), "send", text);
   if (wants(text, /\bgit push\b/i)) add(find("claude") ?? find("cursor"), "push", text);
   if (wants(text, /\b(delete|remove)\b/i)) {
     const named = enabled.find((tool) => tool.id !== "imagine" && tool.risks.includes("delete") && text.toLowerCase().includes(tool.name.toLowerCase()));
     if (named) add(named, "delete", text);
   }
   return { steps, direct: steps.length ? "" : "" };
+}
+
+export function wantsConnector(text: string, tools: readonly RegistryTool[]): boolean {
+  return routeRequest(text, tools).steps.some((step) => Boolean(connectorById(step.toolId)));
 }
