@@ -148,6 +148,7 @@ describe("clear chat menu", () => {
       connectors: async () => [],
       onApproval: () => () => undefined,
       onCursor: () => () => undefined,
+      onInbox: () => () => undefined,
       messages: async (slug) => store[slug] ?? [],
       markRead: async () => undefined,
       onChat: () => () => undefined,
@@ -261,6 +262,7 @@ describe("clear chat menu", () => {
       connectors: async () => [],
       onApproval: () => () => undefined,
       onCursor: () => () => undefined,
+      onInbox: () => () => undefined,
       messages: async (slug) => {
         if (stale) {
           const rows = stale;

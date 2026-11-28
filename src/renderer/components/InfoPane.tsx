@@ -267,9 +267,9 @@ export function InfoPane({
             />
           </>
         )}
-        {tab === "memory" && <MemoryPane slug={bot.slug} locked={bot.protected} />}
+        {tab === "memory" && <MemoryPane slug={bot.slug} locked={false} />}
         {tab === "skills" && bot.slug === "my-bot" && <p className="meta">Skills stay on each Hermes bot.</p>}
-        {tab === "skills" && bot.slug !== "my-bot" && <SkillEditor slug={bot.slug} locked={bot.protected} />}
+        {tab === "skills" && bot.slug !== "my-bot" && <SkillEditor slug={bot.slug} locked={false} structureLocked={bot.protected} />}
       </div>
       {editorOpen && (
         <BotEditDialog

@@ -7,7 +7,7 @@ function previewBody(text: string): string {
   return (match ? text.slice(match[0].length) : text).trim();
 }
 
-export function SkillEditor({ slug, locked }: { slug: string; locked: boolean }) {
+export function SkillEditor({ slug, locked, structureLocked = locked }: { slug: string; locked: boolean; structureLocked?: boolean }) {
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [configError, setConfigError] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
@@ -102,6 +102,7 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
   return (
     <div>
       {locked && <div className="lock">The mail profile is read-only. You can read its skills. My Bot will not edit, rename, disable, or remove them.</div>}
+      {!locked && structureLocked && <div className="lock">Mail's schedule, persona, and model stay locked. Skill files can be edited. Disable, rename, and remove stay off so filing is not taken out from under its job.</div>}
       {configError && <div className="banner">{configError}</div>}
       <label className="field"><span>Search</span><input aria-label="Search skills" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, description, or category" /></label>
       {!skills.length && <div className="empty">No skills yet</div>}
@@ -144,10 +145,10 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
           {notice && <div className="banner">{notice}</div>}
           <div className="row-actions">
             <button className="text-btn primary" disabled={locked || binary} onClick={() => void save()}>Save</button>
-            <button className="text-btn" disabled={locked || selected.essential} onClick={() => void window.hermesDesk.setSkillEnabled(slug, selected.name, !selected.enabled).then(() => reload(selected.folder))}>
+            <button className="text-btn" disabled={locked || structureLocked || selected.essential} onClick={() => void window.hermesDesk.setSkillEnabled(slug, selected.name, !selected.enabled).then(() => reload(selected.folder))}>
               {selected.enabled ? "Disable" : "Enable"}
             </button>
-            <button className="text-btn danger" disabled={locked} onClick={() => setConfirmRemove(true)}>Remove</button>
+            <button className="text-btn danger" disabled={locked || structureLocked} onClick={() => setConfirmRemove(true)}>Remove</button>
           </div>
           {selected.essential && <p className="meta">Hermes keeps the hermes-agent skill enabled.</p>}
           <div className="label">Previous versions</div>
@@ -160,9 +161,9 @@ export function SkillEditor({ slug, locked }: { slug: string; locked: boolean })
           ))}
           <label className="field">
             <span>Rename folder</span>
-            <input value={renameTo} disabled={locked} onChange={(event) => setRenameTo(event.target.value)} placeholder="new-folder" />
+            <input value={renameTo} disabled={locked || structureLocked} onChange={(event) => setRenameTo(event.target.value)} placeholder="new-folder" />
           </label>
-          <button className="text-btn" disabled={locked || !renameTo.trim()} onClick={() => void window.hermesDesk.renameSkill(slug, selected.folder, renameTo.trim()).then(async () => { setRenameTo(""); const pick = await reload(renameTo.trim()); if (pick) await openFile(pick, "SKILL.md"); })}>Rename</button>
+          <button className="text-btn" disabled={locked || structureLocked || !renameTo.trim()} onClick={() => void window.hermesDesk.renameSkill(slug, selected.folder, renameTo.trim()).then(async () => { setRenameTo(""); const pick = await reload(renameTo.trim()); if (pick) await openFile(pick, "SKILL.md"); })}>Rename</button>
           <label className="field">
             <span>New helper file</span>
             <input value={helperPath} disabled={locked} onChange={(event) => setHelperPath(event.target.value)} />

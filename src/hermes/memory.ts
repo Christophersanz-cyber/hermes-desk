@@ -2,7 +2,6 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "nod
 import path from "node:path";
 import type { MemorySnapshot } from "../shared/types";
 import { assertInside, atomicWrite } from "./atomic";
-import { assertWritableProfile } from "./protected";
 
 const FILES = [
   { relative: "memories/MEMORY.md", label: "Memory" },
@@ -101,8 +100,7 @@ function targetFile(profileDir: string, kind: "memory" | "user"): string {
   return "memories/USER.md";
 }
 
-export function addMemory(profileDir: string, slug: string, kind: "memory" | "user", value: string): void {
-  assertWritableProfile(slug);
+export function addMemory(profileDir: string, _slug: string, kind: "memory" | "user", value: string): void {
   const text = cleanText(value);
   const relative = targetFile(profileDir, kind);
   const full = assertInside(profileDir, path.join(profileDir, relative));
@@ -119,8 +117,7 @@ export function addMemory(profileDir: string, slug: string, kind: "memory" | "us
   rewrite(full, next);
 }
 
-export function changeMemory(profileDir: string, slug: string, id: string, value: string | null): void {
-  assertWritableProfile(slug);
+export function changeMemory(profileDir: string, _slug: string, id: string, value: string | null): void {
   const match = /^(memories\/MEMORY\.md|memories\/USER\.md|MEMORY\.md|USER\.md)#(\d+)$/.exec(id);
   if (!match) throw new Error("That memory is not in this profile.");
   const relative = match[1];

@@ -716,8 +716,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                 </select>
               </label>
               {!profiles.length && <div className="empty">No Hermes profiles were found on this computer.</div>}
-              {profileSlug && page === "Memory" && <MemoryPane slug={profileSlug} locked={profiles.find((bot) => bot.slug === profileSlug)?.protected === true} />}
-              {profileSlug && page === "Skills" && <SkillEditor slug={profileSlug} locked={profiles.find((bot) => bot.slug === profileSlug)?.protected === true} />}
+              {profileSlug && page === "Memory" && <MemoryPane slug={profileSlug} locked={false} />}
+              {profileSlug && page === "Skills" && <SkillEditor slug={profileSlug} locked={false} structureLocked={profiles.find((bot) => bot.slug === profileSlug)?.protected === true} />}
             </>
           )}
           {page === "Updates" && (

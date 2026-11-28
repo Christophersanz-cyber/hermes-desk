@@ -230,6 +230,17 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     if (selectedRef.current === "my-bot") void window.hermesDesk.messages("my-bot").then(setMessages);
     void refreshBots();
   }), [refreshBots]);
+  useEffect(() => window.hermesDesk.onInbox(({ slug }) => {
+    const gen = threadGen.current;
+    if (selectedRef.current === slug) {
+      void window.hermesDesk.messages(slug).then((rows) => {
+        if (threadGen.current !== gen) return;
+        setMessages(rows);
+      }).then(() => window.hermesDesk.markRead(slug)).then(refreshBots);
+      return;
+    }
+    void refreshBots();
+  }), [refreshBots]);
   useEffect(() => {
     if (filterOpen) document.querySelector<HTMLInputElement>(".filter-field")?.focus();
   }, [filterOpen]);

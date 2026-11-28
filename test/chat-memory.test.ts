@@ -503,4 +503,26 @@ describe("Hermes chat memory", () => {
     expect(prompts[1]).toContain("Earlier messages:");
     gateway.http.close();
   });
+
+  it("sends shared memory with a Mail turn", async () => {
+    const gateway = await openSocket();
+    gateway.wss.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const msg = gateway.track(socket, raw);
+        if (msg.method === "prompt.submit") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { status: "queued" } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.complete", payload: { text: "Noted." } } }));
+        }
+      });
+    });
+    const { home, data } = tempHome();
+    writeProfile(home, "mail");
+    const desk = deskOn(home, data, gateway.port);
+    desk.addSharedMemory("Invoices go to Finance, not Pending.");
+    await collect(desk.streamChat("mail", "What should I do with invoices?", []));
+    const prompts = gateway.frames.filter((frame) => frame.method === "prompt.submit").map((frame) => String(frame.params?.text ?? ""));
+    expect(prompts[0]).toContain("Invoices go to Finance, not Pending.");
+    expect(prompts[0]).toContain("Shared memory");
+    gateway.http.close();
+  });
 });

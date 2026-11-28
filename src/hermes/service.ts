@@ -87,6 +87,14 @@ import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
 import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
 import { listProfileLocations, profileDirectory } from "./paths";
 import { isProtectedProfile, assertWritableProfile, ProtectedProfileError } from "./protected";
+import {
+  MAIL_SLUG,
+  collectMailRecaps,
+  listRecapFiles,
+  loadRecapSeen,
+  mailCronOutputDirs,
+  saveRecapSeen,
+} from "./mail-recap";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
 import { OLLAMA_BASE_URL, avatarAllowed, avatarRejection, cleanDisplayName, cleanTitle } from "../shared/profile";
 import { redact, redactLog } from "./redact";
@@ -189,6 +197,7 @@ export function createDesk(options: {
   cursorFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   onCursorStarted?: (watch: CursorWatch) => void;
   onTaskDone?: (text: string) => void;
+  onInbox?: (slug: string, preview: string) => void;
   ensureImagination?: () => Promise<void>;
   prepareImagination?: (names: string[]) => Promise<void> | void;
   settleImagination?: () => Promise<void> | void;
@@ -211,6 +220,10 @@ export function createDesk(options: {
   const chatEpoch = new Map<string, number>();
   let gatewayCache: { bin: string; home: string; at: number; snapshot: GatewaySnapshot } | null = null;
   let gatewayInflight: Promise<GatewaySnapshot> | null = null;
+  let recapTimer: ReturnType<typeof setInterval> | null = null;
+  let recapInflight: Promise<DeskMessage[]> | null = null;
+  let mailJobIds: string[] | null = null;
+  let mailJobAt = 0;
 
   const commands = (): CommandRunner => options.commands ?? spawnCommand;
 
@@ -938,7 +951,7 @@ export function createDesk(options: {
     },
     memories(slug: string): MemorySnapshot {
       if (slug === ORCHESTRATOR_ID) return readOrchestratorMemory(options.dataDir);
-      return { ...listMemories(requireProfile(slug)), protected: isProtectedProfile(slug) };
+      return { ...listMemories(requireProfile(slug)), protected: false };
     },
     addMemory(slug: string, kind: "memory" | "user", text: string) {
       if (slug === ORCHESTRATOR_ID) {
@@ -1133,6 +1146,10 @@ export function createDesk(options: {
         }
       }
       const runs = await runner().run(["-p", slug, "cron", "runs"], 20000);
+      if (slug === MAIL_SLUG) {
+        mailJobIds = jobs.map((job) => job.id);
+        mailJobAt = Date.now();
+      }
       return {
         ok: !error,
         error,
@@ -1162,6 +1179,55 @@ export function createDesk(options: {
       const verb = paused ? "pause" : "resume";
       const result = await runner().run(["-p", slug, "cron", verb, jobId], 20000);
       if (result.code !== 0) throw new Error(redact(result.stderr || result.stdout) || "Hermes did not update the job.");
+    },
+    async ingestMailRecaps(nowMs = Date.now()): Promise<DeskMessage[]> {
+      if (recapInflight) return recapInflight;
+      recapInflight = (async () => {
+        const mailDir = profileDirectory(settings.hermesHome, MAIL_SLUG);
+        if (!mailDir) return [];
+        if (!mailJobIds || Date.now() - mailJobAt > 10 * 60_000) {
+          try {
+            const listed = await runner().run(["-p", MAIL_SLUG, "cron", "list", "--json"], 8000);
+            const jobs = parseCronJobs(`${listed.stdout}\n${listed.stderr}`);
+            if (jobs.length) {
+              mailJobIds = jobs.map((job) => job.id);
+              mailJobAt = Date.now();
+            }
+          } catch {
+            /* Profile-scoped output still ingest without job ids. */
+          }
+        }
+        const files = listRecapFiles(mailCronOutputDirs(settings.hermesHome, mailDir), mailJobIds);
+        const stored = loadMessages(options.dataDir, MAIL_SLUG);
+        const existingIds = new Set(stored.map((message) => message.id));
+        const collected = collectMailRecaps({
+          files,
+          existingIds,
+          seen: loadRecapSeen(options.dataDir),
+          nowMs,
+        });
+        saveRecapSeen(options.dataDir, collected.seen);
+        if (!collected.messages.length) return [];
+        saveMessages(options.dataDir, MAIL_SLUG, [...stored, ...collected.messages]);
+        const preview = collected.messages[collected.messages.length - 1]?.text ?? "";
+        options.onInbox?.(MAIL_SLUG, preview);
+        return collected.messages;
+      })().finally(() => {
+        recapInflight = null;
+      });
+      return recapInflight;
+    },
+    watchMailRecaps(intervalMs = 20_000) {
+      if (recapTimer) return;
+      void this.ingestMailRecaps();
+      recapTimer = setInterval(() => {
+        void this.ingestMailRecaps();
+      }, intervalMs);
+      recapTimer.unref?.();
+    },
+    stopMailRecaps() {
+      if (recapTimer) clearInterval(recapTimer);
+      recapTimer = null;
     },
     routines(slug: string): DeskRoutine[] {
       assertChat(slug);
@@ -1991,7 +2057,7 @@ export function createDesk(options: {
         let hermesVersion: string | null = null;
         let detail: string;
         let reachable = false;
-        let connecting = false;
+        const connecting = false;
         let started = false;
         let provider: string | null = null;
         let model: string | null = null;
@@ -2010,11 +2076,9 @@ export function createDesk(options: {
           model = parsed.model;
           reachable = gatewayLooksUp(gatewayStatus.code, gatewayStatus.stdout, gatewayStatus.stderr);
           if (!reachable) {
-            connecting = true;
             const ensured = await startGatewayIfNeeded(run, false);
             reachable = ensured.reachable;
             started = ensured.started;
-            connecting = false;
           }
           detail = reachable
             ? started

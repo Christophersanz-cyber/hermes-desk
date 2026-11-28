@@ -9,7 +9,7 @@ Version 0.9.7. The product is My Bot. The git repository stays `hermes-desk`. It
 3. Double-click it. The first launch creates `%APPDATA%\My Bot\` for window state, drafts, pictures, and this desk's chat history. Portable and installed builds share that folder.
 4. If a Hermes gateway is already running, My Bot attaches to it. If it is not, My Bot starts it. It will not start a second gateway.
 
-The portable exe is one file. It does not run `hermes update`, and it does not change the `mail` profile, that profile's skills, or that profile's cron jobs.
+The portable exe is one file. It does not run `hermes update`. It does not change the `mail` profile's persona, model, or cron jobs. Memory entries and skill files on that profile can be edited in the app.
 
 ## How it finds Hermes
 
@@ -33,7 +33,7 @@ Living Office keeps `127.0.0.1:3847` and its companion on `127.0.0.1:8791`. My B
 
 ## Mail profile
 
-`mail` can be opened, read, and pinned. Its persona, skills, description, model, and cron jobs are view-only. Removing a skill on any other profile moves the folder to `.hermes-desk-trash` inside that profile. It is not deleted.
+`mail` can be opened, read, and pinned. Its persona, description, model, and cron jobs stay view-only. Memory and skill files on that profile can be edited in the app. Disable, rename, and remove stay off for mail so the filing skill is not taken out from under its job. Cron recaps from `%LOCALAPPDATA%\hermes\profiles\mail\cron\output` (and the same folder under the Hermes home, filtered to mail jobs) show up in the Mail chat. Empty and `[SILENT]` passes do not. My Bot does not run `hermes cron edit`; changing the job's `--deliver` target is still a laptop Hermes command. Removing a skill on any other profile moves the folder to `.hermes-desk-trash` inside that profile. It is not deleted.
 
 ## Skills
 
@@ -55,7 +55,7 @@ npm run dist:win
 
 `dist:win` writes `release/MyBot-0.9.7-win-x64-setup.exe` and `release/MyBot-0.9.7-win-x64-portable.exe`. The setup build is the one that can install a newer release. A read-only GitHub token, stored in Windows Credential Manager as "My Bot GitHub updates", is what a private release needs.
 
-Each Hermes bot has Memory and Skills in the right pane and in Settings. Memory reads that profile’s `memories/MEMORY.md` and `USER.md`. A change saves a timestamped copy beside the file and edits one entry. Skills lists `skills/`, with search, a markdown preview, and enable or disable. Remove moves the skill folder to `.trash` in the Hermes home. The mail profile stays read-only. Tool bots do not have these pages.
+Each Hermes bot has Memory and Skills in the right pane and in Settings. Memory reads that profile’s `memories/MEMORY.md` and `USER.md`. A change saves a timestamped copy beside the file and edits one entry. Skills lists `skills/`, with search, a markdown preview, and enable or disable. Remove moves the skill folder to `.trash` in the Hermes home. Mail memory and skill files can be edited; mail jobs, persona, and model stay locked. Settings, Memory (shared facts) is sent with every Hermes bot turn, including Mail. Tool bots do not have these pages.
 
 Your name is in `%APPDATA%\My Bot\profile.json`. A profile or bot picture is a 256 pixel PNG or WebP in `%APPDATA%\My Bot\avatars`, and the profile stores that path. Settings, General, Edit profile changes the sidebar and the You bubble. A bot's name and picture stay in My Bot's own appearance store. They are not written into the Hermes mail profile.
 

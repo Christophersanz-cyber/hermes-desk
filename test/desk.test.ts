@@ -4,7 +4,7 @@ import path from "node:path";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { afterEach, describe, expect, it } from "vitest";
-import { assertHermesArgs, HermesGuardError } from "../src/hermes/guard";
+import { assertHermesArgs } from "../src/hermes/guard";
 import { saveMessages } from "../src/hermes/messages";
 import { createDesk } from "../src/hermes/service";
 import type { Runner } from "../src/hermes/runner";
@@ -202,7 +202,7 @@ describe("skills", () => {
     expect(readFileSync(path.join(dir, "SOUL.md"), "utf8")).toContain("clear persona");
   });
 
-  it("keeps the mail profile read-only", () => {
+  it("lets mail memory and skill files change while jobs, persona, and model stay locked", () => {
     const { home, data } = tempHome();
     const dir = writeProfile(home, "mail", {
       "SOUL.md": "Do not touch.\n",
@@ -214,15 +214,19 @@ describe("skills", () => {
     expect(listed.protected).toBe(true);
     expect(listed.skills[0]?.name).toBe("outlook-filing");
     const before = readFileSync(path.join(dir, "skills", "outlook-filing", "SKILL.md"), "utf8");
-    const saved = desk.saveSkill("mail", "outlook-filing", `${before}\nchanged\n`);
-    expect(saved.ok).toBe(false);
-    expect(readFileSync(path.join(dir, "skills", "outlook-filing", "SKILL.md"), "utf8")).toBe(before);
-    expect(() => desk.createSkill("mail", "extra", "no")).toThrow(/read-only/);
+    const saved = desk.saveSkill("mail", "outlook-filing", `${before}\nPending stays in Pending.\n`);
+    expect(saved.ok).toBe(true);
+    expect(readFileSync(path.join(dir, "skills", "outlook-filing", "SKILL.md"), "utf8")).toContain("Pending stays in Pending");
+    desk.createSkill("mail", "standing-rules", "Standing rules for filing.");
+    expect(existsSync(path.join(dir, "skills", "standing-rules", "SKILL.md"))).toBe(true);
+    desk.createHelper("mail", "outlook-filing", "references/pending.md", "Pending stays in Pending.\n");
+    expect(existsSync(path.join(dir, "skills", "outlook-filing", "references", "pending.md"))).toBe(true);
     expect(() => desk.removeSkill("mail", "outlook-filing")).toThrow(/read-only/);
     expect(() => desk.setSkillEnabled("mail", "outlook-filing", false)).toThrow(/read-only/);
+    expect(() => desk.renameSkill("mail", "outlook-filing", "renamed")).toThrow(/read-only/);
     expect(desk.savePersona("mail", "changed").ok).toBe(false);
     expect(readFileSync(path.join(dir, "SOUL.md"), "utf8")).toBe("Do not touch.\n");
-    expect(readdirSync(path.join(dir, "skills"))).toEqual(["outlook-filing"]);
+    expect(readdirSync(path.join(dir, "skills")).sort()).toEqual(["outlook-filing", "standing-rules"]);
   });
 
   it("rejects a skill with no description", () => {

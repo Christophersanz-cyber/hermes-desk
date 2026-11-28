@@ -56,16 +56,19 @@ describe("memory", () => {
     expect(readFileSync(file, "utf8")).toBe(afterRemove);
   });
 
-  it("leaves the mail profile memory unread", () => {
+  it("edits mail profile memory without unlocking jobs or persona", () => {
     const { hermes, data } = home();
     const dir = profile(hermes, "mail");
     mkdirSync(path.join(dir, "memories"), { recursive: true });
-    writeFileSync(path.join(dir, "memories", "MEMORY.md"), "- Do not touch\n");
+    writeFileSync(path.join(dir, "memories", "MEMORY.md"), "- Keep the first fact\n");
     const desk = createDesk({ dataDir: data, env: { HERMES_HOME: hermes }, runner });
-    expect(desk.memories("mail").protected).toBe(true);
-    expect(desk.memories("mail").entries[0]?.text).toBe("Do not touch");
-    expect(() => desk.addMemory("mail", "memory", "extra")).toThrow(/read-only/);
-    expect(() => desk.removeMemory("mail", "memories/MEMORY.md#0")).toThrow(/read-only/);
-    expect(readFileSync(path.join(dir, "memories", "MEMORY.md"), "utf8")).toBe("- Do not touch\n");
+    expect(desk.memories("mail").protected).toBe(false);
+    expect(desk.memories("mail").entries[0]?.text).toBe("Keep the first fact");
+    desk.addMemory("mail", "memory", "File invoices to Finance");
+    const listed = desk.memories("mail");
+    expect(listed.entries.map((entry) => entry.text)).toEqual(["Keep the first fact", "File invoices to Finance"]);
+    desk.editMemory("mail", listed.entries[1].id, "File invoices to Finance, not Pending");
+    expect(readFileSync(path.join(dir, "memories", "MEMORY.md"), "utf8")).toContain("not Pending");
+    expect(readFileSync(path.join(dir, "SOUL.md"), "utf8")).toBe("persona\n");
   });
 });

@@ -176,9 +176,16 @@ export function listBackups(profileDir: string, relativePath: string): BackupEnt
     .sort((a, b) => b.at.localeCompare(a.at));
 }
 
-export function saveProfileFile(profileDir: string, slug: string, relativePath: string, content: string, kind: "skill" | "persona"): { backups: BackupEntry[] } {
-  assertWritableProfile(slug);
+function assertLockedProfileFile(slug: string, relativePath: string): void {
   const normalized = relativePath.replace(/\\/g, "/");
+  if (normalized === "SOUL.md" || normalized === "config.yaml") {
+    assertWritableProfile(slug);
+  }
+}
+
+export function saveProfileFile(profileDir: string, slug: string, relativePath: string, content: string, kind: "skill" | "persona"): { backups: BackupEntry[] } {
+  const normalized = relativePath.replace(/\\/g, "/");
+  assertLockedProfileFile(slug, normalized);
   if (kind === "skill" || normalized.endsWith("/SKILL.md")) {
     const check = validateSkillMarkdown(content);
     if (!check.ok) {
@@ -194,8 +201,8 @@ export function saveProfileFile(profileDir: string, slug: string, relativePath: 
 }
 
 export function restoreProfileFile(profileDir: string, slug: string, relativePath: string, backupId: string): { backups: BackupEntry[] } {
-  assertWritableProfile(slug);
   const normalized = relativePath.replace(/\\/g, "/");
+  assertLockedProfileFile(slug, normalized);
   const dest = assertProfileTarget(profileDir, normalized);
   const backupRoot = path.join(profileDir, ".hermes-desk-backups", backupKey(normalized));
   const source = assertInside(backupRoot, backupId);
@@ -213,8 +220,7 @@ export function restoreProfileFile(profileDir: string, slug: string, relativePat
   return { backups: listBackups(profileDir, normalized) };
 }
 
-export function createSkill(profileDir: string, slug: string, folder: string, description: string): void {
-  assertWritableProfile(slug);
+export function createSkill(profileDir: string, _slug: string, folder: string, description: string): void {
   mkdirSync(skillsRoot(profileDir), { recursive: true });
   const directory = assertSkillFolder(profileDir, folder);
   if (existsSync(directory)) throw new Error("A skill with that folder already exists.");
@@ -282,8 +288,7 @@ export function removeSkill(profileDir: string, slug: string, folder: string): s
   return dest;
 }
 
-export function createHelperFile(profileDir: string, slug: string, folder: string, relativePath: string, content: string): void {
-  assertWritableProfile(slug);
+export function createHelperFile(profileDir: string, _slug: string, folder: string, relativePath: string, content: string): void {
   const normalized = relativePath.replace(/\\/g, "/");
   if (!/^[A-Za-z0-9][A-Za-z0-9_./-]{0,120}$/.test(normalized) || normalized.includes("..") || path.basename(normalized).startsWith(".env")) {
     throw new Error("Use a plain file name inside this skill, such as references/notes.md.");
@@ -300,7 +305,6 @@ export function createHelperFile(profileDir: string, slug: string, folder: strin
 }
 
 export function removeHelperFile(profileDir: string, slug: string, folder: string, relativePath: string): string {
-  assertWritableProfile(slug);
   const from = resolveSkillFile(profileDir, folder, relativePath);
   if (path.basename(from) === "SKILL.md") throw new Error("Remove the whole skill to retire SKILL.md. The file is not deleted.");
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");

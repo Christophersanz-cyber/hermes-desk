@@ -51,6 +51,11 @@ const api: DeskApi = {
     ipcRenderer.on("cursor:progress", wrapped);
     return () => ipcRenderer.removeListener("cursor:progress", wrapped);
   },
+  onInbox: (listener) => {
+    const wrapped = (_event: unknown, payload: { slug: string }) => listener(payload);
+    ipcRenderer.on("inbox:changed", wrapped);
+    return () => ipcRenderer.removeListener("inbox:changed", wrapped);
+  },
   addCapability: (input) => ipcRenderer.invoke("orchestrator:add", input),
   removeCapability: (id) => ipcRenderer.invoke("orchestrator:remove", id),
   tasks: () => ipcRenderer.invoke("tasks:list"),

@@ -1295,11 +1295,28 @@ app.whenReady().then(async () => {
       const note = new Notification({ title: "My Bot", body: text });
       note.show();
     },
+    onInbox: (slug, preview) => {
+      appContents?.send("inbox:changed", { slug });
+      const focused = mainWindow?.isFocused() ?? false;
+      const muted = desk.getSettings().bots[slug]?.notifications === false;
+      if (focused || !desk.getSettings().notifications || muted || !Notification.isSupported()) return;
+      const bot = desk.listBots().find((item) => item.slug === slug);
+      const note = new Notification({
+        title: bot?.displayName || "Mail",
+        body: preview.slice(0, 180) || "A mail recap is ready.",
+      });
+      note.on("click", () => {
+        mainWindow?.show();
+        mainWindow?.focus();
+      });
+      note.show();
+    },
     ensureImagination: () => imagination.start().then(() => undefined),
     prepareImagination: (names) => imagination.stageInputs(names),
     settleImagination: () => imagination.settle(),
   });
   void desk.gateway();
+  desk.watchMailRecaps();
   imagination.scanOutputs();
   const sessionToken = randomBytes(32).toString("hex");
   const mcpHost = await startMcpHttp({
@@ -1316,6 +1333,7 @@ app.whenReady().then(async () => {
   const sessionFile = path.join(dataDir, "mcp-session.json");
   writeFileSync(sessionFile, JSON.stringify({ port: mcpHost.port, token: sessionToken }), { mode: 0o600 });
   app.once("before-quit", () => {
+    desk.stopMailRecaps();
     imagination.closeOutputs();
     void mcpHost.close();
     removeMcpSession(sessionFile);

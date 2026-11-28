@@ -93,6 +93,7 @@ function deskStub(extra: Partial<DeskApi> = {}): DeskApi {
     onAccount: () => () => undefined,
     onApproval: () => () => undefined,
     onCursor: () => () => undefined,
+    onInbox: () => () => undefined,
     onChat: () => () => undefined,
     messages: async () => [],
     markRead: async () => undefined,
