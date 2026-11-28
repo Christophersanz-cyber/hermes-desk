@@ -83,8 +83,7 @@ function clarifyAnswers(reply: Record<string, string>): Record<string, string> {
   return answers;
 }
 
-export function interruptFromDescribe(result: Record<string, unknown>): string | null {
-  const known = ["session.interrupt", "prompt.cancel", "turn.interrupt"];
+function describedNames(result: Record<string, unknown>): Set<string> {
   const names = new Set<string>();
   for (const bucket of [result.methods, result.rpcs, result.capabilities]) {
     if (!Array.isArray(bucket)) continue;
@@ -92,7 +91,23 @@ export function interruptFromDescribe(result: Record<string, unknown>): string |
       if (typeof item === "string") names.add(item);
     }
   }
-  return known.find((name) => names.has(name)) ?? null;
+  return names;
+}
+
+export function interruptFromDescribe(result: Record<string, unknown>): string | null {
+  const names = describedNames(result);
+  return ["session.interrupt", "prompt.cancel", "turn.interrupt"].find((name) => names.has(name)) ?? null;
+}
+
+export function closeFromDescribe(result: Record<string, unknown>): string | null {
+  const names = describedNames(result);
+  return ["session.close", "session.end", "session.delete", "session.cancel"].find((name) => names.has(name)) ?? null;
+}
+
+export const GATEWAY_LEFT_RUNNING = "Stopped. The gateway was left running.";
+
+export function gatewaySessionDropped(error: Error): boolean {
+  return /Stopped|did not finish the reply|connection to Hermes closed|gateway was left running|Could not reach the Hermes gateway/i.test(error.message);
 }
 
 function applyText(current: string, incoming: string, mode: "delta" | "snapshot"): string {
@@ -115,6 +130,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
   let settled = false;
   let sessionId = "";
   let interruptMethod: string | null = null;
+  let closeMethod: string | null = null;
   const rpc = { n: 1 };
   const waiters = new Map<string, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();
 
@@ -153,8 +169,39 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       if (settled) return;
       settled = true;
       clearIdle();
+      failWaiters(error);
       try { socket.close(); } catch { /* already closed */ }
       reject(error);
+    };
+    const haltTurn = () => {
+      if (settled) return;
+      clearIdle();
+      const methods = [interruptMethod, closeMethod, "session.interrupt", "session.close"].filter(
+        (name, index, list): name is string => Boolean(name) && list.indexOf(name) === index,
+      );
+      let sent = false;
+      if (sessionId) {
+        for (const method of methods) {
+          try {
+            const id = String(rpc.n);
+            rpc.n += 1;
+            socket.send(JSON.stringify({
+              jsonrpc: "2.0",
+              id,
+              method,
+              params: { session_id: sessionId },
+            }));
+            sent = true;
+          } catch {
+            /* The socket is already closing. */
+          }
+        }
+      }
+      if (!sent) {
+        stop(new Error(GATEWAY_LEFT_RUNNING));
+        return;
+      }
+      setTimeout(() => stop(new Error("Stopped.")), 80);
     };
     const armIdle = () => {
       clearIdle();
@@ -173,23 +220,8 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     };
     armIdle();
 
-    options.signal?.addEventListener("abort", () => {
-      if (interruptMethod && sessionId) {
-        try {
-          const id = String(rpc.n);
-          rpc.n += 1;
-          socket.send(JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            method: interruptMethod,
-            params: { session_id: sessionId },
-          }));
-        } catch {
-          /* The socket is already closing. */
-        }
-      }
-      stop(new Error("Stopped. The gateway was left running."));
-    });
+    if (options.signal?.aborted) haltTurn();
+    else options.signal?.addEventListener("abort", () => haltTurn(), { once: true });
 
     socket.on("message", (raw) => {
       if (userWaits === 0) armIdle();
@@ -292,10 +324,13 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     const submission = randomUUID();
     void (async () => {
       try {
+        if (options.signal?.aborted || settled) throw new Error(GATEWAY_LEFT_RUNNING);
         const described = await call("runtime.describe", {});
         interruptMethod = interruptFromDescribe(described);
+        closeMethod = closeFromDescribe(described);
       } catch {
         interruptMethod = null;
+        closeMethod = null;
       }
       const known = options.sessionId?.trim() || "";
       let fresh = true;

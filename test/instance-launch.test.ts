@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { runningWindowActions, secondLaunch } from "../src/shared/instance";
 
@@ -38,5 +39,17 @@ describe("same-version second launch", () => {
     expect(runningWindowActions({ minimized: true, visible: false })).toEqual(["restore", "show", "focus"]);
     expect(runningWindowActions({ minimized: false, visible: false })).toEqual(["restore", "show", "focus"]);
     expect(runningWindowActions({ minimized: false, visible: true })).toEqual(["show", "focus"]);
+  });
+
+  it("kills a running My Bot before a silent NSIS overwrite", () => {
+    const builder = readFileSync("electron-builder.yml", "utf8");
+    const installer = readFileSync("build/installer.nsh", "utf8");
+    expect(builder).toContain("productName: My Bot");
+    expect(builder).toContain("executableName: MyBot");
+    expect(builder).toContain("shortcutName: My Bot");
+    expect(builder).toContain("include: build/installer.nsh");
+    expect(installer).toContain("taskkill /F /IM MyBot.exe");
+    expect(installer).toContain('taskkill /F /IM "My Bot.exe"');
+    expect(readFileSync("src/main/index.ts", "utf8")).toContain("handoverDecision");
   });
 });

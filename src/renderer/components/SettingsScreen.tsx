@@ -221,7 +221,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     <AvatarFace value={account?.avatar || ""} name={account?.displayName || boot?.accountName || "Account"} />
                     <div className="grow">
                       <strong>{account?.displayName || boot?.accountName || "This computer"}</strong>
-                      <p>Local account. There is no sign-in to My Bot itself.</p>
+                      <p>My Bot {version}. Local account. There is no sign-in to My Bot itself.</p>
                     </div>
                     <button className="pill" onClick={() => setProfileOpen(true)}>Edit profile</button>
                   </div>

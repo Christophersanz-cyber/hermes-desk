@@ -46,12 +46,26 @@ export function ChatHeader({
     : [];
 
   useEffect(() => {
+    if (!panel) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setPanel(null);
     };
+    const onPointer = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        setPanel(null);
+        return;
+      }
+      if (target.closest(".header-panel, .header-menu")) return;
+      setPanel(null);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    window.addEventListener("mousedown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onPointer);
+    };
+  }, [panel]);
 
   useEffect(() => {
     if (acked !== null && notices.length === 0) setAcked(null);
@@ -81,7 +95,7 @@ export function ChatHeader({
         <button className="icon-btn" type="button" aria-label="Home" onClick={() => { setPanel(null); onHome(); }}><HomeIcon /></button>
       </div>
       <h1 className="space-title">{title}</h1>
-      <div className="space-side right">
+      <div className="space-side right header-menu">
         <button className="share-pill" type="button" aria-label="Share" onClick={onShare}>Share</button>
         <button className="icon-btn" type="button" aria-label="Notifications" aria-expanded={panel === "notifications"} onClick={() => toggle("notifications")}>
           <HeaderButtonIcon choice={icon} />
@@ -90,6 +104,17 @@ export function ChatHeader({
         <button className="icon-btn" type="button" aria-label="Search" aria-expanded={panel === "search"} onClick={() => toggle("search")}><SearchIcon /></button>
         <button className="icon-btn" type="button" aria-label="Toggle details pane" aria-pressed={sidebarOpen} onClick={onToggleSidebar}><PanelIcon /></button>
       </div>
+      {panel && (
+        <button
+          type="button"
+          className="header-dismiss"
+          aria-label="Close header panel"
+          onMouseDown={(event) => {
+            event.preventDefault();
+            setPanel(null);
+          }}
+        />
+      )}
       {panel === "notifications" && (
         <div className="header-panel" role="region" aria-label="Notifications">
           <div className="panel-head">

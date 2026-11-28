@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -168,6 +168,7 @@ describe("Hermes chat memory", () => {
     expect(submits[0]?.params?.session_id).toBe(submits[1]?.params?.session_id);
     expect(String(submits[0]?.params?.text)).toContain("My name is Zed");
     expect(gateway.sessions.has(String(submits[1]?.params?.session_id))).toBe(true);
+    expect(desk.messages("front-desk").some((message) => message.text === "Hermes accepted the session.")).toBe(false);
     writeSubscriptionSession(data, "front-desk:claude", "session-1234");
     writeSubscriptionSession(data, "front-desk:chatgpt", "thread-1234");
     writeSubscriptionSession(data, "other:claude", "session-9999");
@@ -177,6 +178,48 @@ describe("Hermes chat memory", () => {
     expect(readSubscriptionSession(data, "other:claude")).toBe("session-9999");
     await collect(desk.streamChat("front-desk", "Hello again", []));
     expect(gateway.frames.filter((frame) => frame.method === "session.create")).toHaveLength(2);
+    gateway.http.close();
+  });
+
+  it("interrupts a stopped turn, drops the dead session, and retries on a new one", async () => {
+    const gateway = await openSocket();
+    let submitted!: () => void;
+    const sawSubmit = new Promise<void>((resolve) => { submitted = resolve; });
+    let hang = true;
+    gateway.wss.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const parsed = JSON.parse(String(raw)) as Frame;
+        if (parsed.method === "runtime.describe") {
+          gateway.frames.push(parsed);
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: { methods: ["session.interrupt", "session.close"] } }));
+          return;
+        }
+        const msg = gateway.track(socket, raw);
+        if (msg.method === "prompt.submit") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { status: "queued" } }));
+          if (hang) {
+            hang = false;
+            submitted();
+            return;
+          }
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.complete", payload: { text: "Hello Zed." } } }));
+        }
+      });
+    });
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk");
+    const desk = deskOn(home, data, gateway.port);
+    const first = collect(desk.streamChat("front-desk", "My name is Zed", [], null, "req-stop"));
+    await sawSubmit;
+    desk.stop("front-desk");
+    const events = await first;
+    expect(events.some((event) => event.type === "error" && event.text === "Stopped.")).toBe(true);
+    expect(gateway.frames.some((frame) => frame.method === "session.interrupt" || frame.method === "session.close")).toBe(true);
+    expect(JSON.parse(readFileSync(path.join(data, "gateway-sessions.json"), "utf8"))).toEqual({});
+    const retry = await collect(desk.streamChat("front-desk", "My name is Zed", [], null, "req-retry"));
+    expect(retry.some((event) => event.type === "done" && event.text === "Hello Zed.")).toBe(true);
+    expect(gateway.frames.filter((frame) => frame.method === "session.create")).toHaveLength(2);
+    expect(gateway.frames.filter((frame) => frame.method === "session.resume")).toHaveLength(0);
     gateway.http.close();
   });
 

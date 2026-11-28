@@ -185,6 +185,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [loadError, setLoadError] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const requestRef = useRef("");
+  const threadGen = useRef(0);
   const selectedRef = useRef<string | null>(selected);
   selectedRef.current = selected;
 
@@ -226,11 +227,17 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   useEffect(() => {
     if (mode !== "hermes" || !selected) return;
-    void window.hermesDesk.messages(selected).then(setMessages);
-    void window.hermesDesk.markRead(selected).then(refreshBots);
-    setDraft(settings.drafts[selected] ?? "");
+    const gen = ++threadGen.current;
+    const slug = selected;
+    void window.hermesDesk.messages(slug).then((rows) => {
+      if (threadGen.current !== gen) return;
+      setMessages(rows);
+    });
+    void window.hermesDesk.markRead(slug).then(refreshBots);
+    setDraft(settings.drafts[slug] ?? "");
     setParentId(null);
     setStreaming("");
+    setStatusLine("");
     // Drafts are loaded when the bot changes. Saving a draft must not reset the caret.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, mode]);
@@ -540,7 +547,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         clarify: { state: "pending", answer: "", questions: event.questions },
       }]);
     }
-    if (event.type === "status") {
+    if (event.type === "status" && event.notice === true) {
       setMessages((current) => [...current, {
         id: crypto.randomUUID(),
         role: "status",
@@ -549,7 +556,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         parentId: null,
         attachments: [],
         reactions: [],
-        notice: event.notice === true,
+        notice: true,
       }]);
     }
     if (event.type === "done") setReply((current) => ({ ...current, text: event.text || current.text, final: true }));
@@ -557,10 +564,27 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       setWorking(false);
       setStreaming("");
       const slug = selectedRef.current;
+      const gen = threadGen.current;
+      if (event.type === "error") {
+        setMessages((current) => current.some((item) => item.role === "error" && item.text === event.text)
+          ? current
+          : [...current, {
+            id: crypto.randomUUID(),
+            role: "error",
+            text: event.text,
+            createdAt: new Date().toISOString(),
+            parentId: null,
+            attachments: [],
+            reactions: [],
+          }]);
+      }
       if (slug) {
         void window.hermesDesk.markRead(slug)
           .then(() => window.hermesDesk.messages(slug))
-          .then(setMessages)
+          .then((rows) => {
+            if (threadGen.current !== gen) return;
+            setMessages(rows);
+          })
           .then(refreshBots);
       }
       if (event.type === "done" && settings.sounds && !document.hasFocus()) void beep();
@@ -701,6 +725,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   async function confirmClear(target: BotSummary) {
     setClearBot(null);
     setBotMenu(null);
+    const gen = ++threadGen.current;
     if (selectedRef.current === target.slug) {
       requestRef.current = "";
       setWorking(false);
@@ -710,8 +735,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       setMessages([]);
     }
     setPendingApproval((current) => current && current.id.startsWith(`${target.slug}:`) ? null : current);
-    await window.hermesDesk.clearChat(target.slug);
-    if (selectedRef.current === target.slug) setMessages([]);
+    const rows = await window.hermesDesk.clearChat(target.slug);
+    if (threadGen.current !== gen) return;
+    if (selectedRef.current === target.slug) setMessages(rows);
     await refreshBots();
   }
   function shareLatest() {
@@ -955,6 +981,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                       <button type="button" className="text-btn primary" onClick={() => {
                         const prior = messages.find((item) => item.id === message.parentId);
                         if (prior?.text && prior.text !== "(attachment)") void send(prior.text);
+                        else if (working) void window.hermesDesk.stopChat(bot.slug);
                       }}>Retry</button>
                     </div>
                   )}

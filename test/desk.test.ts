@@ -8,7 +8,7 @@ import { assertHermesArgs, HermesGuardError } from "../src/hermes/guard";
 import { saveMessages } from "../src/hermes/messages";
 import { createDesk } from "../src/hermes/service";
 import type { Runner } from "../src/hermes/runner";
-import { connectWebSocket, interruptFromDescribe } from "../src/hermes/gateway";
+import { closeFromDescribe, connectWebSocket, interruptFromDescribe } from "../src/hermes/gateway";
 import { accentAllowed } from "../src/hermes/settings";
 import { validateSkillMarkdown } from "../src/hermes/frontmatter";
 
@@ -508,6 +508,9 @@ describe("skill paths, backups, and settings paths", () => {
     expect(calls.some((args) => args.includes("create"))).toBe(false);
     expect(interruptFromDescribe({ methods: ["session.interrupt"] })).toBe("session.interrupt");
     expect(interruptFromDescribe({ capabilities: ["other"] })).toBeNull();
+    expect(closeFromDescribe({ methods: ["session.close"] })).toBe("session.close");
+    expect(closeFromDescribe({ rpcs: ["session.end"] })).toBe("session.end");
+    expect(closeFromDescribe({ capabilities: ["other"] })).toBeNull();
   });
 });
 

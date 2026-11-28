@@ -31,6 +31,9 @@ describe("settings that apply", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
     expect(APP_VERSION).toBe("0.9.6");
+    const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
+    expect(settings).toContain("My Bot {version}");
+    expect(settings).toContain("boot?.version ?? update?.current ?? APP_VERSION");
     const gradle = readFileSync(path.join(root, "android/app/build.gradle.kts"), "utf8");
     const version = gradle.match(/versionName = "([^"]+)"/)?.[1];
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");

@@ -206,4 +206,105 @@ describe("clear chat menu", () => {
     expect(toolMenu?.textContent).toContain("Reset session");
     expect(toolMenu?.textContent).not.toContain("Clear chat");
   });
+
+  it("clears error cards, status lines, and ignores a stale reload after clear", async () => {
+    const store: Record<string, DeskMessage[]> = {
+      "front-desk": [
+        {
+          id: "u1",
+          role: "user",
+          text: "My name is Zed.",
+          createdAt: "2026-11-28T12:00:00.000Z",
+          parentId: null,
+          attachments: [],
+          reactions: [],
+        },
+        {
+          id: "s1",
+          role: "status",
+          text: "Hermes accepted the session.",
+          createdAt: "2026-11-28T12:00:01.000Z",
+          parentId: "u1",
+          attachments: [],
+          reactions: [],
+        },
+        {
+          id: "e1",
+          role: "error",
+          text: "Stopped. The gateway was left running.",
+          createdAt: "2026-11-28T12:00:02.000Z",
+          parentId: "u1",
+          attachments: [],
+          reactions: [],
+        },
+      ],
+    };
+    let stale: DeskMessage[] | null = null;
+    window.hermesDesk = {
+      listBots: async () => bots,
+      gateway: async () => ({
+        reachable: true,
+        detail: "",
+        hermesVersion: null,
+        binaryPath: "",
+        binaryFound: false,
+        home: "/tmp/hermes",
+        homeFound: true,
+        provider: "openai-codex",
+        model: "gpt",
+        nousAuth: "not-reported",
+        chatgptAuth: "signed-in",
+      }),
+      boot: async () => ({ version: "0.9.6", platform: "linux", hardwareAcceleration: true, capture: false, accountName: "Christopher", hostname: "desk" }),
+      getAccount: async () => ({ schema: 1, displayName: "Christopher", avatar: "" }),
+      onAccount: () => () => undefined,
+      connectors: async () => [],
+      onApproval: () => () => undefined,
+      onCursor: () => () => undefined,
+      messages: async (slug) => {
+        if (stale) {
+          const rows = stale;
+          stale = null;
+          return rows;
+        }
+        return store[slug] ?? [];
+      },
+      markRead: async () => undefined,
+      onChat: () => () => undefined,
+      updateSettings: async (patch) => ({ ...settings(), ...patch }),
+      hideTool: async () => undefined,
+      tasks: async () => [],
+      cron: async () => ({ ok: true, error: null, jobs: [], runs: [] }),
+      skills: async () => ({ skills: [], configError: null, protected: false }),
+      memories: async () => ({ entries: [], untouched: [], protected: false }),
+      previewFile: async () => null,
+      computer: async () => ({ mode: "laptop", backend: "local", image: "", cpus: 2, memoryMb: 2048, volume: "mybot-space", sharedFolder: "", protected: false }),
+      computerStatus: async () => ({ installed: false, detail: "Docker is not installed.", installUrl: "https://www.docker.com/products/docker-desktop/", state: "missing", disk: null, volume: "mybot-space" }),
+      imaginationStatus: async () => ({ appUp: false, comfyUp: false, busy: false, driveMessage: "", detail: "", error: "", phase: "idle", logs: [] }),
+      clearChat: async (slug) => {
+        stale = store[slug] ?? [];
+        store[slug] = [];
+        return [];
+      },
+      stopChat: async () => undefined,
+    } as DeskApi;
+    const desk = settings();
+    desk.lastProfile = "front-desk";
+    await render(<DeskScreen settings={desk} />);
+    expect(document.body.textContent).toContain("My name is Zed.");
+    expect(document.body.textContent).toContain("Hermes could not answer");
+    expect(document.body.textContent).toContain("Stopped. The gateway was left running.");
+    await act(async () => { rightClick("Front Desk"); });
+    await act(async () => {
+      [...document.querySelectorAll("button")].find((item) => item.textContent === "Clear chat")?.click();
+    });
+    await act(async () => {
+      [...document.querySelectorAll("button")].find((item) => item.textContent === "Clear")?.click();
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(document.body.textContent).not.toContain("My name is Zed.");
+    expect(document.body.textContent).not.toContain("Hermes could not answer");
+    expect(document.body.textContent).not.toContain("Stopped. The gateway was left running.");
+    expect(document.body.textContent).not.toContain("Hermes accepted the session.");
+  });
 });

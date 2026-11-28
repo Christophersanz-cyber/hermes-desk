@@ -63,6 +63,8 @@ describe("chat header", () => {
   it("keeps the header buttons out of the window drag region", () => {
     const css = readFileSync("src/renderer/styles.css", "utf8");
     expect(css).toMatch(/\.chat-top button[\s\S]*-webkit-app-region:\s*no-drag/);
+    expect(css).toContain(".header-dismiss");
+    expect(css).toContain(".chat-top .space-side");
     expect(css).toContain("html[data-platform=\"win32\"] .shell { padding-top: 40px; }");
     expect(css).toContain(".shell:has(.info.closed) .chat-top.space-bar");
     expect(css).toContain("padding-right: var(--caption-width)");
@@ -120,6 +122,48 @@ describe("chat header", () => {
       hit?.click();
     });
     expect(calls).toContain("message:m1");
+  });
+
+  it("closes header popovers on toggle, outside click, Escape, and the other header button", async () => {
+    await render(
+      <ChatHeader
+        title="Space"
+        bots={bots}
+        messages={messages}
+        alertsOn
+        icon="logo"
+        sidebarOpen
+        onMarkAllRead={() => undefined}
+        onHome={() => undefined}
+        onToggleSidebar={() => undefined}
+        onOpenBot={() => undefined}
+        onOpenMessage={() => undefined}
+        onOpenSettings={() => undefined}
+        onShare={() => undefined}
+      />,
+    );
+    await act(async () => { button("Notifications").click(); });
+    expect(document.querySelector('[role="region"][aria-label="Notifications"]')).toBeTruthy();
+    await act(async () => { button("Notifications").click(); });
+    expect(document.querySelector('[role="region"][aria-label="Notifications"]')).toBeNull();
+    await act(async () => { button("Notifications").click(); });
+    expect(document.querySelector('[role="region"][aria-label="Notifications"]')).toBeTruthy();
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    expect(document.querySelector('[role="region"][aria-label="Notifications"]')).toBeNull();
+    await act(async () => { button("Search").click(); });
+    expect(document.querySelector('[role="region"][aria-label="Search"]')).toBeTruthy();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.querySelector('[role="region"][aria-label="Search"]')).toBeNull();
+    await act(async () => { button("Notifications").click(); });
+    await act(async () => { button("Search").click(); });
+    expect(document.querySelector('[role="region"][aria-label="Notifications"]')).toBeNull();
+    expect(document.querySelector('[role="region"][aria-label="Search"]')).toBeTruthy();
+    await act(async () => { button("Close header panel").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    expect(document.querySelector('[role="region"][aria-label="Search"]')).toBeNull();
   });
 
   it("wires the buttons into the chat view", async () => {

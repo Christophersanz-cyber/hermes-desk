@@ -307,7 +307,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .shell:has(.info.closed) .chat-top.space-bar {
   padding-right: var(--caption-width);
 }
-.space-side { display: flex; align-items: center; gap: 8px; min-width: max-content; }
+.space-side { display: flex; align-items: center; gap: 8px; min-width: max-content; position: relative; z-index: 2; }
 .space-side.right { justify-content: flex-end; }
 .space-title {
   margin: 0;
@@ -323,6 +323,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .chat-top button,
 .chat-top .header-panel,
+.chat-top .header-dismiss,
+.chat-top .space-side,
 .float-pill {
   -webkit-app-region: no-drag;
 }
@@ -377,6 +379,17 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .icon-choice.on {
   background: var(--text);
   color: var(--bg);
+}
+.header-dismiss {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+  -webkit-app-region: no-drag;
 }
 .header-panel {
   position: absolute;

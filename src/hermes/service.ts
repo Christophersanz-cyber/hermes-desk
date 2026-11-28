@@ -58,7 +58,7 @@ import { readCursorSession, writeCursorSession } from "./cursor-session";
 import type { CursorWatch } from "../shared/cursor";
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
-import { runGatewayTurn, type Connector } from "./gateway";
+import { gatewaySessionDropped, runGatewayTurn, type Connector } from "./gateway";
 import {
   type CommandRunner,
   type ComputerDraft,
@@ -410,22 +410,27 @@ export function createDesk(options: {
   }) => {
     const provider = input.provider ?? null;
     const key = `${input.sessionSlug}:${provider || "default"}`;
-    const result = await runGatewayTurn({
-      profile: input.profile,
-      text: input.text,
-      history: input.history,
-      sessionId: readGatewaySession(options.dataDir, key),
-      provider,
-      runner: runner(),
-      connect: options.connect,
-      signal: input.signal,
-      timeoutMs: input.timeoutMs,
-      onEvent: input.onEvent,
-      onApproval: (card) => input.gate ? waitApproval(input.gate, card) : externalApproval(card),
-      onClarify: (card) => input.gate ? waitClarify(input.gate, card) : Promise.resolve({}),
-    });
-    if (result.sessionId) writeGatewaySession(options.dataDir, key, result.sessionId);
-    return result;
+    try {
+      const result = await runGatewayTurn({
+        profile: input.profile,
+        text: input.text,
+        history: input.history,
+        sessionId: readGatewaySession(options.dataDir, key),
+        provider,
+        runner: runner(),
+        connect: options.connect,
+        signal: input.signal,
+        timeoutMs: input.timeoutMs,
+        onEvent: input.onEvent,
+        onApproval: (card) => input.gate ? waitApproval(input.gate, card) : externalApproval(card),
+        onClarify: (card) => input.gate ? waitClarify(input.gate, card) : Promise.resolve({}),
+      });
+      if (result.sessionId) writeGatewaySession(options.dataDir, key, result.sessionId);
+      return result;
+    } catch (error) {
+      if (error instanceof Error && gatewaySessionDropped(error)) writeGatewaySession(options.dataDir, key, null);
+      throw error;
+    }
   };
 
   const askApproval = async (title: string, detail: string): Promise<boolean> => {
@@ -1354,11 +1359,14 @@ export function createDesk(options: {
         }
       };
       const controller = new AbortController();
+      const previous = stops.get(slug);
       stops.set(slug, controller);
+      previous?.abort();
+      const stillThisTurn = () => live() && stops.get(slug) === controller;
       const assistantId = randomUUID();
       let assistant = "";
       const remember = (message: DeskMessage) => {
-        if (!live()) return;
+        if (!stillThisTurn()) return;
         const stored = loadMessages(options.dataDir, slug);
         stored.push(message);
         saveMessages(options.dataDir, slug, stored);
@@ -1820,7 +1828,7 @@ export function createDesk(options: {
               },
               gate,
             });
-            if (!live()) {
+            if (!stillThisTurn()) {
               finishQueue();
               return;
             }
@@ -1855,7 +1863,7 @@ export function createDesk(options: {
         const message = last instanceof ProtectedProfileError || last instanceof HermesGuardError || last instanceof HermesRequestError
           ? last.message
           : readableHermesError(redact(last.message));
-        if (!live()) {
+        if (!stillThisTurn()) {
           finishQueue();
           return;
         }

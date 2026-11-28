@@ -36,6 +36,8 @@ nsis:
   perMachine: false
   allowElevation: false
   shortcutName: My Bot
+  uninstallDisplayName: My Bot
+  include: build/installer.nsh
   artifactName: MyBot-${version}-win-x64-setup.exe
 portable:
   artifactName: MyBot-${version}-win-x64-portable.exe
