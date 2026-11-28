@@ -7,6 +7,14 @@ import { tokenCounts } from "./usage-log";
 import { redact } from "./redact";
 import type { Runner } from "./runner";
 
+export function gatewayStatusDetail(reachable: boolean, started: boolean, stdout: string, stderr: string): string {
+  if (reachable) return started ? "The Hermes gateway is running." : "The existing Hermes gateway is running.";
+  const text = redact(`${stdout}\n${stderr}`).trim();
+  if (!text) return "The Hermes gateway is not running.";
+  if (/took too long|timed? out/i.test(text)) return "The Hermes gateway did not respond in time.";
+  return text.slice(0, 400);
+}
+
 export type GatewaySocket = WebSocket;
 
 export type Connector = (url: string, protocols: string[]) => Promise<GatewaySocket>;

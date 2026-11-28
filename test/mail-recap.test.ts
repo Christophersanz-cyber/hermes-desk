@@ -1,17 +1,57 @@
 import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { WebSocketServer } from "ws";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   collectMailRecaps,
   isSilentRecap,
+  looksLikeSkillDump,
+  plainMailRecap,
+  summarizeFilingCsv,
+  listLiveRunCsvs,
+  filingLogDirs,
   listRecapFiles,
   mailCronOutputDirs,
   recapBody,
 } from "../src/hermes/mail-recap";
 import { createDesk } from "../src/hermes/service";
+import { connectWebSocket } from "../src/hermes/gateway";
 import type { Runner } from "../src/hermes/runner";
 import { assertHermesArgs } from "../src/hermes/guard";
+import type { ChatEvent } from "../src/shared/types";
+
+const SKILL_DUMP = `## Review, logs, and undo (when asked to check or fix a filing)
+
+Every pass writes a CSV under C:\\Users\\chris\\Scripts\\hermes-mail\\logs\\
+
+- Dry-run: plan-yyyyMMdd-HHmmss.csv
+- Live: run-yyyyMMdd-HHmmss.csv
+
+If the script prints OUTLOOK_NOT_RUNNING, classic Outlook is closed.
+
+\`\`\`
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\chris\\Scripts\\hermes-mail\\outlook-file.ps1
+\`\`\`
+
+Default -Undo is a dry-run preview (UNDO_PLAN lines). Category fallback (no named rule and no usable match).
+`;
+
+const SAMPLE_CSV = `timestamp,mailbox,sender,subject,from-folder,to-folder,rule,flag,mark-read,status
+2026-11-28 09:02:00,chris@live.com,Acme Inc,Invoice 12,Inbox,Pending,acme,false,true,MOVED
+2026-11-28 09:02:01,chris@live.com,Bob Smith,Q4 report,Inbox,Pending,bob,false,true,MOVED
+2026-11-28 09:02:02,chris@live.com,Contoso,NDA,Inbox,Pending,contoso,false,true,MOVED
+2026-11-28 09:02:03,chris@live.com,Dana Lee,Receipt,Inbox,Finance,dana,false,true,MOVED
+2026-11-28 09:02:04,chris@live.com,Ed Holt,Spam,Inbox,Pending,ed,false,true,MOVED
+`;
+
+const servers: WebSocketServer[] = [];
+
+afterEach(() => {
+  for (const server of servers) server.close();
+  servers.length = 0;
+});
 
 function tempHome() {
   const root = mkdtempSync(path.join(tmpdir(), "mail-recap-"));
@@ -56,8 +96,33 @@ describe("mail recap parsing", () => {
     expect(isSilentRecap("# Job\n\n---\n\n[SILENT]\n")).toBe(true);
     expect(isSilentRecap("Nothing moved.\n[SILENT]", "run.md")).toBe(true);
     expect(isSilentRecap("hello", "20261128_090200.silent.md")).toBe(true);
+    expect(isSilentRecap("Nothing moved.")).toBe(true);
+    expect(isSilentRecap("Hermes took too long.")).toBe(true);
     expect(isSilentRecap("Filed 3 invoices to Finance.")).toBe(false);
     expect(recapBody("# Filing\n\n---\n\nFiled 3 invoices.")).toBe("Filed 3 invoices.");
+    expect(plainMailRecap("[SILENT]")).toBeNull();
+    expect(plainMailRecap("Nothing moved.")).toBeNull();
+  });
+
+  it("skips outlook-filing skill dumps and script jargon", () => {
+    expect(looksLikeSkillDump(SKILL_DUMP)).toBe(true);
+    expect(looksLikeSkillDump("# Notes\n", "SKILL.md")).toBe(true);
+    expect(looksLikeSkillDump("Filed 3 invoices to Finance.")).toBe(false);
+    expect(plainMailRecap(SKILL_DUMP, "20261128_090200.md")).toBeNull();
+    expect(plainMailRecap(`# Filing\n\n---\n\n${SKILL_DUMP}`, "20261128_091000.md")).toBeNull();
+    expect(plainMailRecap("Filed 2 invoices to Finance.")).toBe("Filed 2 invoices to Finance.");
+  });
+
+  it("turns a live filing CSV into a plain recap", () => {
+    expect(summarizeFilingCsv(SAMPLE_CSV)).toBe(
+      "Moved 4 emails to Pending from Acme Inc, Bob Smith, Contoso, and Ed Holt; 1 email to Finance from Dana Lee.",
+    );
+    expect(summarizeFilingCsv("timestamp,sender,to-folder,status\n2026-11-28,Acme Inc,Pending,PLANNED\n")).toBeNull();
+    expect(plainMailRecap(SAMPLE_CSV, "run-20261128-090200.csv")).toContain("Moved 4 emails to Pending");
+    expect(plainMailRecap("sender,to-folder,status\nAcme,Pending,PLANNED\n", "plan-20261128-090200.csv")).toBeNull();
+    expect(plainMailRecap("- Acme Inc -> Pending\n- Contoso -> Finance")).toBe(
+      "Moved 1 email to Pending from Acme Inc; 1 email to Finance from Contoso.",
+    );
   });
 
   it("reads profile-scoped output and skips foreign jobs in the shared folder", () => {
@@ -117,6 +182,58 @@ describe("mail recap parsing", () => {
     expect(collected.seen.primed).toBe(true);
     expect(collected.seen.files["old.md"]).toEqual({ mtimeMs: now - 48 * 60 * 60 * 1000, size: 20 });
   });
+
+  it("skips skill dumps even when a new timestamped file appears", () => {
+    const now = Date.UTC(2026, 10, 28, 14, 40, 0);
+    const dump = {
+      path: "/tmp/20261128_140000.md",
+      relative: "d7ee/20261128_140000.md",
+      jobId: "d7ee",
+      mtimeMs: now,
+      size: SKILL_DUMP.length,
+      fileName: "20261128_140000.md",
+    };
+    const collected = collectMailRecaps({
+      files: [dump],
+      existingIds: new Set(),
+      existingTexts: [SKILL_DUMP],
+      seen: { primed: true, files: {} },
+      nowMs: now,
+      readText: () => `# Filing\n\n---\n\n${SKILL_DUMP}`,
+    });
+    expect(collected.messages).toEqual([]);
+    expect(collected.skippedDump).toBe(1);
+  });
+
+  it("prefers a live CSV over a skill-dump cron file from the same pass", () => {
+    const now = Date.UTC(2026, 10, 28, 14, 40, 0);
+    const collected = collectMailRecaps({
+      files: [{
+        path: "/tmp/cron/20261128_090200.md",
+        relative: "d7ee/20261128_090200.md",
+        jobId: "d7ee",
+        mtimeMs: now,
+        size: 400,
+        fileName: "20261128_090200.md",
+      }],
+      csvFiles: [{
+        path: "/tmp/logs/run-20261128-090200.csv",
+        relative: "run-20261128-090200.csv",
+        jobId: "run",
+        mtimeMs: now,
+        size: SAMPLE_CSV.length,
+        fileName: "run-20261128-090200.csv",
+      }],
+      existingIds: new Set(),
+      seen: { primed: true, files: {} },
+      nowMs: now,
+      readText: (filePath) => filePath.endsWith(".csv") ? SAMPLE_CSV : SKILL_DUMP,
+    });
+    expect(collected.messages).toHaveLength(1);
+    expect(collected.messages[0]?.text).toContain("Moved 4 emails to Pending");
+    expect(collected.messages[0]?.text).not.toMatch(/powershell|Review, logs, and undo/i);
+    expect(collected.skippedDump).toBe(0);
+  });
 });
 
 describe("mail recap ingest", () => {
@@ -175,7 +292,103 @@ describe("mail recap ingest", () => {
     });
     await desk.ingestMailRecaps();
     expect(calls.every((args) => !args.includes("edit") && !args.includes("pause") && !args.includes("create"))).toBe(true);
+    expect(calls.every((args) => !args.includes("list"))).toBe(true);
     await expect(desk.setCronPaused("mail", "d7ee946531b9", true)).rejects.toThrow(/read-only/);
+  });
+
+  it("does not post a skill dump or notify", async () => {
+    const { home, data } = tempHome();
+    const mailDir = writeProfile(home, "mail");
+    const now = Date.now();
+    const notices: string[] = [];
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      runner: scripted(() => ({ stdout: JSON.stringify({ jobs: [{ id: "d7ee946531b9", name: "Outlook filing" }] }) })),
+      onInbox: (slug, preview) => notices.push(`${slug}:${preview}`),
+    });
+    writeOutput(path.join(mailDir, "cron", "output"), "d7ee946531b9", "20261128_140000.md", SKILL_DUMP, now);
+    const posted = await desk.ingestMailRecaps(now);
+    expect(posted).toEqual([]);
+    expect(desk.messages("mail")).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  it("posts a CSV recap when the cron file is a skill dump", async () => {
+    const { root, home, data } = tempHome();
+    const mailDir = writeProfile(home, "mail");
+    const now = Date.now();
+    const logs = path.join(root, "Scripts", "hermes-mail", "logs");
+    mkdirSync(logs, { recursive: true });
+    const csv = path.join(logs, "run-20261128-090200.csv");
+    writeFileSync(csv, SAMPLE_CSV);
+    const at = now / 1000;
+    utimesSync(csv, at, at);
+    const notices: string[] = [];
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home, USERPROFILE: root, HOME: root },
+      runner: scripted(() => ({ stdout: "" })),
+      onInbox: (slug, preview) => notices.push(`${slug}:${preview}`),
+    });
+    writeOutput(path.join(mailDir, "cron", "output"), "d7ee946531b9", "20261128_090200.md", SKILL_DUMP, now);
+    expect(listLiveRunCsvs(filingLogDirs({ USERPROFILE: root }))).toHaveLength(1);
+    const posted = await desk.ingestMailRecaps(now);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.text).toContain("Moved 4 emails to Pending");
+    expect(posted[0]?.text).not.toMatch(/powershell|SKILL|ExecutionPolicy/i);
+    expect(desk.messages("mail")).toHaveLength(1);
+    expect(notices[0]).toMatch(/^mail:Moved /);
+  });
+
+  it("does not keep a skill dump from a timed-out Mail turn", async () => {
+    const http = createServer();
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const address = http.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const wss = new WebSocketServer({
+      server: http,
+      handleProtocols: (protocols) => (protocols.has("hermes-gateway-v1") ? "hermes-gateway-v1" : false),
+    });
+    servers.push(wss);
+    wss.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const msg = JSON.parse(String(raw)) as { id?: string; method?: string };
+        if (msg.method === "runtime.describe") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { methods: [] } }));
+          return;
+        }
+        if (msg.method === "session.create") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { session_id: "sess-mail" } }));
+          return;
+        }
+        if (msg.method === "prompt.submit") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { status: "queued" } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.delta", payload: { delta: SKILL_DUMP } } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "error", payload: { error: "Hermes took too long." } } }));
+        }
+      });
+    });
+    const { home, data } = tempHome();
+    writeProfile(home, "mail");
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home },
+      connect: connectWebSocket,
+      runner: scripted((args) => {
+        if (args.includes("attach")) {
+          return { stdout: JSON.stringify({ url: `ws://127.0.0.1:${address.port}/api/ws`, protocols: ["hermes-gateway-v1"] }) };
+        }
+        return { stdout: "" };
+      }),
+    });
+    const events: ChatEvent[] = [];
+    for await (const event of desk.streamChat("mail", "File the inbox", [])) events.push(event);
+    expect(events.some((event) => event.type === "error")).toBe(true);
+    const texts = desk.messages("mail").map((message) => message.text).join("\n");
+    expect(texts).not.toMatch(/Review, logs, and undo|powershell -NoProfile|Category fallback/i);
+    expect(desk.messages("mail").some((message) => message.role === "assistant" && looksLikeSkillDump(message.text))).toBe(false);
+    http.close();
   });
 });
 

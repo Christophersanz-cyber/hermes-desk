@@ -33,7 +33,7 @@ Living Office keeps `127.0.0.1:3847` and its companion on `127.0.0.1:8791`. My B
 
 ## Mail profile
 
-`mail` can be opened, read, and pinned. Its persona, description, model, and cron jobs stay view-only. Memory and skill files on that profile can be edited in the app. Disable, rename, and remove stay off for mail so the filing skill is not taken out from under its job. Cron recaps from `%LOCALAPPDATA%\hermes\profiles\mail\cron\output` (and the same folder under the Hermes home, filtered to mail jobs) show up in the Mail chat. Empty and `[SILENT]` passes do not. My Bot does not run `hermes cron edit`; changing the job's `--deliver` target is still a laptop Hermes command. Removing a skill on any other profile moves the folder to `.hermes-desk-trash` inside that profile. It is not deleted.
+`mail` can be opened, read, and pinned. Its persona, description, model, and cron jobs stay view-only. Memory and skill files on that profile can be edited in the app. Disable, rename, and remove stay off for mail so the filing skill is not taken out from under its job. After a filing pass that actually moved mail, Mail chat gets a short plain-language recap such as "Moved 5 emails to Pending from Acme, Contoso, and Dana." That recap is written straight onto the thread from the live CSV under `%USERPROFILE%\Scripts\hermes-mail\logs\run-*.csv`, or from a short cron output summary. Empty, `[SILENT]`, dry-run, skill dumps, PowerShell, and timeout transcripts stay quiet: no chat line and no notification. My Bot does not run `hermes cron edit`; changing the job's `--deliver` target is still a laptop Hermes command. Removing a skill on any other profile moves the folder to `.hermes-desk-trash` inside that profile. It is not deleted.
 
 ## Skills
 

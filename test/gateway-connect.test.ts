@@ -6,6 +6,7 @@ import { assertHermesArgs } from "../src/hermes/guard";
 import {
   ensureGatewayRunning,
   gatewayLooksUp,
+  gatewayStatusDetail,
   resetGatewayEnsure,
   startGatewayIfNeeded,
 } from "../src/hermes/gateway";
@@ -31,6 +32,8 @@ describe("gateway connect", () => {
     expect(gatewayLooksUp(0, "running on 127.0.0.1")).toBe(true);
     expect(gatewayLooksUp(0, "not running")).toBe(false);
     expect(gatewayLooksUp(1, "gateway is stopped")).toBe(false);
+    expect(gatewayStatusDetail(false, false, "", "Hermes took too long.")).toBe("The Hermes gateway did not respond in time.");
+    expect(gatewayStatusDetail(true, false, "running", "")).toBe("The existing Hermes gateway is running.");
   });
 
   it("reuses a healthy gateway and only starts one when it is down", async () => {

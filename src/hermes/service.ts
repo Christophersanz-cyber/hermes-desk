@@ -58,7 +58,7 @@ import { readCursorSession, writeCursorSession } from "./cursor-session";
 import type { CursorWatch } from "../shared/cursor";
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
-import { gatewayLooksUp, gatewaySessionDropped, runGatewayTurn, startGatewayIfNeeded, type Connector } from "./gateway";
+import { gatewayLooksUp, gatewaySessionDropped, gatewayStatusDetail, runGatewayTurn, startGatewayIfNeeded, type Connector } from "./gateway";
 import {
   type CommandRunner,
   type ComputerDraft,
@@ -90,8 +90,11 @@ import { isProtectedProfile, assertWritableProfile, ProtectedProfileError } from
 import {
   MAIL_SLUG,
   collectMailRecaps,
+  filingLogDirs,
+  listLiveRunCsvs,
   listRecapFiles,
   loadRecapSeen,
+  looksLikeSkillDump,
   mailCronOutputDirs,
   saveRecapSeen,
 } from "./mail-recap";
@@ -1220,7 +1223,9 @@ export function createDesk(options: {
       recapInflight = (async () => {
         const mailDir = profileDirectory(settings.hermesHome, MAIL_SLUG);
         if (!mailDir) return [];
-        if (!mailJobIds || Date.now() - mailJobAt > 10 * 60_000) {
+        const roots = mailCronOutputDirs(settings.hermesHome, mailDir);
+        const needJobIds = roots.some((root) => !root.scoped && existsSync(root.dir));
+        if (needJobIds && (!mailJobIds || Date.now() - mailJobAt > 10 * 60_000)) {
           try {
             const listed = await runner().run(["-p", MAIL_SLUG, "cron", "list", "--json"], 8000);
             const jobs = parseCronJobs(`${listed.stdout}\n${listed.stderr}`);
@@ -1232,12 +1237,15 @@ export function createDesk(options: {
             /* Profile-scoped output still ingest without job ids. */
           }
         }
-        const files = listRecapFiles(mailCronOutputDirs(settings.hermesHome, mailDir), mailJobIds);
+        const files = listRecapFiles(roots, mailJobIds);
+        const csvFiles = listLiveRunCsvs(filingLogDirs(env));
         const stored = loadMessages(options.dataDir, MAIL_SLUG);
         const existingIds = new Set(stored.map((message) => message.id));
         const collected = collectMailRecaps({
           files,
+          csvFiles,
           existingIds,
+          existingTexts: stored.map((message) => message.text),
           seen: loadRecapSeen(options.dataDir),
           nowMs,
         });
@@ -1975,7 +1983,7 @@ export function createDesk(options: {
           return;
         }
         const stored = loadMessages(options.dataDir, slug);
-        if (assistant.trim() && !isBareProviderCode(assistant)) {
+        if (assistant.trim() && !isBareProviderCode(assistant) && !looksLikeSkillDump(assistant)) {
           stored.push({
             id: assistantId,
             role: "assistant",
@@ -2116,11 +2124,7 @@ export function createDesk(options: {
             reachable = ensured.reachable;
             started = ensured.started;
           }
-          detail = reachable
-            ? started
-              ? "The Hermes gateway is running."
-              : "The existing Hermes gateway is running."
-            : redact(`${gatewayStatus.stdout}\n${gatewayStatus.stderr}`).slice(0, 400) || "The Hermes gateway is not running.";
+          detail = gatewayStatusDetail(reachable, started, gatewayStatus.stdout, gatewayStatus.stderr);
         } else {
           detail = "Hermes was not found at the path in Settings.";
         }
