@@ -358,6 +358,16 @@ export function parseOAuthClientId(value: string): string {
   return candidate;
 }
 
+export function parseOAuthClientSecret(value: string): string {
+  const text = value.trim();
+  if (!text) return "";
+  const fromJson = /"client_secret"\s*:\s*"([^"]+)"/.exec(text);
+  const candidate = (fromJson?.[1] || text).trim();
+  if (!/^[A-Za-z0-9._~-]{8,400}$/.test(candidate)) return "";
+  if (candidate.includes(".apps.googleusercontent.com")) return "";
+  return candidate;
+}
+
 export function oauthClientConfigured(def: ConnectorDef, googleClientId = "", microsoftClientId = ""): boolean {
   if (def.auth !== "oauth") return true;
   if (def.provider === "google") return Boolean(googleClientId.trim());
@@ -367,7 +377,7 @@ export function oauthClientConfigured(def: ConnectorDef, googleClientId = "", mi
 
 export function oauthClientHelp(provider: ConnectorProvider): string {
   if (provider === "google") {
-    return "Add a Google client ID in Settings → Connectors → Sign-in apps. In Google Cloud Console create an OAuth client ID of type Desktop app, enable Gmail (and Calendar or Drive if you use those), then paste the client ID. My Bot opens http://127.0.0.1 on a loopback port. Continue does not open Google until that ID is saved.";
+    return "Add a Google client ID in Settings → Connectors → Sign-in apps. Create an OAuth client ID of type Desktop app (not Web, not an AI agent). Enable the Gmail API. If the consent screen is in Testing, add your Google account as a test user. Desktop JSON also has a client secret (GOCSPX-…); paste that too if Google signed you in but returned no token. My Bot uses http://127.0.0.1 on a loopback port with PKCE.";
   }
   if (provider === "microsoft") {
     return "Add a Microsoft client ID in Settings → Connectors → Sign-in apps. In Azure register a public client (mobile and desktop) and paste the Application (client) ID. Redirect URI is http://127.0.0.1. Continue does not open Microsoft until that ID is saved.";

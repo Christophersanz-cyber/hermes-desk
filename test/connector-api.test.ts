@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { callConnector } from "../src/hermes/connector-api";
-import { authorizeUrl, googleOAuthServer } from "../src/hermes/oauth-flow";
+import { authorizeUrl, googleOAuthServer, readCallback, tokenExchangeError, tokenFromResponse, tokenRequestBody } from "../src/hermes/oauth-flow";
 import { signInConnector } from "../src/main/oauth-session";
 import { connectorCredentialTarget, pickConnectorAccount } from "../src/shared/connectors";
 import { findDesktopApp, tileOpensDesktop } from "../src/shared/desktop-app";
@@ -29,6 +29,81 @@ describe("real connectors", () => {
         throw new Error("The browser did not open.");
       },
     })).rejects.toThrow(/browser did not open/);
+  });
+
+  it("names Google's token errors instead of a generic no-token line", () => {
+    expect(tokenExchangeError(401, { error: "invalid_client", error_description: "Unauthorized" })).toMatch(/client secret/i);
+    expect(tokenExchangeError(400, { error: "redirect_uri_mismatch" })).toMatch(/Desktop/);
+    expect(tokenExchangeError(400, { error: "invalid_grant" })).toMatch(/invalid_grant/);
+    expect(tokenExchangeError(200, null)).toMatch(/did not return JSON/);
+    expect(tokenExchangeError(200, { token_type: "Bearer" })).toMatch(/no access_token/);
+    expect(tokenExchangeError(400, { error: "invalid_request", error_description: "client_secret is missing." })).toMatch(/client secret/i);
+    const token = tokenFromResponse(
+      { access_token: "ya29.a", refresh_token: "1//r", expires_in: "3599" },
+      { tokenEndpoint: "https://oauth2.googleapis.com/token", clientId: "desktop" },
+      1_000,
+    );
+    expect(token?.token).toBe("ya29.a");
+    expect(token?.expiresAt).toBe(1_000 + 3599 * 1000);
+    const posted = tokenRequestBody({
+      code: "4/abc",
+      redirectUri: "http://127.0.0.1:9/callback",
+      clientId: "desktop",
+      verifier: "verifier",
+      clientSecret: "GOCSPX-secret",
+    }).toString();
+    expect(posted).toContain("code_verifier=verifier");
+    expect(posted).toContain("client_secret=GOCSPX-secret");
+    expect(tokenRequestBody({
+      code: "4/abc",
+      redirectUri: "http://127.0.0.1:9/callback",
+      clientId: "desktop",
+      verifier: "verifier",
+    }).toString()).not.toContain("client_secret=");
+    expect(readCallback("http://127.0.0.1:9/callback?error=access_denied&state=s", "s")).toEqual({ error: "Google sign-in was cancelled." });
+    expect(readCallback("http://127.0.0.1:9/callback?state=s", "s")).toEqual({ error: "Sign-in did not return an authorization code." });
+  });
+
+  it("exchanges the loopback code with PKCE and surfaces a missing Desktop secret", async () => {
+    let posted = "";
+    await expect(signInConnector({
+      clientId: "123456789-abc.apps.googleusercontent.com",
+      scopes: ["email"],
+      server: googleOAuthServer(),
+      fetchImpl: async (_url, init) => {
+        posted = String(init?.body);
+        return new Response(JSON.stringify({ error: "invalid_client", error_description: "Unauthorized" }), { status: 401 });
+      },
+      openBrowser: async (url) => {
+        const parsed = new URL(url);
+        await fetch(`${parsed.searchParams.get("redirect_uri")}?code=4/auth-code&state=${parsed.searchParams.get("state")}`);
+      },
+    })).rejects.toThrow(/client secret/i);
+    expect(posted).toContain("code_verifier=");
+    expect(posted).toContain("grant_type=authorization_code");
+    expect(posted).toContain("redirect_uri=http%3A%2F%2F127.0.0.1");
+    expect(posted).not.toContain("client_secret=");
+  });
+
+  it("includes the Desktop client secret on the token POST", async () => {
+    let posted = "";
+    const token = await signInConnector({
+      clientId: "123456789-abc.apps.googleusercontent.com",
+      clientSecret: "GOCSPX-desktopsecret",
+      scopes: ["email"],
+      server: googleOAuthServer(),
+      fetchImpl: async (_url, init) => {
+        posted = String(init?.body);
+        return new Response(JSON.stringify({ access_token: "ya29.a", refresh_token: "1//r", expires_in: "3599" }), { status: 200 });
+      },
+      openBrowser: async (url) => {
+        const parsed = new URL(url);
+        await fetch(`${parsed.searchParams.get("redirect_uri")}?code=4/auth-code&state=${parsed.searchParams.get("state")}`);
+      },
+    });
+    expect(token.token).toBe("ya29.a");
+    expect(posted).toContain("client_secret=GOCSPX-desktopsecret");
+    expect(posted).toContain("code_verifier=");
   });
 
   it("asks Google for the least Gmail scopes and a PKCE challenge", () => {

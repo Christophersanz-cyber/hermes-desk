@@ -1,12 +1,25 @@
 import http from "node:http";
-import { authorizeUrl, pkcePair, readCallback, tokenFromResponse, type OAuthServer, type SavedToken } from "../hermes/oauth-flow";
+import {
+  authorizeUrl,
+  pkcePair,
+  readCallback,
+  tokenExchangeError,
+  tokenFromResponse,
+  tokenRequestBody,
+  type OAuthServer,
+  type SavedToken,
+} from "../hermes/oauth-flow";
+
+type FetchLike = typeof fetch;
 
 export async function signInConnector(options: {
   clientId: string;
+  clientSecret?: string;
   scopes: string[];
   server: OAuthServer;
   extra?: Record<string, string>;
   openBrowser: (url: string) => void | Promise<void>;
+  fetchImpl?: FetchLike;
 }): Promise<SavedToken> {
   const clientId = options.clientId.trim();
   if (!clientId) throw new Error("Add the client ID in Settings, on the Connectors page, before connecting.");
@@ -33,11 +46,17 @@ export async function signInConnector(options: {
     const timer = setTimeout(() => finish(new Error("Sign-in was not finished.")), 180_000);
     loop.on("request", (req, res) => {
       const host = req.headers.host ?? `127.0.0.1:${port}`;
-      const result = readCallback(`http://${host}${req.url ?? ""}`, pair.state);
+      const target = `http://${host}${req.url ?? ""}`;
+      const result = readCallback(target, pair.state);
       res.statusCode = 200;
       res.setHeader("content-type", "text/plain; charset=utf-8");
-      res.end("code" in result ? "You can close this window and return to My Bot." : "My Bot could not finish sign-in.");
-      if ("code" in result) finish(null, result.code);
+      if ("code" in result) {
+        res.end("You can close this window and return to My Bot.");
+        finish(null, result.code);
+        return;
+      }
+      res.end("My Bot could not finish sign-in.");
+      if (/\berror=/.test(req.url ?? "")) finish(new Error(result.error));
     });
     try {
       const opened = options.openBrowser(auth);
@@ -52,19 +71,25 @@ export async function signInConnector(options: {
   }).finally(() => {
     loop.close();
   });
-  const response = await fetch(options.server.tokenEndpoint, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirect,
-      client_id: clientId,
-      code_verifier: pair.verifier,
-    }),
-  });
+  const fetchImpl = options.fetchImpl ?? fetch;
+  let response: Response;
+  try {
+    response = await fetchImpl(options.server.tokenEndpoint, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: tokenRequestBody({
+        code,
+        redirectUri: redirect,
+        clientId,
+        verifier: pair.verifier,
+        clientSecret: options.clientSecret,
+      }),
+    });
+  } catch {
+    throw new Error("My Bot could not reach Google's token URL. Check the network and try Continue again.");
+  }
   const body = await response.json().catch(() => null);
   const token = tokenFromResponse(body, { tokenEndpoint: options.server.tokenEndpoint, clientId }, Date.now());
-  if (!response.ok || !token) throw new Error("Sign-in did not return a token.");
+  if (!response.ok || !token) throw new Error(tokenExchangeError(response.status, body));
   return token;
 }

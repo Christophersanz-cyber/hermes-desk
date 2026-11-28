@@ -169,4 +169,23 @@ describe("Gmail consent Continue", () => {
     expect(saved).toEqual([]);
     expect(document.querySelector("[role='alert']")?.textContent).toContain("Paste an API key");
   });
+
+  it("saves the Desktop client secret from the downloaded JSON", async () => {
+    const patches: Partial<ReturnType<typeof defaultSettings>>[] = [];
+    stubDesk({ items: [view({ connectorId: "gmail" })] });
+    const settings = defaultSettings();
+    settings.tools = resolveTools(defaultToolsDocument());
+    await render(<ConnectorsPage settings={settings} save={async (patch) => { patches.push(patch); }} />);
+    const idField = document.querySelector<HTMLInputElement>('[aria-label="Google client ID"]');
+    const json = '{"installed":{"client_id":"123456789-abc.apps.googleusercontent.com","client_secret":"GOCSPX-desktopsecret"}}';
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      set?.call(idField, json);
+      idField?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const saveBtn = [...document.querySelectorAll("button")].find((node) => node.textContent === "Save client IDs");
+    await act(async () => { saveBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(patches.some((patch) => patch.googleClientId === "123456789-abc.apps.googleusercontent.com" && patch.googleClientSecret === "GOCSPX-desktopsecret")).toBe(true);
+  });
 });

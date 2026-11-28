@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { CONNECTORS, connectorEndpoint, microsoftEndpoint, oauthClientConfigured, oauthClientHelp, parseOAuthClientId } from "../src/shared/connectors";
+import { CONNECTORS, connectorEndpoint, microsoftEndpoint, oauthClientConfigured, oauthClientHelp, parseOAuthClientId, parseOAuthClientSecret } from "../src/shared/connectors";
 import { mergeClaudeConfig, writeClaudeDesktopConfig } from "../src/hermes/claude-desktop";
 import { ConnectorVault } from "../src/hermes/connector-store";
 import { encodeFrame, pushFrames } from "../src/hermes/mcp-frame";
@@ -78,6 +78,8 @@ describe("connector catalog", () => {
     expect(oauthClientHelp("microsoft")).toMatch(/Application \(client\) ID/);
     expect(parseOAuthClientId('{"client_id":"123456789-abc.apps.googleusercontent.com"}')).toBe("123456789-abc.apps.googleusercontent.com");
     expect(parseOAuthClientId("not a client id!!!")).toBe("");
+    expect(parseOAuthClientSecret('{"installed":{"client_id":"123456789-abc.apps.googleusercontent.com","client_secret":"GOCSPX-desktopsecret"}}')).toBe("GOCSPX-desktopsecret");
+    expect(parseOAuthClientSecret("123456789-abc.apps.googleusercontent.com")).toBe("");
   });
 
   it("stores a key as ciphertext and never returns it in the view", () => {

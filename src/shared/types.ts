@@ -81,6 +81,7 @@ export type DeskSettings = {
   customCapabilities?: RegistryTool[];
   imagination?: ImaginationSettings;
   googleClientId?: string;
+  googleClientSecret?: string;
   microsoftClientId?: string;
 };
 

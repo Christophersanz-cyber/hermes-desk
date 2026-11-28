@@ -12,7 +12,7 @@ import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
 import { BUILTIN_TOOLS, normalizeToolList } from "../shared/tools";
-import { parseOAuthClientId } from "../shared/connectors";
+import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors";
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
 
@@ -88,6 +88,10 @@ function cleanClientId(value: string): string {
   return parseOAuthClientId(value);
 }
 
+function cleanClientSecret(value: string): string {
+  return parseOAuthClientSecret(value);
+}
+
 function settingsPath(dataDir: string): string {
   return path.join(dataDir, "settings.json");
 }
@@ -137,6 +141,9 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       disabledTools: Array.isArray(parsed.disabledTools) ? parsed.disabledTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) : [],
       customCapabilities: cleanCapabilities(parsed.customCapabilities),
       imagination: cleanImagination(parsed.imagination),
+      googleClientId: typeof parsed.googleClientId === "string" ? cleanClientId(parsed.googleClientId) : base.googleClientId,
+      googleClientSecret: typeof parsed.googleClientSecret === "string" ? cleanClientSecret(parsed.googleClientSecret) : "",
+      microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
     };
   } catch {
     return base;
@@ -262,6 +269,7 @@ export function patchSettings(
     next.imagination = cleanImagination({ ...current.imagination, ...patch.imagination });
   }
   if (typeof patch.googleClientId === "string") next.googleClientId = cleanClientId(patch.googleClientId);
+  if (typeof patch.googleClientSecret === "string") next.googleClientSecret = cleanClientSecret(patch.googleClientSecret);
   if (typeof patch.microsoftClientId === "string") next.microsoftClientId = cleanClientId(patch.microsoftClientId);
   if (options.allowPaths) {
     if (typeof patch.hermesBin === "string") {

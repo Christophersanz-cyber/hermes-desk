@@ -635,6 +635,7 @@ function wireIpc(): void {
     const server = def.provider === "google" ? googleOAuthServer() : microsoftOAuthServer(account.tenant || "common");
     const token = await signInConnector({
       clientId: clientId.trim(),
+      clientSecret: def.provider === "google" ? (settings.googleClientSecret || "") : "",
       scopes: def.consent.scopes,
       server,
       extra: def.provider === "google" ? { access_type: "offline", prompt: "consent" } : {},
@@ -1064,6 +1065,17 @@ app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
   revealMainWindow();
 });
 
+function refreshTokenBody(saved: SavedToken): URLSearchParams {
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: saved.refresh,
+    client_id: saved.clientId,
+  });
+  const secret = saved.tokenEndpoint.includes("googleapis.com") ? (desk.getSettings().googleClientSecret || "").trim() : "";
+  if (secret) body.set("client_secret", secret);
+  return body;
+}
+
 async function storeConnectorToken(id: string, token: SavedToken): Promise<void> {
   vault.saveToken(id, token);
   if (process.platform !== "win32") return;
@@ -1083,11 +1095,7 @@ async function connectorSecret(id: string): Promise<string> {
       const response = await fetch(saved.tokenEndpoint, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "refresh_token",
-          refresh_token: saved.refresh,
-          client_id: saved.clientId,
-        }),
+        body: refreshTokenBody(saved),
       });
       const body = await response.json().catch(() => null);
       const next = tokenFromResponse(body, { tokenEndpoint: saved.tokenEndpoint, clientId: saved.clientId }, Date.now());

@@ -60,9 +60,18 @@ export function readCallback(raw: string, expectedState: string): { code: string
   } catch {
     return { error: "Sign-in did not return to My Bot." };
   }
+  const denied = url.searchParams.get("error")?.trim() || "";
+  if (denied) {
+    const detail = url.searchParams.get("error_description")?.trim() || "";
+    if (denied === "access_denied") return { error: "Google sign-in was cancelled." };
+    if (denied === "redirect_uri_mismatch" || /redirect_uri/i.test(detail)) {
+      return { error: "Google rejected the redirect URI. Recreate the OAuth client as type Desktop app. Desktop clients allow http://127.0.0.1 with any port. Web clients do not." };
+    }
+    return { error: `Google sign-in failed (${denied}${detail ? `: ${detail}` : ""}).` };
+  }
   if (url.searchParams.get("state") !== expectedState) return { error: "Sign-in did not match this attempt." };
   const code = url.searchParams.get("code")?.trim() || "";
-  if (!code) return { error: "Sign-in did not finish." };
+  if (!code) return { error: "Sign-in did not return an authorization code." };
   return { code };
 }
 
@@ -137,18 +146,67 @@ export type SavedToken = {
   clientId: string;
 };
 
+function expiresInSeconds(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) return Number(value.trim());
+  return 3600;
+}
+
 export function tokenFromResponse(body: unknown, server: { tokenEndpoint: string; clientId: string }, now: number): SavedToken | null {
   if (!body || typeof body !== "object") return null;
   const row = body as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
   if (typeof row.access_token !== "string" || !row.access_token.trim()) return null;
-  const expiresIn = typeof row.expires_in === "number" ? row.expires_in : 3600;
   return {
     token: row.access_token.trim(),
     refresh: typeof row.refresh_token === "string" ? row.refresh_token.trim() : "",
-    expiresAt: now + expiresIn * 1000,
+    expiresAt: now + expiresInSeconds(row.expires_in) * 1000,
     tokenEndpoint: server.tokenEndpoint,
     clientId: server.clientId,
   };
+}
+
+export function tokenRequestBody(input: {
+  code: string;
+  redirectUri: string;
+  clientId: string;
+  verifier: string;
+  clientSecret?: string;
+}): URLSearchParams {
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code: input.code,
+    redirect_uri: input.redirectUri,
+    client_id: input.clientId,
+    code_verifier: input.verifier,
+  });
+  const secret = input.clientSecret?.trim() || "";
+  if (secret) body.set("client_secret", secret);
+  return body;
+}
+
+export function tokenExchangeError(status: number, body: unknown): string {
+  const row = body && typeof body === "object" ? body as { error?: unknown; error_description?: unknown } : null;
+  const code = typeof row?.error === "string" ? row.error.trim() : "";
+  const detail = typeof row?.error_description === "string" ? row.error_description.trim() : "";
+  const combined = `${code} ${detail}`.toLowerCase();
+  if (status === 401 || code === "invalid_client" || combined.includes("client_secret")) {
+    return "Google rejected the client. Desktop OAuth JSON includes a client secret (GOCSPX-…). Paste it under Sign-in apps. Google still labels it a secret, but it is not treated as confidential for installed apps. My Bot already sends PKCE.";
+  }
+  if (code === "redirect_uri_mismatch" || combined.includes("redirect_uri")) {
+    return "Google rejected the redirect URI. My Bot uses http://127.0.0.1 with a random port. That is allowed for Desktop clients. Web clients need the exact URI. Recreate the client as type Desktop app.";
+  }
+  if (code === "invalid_grant") {
+    return "Google rejected the sign-in code (invalid_grant). Try Continue again. If it keeps failing, the client ID may not match this Desktop app.";
+  }
+  if (code === "invalid_request" && detail) {
+    return `Google rejected the token request: ${detail}`;
+  }
+  if (code) {
+    return `Google token error (${code}${detail ? `: ${detail}` : ""}; HTTP ${status || 0}).`;
+  }
+  if (!body) return `Google's token URL did not return JSON (HTTP ${status || 0}).`;
+  if (status && status !== 200) return `Google's token URL returned HTTP ${status} with no access token.`;
+  return "Google signed you in, but the token response had no access_token.";
 }
 
 export function packToken(token: SavedToken): string {

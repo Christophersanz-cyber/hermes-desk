@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { connectorById, connectorDisconnect, connectorStorage, oauthClientConfigured, oauthClientHelp, parseOAuthClientId, type ConnectorDef, type ConnectorView } from "../../shared/connectors";
+import { connectorById, connectorDisconnect, connectorStorage, oauthClientConfigured, oauthClientHelp, parseOAuthClientId, parseOAuthClientSecret, type ConnectorDef, type ConnectorView } from "../../shared/connectors";
 import type { DeskSettings } from "../../shared/types";
 import type { CursorStatus } from "../../shared/api";
 import type { ChannelView } from "../../shared/types";
@@ -21,6 +21,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
   const [drop, setDrop] = useState<ConnectorView | null>(null);
   const [tests, setTests] = useState<Record<string, string>>({});
   const [googleId, setGoogleId] = useState(settings.googleClientId || "");
+  const [googleSecret, setGoogleSecret] = useState(settings.googleClientSecret || "");
   const [microsoftId, setMicrosoftId] = useState(settings.microsoftClientId || "");
   const [preview, setPreview] = useState(false);
   const [consentError, setConsentError] = useState("");
@@ -32,6 +33,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
 
   useEffect(() => { reload(); }, []);
   useEffect(() => { setGoogleId(settings.googleClientId || ""); }, [settings.googleClientId]);
+  useEffect(() => { setGoogleSecret(settings.googleClientSecret || ""); }, [settings.googleClientSecret]);
   useEffect(() => { setMicrosoftId(settings.microsoftClientId || ""); }, [settings.microsoftClientId]);
   useEffect(() => {
     const hook = (phase: string) => {
@@ -87,9 +89,10 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
         return;
       }
       const saved = def.provider === "google" ? (settings.googleClientId || "").trim() : (settings.microsoftClientId || "").trim();
-      if (saved !== draft) {
+      const secret = def.provider === "google" ? (parseOAuthClientSecret(googleSecret) || parseOAuthClientSecret(googleId) || (settings.googleClientSecret || "").trim()) : "";
+      if (saved !== draft || (def.provider === "google" && secret !== (settings.googleClientSecret || "").trim())) {
         try {
-          await save(def.provider === "google" ? { googleClientId: draft } : { microsoftClientId: draft });
+          await save(def.provider === "google" ? { googleClientId: draft, googleClientSecret: secret } : { microsoftClientId: draft });
         } catch (error: unknown) {
           setConsentError(plainError(error, "The client ID could not be saved."));
           return;
@@ -217,21 +220,32 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
       })}
       <div className="connector-card">
         <h3>Sign-in apps</h3>
-        <p>Google and Microsoft need a desktop client ID. The ID is not a secret. API-key services do not use it.</p>
-        <label className="field"><span>Google client ID</span><input aria-label="Google client ID" value={googleId} onChange={(event) => setGoogleId(event.target.value)} /></label>
+        <p>Google and Microsoft need a Desktop client ID. The ID is not a secret. Desktop JSON also includes a client secret (GOCSPX-…). Google still labels it a secret, but it is not confidential for installed apps. Paste it if Google signed you in but returned no token. API-key services do not use this.</p>
+        <label className="field"><span>Google client ID</span><input aria-label="Google client ID" value={googleId} onChange={(event) => {
+          const raw = event.target.value;
+          setGoogleId(raw);
+          const fromJson = parseOAuthClientSecret(raw);
+          if (fromJson) setGoogleSecret(fromJson);
+        }} /></label>
+        <label className="field"><span>Google client secret</span><input aria-label="Google client secret" type="password" autoComplete="off" value={googleSecret} onChange={(event) => setGoogleSecret(event.target.value)} /></label>
         <label className="field"><span>Microsoft client ID</span><input aria-label="Microsoft client ID" value={microsoftId} onChange={(event) => setMicrosoftId(event.target.value)} /></label>
         <button className="text-btn primary" type="button" onClick={() => {
           const google = parseOAuthClientId(googleId);
+          const secret = parseOAuthClientSecret(googleSecret) || parseOAuthClientSecret(googleId);
           const microsoft = parseOAuthClientId(microsoftId);
           if (googleId.trim() && !google) {
-            setNotice("That Google client ID is not valid. Paste the client ID only, like 123.apps.googleusercontent.com.");
+            setNotice("That Google client ID is not valid. Paste the client ID, or the Desktop JSON file.");
+            return;
+          }
+          if (googleSecret.trim() && !secret) {
+            setNotice("That Google client secret is not valid. Paste the client_secret from the Desktop JSON, like GOCSPX-…");
             return;
           }
           if (microsoftId.trim() && !microsoft) {
             setNotice("That Microsoft client ID is not valid. Paste the Application (client) ID from Azure.");
             return;
           }
-          void save({ googleClientId: google, microsoftClientId: microsoft }).then(() => setNotice("Saved the client IDs."));
+          void save({ googleClientId: google, googleClientSecret: secret, microsoftClientId: microsoft }).then(() => setNotice("Saved the client IDs."));
         }}>Save client IDs</button>
       </div>
       {notice && <p role="status">{notice}</p>}
