@@ -179,6 +179,19 @@ function parseCronBlocks(text: string): CronJob[] {
 /** Plain-text lines Hermes prints when there is nothing to list. They are not runs. */
 const NO_RUNS = /^(no runs|no cron (execution attempts|runs)|no execution attempts|nothing (has )?run)/i;
 
+/**
+ * Hermes 0.23.x text row:
+ *   c39b584c2d3d43d18e31273ae6d35d5a  completed  job=d7ee946531b9  source=builtin  2026-11-28T21:00:56.209945-05:00
+ */
+const CRON_RUN_LINE = /^([A-Za-z0-9_-]{6,80})\s+([A-Za-z][A-Za-z_-]{1,30})\s+job=(\S+)(?:\s+source=(\S+))?(?:\s+(\d{4}-\d{2}-\d{2}T\S+))?\s*$/;
+
+function cronRunFromLine(line: string, index: number): CronRun {
+  const match = line.match(CRON_RUN_LINE);
+  if (!match) return { id: `line-${index}`, jobId: null, at: null, status: null, detail: redact(line) };
+  const [, id, status, jobId, source, at] = match;
+  return { id, jobId, at: at ?? null, status: status.toLowerCase(), detail: source ? `source ${source}` : "" };
+}
+
 export function parseCronRuns(text: string): CronRun[] {
   const json = firstJson(text);
   const list = Array.isArray(json) ? json : asRecord(json)?.runs ?? asRecord(json)?.history;
@@ -200,7 +213,7 @@ export function parseCronRuns(text: string): CronRun[] {
     .map((line) => line.trim())
     .filter((line) => line && !NO_RUNS.test(line) && !/no runs|usage:/i.test(line))
     .slice(0, 20)
-    .map((line, index) => ({ id: `line-${index}`, jobId: null, at: null, status: null, detail: redact(line) }));
+    .map((line, index) => cronRunFromLine(line, index));
 }
 
 export function parseModelLine(text: string): { provider: string | null; model: string | null } {

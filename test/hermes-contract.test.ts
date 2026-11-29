@@ -116,6 +116,24 @@ describe("Hermes 0.23.5 cron output", () => {
     expect(parseCronJobs(fixture("cron-list-json-rejected.txt"))).toEqual([]);
   });
 
+  it("reads the text rows `hermes cron runs` prints into structured runs", () => {
+    const runs = parseCronRuns(fixture("cron-runs.txt"));
+    expect(runs).toHaveLength(3);
+    expect(runs[0]).toMatchObject({ id: "c39b584c2d3d43d18e31273ae6d35d5a", jobId: "d7ee946531b9", status: "completed", at: "2026-11-28T21:00:56.209945-05:00" });
+    expect(runs[2]).toMatchObject({ status: "failed", jobId: "d7ee946531b9" });
+  });
+
+  it("keeps an unrecognised run line as plain detail", () => {
+    expect(parseCronRuns("something odd happened")).toEqual([
+      { id: "line-0", jobId: null, at: null, status: null, detail: "something odd happened" },
+    ]);
+  });
+
+  it("keeps the JSON run path", () => {
+    const runs = parseCronRuns(JSON.stringify([{ id: "r1", job_id: "j1", status: "ok", started_at: "2026-01-01T00:00:00Z", summary: "done" }]));
+    expect(runs).toEqual([{ id: "r1", jobId: "j1", at: "2026-01-01T00:00:00Z", status: "ok", detail: "done" }]);
+  });
+
   it("does not turn 'No cron execution attempts recorded.' into a run row", () => {
     expect(parseCronRuns(fixture("cron-runs-empty.txt"))).toEqual([]);
   });

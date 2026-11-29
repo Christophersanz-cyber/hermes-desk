@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import type { DeskMessage } from "../shared/types";
@@ -207,9 +208,8 @@ export function listRecapFiles(roots: RecapRoots[], jobIds: string[] | null): Re
 
 export function filingLogDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   const dirs: string[] = [];
-  const home = env.USERPROFILE || env.HOME;
+  const home = env.USERPROFILE || env.HOME || homedir();
   if (home) dirs.push(path.join(home, "Scripts", "hermes-mail", "logs"));
-  dirs.push("C:\\Users\\chris\\Scripts\\hermes-mail\\logs");
   const seen = new Set<string>();
   const unique: string[] = [];
   for (const dir of dirs) {
