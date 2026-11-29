@@ -25,6 +25,7 @@ import { GroupThread } from "./GroupThread";
 import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { UsageMeter } from "./UsageMeter";
+import { LiveStatus } from "./LiveStatus";
 import { useVoice } from "../use-voice";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
@@ -527,6 +528,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
 
   function applyEvent(event: ChatEvent) {
     if (event.type === "status") setStatusLine(event.text);
+    // The live line: the latest step the brain really reported. Never invented.
+    if (event.type === "activity") setStatusLine(event.text);
     if (event.type === "delta") {
       setStreaming(event.text);
       setReply((current) => ({ ...current, text: event.text, final: false }));
@@ -1106,7 +1109,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 </article>
               ))}
               {streaming && <article className="msg assistant"><div className="bubble"><MarkdownView text={streaming} /></div></article>}
-              {working && <div className="working" role="status"><span className="dots-pill">···</span> {statusLine || "Working"}</div>}
+              {working && <LiveStatus text={statusLine} />}
             </div>
             <div className="composer-wrap">
               {parentId && <div className="thread-chip">Replying in thread <button className="text-btn" onClick={() => setParentId(null)}>Clear</button></div>}

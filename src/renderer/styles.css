@@ -551,6 +551,28 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
+/* Live status line: a light sweep moving left to right across the text (a "shimmer"). */
+.live-status { min-width: 0; }
+.shimmer-text {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-soft);
+  background-image: linear-gradient(90deg, var(--text-soft) 0%, var(--text-soft) 38%, var(--text) 50%, var(--text-soft) 62%, var(--text-soft) 100%);
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-sweep 1.8s linear infinite;
+}
+@keyframes shimmer-sweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text { animation: none; background-image: none; -webkit-text-fill-color: currentColor; }
+}
+
 .voice-live, .voice-alert {
   display: flex;
   align-items: center;

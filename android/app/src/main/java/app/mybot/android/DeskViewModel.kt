@@ -16,6 +16,7 @@ import app.mybot.android.data.ChatModelGroup
 import app.mybot.android.data.CompanionClient
 import app.mybot.android.data.CompanionException
 import app.mybot.android.data.LinkStatus
+import app.mybot.android.data.LiveActivity
 import app.mybot.android.data.QueuedMessage
 import app.mybot.android.data.SecureStore
 import app.mybot.android.data.StreamState
@@ -55,7 +56,7 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.4",
+    val version: String = "1.0.5",
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",
@@ -64,6 +65,10 @@ data class DeskUiState(
     val modelGroups: List<ChatModelGroup> = emptyList(),
     val showModelPicker: Boolean = false,
     val meter: UsageMeter? = null,
+    /** The live status line for this phone's own send: the latest real step from the laptop. */
+    val activity: String = "",
+    /** A chat started on the laptop that is still working, with its latest real step. */
+    val remote: LiveActivity = LiveActivity(),
 )
 
 class DeskViewModel(application: Application) : AndroidViewModel(application) {
@@ -79,9 +84,31 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private var attempts = 0
     private var lastFlush = 0L
 
+    private var activityJob: Job? = null
+
     init {
         speech.speed = store.voiceSpeed
         if (store.isPaired()) startLink() else _state.update { it.copy(status = LinkStatus.Unpaired) }
+        activityJob = viewModelScope.launch {
+            while (true) {
+                delay(2_000)
+                runCatching { pollActivity() }
+            }
+        }
+    }
+
+    /** Chats started on the laptop show the same live line the desktop shows, then the reply. */
+    private suspend fun pollActivity() {
+        val current = _state.value
+        val slug = current.selected?.slug ?: return
+        if (current.sending || current.status != LinkStatus.Connected || current.showSettings) return
+        val base = store.baseUrl ?: return
+        val token = store.token ?: return
+        val next = client.activity(base, token, slug)
+        val before = _state.value
+        if (before.selected?.slug != slug || before.sending) return
+        _state.update { it.copy(remote = next) }
+        if (before.remote.busy != next.busy) runCatching { refreshMessages(slug) }
     }
 
     fun startLink() {
@@ -189,6 +216,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                 selected = bot,
                 messages = emptyList(),
                 streaming = "",
+                activity = "",
+                remote = LiveActivity(),
                 showSettings = false,
                 draft = "",
                 approvalId = "",
@@ -249,7 +278,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         val clean = text.trim()
         val bot = _state.value.selected ?: return
         if (clean.isEmpty()) return
-        _state.update { it.copy(draft = "", sending = true, notice = null) }
+        _state.update { it.copy(draft = "", sending = true, notice = null, activity = "", remote = LiveActivity()) }
         viewModelScope.launch {
             if (_state.value.status != LinkStatus.Connected) {
                 enqueue(bot.slug, clean)
@@ -267,7 +296,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(notice = detail) }
                 }
             } finally {
-                _state.update { it.copy(sending = false, streaming = "") }
+                _state.update { it.copy(sending = false, streaming = "", activity = "") }
             }
         }
     }
@@ -384,7 +413,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             val spoken = if (type == "done") eventText.ifBlank { _state.value.streaming } else ""
             _state.update { state ->
                 val reduced = reduceStream(
-                    StreamState(state.messages, state.streaming, state.approvalId, state.approvalText, state.notice),
+                    StreamState(state.messages, state.streaming, state.approvalId, state.approvalText, state.notice, state.activity),
                     state.selected?.slug,
                     slug,
                     type,
@@ -399,6 +428,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                     approvalId = reduced.approvalId,
                     approvalText = reduced.approvalText,
                     notice = reduced.notice,
+                    activity = reduced.activity,
                 )
             }
             if (type == "done" && sameOpenChat(_state.value.selected?.slug, slug) && spoken.isNotBlank() && store.speakReplies) {

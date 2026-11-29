@@ -98,6 +98,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -595,7 +596,15 @@ private fun ChatBody(
     onPickModel: (String, String, String) -> Unit,
     onOpenDrawer: (() -> Unit)?,
 ) {
-    val rows = remember(state.messages, state.streaming, state.sending) { chatRows(state.messages, state.streaming, state.sending) }
+    val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote) {
+        chatRows(
+            state.messages,
+            state.streaming,
+            state.sending,
+            activity = if (state.sending) state.activity else state.remote.text,
+            remoteBusy = state.remote.busy,
+        )
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var stick by remember { mutableStateOf(true) }
@@ -627,7 +636,7 @@ private fun ChatBody(
                             when (row) {
                                 is ChatRow.Message -> MessageRow(row.message, onApproval)
                                 is ChatRow.Streaming -> AssistantText(row.text, showActions = false)
-                                ChatRow.Thinking -> ThinkingDots()
+                                is ChatRow.Live -> ShimmerStatus(row.text)
                             }
                         }
                     }
@@ -797,21 +806,55 @@ private fun ToolLine(text: String) {
     }
 }
 
+/**
+ * The live status line: the latest step the brain really reported (or "Thinking…"), with a light
+ * sweep moving left to right across the text. Colours follow the theme (My Bot or Match desktop).
+ * With animations turned off on the phone, the text is drawn plain.
+ */
 @Composable
-private fun ThinkingDots() {
-    val transition = rememberInfiniteTransition(label = "thinking")
-    Row(Modifier.padding(vertical = 8.dp).semantics { contentDescription = "Thinking" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        repeat(3) { index ->
-            val alpha by transition.animateFloat(
-                initialValue = 0.25f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(600, delayMillis = index * 160), RepeatMode.Reverse),
-                label = "dot$index",
-            )
-            Box(Modifier.size(8.dp).alpha(alpha).clip(CircleShape).background(FgSoft))
-        }
-    }
+fun ShimmerStatus(text: String, modifier: Modifier = Modifier) {
+    val base = FgSoft
+    val shine = Fg
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val animate = remember(context) { shimmerAnimates(context) }
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_800, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
+        label = "sweep",
+    )
+    var width by remember { mutableStateOf(0f) }
+    val style = if (animate && width > 0f) {
+        val band = width * 0.35f
+        val x = -band + (width + band * 2) * progress
+        androidx.compose.ui.text.TextStyle(
+            brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                colorStops = arrayOf(0f to base, 0.5f to shine, 1f to base),
+                start = androidx.compose.ui.geometry.Offset(x - band, 0f),
+                end = androidx.compose.ui.geometry.Offset(x + band, 0f),
+                tileMode = androidx.compose.ui.graphics.TileMode.Clamp,
+            ),
+        )
+    } else androidx.compose.ui.text.TextStyle(color = base)
+    Text(
+        text,
+        style = style,
+        fontSize = 14.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .padding(vertical = 6.dp)
+            .testTag("live-status")
+            .semantics { contentDescription = text }
+            .onSizeChanged { width = it.width.toFloat() },
+    )
 }
+
+/** False when the phone's "Remove animations" (animator scale 0) is on. */
+fun shimmerAnimates(context: android.content.Context): Boolean = runCatching {
+    android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+}.getOrDefault(true)
 
 @Composable
 private fun ApprovalCard(text: String, approvalState: String, onOnce: () -> Unit, onDeny: () -> Unit, modifier: Modifier = Modifier) {

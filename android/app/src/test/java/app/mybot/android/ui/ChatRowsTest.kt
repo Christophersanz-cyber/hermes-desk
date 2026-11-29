@@ -18,10 +18,22 @@ class ChatRowsTest {
     }
 
     @Test
-    fun streamingReplyAndThinkingSitBelowEverything() {
-        assertTrue(chatRows(msgs(3), streaming = "Hel", sending = true).first() is ChatRow.Streaming)
-        assertTrue(chatRows(msgs(3), streaming = "", sending = true).first() == ChatRow.Thinking)
+    fun liveLineAndStreamingReplySitBelowEverything() {
+        val streaming = chatRows(msgs(3), streaming = "Hel", sending = true, activity = "Reading config.yaml…")
+        assertEquals(ChatRow.Live("Reading config.yaml…"), streaming[0])
+        assertTrue(streaming[1] is ChatRow.Streaming)
+        assertEquals(ChatRow.Live("Thinking…"), chatRows(msgs(3), streaming = "", sending = true).first())
         assertTrue(chatRows(msgs(3), streaming = "", sending = false).first() is ChatRow.Message)
+        assertTrue(chatRows(msgs(3), streaming = "Done", sending = false).first() is ChatRow.Streaming)
+    }
+
+    @Test
+    fun liveLineShowsTheRealStepOrThinkingNeverAnythingElse() {
+        assertEquals(ChatRow.Live("Thinking…"), chatRows(msgs(1), "", sending = true, activity = "   ").first())
+        assertEquals(ChatRow.Live("Running: npm test…"), chatRows(msgs(1), "", sending = true, activity = "Running:  npm test…").first())
+        // A chat started on the laptop shows the same line while it works there.
+        assertEquals(ChatRow.Live("Searching mail…"), chatRows(msgs(1), "", sending = false, activity = "Searching mail…", remoteBusy = true).first())
+        assertEquals(ChatRow.Live("Thinking…"), chatRows(msgs(1), "", sending = false, remoteBusy = true).first())
     }
 
     @Test

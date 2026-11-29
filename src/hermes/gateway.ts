@@ -7,6 +7,7 @@ import { tokenCounts } from "./usage-log";
 import { redact } from "./redact";
 import { hermesFallbackText } from "./fallback-config";
 import type { Runner } from "./runner";
+import { hermesActivity } from "./activity";
 
 export const GATEWAY_DOWN =
   "The Hermes gateway is not running on this computer. My Bot tried to start the installed Hermes service and it did not come up. Start it with `hermes gateway run` (or install the service once with `hermes gateway install`), then send again.";
@@ -244,6 +245,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     let lastRetry = "";
     let haltReason: Error | null = null;
     let toolsRunning = 0;
+    let lastActivity = "";
     const clearIdle = () => {
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = undefined;
@@ -454,6 +456,13 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
           const parameter = isParameterError(raw) || isParameterError(detail);
           stop(new HermesRequestError(redact(readableHermesError(raw, detail)), parameter));
           return;
+        }
+        if (type === "tool.start" || type === "tool.progress" || type === "tool.generating") {
+          const line = hermesActivity(type, payload);
+          if (line && line !== lastActivity) {
+            lastActivity = line;
+            options.onEvent({ type: "activity", text: line });
+          }
         }
         if (type === "tool.start") toolsRunning += 1;
         if (type === "tool.complete") toolsRunning = Math.max(0, toolsRunning - 1);

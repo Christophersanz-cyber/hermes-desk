@@ -5,7 +5,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.10.0";
+export const APP_VERSION = "0.10.1";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -357,6 +357,8 @@ export type ChatEvent =
   | { type: "approval"; id: string; text: string }
   | { type: "clarify"; id: string; prompt: string; questions: ClarifyQuestion[] }
   | { type: "tool"; name: string }
+  /** The live status line: the latest step the brain really reported (see src/hermes/activity.ts). */
+  | { type: "activity"; text: string }
   | { type: "step"; tool: string; input: string; result: string; state: "running" | "done" | "denied" }
   | { type: "done"; text: string }
   | { type: "error"; text: string };

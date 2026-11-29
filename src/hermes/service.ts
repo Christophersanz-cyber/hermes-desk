@@ -106,6 +106,7 @@ import {
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
 import { OLLAMA_BASE_URL, avatarAllowed, avatarRejection, cleanDisplayName, cleanTitle } from "../shared/profile";
 import { redact, redactLog } from "./redact";
+import { toolActivity } from "./activity";
 import { createProcessRunner, type Runner } from "./runner";
 import { loadSettings, patchSettings, saveSettings } from "./settings";
 import {
@@ -224,6 +225,9 @@ export function createDesk(options: {
   const approvals = new Map<string, (choice: "once" | "deny") => void>();
   const clarifies = new Map<string, (answers: Record<string, string>) => void>();
   const notices = new Map<string, (text: string, extra?: { fallback?: boolean }) => void>();
+  /** Live status line per chat: only real steps a brain reported (src/hermes/activity.ts). */
+  const activities = new Map<string, (text: string) => void>();
+  const liveActivity = new Map<string, { text: string; at: number; turn: object }>();
   const meter = options.usageMeter ?? new UsageMeterService();
   const cooldowns = new Cooldowns();
   const stops = new Map<string, AbortController>();
@@ -669,6 +673,7 @@ export function createDesk(options: {
           run: options.runCli ?? spawnCli,
           forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
           env: cliEnv,
+          onActivity: (text) => activities.get(slug)?.(text),
         });
         meter.observe(parseClaudeRateLimit(ran.raw));
         if (signal.aborted) return stopped();
@@ -702,6 +707,7 @@ export function createDesk(options: {
           run: options.runCli ?? spawnCli,
           forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
           env: cliEnv,
+          onActivity: (text) => activities.get(slug)?.(text),
         });
         meter.afterCodexTurn();
         if (signal.aborted) return stopped();
@@ -737,6 +743,7 @@ export function createDesk(options: {
         run: options.runCli ?? spawnCli,
         forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
         env: cliEnv,
+        onActivity: (text) => activities.get(slug)?.(text),
       });
       if (signal.aborted) return stopped();
       if (ran.ok) {
@@ -762,6 +769,7 @@ export function createDesk(options: {
           timeoutMs: 90_000,
           onEvent: (event) => {
             if (event.type === "status" && event.fallback) notices.get(slug)?.(event.text, { fallback: true });
+            if (event.type === "activity") activities.get(slug)?.(event.text);
           },
           onUsage: (payload) => meter.observe(parseHermesPlanGauge(payload, "nous")),
           gate,
@@ -1602,6 +1610,11 @@ export function createDesk(options: {
       saveMessages(options.dataDir, slug, messages);
       return messages;
     },
+    /** Whether a chat is working right now and the latest real step it reported ("" when none yet). */
+    liveActivity(slug: string): { busy: boolean; text: string } {
+      const live = liveActivity.get(slug);
+      return live ? { busy: true, text: live.text } : { busy: false, text: "" };
+    },
     async *streamChat(
       slug: string,
       text: string,
@@ -1640,8 +1653,13 @@ export function createDesk(options: {
           resolve(event);
         } else queue.push(event);
       };
+      const liveTurn = {};
       const finishQueue = () => {
         notices.delete(slug);
+        if (liveActivity.get(slug)?.turn === liveTurn) {
+          liveActivity.delete(slug);
+          activities.delete(slug);
+        }
         ended = true;
         if (waiting) {
           const resolve = waiting;
@@ -1662,6 +1680,15 @@ export function createDesk(options: {
         stored.push(message);
         saveMessages(options.dataDir, slug, stored);
       };
+      liveActivity.set(slug, { text: "", at: Date.now(), turn: liveTurn });
+      activities.set(slug, (line) => {
+        const text = line.trim();
+        if (!text || !stillThisTurn()) return;
+        const current = liveActivity.get(slug);
+        if (current?.turn === liveTurn && current.text === text) return;
+        liveActivity.set(slug, { text, at: Date.now(), turn: liveTurn });
+        push({ type: "activity", text });
+      });
       const seenNotices = new Set<string>();
       notices.set(slug, (text, extra = {}) => {
         if (seenNotices.has(text)) return;
@@ -1692,6 +1719,7 @@ export function createDesk(options: {
       };
       const executeTool = (step: PlanStep, signal: AbortSignal) => {
         notices.get(slug)?.(`${step.name} is working. ${summarizeInput(step.input)}`);
+        activities.get(slug)?.(toolActivity(step.name, step.input));
         return runTool(step, signal, gate);
       };
       const answerGroup = async () => {
@@ -1734,6 +1762,7 @@ export function createDesk(options: {
                 signal: controller.signal,
                 onEvent: (event) => {
                   if (event.type === "tool") push({ type: "status", text: `${name} is working on ${event.name}.` });
+                  if (event.type === "activity") activities.get(slug)?.(`${name}: ${event.text}`);
                 },
                 gate,
               });
@@ -2135,6 +2164,10 @@ export function createDesk(options: {
                 if (event.type === "status" && event.fallback) {
                   // Hermes switched brains inside this turn (its own fallback_providers chain).
                   notices.get(slug)?.(event.text, { fallback: true });
+                  return;
+                }
+                if (event.type === "activity") {
+                  activities.get(slug)?.(event.text);
                   return;
                 }
                 if (event.type === "delta") assistant = event.text;

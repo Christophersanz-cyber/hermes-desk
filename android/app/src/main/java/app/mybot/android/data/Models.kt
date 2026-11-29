@@ -146,3 +146,18 @@ fun parseChatModelCatalog(json: JSONObject): ChatModelCatalog {
         groups = groups,
     )
 }
+
+
+/** The live status line's fallback when the brain has not reported a step. */
+const val THINKING_TEXT = "Thinking…"
+
+/** What the live line shows: the latest real step from the laptop, or "Thinking…". */
+fun liveStatusText(latest: String?): String = latest?.replace(Regex("\\s+"), " ")?.trim().orEmpty().ifBlank { THINKING_TEXT }
+
+/** GET /api/activity: whether a chat is working on the laptop and the latest real step it reported. */
+data class LiveActivity(val busy: Boolean = false, val text: String = "")
+
+fun parseLiveActivity(json: org.json.JSONObject): LiveActivity {
+    val busy = json.optBoolean("busy")
+    return LiveActivity(busy = busy, text = if (busy) json.optString("text").take(120) else "")
+}

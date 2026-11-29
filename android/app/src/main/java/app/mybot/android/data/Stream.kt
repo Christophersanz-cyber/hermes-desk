@@ -40,6 +40,8 @@ data class StreamState(
     val approvalId: String = "",
     val approvalText: String = "",
     val notice: String? = null,
+    /** The live status line: the latest step the brain really reported ("" until it reports one). */
+    val activity: String = "",
 )
 
 fun reduceStream(
@@ -68,22 +70,25 @@ fun reduceStream(
             )
             state.copy(messages = messages, approvalId = prompt.id, approvalText = prompt.text)
         }
+        "activity" -> if (text.isBlank()) state else state.copy(activity = text.trim())
         "done" -> {
             val finalText = text.ifBlank { state.streaming }
-            if (finalText.isBlank()) state.copy(streaming = "", approvalId = "", approvalText = "")
+            if (finalText.isBlank()) state.copy(streaming = "", approvalId = "", approvalText = "", activity = "")
             else state.copy(
                 messages = state.messages + ChatMessage(id = id.ifBlank { "asst" }, role = "assistant", text = finalText),
                 streaming = "",
                 approvalId = "",
                 approvalText = "",
+                activity = "",
             )
         }
         "status" -> {
             // Only notices are kept (for example "Claude hit its 5-hour limit. Switched to ChatGPT.").
-            if (!notice || text.isBlank()) state
+            if (text.isBlank()) state
+            else if (!notice) state.copy(activity = text.trim())
             else state.copy(messages = state.messages + ChatMessage(id = id.ifBlank { "note-${state.messages.size}" }, role = "status", text = text, fallback = fallback))
         }
-        "error" -> state.copy(notice = text.ifBlank { "My Bot could not finish that." }, streaming = "")
+        "error" -> state.copy(notice = text.ifBlank { "My Bot could not finish that." }, streaming = "", activity = "")
         else -> state
     }
 }
