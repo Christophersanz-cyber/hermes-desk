@@ -3,9 +3,11 @@ package app.mybot.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import app.mybot.android.DeskUiState
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
@@ -14,92 +16,109 @@ import app.mybot.android.data.ChatModelGroup
 import app.mybot.android.data.ChatModelOption
 import app.mybot.android.data.LinkStatus
 
-private val sampleBots = listOf(
-    Bot("my-bot", "My Bot", avatar = "M", pinned = true, preview = "You're talking to Claude Opus 5.5"),
-    Bot("front-desk", "Front Desk", avatar = "F", pinned = true, preview = "No messages yet"),
-    Bot("claude", "Claude", avatar = "C", pinned = true, preview = "Ready when you are"),
-    Bot("grok", "Grok", avatar = "G"),
+internal val sampleBots = listOf(
+    Bot("my-bot", "My Bot", pinned = true, preview = "Here's your plan for tomorrow…"),
+    Bot("front-desk", "Front Desk", pinned = true, preview = "2 new patient requests", unread = 2),
+    Bot("mail", "Mail", pinned = true, preview = "Drafted a reply to Dr. Patel", unread = 1),
+    Bot("grok", "Research", preview = "Summary of the CMS rule change"),
 )
 
-@Preview(name = "Pair", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+internal val sampleModels = listOf(
+    ChatModelGroup("claude", "Claude", true, listOf(ChatModelOption("claude-opus-4-6", "Claude Opus 4.6"), ChatModelOption("claude-sonnet-4-6", "Claude Sonnet 4.6"))),
+    ChatModelGroup("chatgpt", "ChatGPT", true, listOf(ChatModelOption("gpt-5", "GPT-5"))),
+    ChatModelGroup("grok", "Grok", true, listOf(ChatModelOption("grok-4", "Grok 4"))),
+)
+
+internal val sampleChat = DeskUiState(
+    status = LinkStatus.Connected,
+    bots = sampleBots,
+    selected = sampleBots[0],
+    accountName = "Christopher Sanz",
+    messages = listOf(
+        ChatMessage("1", "user", "What's on my plate tomorrow?"),
+        ChatMessage(
+            "2",
+            "assistant",
+            "Here's your **Monday**:\n\n- 9:00 Front desk huddle\n- 11:30 Call with *Dr. Patel* about billing\n- 3:00 Review the `Q4 claims` report\n\nWant me to draft the agenda for the huddle?",
+        ),
+        ChatMessage("3", "user", "Yes, keep it short."),
+        ChatMessage("4", "assistant", "### Huddle agenda\n1. Yesterday's no-shows\n2. Insurance verifications due\n3. Open patient messages\n\n> I'll send it to Front Desk once you approve."),
+    ),
+    modelLabel = "Claude Opus 4.6",
+    modelChoice = ChatModelChoice(mode = "manual", provider = "claude", model = "claude-opus-4-6"),
+    modelGroups = sampleModels,
+)
+
 @Composable
-fun PreviewPair() {
-    MyBotTheme {
-        Box(Modifier.fillMaxSize().background(Ink)) {
-            PairScreen(DeskUiState(status = LinkStatus.Unpaired), onPair = { _, _, _ -> }, onScan = {})
-        }
-    }
+private fun Frame(dark: Boolean = true, content: @Composable () -> Unit) {
+    MyBotTheme(darkTheme = dark) { Box(Modifier.fillMaxSize().background(Ink)) { content() } }
 }
 
-@Preview(name = "Bots", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Pair", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
-fun PreviewBots() {
-    MyBotTheme {
-        Box(Modifier.fillMaxSize().background(Ink)) {
-            BotListScreen(
-                DeskUiState(status = LinkStatus.Connected, bots = sampleBots),
-                onSelect = {},
-                onOpenSettings = {},
-                onOpenTailscale = {},
-            )
-        }
-    }
+fun PreviewPair() = Frame { PairScreen(DeskUiState(status = LinkStatus.Unpaired), onPair = { _, _, _ -> }, onScan = {}) }
+
+@Composable
+private fun Bots(dark: Boolean) = Frame(dark) {
+    BotListScreen(DeskUiState(status = LinkStatus.Connected, bots = sampleBots, accountName = "Christopher Sanz"), onSelect = {}, onOpenSettings = {}, onOpenTailscale = {})
 }
 
-@Preview(name = "Chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Bots", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
-fun PreviewChat() {
-    MyBotTheme {
-        Box(Modifier.fillMaxSize().background(Ink)) {
-            ChatScreen(
-                DeskUiState(
-                    status = LinkStatus.Connected,
-                    selected = sampleBots[0],
-                    messages = listOf(
-                        ChatMessage("1", "user", "What's on my calendar today?"),
-                        ChatMessage(
-                            "2",
-                            "assistant",
-                            "I can check that from your laptop once Calendar is connected. For now I can help with your bots and notes.",
-                        ),
-                    ),
-                    modelLabel = "Auto",
-                    modelChoice = ChatModelChoice(mode = "auto", provider = "claude", model = "claude-opus-4-6"),
-                    modelGroups = listOf(
-                        ChatModelGroup("claude", "Claude", true, listOf(ChatModelOption("claude-opus-4-6", "Claude Opus 4.6"))),
-                        ChatModelGroup("nous", "Nous", true, listOf(ChatModelOption("nous", "Nous"))),
-                    ),
-                ),
-                onSelect = {},
-                onDraft = {},
-                onSend = {},
-                onStop = {},
-                onApproval = { _, _ -> },
-                onTalk = {},
-            )
-        }
-    }
+fun PreviewBots() = Bots(true)
+
+@Preview(name = "Bots light", showBackground = true, widthDp = 360, heightDp = 780)
+@Composable
+fun PreviewBotsLight() = Bots(false)
+
+@Composable
+private fun Chat(dark: Boolean, state: DeskUiState = sampleChat) = Frame(dark) {
+    ChatScreen(state, onSelect = {}, onDraft = {}, onSend = {}, onStop = {}, onApproval = { _, _ -> }, onTalk = {}, onOpenDrawer = {})
 }
 
-@Preview(name = "Settings", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
-fun PreviewSettings() {
-    MyBotTheme {
-        Box(Modifier.fillMaxSize().background(Ink)) {
-            SettingsScreen(
-                DeskUiState(
-                    status = LinkStatus.Connected,
-                    version = "1.0.2",
-                    desktopVersion = "0.9.8",
-                    voiceSpeed = 1.0f,
-                    speakReplies = true,
-                ),
-                onOpenSettings = {},
-                onVoiceSpeed = {},
-                onSpeakReplies = {},
-                onForget = {},
-                onOpenTailscale = {},
-            )
-        }
-    }
+fun PreviewChat() = Chat(true)
+
+@Preview(name = "Chat light", showBackground = true, widthDp = 360, heightDp = 780)
+@Composable
+fun PreviewChatLight() = Chat(false)
+
+@Preview(name = "Chat approval", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatApproval() = Chat(
+    true,
+    sampleChat.copy(
+        messages = sampleChat.messages + ChatMessage("5", "approval", "Run `git pull` in C:\\Project\\hermes-desk?", approvalState = "pending"),
+        draft = "Also check the build",
+    ),
+)
+
+@Preview(name = "Empty chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatEmpty() = Chat(true, sampleChat.copy(selected = sampleBots[2], messages = emptyList(), modelLabel = "Auto"))
+
+@Preview(name = "Drawer", showBackground = true, widthDp = 304, heightDp = 780, backgroundColor = 0xFF111113)
+@Composable
+fun PreviewDrawer() = MyBotTheme(darkTheme = true) {
+    Box(Modifier.width(304.dp).fillMaxSize().background(Sidebar)) { BotDrawer(sampleChat, onSelect = {}, onOpenSettings = {}) }
+}
+
+@Preview(name = "Brain picker", showBackground = true, widthDp = 360, heightDp = 520, backgroundColor = 0xFF111113)
+@Composable
+fun PreviewModelSheet() = MyBotTheme(darkTheme = true) {
+    Box(Modifier.fillMaxSize().background(Sidebar)) { ModelSheetContent(sampleChat) { _, _, _ -> } }
+}
+
+@Preview(name = "Settings", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewSettings() = Frame {
+    SettingsScreen(
+        DeskUiState(status = LinkStatus.Connected, version = "1.0.3", desktopVersion = "0.9.8", voiceSpeed = 1.0f, speakReplies = true, accountName = "Christopher Sanz"),
+        onOpenSettings = {},
+        onVoiceSpeed = {},
+        onSpeakReplies = {},
+        onForget = {},
+        onOpenTailscale = {},
+    )
 }

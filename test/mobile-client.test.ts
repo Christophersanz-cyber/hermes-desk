@@ -8,7 +8,9 @@ type MobileHooks = {
   pairWithCode: (code: string) => Promise<void>;
   openBot: (slug: string) => Promise<void>;
   pickModel: (mode: string, provider?: string, model?: string) => Promise<void>;
-  getState: () => { modelChoice?: { mode: string; provider: string; model: string } };
+  getState: () => { modelChoice?: { mode: string; provider: string; model: string }; streaming?: string };
+  md: (text: string) => string;
+  render: () => void;
 };
 
 declare global {
@@ -127,5 +129,62 @@ describe("phone pairing page", () => {
     await window.__mybot?.pickModel("manual", "nous", "nous");
     expect(document.body.textContent).toContain("Nous");
     expect(window.__mybot?.getState?.().modelChoice).toEqual({ mode: "manual", provider: "nous", model: "nous" });
+  });
+
+  it("opens every chat on the newest message, even after scrolling up in another bot", async () => {
+    // happy-dom has no layout, so give every element a tall scroll area.
+    const heights = Object.getOwnPropertyDescriptors(HTMLElement.prototype);
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 5000 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+    try {
+      const history = (slug: string) => Array.from({ length: 40 }, (_, i) => ({ id: `${slug}${i}`, role: i % 2 ? "assistant" : "user", text: `${slug} message ${i}` }));
+      window.fetch = async (input) => {
+        const url = String(input);
+        if (url.includes("/api/bots")) {
+          return new Response(JSON.stringify({ bots: [{ slug: "my-bot", displayName: "My Bot" }, { slug: "mail", displayName: "Mail", unread: 2 }] }), { status: 200 });
+        }
+        if (url.includes("/api/messages")) {
+          const slug = new URL(url).searchParams.get("slug") || "";
+          return new Response(JSON.stringify({ messages: history(slug) }), { status: 200 });
+        }
+        if (url.includes("/api/models")) return new Response(JSON.stringify({ label: "Auto", groups: [] }), { status: 200 });
+        return new Response(JSON.stringify({ tools: [] }), { status: 200 });
+      };
+      await loadApp("http://127.0.0.1:18791/");
+      await window.__mybot?.openBot("my-bot");
+      const first = document.querySelector("#messages") as HTMLElement;
+      expect(first.scrollTop).toBe(5000);
+      // Read older messages, then a streaming re-render must not yank the view down.
+      first.scrollTop = 120;
+      window.__mybot?.render();
+      expect((document.querySelector("#messages") as HTMLElement).scrollTop).toBe(120);
+      // Switch to Mail: lands on its newest message.
+      await window.__mybot?.openBot("mail");
+      const mail = document.querySelector("#messages") as HTMLElement;
+      expect(document.body.textContent).toContain("mail message 39");
+      expect(mail.scrollTop).toBe(5000);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", heights.scrollHeight ?? { configurable: true, get: () => 0 });
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", heights.clientHeight ?? { configurable: true, get: () => 0 });
+    }
+  });
+
+  it("gives the chat its own scroller so scrolling to the bottom works", () => {
+    const css = readFileSync("mobile/app.css", "utf8");
+    expect(css).toMatch(/#app \{[^}]*height: 100dvh/);
+    expect(css).toMatch(/#app \{[^}]*overflow: hidden/);
+    expect(css).toMatch(/\.messages \{[^}]*overflow-y: auto/);
+  });
+
+  it("renders assistant Markdown without letting a reply inject HTML", async () => {
+    window.fetch = async () => new Response("{}", { status: 200 });
+    await loadApp("http://127.0.0.1:18791/");
+    const html = window.__mybot?.md("**Bold** and `code`\n\n- one\n- two\n\n<img src=x onerror=alert(1)> [x](javascript:alert(1))") ?? "";
+    expect(html).toContain("<strong>Bold</strong>");
+    expect(html).toContain("<code>code</code>");
+    expect(html).toContain("<ul><li>one</li><li>two</li></ul>");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain('href="javascript');
+    expect(window.__mybot?.md("snake_case_name")).toBe("<p>snake_case_name</p>");
   });
 });

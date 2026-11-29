@@ -1,14 +1,26 @@
 package app.mybot.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,23 +33,42 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -46,22 +77,37 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mybot.android.DeskUiState
@@ -69,6 +115,9 @@ import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.label
+import kotlinx.coroutines.launch
+
+private enum class Screen { Pair, Settings, Chat, Home }
 
 @Composable
 fun DeskRoot(
@@ -89,6 +138,14 @@ fun DeskRoot(
     onOpenModels: (Boolean) -> Unit = {},
     onPickModel: (String, String, String) -> Unit = { _, _, _ -> },
 ) {
+    val screen = when {
+        state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings -> Screen.Pair
+        state.showSettings -> Screen.Settings
+        state.selected != null -> Screen.Chat
+        else -> Screen.Home
+    }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     Box(
         Modifier
             .fillMaxSize()
@@ -97,43 +154,208 @@ fun DeskRoot(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        when {
-            state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings ->
-                PairScreen(state, onPair, onScan)
-            state.showSettings -> {
-                BackHandler { onOpenSettings(false) }
-                SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale)
+        if (screen == Screen.Pair) {
+            PairScreen(state, onPair, onScan)
+            return@Box
+        }
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = screen == Screen.Chat || drawer.isOpen,
+            drawerContent = {
+                ModalDrawerSheet(drawerContainerColor = Sidebar, drawerContentColor = Fg, modifier = Modifier.width(304.dp)) {
+                    BotDrawer(
+                        state = state,
+                        onSelect = { bot ->
+                            scope.launch { drawer.close() }
+                            onSelect(bot)
+                        },
+                        onOpenSettings = {
+                            scope.launch { drawer.close() }
+                            onOpenSettings(true)
+                        },
+                    )
+                }
+            },
+        ) {
+            if (drawer.isOpen) BackHandler { scope.launch { drawer.close() } }
+            AnimatedContent(
+                targetState = screen,
+                transitionSpec = {
+                    val forward = targetState.ordinal < initialState.ordinal
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { if (forward) it / 8 else -it / 8 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutHorizontally(tween(260)) { if (forward) -it / 8 else it / 8 })
+                },
+                label = "screen",
+            ) { target ->
+                when (target) {
+                    Screen.Settings -> {
+                        BackHandler { onOpenSettings(false) }
+                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale)
+                    }
+                    Screen.Chat -> {
+                        BackHandler { onSelect(null) }
+                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } })
+                    }
+                    else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale)
+                }
             }
-            state.selected != null -> {
-                BackHandler { onSelect(null) }
-                ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel)
-            }
-            else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- shared bits
+
+@Composable
+fun StatusPill(status: LinkStatus, modifier: Modifier = Modifier) {
+    val color = statusColor(status)
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(Raised)
+            .border(1.dp, Line, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(status.label(), color = FgSoft, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun statusColor(status: LinkStatus): Color = when (status) {
+    LinkStatus.Connected -> Good
+    LinkStatus.Reconnecting -> Warn
+    LinkStatus.Unpaired -> FgFaint
+    else -> Danger
+}
+
+private val avatarTints = listOf(
+    0xFF6E8BFF, 0xFF9B7BFF, 0xFFE17BB8, 0xFFFF8A65, 0xFFE0B04E, 0xFF5CC48B, 0xFF4FB8D6, 0xFF8892A6,
+)
+
+private val hexColor = Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+@Composable
+fun Avatar(bot: Bot, size: Dp = 40.dp) {
+    val raw = bot.avatar.trim()
+    val tint = if (hexColor.matches(raw)) {
+        val hex = raw.removePrefix("#")
+        Color(if (hex.length == 6) (0xFF000000 or hex.toLong(16)) else hex.toLong(16))
+    } else {
+        Color(avatarTints[Math.floorMod(bot.slug.hashCode(), avatarTints.size)])
+    }
+    val glyph = when {
+        raw.isBlank() || hexColor.matches(raw) || raw.startsWith("data:") -> bot.displayName.take(1)
+        else -> raw.take(2)
+    }.uppercase().ifBlank { "?" }
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(tint, tint.copy(alpha = 0.55f)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(glyph, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.4f).sp)
+    }
+}
+
+@Composable
+private fun UnreadDot(count: Int) {
+    if (count <= 0) return
+    if (count == 1) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(Accent).semantics { contentDescription = "1 unread" })
+    } else {
+        Box(
+            Modifier.clip(CircleShape).background(Accent).padding(horizontal = 7.dp, vertical = 2.dp).semantics { contentDescription = "$count unread" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (count > 99) "99+" else count.toString(), color = OnAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
-fun StatusPill(status: LinkStatus, modifier: Modifier = Modifier) {
-    val color = when (status) {
-        LinkStatus.Connected -> Good
-        LinkStatus.Reconnecting -> Color(0xFFFFC857)
-        LinkStatus.Unpaired -> TextSoft
-        else -> Danger
-    }
+private fun BotRow(bot: Bot, selected: Boolean, onClick: () -> Unit) {
     Row(
-        modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Elevated)
-            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) Elevated else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Avatar(bot, 44.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                bot.displayName,
+                color = Fg,
+                fontSize = 16.sp,
+                fontWeight = if (bot.unread > 0) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val preview = bot.preview.ifBlank { bot.title }.ifBlank { "Start a conversation" }
+            Text(
+                preview,
+                color = if (bot.unread > 0) Fg.copy(alpha = 0.85f) else FgSoft,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.width(8.dp))
-        Text(status.label(), color = Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        UnreadDot(bot.unread)
     }
 }
+
+@Composable
+private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), color = FgFaint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, modifier = modifier)
+}
+
+@Composable
+private fun Banner(text: String, tone: Color? = null, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Raised)
+            .border(1.dp, Line, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(tone ?: Warn))
+        Spacer(Modifier.width(10.dp))
+        Text(text, color = Fg, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.weight(1f))
+        if (action != null) {
+            Spacer(Modifier.width(8.dp))
+            action()
+        }
+    }
+}
+
+@Composable
+private fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, primary: Boolean = true) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(52.dp),
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(containerColor = if (primary) Fg else Elevated, contentColor = if (primary) Ink else Fg),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+    }
+}
+
+// ---------------------------------------------------------------- pairing
 
 @Composable
 fun PairScreen(
@@ -143,26 +365,69 @@ fun PairScreen(
 ) {
     var host by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("My Bot", color = Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-        Text("Pair once with your laptop over Tailscale. After that, the app reconnects on its own, even if you are not nearby.", color = TextSoft, fontSize = 16.sp)
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(56.dp))
+        AppMark(72.dp)
+        Spacer(Modifier.height(20.dp))
+        Text("My Bot", color = Fg, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Pair once with your laptop over Tailscale. After that the app reconnects on its own, wherever you are.",
+            color = FgSoft,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
         StatusPill(state.status)
-        Button(onClick = onScan, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black), modifier = Modifier.fillMaxWidth().height(52.dp)) {
-            Text("Scan QR code", fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(32.dp))
+        PillButton("Scan QR code", onScan, Modifier.fillMaxWidth(), icon = Icons.Filled.QrCodeScanner)
+        Spacer(Modifier.height(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(1.dp).background(Line))
+            Text("or type it in", color = FgFaint, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp))
+            Box(Modifier.weight(1f).height(1.dp).background(Line))
         }
-        Text("Or type the address and short code from Settings, Mobile on the laptop.", color = Text, fontSize = 15.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("Find these in Settings → Mobile on the laptop.", color = FgSoft, fontSize = 13.sp)
+        Spacer(Modifier.height(16.dp))
         Field(value = host, onValueChange = { host = it }, label = "Laptop address", hint = "elevation-hfc.tailnet.ts.net:18791")
-        Field(value = code, onValueChange = { code = it }, label = "Short code", hint = "K7P3-QD2M")
-        Button(
-            onClick = { onPair("", host, code) },
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text("Pair", fontWeight = FontWeight.SemiBold) }
-        state.notice?.let { Text(it, color = Danger, fontSize = 15.sp) }
+        Spacer(Modifier.height(12.dp))
+        Field(value = code, onValueChange = { code = it }, label = "Short code", hint = "K7P3-QD2M", caps = true)
+        Spacer(Modifier.height(20.dp))
+        PillButton("Pair", { onPair("", host, code) }, Modifier.fillMaxWidth(), primary = false)
+        state.notice?.let {
+            Spacer(Modifier.height(12.dp))
+            Text(it, color = Danger, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(32.dp))
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AppMark(size: Dp) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(Brush.linearGradient(listOf(Accent, Accent.copy(alpha = 0.45f)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.45f))
+    }
+}
+
+// ---------------------------------------------------------------- home / drawer
+
+private fun greeting(hour: Int): String = when (hour) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    else -> "Good evening"
+}
+
 @Composable
 fun BotListScreen(
     state: DeskUiState,
@@ -170,53 +435,99 @@ fun BotListScreen(
     onOpenSettings: (Boolean) -> Unit,
     onOpenTailscale: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("My Bot", color = Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            StatusPill(state.status)
-            IconButton(onClick = { onOpenSettings(true) }, modifier = Modifier.semantics { contentDescription = "Settings" }) {
-                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Text, modifier = Modifier.size(24.dp))
-            }
-        }
-        if (state.status == LinkStatus.TailscaleOff) {
-            Banner("Tailscale is off. Turn it on so this phone can reach your laptop.") {
-                Button(onClick = onOpenTailscale, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) { Text("Open Tailscale") }
-            }
-        }
-        if (state.status == LinkStatus.LaptopOffline || state.status == LinkStatus.Reconnecting) {
-            Banner("Your laptop is not reachable right now. Messages you send will wait and go out when it is back.")
-        }
-        state.notice?.let { Banner(it) }
-        val pinned = state.bots.filter { it.pinned }
-        if (pinned.isNotEmpty()) {
-            Text("Pinned", color = Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                pinned.forEach { bot -> Pin(bot) { onSelect(bot) } }
-            }
-        }
-        Text("Bots", color = Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 8.dp))
-        LazyColumn {
-            items(state.bots, key = { it.slug }) { bot ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onSelect(bot) }.padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Avatar(bot)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(bot.displayName, color = Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        if (bot.preview.isNotBlank()) Text(bot.preview, color = TextSoft, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (bot.unread > 0) {
-                        Box(Modifier.size(22.dp).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
-                            Text(bot.unread.toString(), color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val pinned = state.bots.filter { it.pinned }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item(key = "top") {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppMark(32.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("My Bot", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                StatusPill(state.status)
+                IconButton(onClick = { onOpenSettings(true) }, modifier = Modifier.semantics { contentDescription = "Settings" }) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = FgSoft, modifier = Modifier.size(22.dp))
                 }
             }
         }
+        item(key = "hello") {
+            val name = state.accountName.trim().substringBefore(' ')
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                Text(if (name.isNotBlank()) "${greeting(hour)}, $name" else greeting(hour), color = Fg, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 34.sp)
+                Text("Which bot do you want to talk to?", color = FgSoft, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        if (state.status == LinkStatus.TailscaleOff) item(key = "ts") {
+            Banner("Tailscale is off. Turn it on so this phone can reach your laptop.", tone = Danger) {
+                TextButton(onClick = onOpenTailscale) { Text("Open", color = Accent, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+        if (state.status == LinkStatus.LaptopOffline || state.status == LinkStatus.Reconnecting) item(key = "off") {
+            Banner("Your laptop isn't reachable right now. Messages you send will wait and go out when it's back.")
+        }
+        state.notice?.let { notice -> item(key = "notice") { Banner(notice, tone = Danger) } }
+        if (pinned.isNotEmpty()) {
+            item(key = "pinned") {
+                SectionLabel("Pinned", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 10.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    pinned.forEach { bot -> Pin(bot) { onSelect(bot) } }
+                }
+            }
+        }
+        item(key = "chats") { SectionLabel("Chats", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
+        items(state.bots, key = { it.slug }) { bot -> BotRow(bot, selected = false) { onSelect(bot) } }
+        if (state.bots.isEmpty() && state.status == LinkStatus.Connected) item(key = "empty") {
+            Text("No bots were found on the laptop yet.", color = FgSoft, modifier = Modifier.padding(20.dp))
+        }
     }
 }
+
+@Composable
+private fun Pin(bot: Bot, onClick: () -> Unit) {
+    Column(
+        Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box {
+            Avatar(bot, 56.dp)
+            if (bot.unread > 0) Box(Modifier.align(Alignment.TopEnd).size(14.dp).clip(CircleShape).background(Ink).padding(2.dp).clip(CircleShape).background(Accent))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(bot.displayName, color = Fg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppMark(30.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("My Bot", color = Fg, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            StatusPill(state.status)
+        }
+        SectionLabel("Chats", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            items(state.bots, key = { it.slug }) { bot ->
+                BotRow(bot, selected = bot.slug == state.selected?.slug) { onSelect(bot) }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpenSettings).padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Settings, contentDescription = null, tint = FgSoft, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(14.dp))
+            Text("Settings", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            if (state.accountName.isNotBlank()) Text(state.accountName, color = FgFaint, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- chat
 
 @Composable
 fun ChatScreen(
@@ -229,67 +540,380 @@ fun ChatScreen(
     onTalk: () -> Unit,
     onOpenModels: (Boolean) -> Unit = {},
     onPickModel: (String, String, String) -> Unit = { _, _, _ -> },
+    onOpenDrawer: (() -> Unit)? = null,
 ) {
     val bot = state.selected ?: return
+    // A new list state per bot. Reusing one across bots carried the old scroll position over.
+    key(bot.slug) {
+        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer)
+    }
+}
+
+@Composable
+private fun ChatBody(
+    bot: Bot,
+    state: DeskUiState,
+    onSelect: (Bot?) -> Unit,
+    onDraft: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onApproval: (String, String) -> Unit,
+    onTalk: () -> Unit,
+    onOpenModels: (Boolean) -> Unit,
+    onPickModel: (String, String, String) -> Unit,
+    onOpenDrawer: (() -> Unit)?,
+) {
+    val rows = remember(state.messages, state.streaming, state.sending) { chatRows(state.messages, state.streaming, state.sending) }
     val listState = rememberLazyListState()
-    LaunchedEffect(state.messages.size, state.streaming) {
-        val last = state.messages.size + if (state.streaming.isNotBlank()) 1 else 0
-        if (last > 0) listState.animateScrollToItem(last)
+    val scope = rememberCoroutineScope()
+    var stick by remember { mutableStateOf(true) }
+    // Only the user's own scrolling decides whether the chat follows new messages.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) stick = isAtLatest(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        }
+    }
+    val newestKey = rows.firstOrNull()?.key
+    LaunchedEffect(newestKey, rows.size) {
+        if (stick && rows.isNotEmpty()) listState.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onSelect(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Text, modifier = Modifier.size(24.dp)) }
-            Avatar(bot)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(bot.displayName, color = Text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                TextButton(
-                    onClick = { onOpenModels(!state.showModelPicker) },
-                    modifier = Modifier.semantics { contentDescription = "Model" },
-                    contentPadding = PaddingValues(0.dp),
+        ChatTopBar(bot, state, onSelect, onOpenModels, onOpenDrawer)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (rows.isEmpty()) {
+                EmptyChat(bot)
+            } else {
+                LazyColumn(
+                    Modifier.fillMaxSize().testTag("chat-list"),
+                    state = listState,
+                    reverseLayout = true,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
                 ) {
-                    Text(state.modelLabel.ifBlank { "Auto" }, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    items(rows, key = { it.key }, contentType = { it::class }) { row ->
+                        Box(Modifier.animateItem(fadeInSpec = tween(220), fadeOutSpec = null)) {
+                            when (row) {
+                                is ChatRow.Message -> MessageRow(row.message, onApproval)
+                                is ChatRow.Streaming -> AssistantText(row.text, showActions = false)
+                                ChatRow.Thinking -> ThinkingDots()
+                            }
+                        }
+                    }
                 }
             }
-            StatusPill(state.status)
-        }
-        if (state.showModelPicker) {
-            ModelSheet(state, onPickModel)
-        }
-        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(state.messages, key = { it.id }) { message -> Bubble(message, onApproval) }
-            if (state.streaming.isNotBlank()) item { Bubble(ChatMessage("stream", "assistant", state.streaming), onApproval) }
+            val showJump = !stick && rows.isNotEmpty()
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showJump,
+                enter = fadeIn() + scaleIn(),
+                exit = fadeOut() + scaleOut(),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Elevated)
+                        .border(1.dp, Line, CircleShape)
+                        .clickable {
+                            stick = true
+                            scope.launch { listState.animateScrollToItem(0) }
+                        }
+                        .semantics { contentDescription = "Jump to latest" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Fg, modifier = Modifier.size(20.dp))
+                }
+            }
         }
         if (state.approvalId.isNotBlank() && state.messages.none { it.id == state.approvalId && it.approvalState == "pending" }) {
-            ApprovalBar(state.approvalText, { onApproval(state.approvalId, "once") }, { onApproval(state.approvalId, "deny") })
+            ApprovalCard(state.approvalText, "pending", { onApproval(state.approvalId, "once") }, { onApproval(state.approvalId, "deny") }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
-        state.notice?.let { Text(it, color = Danger, modifier = Modifier.padding(horizontal = 16.dp), fontSize = 14.sp) }
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom) {
-            OutlinedTextField(
-                value = state.draft,
-                onValueChange = onDraft,
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Message ${bot.displayName}", color = TextSoft) },
-                colors = fieldColors(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSend() }),
-            )
+        state.notice?.let { Banner(it, tone = Danger) }
+        Composer(bot, state, onDraft, onSend, onStop, onTalk)
+    }
+    if (state.showModelPicker) ModelSheet(state, onPickModel, onDismiss = { onOpenModels(false) })
+}
+
+@Composable
+private fun ChatTopBar(bot: Bot, state: DeskUiState, onSelect: (Bot?) -> Unit, onOpenModels: (Boolean) -> Unit, onOpenDrawer: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onOpenDrawer != null) {
+            IconButton(onClick = onOpenDrawer) { Icon(Icons.Filled.Menu, contentDescription = "Chats", tint = Fg, modifier = Modifier.size(24.dp)) }
+        } else {
+            IconButton(onClick = { onSelect(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Fg, modifier = Modifier.size(24.dp)) }
+        }
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Avatar(bot, 28.dp)
             Spacer(Modifier.width(8.dp))
-            IconButton(onClick = onTalk, modifier = Modifier.size(48.dp).clip(CircleShape).background(if (state.listening) Danger else Elevated)) {
-                Icon(if (state.listening) Icons.Filled.Stop else Icons.Filled.Mic, contentDescription = if (state.listening) "Stop talking" else "Tap to talk", tint = Text, modifier = Modifier.size(24.dp))
-            }
-            if (state.sending) {
-                IconButton(onClick = onStop, modifier = Modifier.size(48.dp).clip(CircleShape).background(Danger)) {
-                    Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Text, modifier = Modifier.size(24.dp))
-                }
-            } else {
-                IconButton(onClick = onSend, modifier = Modifier.size(48.dp).clip(CircleShape).background(Accent)) {
-                    Icon(Icons.Filled.Send, contentDescription = "Send", tint = Color.Black, modifier = Modifier.size(24.dp))
+            Text(bot.displayName, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
+            Spacer(Modifier.width(8.dp))
+            BrainChip(state.modelLabel.ifBlank { "Auto" }) { onOpenModels(!state.showModelPicker) }
+        }
+        Box(Modifier.size(48.dp).semantics { contentDescription = state.status.label() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(statusColor(state.status)))
+        }
+    }
+}
+
+@Composable
+private fun BrainChip(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(Raised)
+            .border(1.dp, Line, CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Model" }
+            .padding(start = 9.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Accent, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = Fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
+        Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = FgSoft, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun EmptyChat(bot: Bot) {
+    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Avatar(bot, 64.dp)
+        Spacer(Modifier.height(16.dp))
+        Text("Ask ${bot.displayName} anything", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text("Chats sync with My Bot on your laptop.", color = FgSoft, fontSize = 14.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun MessageRow(message: ChatMessage, onApproval: (String, String) -> Unit) {
+    when (message.role) {
+        "user" -> UserBubble(message.text)
+        "approval" -> ApprovalCard(
+            message.text,
+            message.approvalState ?: "pending",
+            { onApproval(message.id, "once") },
+            { onApproval(message.id, "deny") },
+        )
+        "tool" -> ToolLine(message.text)
+        "status" -> Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
+        else -> AssistantText(message.text)
+    }
+}
+
+@Composable
+private fun UserBubble(text: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Text(
+            text,
+            color = Fg,
+            fontSize = 16.sp,
+            lineHeight = 23.sp,
+            modifier = Modifier
+                .widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp))
+                .background(UserBubble)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun AssistantText(text: String, showActions: Boolean = true) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        MarkdownText(text)
+        if (showActions && text.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Row {
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            clipboard.setText(AnnotatedString(text))
+                            copied = true
+                        }
+                        .semantics { contentDescription = "Copy reply" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy, contentDescription = null, tint = FgFaint, modifier = Modifier.size(16.dp))
                 }
             }
         }
     }
 }
+
+@Composable
+private fun ToolLine(text: String) {
+    Row(
+        Modifier.clip(CircleShape).background(Raised).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Build, contentDescription = null, tint = FgFaint, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text.ifBlank { "Used a tool" }, color = FgSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ThinkingDots() {
+    val transition = rememberInfiniteTransition(label = "thinking")
+    Row(Modifier.padding(vertical = 8.dp).semantics { contentDescription = "Thinking" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(600, delayMillis = index * 160), RepeatMode.Reverse),
+                label = "dot$index",
+            )
+            Box(Modifier.size(8.dp).alpha(alpha).clip(CircleShape).background(FgSoft))
+        }
+    }
+}
+
+@Composable
+private fun ApprovalCard(text: String, approvalState: String, onOnce: () -> Unit, onDeny: () -> Unit, modifier: Modifier = Modifier) {
+    val pending = approvalState == "pending"
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Raised)
+            .border(1.dp, if (pending) Warn.copy(alpha = 0.6f) else Line, RoundedCornerShape(18.dp))
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Shield, contentDescription = null, tint = if (pending) Warn else FgFaint, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when (approvalState) { "pending" -> "Needs your OK"; "once" -> "Allowed once"; else -> "Denied" },
+                color = if (pending) Warn else FgSoft,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(text, color = Fg, fontSize = 15.sp, lineHeight = 22.sp)
+        if (pending) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onOnce, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Fg, contentColor = Ink)) { Text("Once", fontWeight = FontWeight.SemiBold) }
+                OutlinedButton(onClick = onDeny, shape = CircleShape) { Text("Deny", color = Danger, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Composer(bot: Bot, state: DeskUiState, onDraft: (String) -> Unit, onSend: () -> Unit, onStop: () -> Unit, onTalk: () -> Unit) {
+    val canSend = state.draft.isNotBlank()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(Raised)
+            .border(1.dp, Line, RoundedCornerShape(28.dp))
+            .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
+    ) {
+        BasicTextField(
+            value = state.draft,
+            onValueChange = onDraft,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp, end = 10.dp).semantics { contentDescription = "Message" },
+            textStyle = TextStyle(color = Fg, fontSize = 16.sp, lineHeight = 23.sp),
+            cursorBrush = SolidColor(Accent),
+            maxLines = 6,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, capitalization = KeyboardCapitalization.Sentences),
+            keyboardActions = KeyboardActions(onSend = { onSend() }),
+            decorationBox = { inner ->
+                Box {
+                    if (state.draft.isEmpty()) Text(if (state.listening) "Listening…" else "Message ${bot.displayName}", color = FgFaint, fontSize = 16.sp)
+                    inner()
+                }
+            },
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (state.queued > 0) Text("${state.queued} waiting to send", color = FgFaint, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = onTalk,
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(if (state.listening) Danger else Color.Transparent),
+            ) {
+                Icon(
+                    if (state.listening) Icons.Filled.Stop else Icons.Filled.Mic,
+                    contentDescription = if (state.listening) "Stop talking" else "Tap to talk",
+                    tint = if (state.listening) Color.White else FgSoft,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            if (state.sending) {
+                IconButton(onClick = onStop, modifier = Modifier.size(40.dp).clip(CircleShape).background(Fg)) {
+                    Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Ink, modifier = Modifier.size(20.dp))
+                }
+            } else {
+                IconButton(
+                    onClick = onSend,
+                    enabled = canSend,
+                    modifier = Modifier.size(40.dp).clip(CircleShape).background(if (canSend) Fg else Hover),
+                ) {
+                    Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = if (canSend) Ink else FgFaint, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelSheet(state: DeskUiState, onPickModel: (String, String, String) -> Unit, onDismiss: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = Sidebar, contentColor = Fg) {
+        ModelSheetContent(state, onPickModel)
+    }
+}
+
+@Composable
+fun ModelSheetContent(state: DeskUiState, onPickModel: (String, String, String) -> Unit) {
+    val choice = state.modelChoice
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+        Text("Choose a brain", color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        Text("Applies to this bot on the laptop too.", color = FgSoft, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp))
+        Spacer(Modifier.height(12.dp))
+        ModelOption("Auto", "Picks the best connected brain for each message", choice.mode == "auto") { onPickModel("auto", choice.provider, choice.model) }
+        state.modelGroups.filter { it.connected }.forEach { group ->
+            SectionLabel(group.label, Modifier.padding(start = 24.dp, top = 14.dp, bottom = 4.dp))
+            group.models.forEach { model ->
+                val selected = choice.mode == "manual" && choice.provider == group.id && choice.model == model.id
+                ModelOption(model.label, null, selected) { onPickModel("manual", group.id, model.id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelOption(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Elevated else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Fg, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            if (detail != null) Text(detail, color = FgSoft, fontSize = 13.sp)
+        }
+        if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Accent, modifier = Modifier.size(20.dp))
+    }
+}
+
+// ---------------------------------------------------------------- settings
 
 @Composable
 fun SettingsScreen(
@@ -300,148 +924,98 @@ fun SettingsScreen(
     onForget: () -> Unit,
     onOpenTailscale: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onOpenSettings(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Text, modifier = Modifier.size(24.dp)) }
-            Text("Settings", color = Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onOpenSettings(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Fg, modifier = Modifier.size(24.dp)) }
+            Text("Settings", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(12.dp))
-        StatusPill(state.status)
-        Spacer(Modifier.height(20.dp))
-        Label("Voice speed")
-        Text("${"%.1f".format(state.voiceSpeed)}×", color = Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Slider(
-            value = state.voiceSpeed,
-            onValueChange = onVoiceSpeed,
-            valueRange = 0.6f..1.6f,
-            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
-        )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Speak replies", color = Text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            Switch(checked = state.speakReplies, onCheckedChange = onSpeakReplies, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Accent))
+        SettingsCard("Connection") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Laptop", color = Fg, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                StatusPill(state.status)
+            }
+            Spacer(Modifier.height(12.dp))
+            PillButton("Open Tailscale", onOpenTailscale, Modifier.fillMaxWidth(), primary = false)
         }
-        Spacer(Modifier.height(20.dp))
-        Label("App")
-        Text("My Bot ${state.version}", color = Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        if (state.desktopVersion.isNotBlank()) Text("Laptop ${state.desktopVersion}", color = TextSoft, fontSize = 15.sp)
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onOpenTailscale, colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = Text), modifier = Modifier.fillMaxWidth()) { Text("Open Tailscale") }
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onForget) { Text("Forget this laptop", color = Danger) }
+        SettingsCard("Voice") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Voice speed", color = Fg, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text("${"%.1f".format(state.voiceSpeed)}×", color = FgSoft, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Slider(
+                value = state.voiceSpeed,
+                onValueChange = onVoiceSpeed,
+                valueRange = 0.6f..1.6f,
+                colors = SliderDefaults.colors(thumbColor = Fg, activeTrackColor = Accent, inactiveTrackColor = Hover),
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Speak replies", color = Fg, fontSize = 15.sp)
+                    Text("Read answers aloud after you talk", color = FgSoft, fontSize = 13.sp)
+                }
+                Switch(
+                    checked = state.speakReplies,
+                    onCheckedChange = onSpeakReplies,
+                    colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = Accent, uncheckedTrackColor = Hover, uncheckedBorderColor = Line),
+                )
+            }
+        }
+        SettingsCard("About") {
+            Row { Text("Phone app", color = Fg, fontSize = 15.sp, modifier = Modifier.weight(1f)); Text(state.version, color = FgSoft, fontSize = 15.sp) }
+            if (state.desktopVersion.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Row { Text("Laptop", color = Fg, fontSize = 15.sp, modifier = Modifier.weight(1f)); Text(state.desktopVersion, color = FgSoft, fontSize = 15.sp) }
+            }
+            if (state.accountName.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Row { Text("Account", color = Fg, fontSize = 15.sp, modifier = Modifier.weight(1f)); Text(state.accountName, color = FgSoft, fontSize = 15.sp) }
+            }
+        }
+        TextButton(onClick = onForget, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Text("Forget this laptop", color = Danger, fontWeight = FontWeight.SemiBold) }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun ModelSheet(state: DeskUiState, onPickModel: (String, String, String) -> Unit) {
-    val choice = state.modelChoice
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    SectionLabel(title, Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp))
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Elevated)
-            .padding(vertical = 6.dp),
-    ) {
-        TextButton(
-            onClick = { onPickModel("auto", choice.provider, choice.model) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Auto", color = if (choice.mode == "auto") Accent else Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
-        }
-        state.modelGroups.filter { it.connected }.forEach { group ->
-            Text(group.label, color = TextSoft, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            group.models.forEach { model ->
-                val selected = choice.mode == "manual" && choice.provider == group.id && choice.model == model.id
-                TextButton(
-                    onClick = { onPickModel("manual", group.id, model.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(model.label, color = if (selected) Accent else Text, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        }
-    }
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Raised)
+            .border(1.dp, Line, RoundedCornerShape(20.dp))
+            .padding(16.dp),
+    ) { content() }
 }
 
 @Composable
-private fun Label(text: String) {
-    Text(text, color = TextSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-}
-
-@Composable
-private fun Banner(text: String, action: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Elevated).padding(14.dp)) {
-        Text(text, color = Text, fontSize = 15.sp)
-        if (action != null) {
-            Spacer(Modifier.height(8.dp))
-            action()
-        }
-    }
-}
-
-@Composable
-private fun Pin(bot: Bot, onClick: () -> Unit) {
-    Column(Modifier.width(76.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(bot, large = true)
-        Spacer(Modifier.height(6.dp))
-        Text(bot.displayName, color = Text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun Avatar(bot: Bot, large: Boolean = false) {
-    val size = if (large) 56.dp else 36.dp
-    val letter = bot.avatar.ifBlank { bot.displayName.take(1) }.uppercase()
-    Box(Modifier.size(size).clip(CircleShape).background(Hover), contentAlignment = Alignment.Center) {
-        Text(letter.take(2), color = Text, fontWeight = FontWeight.SemiBold, fontSize = if (large) 20.sp else 14.sp)
-    }
-}
-
-@Composable
-private fun ApprovalBar(text: String, onOnce: () -> Unit, onDeny: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Elevated).padding(12.dp)) {
-        Text(text, color = Text, fontSize = 15.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onOnce, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) { Text("Once") }
-            TextButton(onClick = onDeny) { Text("Deny", color = Danger) }
-        }
-    }
-}
-
-@Composable
-private fun Bubble(message: ChatMessage, onApproval: (String, String) -> Unit) {
-    val mine = message.role == "user"
-    val pending = message.role == "approval" && message.approvalState == "pending"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Column(
-            Modifier.fillMaxWidth(0.86f).clip(RoundedCornerShape(16.dp)).background(if (mine) Hover else Elevated).padding(12.dp),
-        ) {
-            Text(message.text, color = Text, fontSize = 16.sp)
-            if (pending) {
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onApproval(message.id, "once") }, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) { Text("Once") }
-                    TextButton(onClick = { onApproval(message.id, "deny") }) { Text("Deny", color = Danger) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Field(value: String, onValueChange: (String) -> Unit, label: String, hint: String) {
-    OutlinedTextField(value, onValueChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = { Text(hint) }, colors = fieldColors(), singleLine = true)
+private fun Field(value: String, onValueChange: (String) -> Unit, label: String, hint: String, caps: Boolean = false) {
+    OutlinedTextField(
+        value,
+        onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        placeholder = { Text(hint) },
+        colors = fieldColors(),
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        keyboardOptions = KeyboardOptions(capitalization = if (caps) KeyboardCapitalization.Characters else KeyboardCapitalization.None),
+    )
 }
 
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Text,
-    unfocusedTextColor = Text,
+    focusedTextColor = Fg,
+    unfocusedTextColor = Fg,
     focusedBorderColor = Accent,
-    unfocusedBorderColor = TextSoft,
-    focusedLabelColor = Text,
-    unfocusedLabelColor = TextSoft,
+    unfocusedBorderColor = Line,
+    focusedLabelColor = Accent,
+    unfocusedLabelColor = FgSoft,
     cursorColor = Accent,
-    focusedPlaceholderColor = TextSoft,
-    unfocusedPlaceholderColor = TextSoft,
+    focusedPlaceholderColor = FgFaint,
+    unfocusedPlaceholderColor = FgFaint,
+    focusedContainerColor = Raised,
+    unfocusedContainerColor = Raised,
 )

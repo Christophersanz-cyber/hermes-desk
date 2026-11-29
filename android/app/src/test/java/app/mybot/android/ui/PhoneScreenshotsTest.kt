@@ -1,0 +1,48 @@
+package app.mybot.android.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import java.io.File
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Renders the phone screens to PNGs when run with -Pshots=<dir>. Skipped otherwise. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h780dp-xxhdpi")
+class PhoneScreenshotsTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun shoot(name: String, content: @Composable () -> Unit) {
+        val dir = System.getProperty("mybot.shots").orEmpty()
+        assumeTrue("set -Pshots=<dir> to render screenshots", dir.isNotBlank())
+        // Thinking dots loop forever, so drive the clock by hand instead of waiting for idle.
+        compose.mainClock.autoAdvance = false
+        compose.setContent(content)
+        compose.mainClock.advanceTimeBy(1_500)
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        File(dir).mkdirs()
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun pair() = shoot("pair") { PreviewPair() }
+    @Test fun bots() = shoot("bots") { PreviewBots() }
+    @Test fun chat() = shoot("chat") { PreviewChat() }
+    @Test fun settings() = shoot("settings") { PreviewSettings() }
+    @Test fun botsLight() = shoot("bots-light") { PreviewBotsLight() }
+    @Test fun chatLight() = shoot("chat-light") { PreviewChatLight() }
+    @Test fun chatApproval() = shoot("chat-approval") { PreviewChatApproval() }
+    @Test fun chatEmpty() = shoot("chat-empty") { PreviewChatEmpty() }
+    @Test fun drawer() = shoot("drawer") { PreviewDrawer() }
+    @Test fun brainPicker() = shoot("brain-picker") { PreviewModelSheet() }
+}

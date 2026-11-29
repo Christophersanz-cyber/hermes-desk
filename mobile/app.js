@@ -23,6 +23,11 @@ const state = {
   modelChoice: { mode: "auto", provider: "claude", model: "" },
   modelGroups: [],
   modelOpen: false,
+  drawer: false,
+  renderedSlug: "",
+  forceBottom: false,
+  lastRender: "",
+  lastOverlays: "",
 };
 
 const app = document.querySelector("#app");
@@ -70,6 +75,19 @@ function installBar() {
 }
 
 function render() {
+  const key = `${state.screen}:${state.screen === "chat" ? state.slug : ""}`;
+  const overlays = `${state.modelOpen ? "m" : ""}${state.drawer ? "d" : ""}`;
+  const changed = key !== state.lastRender;
+  const overlayChanged = overlays !== state.lastOverlays;
+  state.lastRender = key;
+  state.lastOverlays = overlays;
+  draw();
+  const screen = app.querySelector(".screen, .offline");
+  if (changed && screen) screen.classList.add("enter");
+  if (overlayChanged) app.querySelectorAll(".sheet, .drawer").forEach((element) => element.classList.add("enter"));
+}
+
+function draw() {
   if (state.screen === "offline") {
     app.innerHTML = `<section class="offline"><div><h2>Laptop offline</h2><p>My Bot on the laptop is not reachable. Leave the laptop on and signed in to Tailscale, then try again.</p><button class="text-btn primary" id="retry">Retry</button></div></section>`;
     document.querySelector("#retry").onclick = () => void boot();
@@ -107,30 +125,68 @@ function render() {
     return;
   }
   if (state.screen === "chat") {
+    const previous = document.querySelector("#messages");
+    const sameChat = state.renderedSlug === state.slug;
+    const wasAtBottom = !previous || nearBottom(previous);
+    const previousTop = previous ? previous.scrollTop : 0;
     const bubbles = state.messages.map((message) => {
-      if (message.role === "approval" && message.approvalState === "pending") {
-        return `<div class="bubble approval"><strong>Approval</strong><div>${esc(message.text)}</div><div class="row-actions"><button class="text-btn primary" data-once="${esc(message.id)}">Once</button><button class="text-btn" data-deny="${esc(message.id)}">Deny</button></div></div>`;
+      if (message.role === "approval") {
+        const pending = message.approvalState === "pending";
+        const head = pending ? "Needs your OK" : message.approvalState === "once" ? "Allowed once" : "Denied";
+        return `<div class="approval${pending ? " pending" : ""}"><strong>${icons.shield}${head}</strong><div>${esc(message.text)}</div>${pending ? `<div class="row-actions"><button class="text-btn primary" data-once="${esc(message.id)}">Once</button><button class="text-btn danger" data-deny="${esc(message.id)}">Deny</button></div>` : ""}</div>`;
       }
-      const role = message.role === "user" ? "user" : message.role === "approval" ? "approval" : "assistant";
-      return `<div class="bubble ${role}">${esc(message.text)}</div>`;
+      if (message.role === "user") return `<div class="bubble user">${esc(message.text)}</div>`;
+      if (message.role === "tool") return `<div class="tool-line">${icons.tool}<span>${esc(message.text || "Used a tool")}</span></div>`;
+      if (message.role === "status") return `<div class="status-line">${esc(message.text)}</div>`;
+      return `<div class="reply">${md(message.text)}</div>`;
     }).join("");
-    const live = state.streaming ? `<div class="bubble assistant">${esc(state.streaming)}</div>` : "";
-    const groups = (state.modelGroups || []).filter((group) => group.connected);
-    const modelMenu = state.modelOpen
-      ? `<div class="model-menu" role="menu">${[`<button type="button" class="${state.modelChoice.mode === "auto" ? "on" : ""}" data-mode="auto">Auto</button>`, ...groups.flatMap((group) => [`<div class="model-group-head">${esc(group.label)}</div>`, ...(group.models || []).map((model) => `<button type="button" class="${state.modelChoice.mode === "manual" && state.modelChoice.provider === group.id && state.modelChoice.model === model.id ? "on" : ""}" data-mode="manual" data-provider="${esc(group.id)}" data-model="${esc(model.id)}">${esc(model.label)}</button>`)])].join("")}</div>`
-      : "";
-    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(state.title)}</h1><button class="text-btn model-btn" id="model" aria-label="Model">${esc(state.modelLabel || "Auto")}</button></div><button class="text-btn" id="skills">Skills</button></header>${modelMenu}<div class="messages" id="messages">${bubbles}${live}${state.working && !state.streaming ? `<div class="bubble assistant">···</div>` : ""}</div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea>${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">■</button>` : `<button class="send" type="submit" aria-label="Send">↑</button>`}</form></div></section>`;
+    const live = state.streaming ? `<div class="reply">${md(state.streaming)}</div>` : "";
+    const thinking = state.working && !state.streaming ? `<div class="thinking" aria-label="Thinking"><i></i><i></i><i></i></div>` : "";
+    const bot = state.bots.find((item) => item.slug === state.slug) || { slug: state.slug, displayName: state.title };
+    const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${face(bot)}<h2>Ask ${esc(state.title)} anything</h2><p>Chats sync with My Bot on your laptop.</p></div>`;
+    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${face(bot)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
     const scroller = document.querySelector("#messages");
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
-    document.querySelector("#back").onclick = () => { state.screen = "list"; state.modelOpen = false; render(); };
+    const jump = document.querySelector("#jump");
+    // Opening or switching a chat always lands on the newest message. While the same chat
+    // re-renders (streaming), it stays pinned only if you were already at the bottom.
+    const stick = !sameChat || wasAtBottom || state.forceBottom;
+    const place = () => {
+      if (!scroller) return;
+      scroller.scrollTop = stick ? scroller.scrollHeight : previousTop;
+      if (jump) jump.hidden = nearBottom(scroller);
+    };
+    place();
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(place);
+    state.renderedSlug = state.slug;
+    state.forceBottom = false;
+    if (scroller && jump) {
+      scroller.onscroll = () => { jump.hidden = nearBottom(scroller); };
+      jump.onclick = () => { scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }); };
+    }
+    document.querySelector("#menu").onclick = () => { state.drawer = true; render(); };
     document.querySelector("#skills").onclick = () => void loadSkills();
     const modelBtn = document.querySelector("#model");
     if (modelBtn) modelBtn.onclick = () => { state.modelOpen = !state.modelOpen; render(); };
-    document.querySelectorAll(".model-menu [data-mode]").forEach((button) => {
+    document.querySelectorAll(".sheet [data-mode]").forEach((button) => {
       button.onclick = () => void pickModel(button.dataset.mode, button.dataset.provider, button.dataset.model);
     });
+    const sheetClose = document.querySelector("#sheet-close");
+    if (sheetClose) sheetClose.onclick = () => { state.modelOpen = false; render(); };
+    wireDrawer();
     const draft = document.querySelector("#draft");
-    draft.oninput = () => { state.draft = draft.value; };
+    const send = document.querySelector(".send[type=submit]");
+    const grow = () => { draft.style.height = "auto"; draft.style.height = `${Math.min(draft.scrollHeight, 160)}px`; };
+    draft.oninput = () => {
+      state.draft = draft.value;
+      if (send) { if (draft.value.trim()) send.removeAttribute("data-empty"); else send.setAttribute("data-empty", ""); }
+      grow();
+    };
+    draft.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && window.matchMedia("(pointer: fine)").matches) {
+        event.preventDefault();
+        void sendChat();
+      }
+    };
     document.querySelector("#composer").onsubmit = (event) => { event.preventDefault(); void sendChat(); };
     const stop = document.querySelector("#stop");
     if (stop) stop.onclick = () => void api("/api/stop", { method: "POST", body: JSON.stringify({ slug: state.slug }) });
@@ -138,14 +194,122 @@ function render() {
     document.querySelectorAll("[data-deny]").forEach((button) => { button.onclick = () => void decide(button.dataset.deny, "deny"); });
     return;
   }
+  state.renderedSlug = "";
   const pinned = state.bots.filter((bot) => bot.pinned);
-  const rest = state.bots.filter((bot) => !bot.pinned);
-  const botRow = (bot) => `<button class="bot" data-slug="${esc(bot.slug)}">${face(bot)}<span><span class="name">${esc(bot.displayName)}</span><span class="preview">${esc(bot.preview || bot.title || "")}</span></span></button>`;
-  const tools = state.tools.map((tool) => `<a class="bot" href="${esc(tool.url)}" target="_blank" rel="noopener noreferrer">${face(tool)}<span><span class="name">${esc(tool.name)}</span><span class="preview">Opens in the phone browser</span></span></a>`).join("");
-  app.innerHTML = `<section class="screen"><header class="top"><div class="grow"><h1>My Bot</h1><div class="sub">Version ${esc(version)}</div></div><button class="icon-btn" id="settings" aria-label="Settings">⚙</button></header><div class="list">${pinned.length ? `<div class="label">Pinned</div>${pinned.map(botRow).join("")}` : ""}${rest.map(botRow).join("")}${state.bots.length ? "" : `<p class="empty">No Hermes profiles were found on the laptop.</p>`}${tools ? `<div class="label">Tools</div>${tools}` : ""}</div>${installBar()}</section>`;
+  const tools = state.tools.map((tool) => `<a class="bot" href="${esc(tool.url)}" target="_blank" rel="noopener noreferrer">${face(tool)}<span class="bot-text"><span class="name">${esc(tool.name)}</span><span class="preview">Opens in the phone browser</span></span></a>`).join("");
+  const pins = pinned.map((bot) => `<button class="pin" data-slug="${esc(bot.slug)}"><span class="pin-face">${face(bot)}${Number(bot.unread) > 0 ? `<span class="pin-dot"></span>` : ""}</span><span>${esc(bot.displayName)}</span></button>`).join("");
+  app.innerHTML = `<section class="screen home"><header class="top"><span class="mark" aria-hidden="true">${icons.spark}</span><div class="grow"><h1>My Bot</h1></div><button class="icon-btn ghost" id="settings" aria-label="Settings">${icons.gear}</button></header><div class="list"><div class="hello"><h2>${greeting()}</h2><p>Which bot do you want to talk to?</p></div>${pins ? `<div class="label">Pinned</div><div class="pins">${pins}</div>` : ""}<div class="label">Chats</div>${state.bots.map((bot) => botRow(bot)).join("")}${state.bots.length ? "" : `<p class="empty">No Hermes profiles were found on the laptop.</p>`}${tools ? `<div class="label">Tools</div>${tools}` : ""}<p class="version">Version ${esc(version)}</p></div>${installBar()}</section>`;
   document.querySelector("#settings").onclick = () => { state.screen = "settings"; render(); };
   document.querySelectorAll("[data-slug]").forEach((button) => { button.onclick = () => void openBot(button.dataset.slug); });
   wireInstall();
+}
+
+const svg = (path, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const icons = {
+  menu: svg('<path d="M4 7h16M4 12h16M4 17h10"/>', 22),
+  spark: svg('<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>', 14),
+  down: svg('<path d="M6 9l6 6 6-6"/>', 14),
+  downArrow: svg('<path d="M12 5v14M5 12l7 7 7-7"/>', 18),
+  up: svg('<path d="M12 19V5M5 12l7-7 7 7"/>', 18),
+  stop: svg('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>', 18),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  skills: svg('<path d="M4 19.5V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-1.5z"/><path d="M8 7h6M8 11h6"/>'),
+  shield: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>', 15),
+  tool: svg('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>', 14),
+};
+
+function nearBottom(element) {
+  return element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+}
+
+function greeting() {
+  const hour = new Date().getHours();
+  return hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+function botRow(bot, selected = false) {
+  const unread = Number(bot.unread) || 0;
+  const badge = unread > 1 ? `<span class="badge">${unread > 99 ? "99+" : unread}</span>` : unread === 1 ? `<span class="dot" aria-label="Unread"></span>` : "";
+  return `<button class="bot${selected ? " on" : ""}${unread ? " unread" : ""}" data-slug="${esc(bot.slug)}">${face(bot)}<span class="bot-text"><span class="name">${esc(bot.displayName)}</span><span class="preview">${esc(bot.preview || bot.title || "Start a conversation")}</span></span>${badge}</button>`;
+}
+
+function drawer() {
+  if (!state.drawer) return "";
+  return `<div class="backdrop" id="drawer-close"></div><aside class="drawer" aria-label="Chats"><div class="drawer-head"><span class="mark" aria-hidden="true">${icons.spark}</span><strong>My Bot</strong></div><div class="label">Chats</div><div class="drawer-list">${state.bots.map((bot) => botRow(bot, bot.slug === state.slug)).join("")}</div><button class="drawer-foot" id="drawer-home">All chats</button></aside>`;
+}
+
+function wireDrawer() {
+  const close = document.querySelector("#drawer-close");
+  if (close) close.onclick = () => { state.drawer = false; render(); };
+  const home = document.querySelector("#drawer-home");
+  if (home) home.onclick = () => { state.drawer = false; state.screen = "list"; state.modelOpen = false; render(); };
+  document.querySelectorAll(".drawer [data-slug]").forEach((button) => {
+    button.onclick = () => { state.drawer = false; void openBot(button.dataset.slug); };
+  });
+}
+
+function modelSheet() {
+  if (!state.modelOpen) return "";
+  const groups = (state.modelGroups || []).filter((group) => group.connected);
+  const option = (label, detail, on, attrs) => `<button type="button" class="option${on ? " on" : ""}" ${attrs}><span><span class="name">${esc(label)}</span>${detail ? `<span class="preview">${esc(detail)}</span>` : ""}</span>${on ? "✓" : ""}</button>`;
+  const rows = [
+    option("Auto", "Picks the best connected brain for each message", state.modelChoice.mode === "auto", `data-mode="auto"`),
+    ...groups.flatMap((group) => [
+      `<div class="label">${esc(group.label)}</div>`,
+      ...(group.models || []).map((model) => option(model.label, "", state.modelChoice.mode === "manual" && state.modelChoice.provider === group.id && state.modelChoice.model === model.id, `data-mode="manual" data-provider="${esc(group.id)}" data-model="${esc(model.id)}"`)),
+    ]),
+  ].join("");
+  return `<div class="backdrop" id="sheet-close"></div><div class="sheet model-menu" role="menu"><div class="grabber"></div><h2>Choose a brain</h2><p>Applies to this bot on the laptop too.</p>${rows}</div>`;
+}
+
+/** A small Markdown subset. Everything is escaped first, so replies cannot inject HTML. */
+function inline(text) {
+  return esc(text)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^\w*])\*([^*\s][^*]*?)\*(?!\w)/g, "$1<em>$2</em>")
+    .replace(/(^|[^\w])_([^_\s][^_]*?)_(?!\w)/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, label, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+}
+
+function md(source) {
+  const lines = String(source ?? "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let para = [];
+  let list = null;
+  const flush = () => {
+    if (para.length) out.push(`<p>${para.map(inline).join("<br>")}</p>`);
+    para = [];
+    if (list) out.push(`</${list}>`);
+    list = null;
+  };
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (line.startsWith("```")) {
+      flush();
+      const code = [];
+      for (i += 1; i < lines.length && !lines[i].trim().startsWith("```"); i += 1) code.push(lines[i]);
+      out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+      continue;
+    }
+    if (!line) { flush(); continue; }
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    const bullet = /^[-*•]\s+(.*)$/.exec(line);
+    const numbered = /^\d{1,3}[.)]\s+(.*)$/.exec(line);
+    if (heading) { flush(); out.push(`<h${Math.min(heading[1].length + 2, 6)}>${inline(heading[2])}</h${Math.min(heading[1].length + 2, 6)}>`); continue; }
+    if (bullet || numbered) {
+      const kind = bullet ? "ul" : "ol";
+      if (para.length) { out.push(`<p>${para.map(inline).join("<br>")}</p>`); para = []; }
+      if (list !== kind) { if (list) out.push(`</${list}>`); out.push(`<${kind}>`); list = kind; }
+      out.push(`<li>${inline((bullet || numbered)[1])}</li>`);
+      continue;
+    }
+    if (line.startsWith(">")) { flush(); out.push(`<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`); continue; }
+    if (list) { out.push(`</${list}>`); list = null; }
+    para.push(line);
+  }
+  flush();
+  return out.join("");
 }
 
 function wireInstall() {
@@ -245,11 +409,16 @@ async function openBot(slug) {
   state.streaming = "";
   state.working = false;
   state.modelOpen = false;
+  state.drawer = false;
+  state.draft = "";
   try {
     const response = await api(`/api/messages?slug=${encodeURIComponent(slug)}`);
     if (!response.ok) throw new Error("offline");
-    state.messages = (await response.json()).messages || [];
+    const messages = (await response.json()).messages || [];
+    if (state.slug !== slug) return;
+    state.messages = messages;
     state.screen = "chat";
+    state.renderedSlug = "";
     render();
     await loadModels(slug);
   } catch (error) {
@@ -306,6 +475,7 @@ async function sendChat() {
   state.working = true;
   state.streaming = "";
   state.messages.push({ id: `local-${Date.now()}`, role: "user", text, approvalState: null });
+  state.forceBottom = true;
   render();
   try {
     const response = await api("/api/chat", { method: "POST", body: JSON.stringify({ slug: state.slug, text }) });
@@ -389,7 +559,7 @@ window.addEventListener("beforeinstallprompt", (event) => {
 });
 
 if (window.__MYBOT_TEST__) {
-  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, getState: () => state };
+  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, md, render, getState: () => state };
 } else {
   if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
   void boot();

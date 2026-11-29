@@ -5,7 +5,7 @@ import globals from "globals";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "release/**", "node_modules/**", "public/**"],
+    ignores: ["dist/**", "release/**", "node_modules/**", "public/**", "android/**/build/**", "android/.gradle/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

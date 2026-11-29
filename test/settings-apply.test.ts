@@ -33,7 +33,7 @@ describe("settings that apply", () => {
   it("uses one version and the Gradle artifact name", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe("0.9.8");
+    expect(APP_VERSION).toBe("0.9.9");
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
     expect(settings).toContain("My Bot {version}");
     expect(settings).toContain("boot?.version ?? APP_VERSION");
@@ -45,10 +45,11 @@ describe("settings that apply", () => {
     const gradle = readFileSync(path.join(root, "android/app/build.gradle.kts"), "utf8");
     const version = gradle.match(/versionName = "([^"]+)"/)?.[1];
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
-    expect(version).toBe("1.0.2");
+    expect(version).toBe("1.0.3");
     expect(workflow).toContain(`MyBot-${version}.apk`);
     expect(workflow).not.toContain("MyBot-1.0.0.apk");
     expect(workflow).not.toContain("MyBot-1.0.1.apk");
+    expect(workflow).not.toContain("MyBot-1.0.2.apk");
   });
 
   it("keeps America/New_York and shows that clock", () => {
