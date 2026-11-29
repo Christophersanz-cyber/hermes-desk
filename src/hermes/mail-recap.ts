@@ -28,7 +28,7 @@ const SKILL_MARKERS = [
   /outlook_not_running/i,
   /undo_plan/i,
   /hermes-mail\\logs/i,
-  /c:\\users\\chris\\scripts\\hermes-mail/i,
+  /c:\\users\\[^\\\s]+\\scripts\\hermes-mail/i,
   /if christopher(?: later)? asks/i,
   /do not launch outlook/i,
   /dry-run preview/i,
@@ -208,8 +208,10 @@ export function listRecapFiles(roots: RecapRoots[], jobIds: string[] | null): Re
 
 export function filingLogDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   const dirs: string[] = [];
-  const home = env.USERPROFILE || env.HOME || homedir();
+  const home = (env.USERPROFILE || env.HOME || homedir() || "").trim();
   if (home) dirs.push(path.join(home, "Scripts", "hermes-mail", "logs"));
+  const local = (env.LOCALAPPDATA || "").trim();
+  if (local) dirs.push(path.join(local, "hermes", "logs"));
   const seen = new Set<string>();
   const unique: string[] = [];
   for (const dir of dirs) {

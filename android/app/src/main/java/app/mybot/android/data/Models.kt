@@ -1,5 +1,8 @@
 package app.mybot.android.data
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 data class Bot(
     val slug: String,
     val displayName: String,
@@ -40,4 +43,78 @@ fun LinkStatus.label(): String = when (this) {
     LinkStatus.LaptopOffline -> "Laptop offline"
     LinkStatus.TailscaleOff -> "Tailscale off"
     LinkStatus.Unpaired -> "Not paired"
+}
+
+data class ChatModelChoice(
+    val mode: String = "auto",
+    val provider: String = "claude",
+    val model: String = "",
+)
+
+data class ChatModelOption(
+    val id: String,
+    val label: String,
+)
+
+data class ChatModelGroup(
+    val id: String,
+    val label: String,
+    val connected: Boolean,
+    val models: List<ChatModelOption> = emptyList(),
+)
+
+data class ChatModelCatalog(
+    val slug: String = "",
+    val choice: ChatModelChoice = ChatModelChoice(),
+    val label: String = "Auto",
+    val groups: List<ChatModelGroup> = emptyList(),
+)
+
+fun ChatModelChoice.selectionLabel(): String = if (mode == "auto") "Auto" else {
+    when {
+        provider == "claude" && model.isBlank() -> "Claude"
+        provider == "chatgpt" && (model.isBlank() || model == "chatgpt") -> "ChatGPT"
+        provider == "grok" && (model.isBlank() || model == "grok" || model == "grok-build") -> "Grok Build"
+        provider == "nous" -> "Nous"
+        model.isNotBlank() -> model
+        else -> provider.replaceFirstChar { it.uppercase() }
+    }
+}
+
+fun parseChatModelCatalog(json: JSONObject): ChatModelCatalog {
+    val choiceJson = json.optJSONObject("choice") ?: JSONObject()
+    val groupsJson = json.optJSONArray("groups") ?: JSONArray()
+    val groups = buildList {
+        for (i in 0 until groupsJson.length()) {
+            val group = groupsJson.optJSONObject(i) ?: continue
+            val modelsJson = group.optJSONArray("models") ?: JSONArray()
+            val models = buildList {
+                for (j in 0 until modelsJson.length()) {
+                    val model = modelsJson.optJSONObject(j) ?: continue
+                    val id = model.optString("id")
+                    if (id.isBlank()) continue
+                    add(ChatModelOption(id = id, label = model.optString("label").ifBlank { id }))
+                }
+            }
+            add(
+                ChatModelGroup(
+                    id = group.optString("id"),
+                    label = group.optString("label").ifBlank { group.optString("id") },
+                    connected = group.optBoolean("connected"),
+                    models = models,
+                )
+            )
+        }
+    }
+    val choice = ChatModelChoice(
+        mode = if (choiceJson.optString("mode") == "manual") "manual" else "auto",
+        provider = choiceJson.optString("provider").ifBlank { "claude" },
+        model = choiceJson.optString("model"),
+    )
+    return ChatModelCatalog(
+        slug = json.optString("slug"),
+        choice = choice,
+        label = json.optString("label").ifBlank { choice.selectionLabel() },
+        groups = groups,
+    )
 }

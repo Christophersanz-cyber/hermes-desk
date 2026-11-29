@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
                     onVoiceSpeed = { model.setVoiceSpeed(it) },
                     onSpeakReplies = { model.setSpeakReplies(it) },
                     onForget = { model.forget() },
+                    onOpenModels = { model.openModelPicker(it) },
+                    onPickModel = { mode, provider, id -> model.pickModel(mode, provider, id) },
                 )
             }
         }

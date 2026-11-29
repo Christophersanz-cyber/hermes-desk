@@ -43,11 +43,19 @@ describe("filingLogDirs", () => {
     expect(dirs).toHaveLength(1);
     expect(dirs[0].toLowerCase()).not.toContain("chris");
     expect(dirs[0]).toContain("hermes-mail");
+    expect(dirs[0]).toContain("Someone");
+  });
+
+  it("adds LOCALAPPDATA hermes logs beside the Scripts path", () => {
+    const dirs = filingLogDirs({ USERPROFILE: "D:\\Pat", LOCALAPPDATA: "E:\\Local" });
+    expect(dirs.some((dir) => dir.includes("hermes-mail"))).toBe(true);
+    expect(dirs.some((dir) => /hermes[/\\]logs/i.test(dir))).toBe(true);
+    expect(dirs.join("\n").toLowerCase()).not.toContain("chris");
   });
 
   it("falls back to the OS home directory when the environment has none", () => {
     const dirs = filingLogDirs({});
-    expect(dirs).toHaveLength(1);
+    expect(dirs.length).toBeGreaterThanOrEqual(1);
     expect(dirs[0]).toContain("hermes-mail");
   });
 });

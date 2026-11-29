@@ -3,6 +3,8 @@ package app.mybot.android
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.CleartextRefused
 import app.mybot.android.data.CompanionException
+import app.mybot.android.data.parseChatModelCatalog
+import app.mybot.android.data.selectionLabel
 import app.mybot.android.data.StreamBuffer
 import app.mybot.android.data.applyFlushedMessages
 import app.mybot.android.data.approvalPrompt
@@ -21,6 +23,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 
 class CompanionFixesTest {
@@ -140,5 +143,35 @@ class CompanionFixesTest {
         assertThrows(CleartextRefused::class.java) { prepareRequestUrl("http://8.8.8.8/") }
         assertThrows(CleartextRefused::class.java) { prepareRequestUrl("http://192.168.1.20:18791/") }
         assertThrows(CleartextRefused::class.java) { prepareRequestUrl("http://example.com/api/pair") }
+    }
+
+    @Test
+    fun chatModelCatalogParsesAutoAndConnectedBrains() {
+        val json = JSONObject(
+            """
+            {
+              "slug": "front-desk",
+              "label": "Nous",
+              "choice": { "mode": "manual", "provider": "nous", "model": "nous" },
+              "groups": [
+                { "id": "claude", "label": "Claude", "connected": true, "models": [{ "id": "claude-opus-4-6", "label": "Claude Opus 4.6" }] },
+                { "id": "grok", "label": "Grok Build", "connected": false, "models": [{ "id": "grok", "label": "Grok Build" }] }
+              ]
+            }
+            """.trimIndent(),
+        )
+        val catalog = parseChatModelCatalog(json)
+        assertEquals("front-desk", catalog.slug)
+        assertEquals("Nous", catalog.label)
+        assertEquals("manual", catalog.choice.mode)
+        assertEquals("nous", catalog.choice.provider)
+        assertEquals("Nous", catalog.choice.selectionLabel())
+        assertEquals(2, catalog.groups.size)
+        assertTrue(catalog.groups[0].connected)
+        assertFalse(catalog.groups[1].connected)
+        assertEquals("Claude Opus 4.6", catalog.groups[0].models.single().label)
+        val auto = parseChatModelCatalog(JSONObject("""{"slug":"mail","choice":{"mode":"auto","provider":"claude","model":"claude-opus-4-6"},"groups":[]}"""))
+        assertEquals("Auto", auto.choice.selectionLabel())
+        assertEquals("Auto", auto.label)
     }
 }

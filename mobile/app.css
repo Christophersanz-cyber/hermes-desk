@@ -26,6 +26,26 @@ button { cursor: pointer; }
 }
 .top h1 { margin: 0; font-size: 18px; font-weight: 600; }
 .top .sub { color: var(--soft); font-size: 13px; }
+.model-btn { height: 28px; padding: 0 10px; font-size: 12px; margin-top: 4px; }
+.model-menu {
+  margin: 0 12px 8px;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.model-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.model-menu button.on { color: var(--accent); font-weight: 600; }
+.model-group-head { padding: 8px 10px 2px; color: var(--soft); font-size: 12px; font-weight: 600; }
 .grow { flex: 1; min-width: 0; }
 .icon-btn, .pill, .text-btn {
   border: 0;

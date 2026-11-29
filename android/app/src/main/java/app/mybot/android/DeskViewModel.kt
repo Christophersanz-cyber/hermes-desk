@@ -10,6 +10,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
+import app.mybot.android.data.ChatModelCatalog
+import app.mybot.android.data.ChatModelChoice
+import app.mybot.android.data.ChatModelGroup
 import app.mybot.android.data.CompanionClient
 import app.mybot.android.data.CompanionException
 import app.mybot.android.data.LinkStatus
@@ -50,10 +53,14 @@ data class DeskUiState(
     val speakReplies: Boolean = true,
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.1",
+    val version: String = "1.0.2",
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",
+    val modelLabel: String = "Auto",
+    val modelChoice: ChatModelChoice = ChatModelChoice(),
+    val modelGroups: List<ChatModelGroup> = emptyList(),
+    val showModelPicker: Boolean = false,
 )
 
 class DeskViewModel(application: Application) : AndroidViewModel(application) {
@@ -174,8 +181,40 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun select(bot: Bot?) {
-        _state.update { it.copy(selected = bot, messages = emptyList(), streaming = "", showSettings = false, draft = "", approvalId = "", approvalText = "") }
-        if (bot != null) viewModelScope.launch { refreshMessages(bot.slug) }
+        _state.update {
+            it.copy(
+                selected = bot,
+                messages = emptyList(),
+                streaming = "",
+                showSettings = false,
+                draft = "",
+                approvalId = "",
+                approvalText = "",
+                showModelPicker = false,
+                modelLabel = "Auto",
+                modelChoice = ChatModelChoice(),
+                modelGroups = emptyList(),
+            )
+        }
+        if (bot != null) viewModelScope.launch {
+            refreshMessages(bot.slug)
+            refreshModels(bot.slug)
+        }
+    }
+
+    fun openModelPicker(open: Boolean) { _state.update { it.copy(showModelPicker = open) } }
+
+    fun pickModel(mode: String, provider: String, model: String) {
+        val bot = _state.value.selected ?: return
+        viewModelScope.launch {
+            val base = store.baseUrl ?: return@launch
+            val token = store.token ?: return@launch
+            try {
+                applyCatalog(client.setModel(base, token, bot.slug, mode, provider, model))
+            } catch (error: Exception) {
+                _state.update { it.copy(notice = error.message ?: "My Bot could not change the model.", showModelPicker = false) }
+            }
+        }
     }
 
     fun openSettings(open: Boolean) { _state.update { it.copy(showSettings = open) } }
@@ -285,6 +324,24 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         val messages = client.messages(base, token, slug)
         _state.update { state ->
             state.copy(messages = applyFlushedMessages(state.selected?.slug, slug, state.messages, messages))
+        }
+    }
+
+    private suspend fun refreshModels(slug: String) {
+        val base = store.baseUrl ?: return
+        val token = store.token ?: return
+        runCatching { applyCatalog(client.models(base, token, slug)) }
+    }
+
+    private fun applyCatalog(catalog: ChatModelCatalog) {
+        _state.update { state ->
+            if (state.selected?.slug != catalog.slug && catalog.slug.isNotBlank()) state
+            else state.copy(
+                modelLabel = catalog.label.ifBlank { "Auto" },
+                modelChoice = catalog.choice,
+                modelGroups = catalog.groups,
+                showModelPicker = false,
+            )
         }
     }
 
