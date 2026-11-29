@@ -18,7 +18,8 @@ import androidx.compose.ui.unit.sp
 
 /**
  * One palette per system theme. Dark is the primary look; light follows the phone setting.
- * Values come from the desk app's src/renderer/theme.css so the phone and laptop match.
+ * Two colour sets: "My Bot" (default, periwinkle accent) and "Match desktop", whose values
+ * come from the desk app's src/renderer/theme.css so the phone and laptop match.
  */
 @Immutable
 data class Palette(
@@ -41,7 +42,7 @@ data class Palette(
     val warn: Color,
 )
 
-val DarkPalette = Palette(
+val DeskDarkPalette = Palette(
     dark = true,
     ink = Color(0xFF121212),
     sidebar = Color(0xFF0E0E0E),
@@ -61,7 +62,7 @@ val DarkPalette = Palette(
     warn = Color(0xFFFFC857),
 )
 
-val LightPalette = Palette(
+val DeskLightPalette = Palette(
     dark = false,
     ink = Color(0xFFF7F7F7),
     sidebar = Color(0xFFECECEC),
@@ -80,6 +81,62 @@ val LightPalette = Palette(
     good = Color(0xFF166534),
     warn = Color(0xFFB45309),
 )
+
+/** The phone's own look and the default. */
+val DarkPalette = Palette(
+    dark = true,
+    ink = Color(0xFF0B0B0C),
+    sidebar = Color(0xFF111113),
+    raised = Color(0xFF17171A),
+    elevated = Color(0xFF1F1F23),
+    hover = Color(0xFF2A2A2F),
+    line = Color(0xFF26262B),
+    fg = Color(0xFFF4F4F5),
+    fgSoft = Color(0xFFA1A1AA),
+    fgFaint = Color(0xFF71717A),
+    accent = Color(0xFF7C9CFF),
+    onAccent = Color(0xFF0B0B0C),
+    link = Color(0xFF7C9CFF),
+    userBubble = Color(0xFF232327),
+    danger = Color(0xFFFF6B6B),
+    good = Color(0xFF34D399),
+    warn = Color(0xFFFBBF24),
+)
+
+val LightPalette = Palette(
+    dark = false,
+    ink = Color(0xFFFFFFFF),
+    sidebar = Color(0xFFF7F7F8),
+    raised = Color(0xFFF4F4F5),
+    elevated = Color(0xFFECECEE),
+    hover = Color(0xFFE4E4E7),
+    line = Color(0xFFE4E4E7),
+    fg = Color(0xFF0B0B0C),
+    fgSoft = Color(0xFF52525B),
+    fgFaint = Color(0xFF8A8A93),
+    accent = Color(0xFF3D63F5),
+    onAccent = Color(0xFFFFFFFF),
+    link = Color(0xFF3D63F5),
+    userBubble = Color(0xFFF0F0F2),
+    danger = Color(0xFFDC2626),
+    good = Color(0xFF059669),
+    warn = Color(0xFFD97706),
+)
+
+/** Colour sets the user can pick in Settings. Stored by [id]. */
+enum class ThemeColors(val id: String, val label: String) {
+    MyBot("mybot", "My Bot"),
+    Desktop("desktop", "Match desktop");
+
+    companion object {
+        fun from(id: String?): ThemeColors = entries.firstOrNull { it.id == id } ?: MyBot
+    }
+}
+
+fun paletteFor(colors: ThemeColors, dark: Boolean): Palette = when (colors) {
+    ThemeColors.MyBot -> if (dark) DarkPalette else LightPalette
+    ThemeColors.Desktop -> if (dark) DeskDarkPalette else DeskLightPalette
+}
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
 
@@ -125,8 +182,12 @@ private fun schemeFor(p: Palette): ColorScheme {
 }
 
 @Composable
-fun MyBotTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val palette = if (darkTheme) DarkPalette else LightPalette
+fun MyBotTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    colors: ThemeColors = ThemeColors.MyBot,
+    content: @Composable () -> Unit,
+) {
+    val palette = paletteFor(colors, darkTheme)
     val type = MaterialTheme.typography
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(

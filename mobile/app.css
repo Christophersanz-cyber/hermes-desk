@@ -1,7 +1,29 @@
 /* Dark-first chat look; light follows the phone setting. One accent colour.
-   Tokens match the desk app (src/renderer/theme.css) so phone and laptop look alike. */
+   Default colours are My Bot's own periwinkle set. Settings > Theme colors can switch to
+   "Match desktop" (html[data-colors="desktop"]), which uses the desk app's tokens
+   from src/renderer/theme.css so phone and laptop look alike. */
 :root {
   color-scheme: dark light;
+  --bg: #0b0b0c;
+  --side: #111113;
+  --raised: #17171a;
+  --card: #1f1f23;
+  --hover: #2a2a2f;
+  --line: #26262b;
+  --text: #f4f4f5;
+  --soft: #a1a1aa;
+  --faint: #71717a;
+  --accent: #7c9cff;
+  --on-accent: #0b0b0c;
+  --link: #7c9cff;
+  --user: #232327;
+  --danger: #ff6b6b;
+  --warn: #fbbf24;
+  --good: #34d399;
+  font-family: Inter, "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-colors="desktop"] {
   --bg: #121212;
   --side: #0e0e0e;
   --raised: #1f1f1f;
@@ -18,11 +40,27 @@
   --danger: #ff6463;
   --warn: #ffc857;
   --good: #00ba69;
-  font-family: Inter, "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
-  -webkit-font-smoothing: antialiased;
 }
 @media (prefers-color-scheme: light) {
   :root {
+    --bg: #ffffff;
+    --side: #f7f7f8;
+    --raised: #f4f4f5;
+    --card: #ececee;
+    --hover: #e4e4e7;
+    --line: #e4e4e7;
+    --text: #0b0b0c;
+    --soft: #52525b;
+    --faint: #8a8a93;
+    --accent: #3d63f5;
+    --on-accent: #ffffff;
+    --link: #3d63f5;
+    --user: #f0f0f2;
+    --danger: #dc2626;
+    --warn: #d97706;
+    --good: #059669;
+  }
+  :root[data-colors="desktop"] {
     --bg: #f7f7f7;
     --side: #ececec;
     --raised: #ffffff;
@@ -314,6 +352,19 @@ button { cursor: pointer; }
 .pair-form .text-btn { height: 52px; }
 .card { margin: 8px 16px; padding: 16px; background: var(--raised); border: 1px solid var(--line); border-radius: 20px; }
 .card p { margin: 6px 0 12px; color: var(--soft); font-size: 14px; }
+.theme-options { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.theme-option { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.theme-option[aria-checked="true"] { border-color: var(--accent); }
+.theme-option .swatch { flex: none; display: flex; align-items: flex-end; gap: 4px; width: 48px; height: 34px; padding: 6px; border-radius: 10px; border: 1px solid var(--line); }
+.theme-option .swatch i { display: block; height: 8px; border-radius: 4px; }
+.theme-option .swatch i:first-child { flex: 1; }
+.theme-option .swatch i:last-child { width: 8px; }
+.theme-option .grow { flex: 1; min-width: 0; }
+.theme-option strong { display: block; font-size: 15px; }
+.theme-option span.hint { display: block; color: var(--soft); font-size: 13px; }
+.theme-option .tick { color: var(--accent); font-weight: 700; visibility: hidden; }
+.theme-option[aria-checked="true"] .tick { visibility: visible; }
+.card .note { margin: 10px 0 0; color: var(--faint); font-size: 12px; }
 .empty { padding: 24px 16px; color: var(--soft); }
 .editor { flex: 1; margin: 0 12px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); padding: 14px; resize: none; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 20px; }
 .install {

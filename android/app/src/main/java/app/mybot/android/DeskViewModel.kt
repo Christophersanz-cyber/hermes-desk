@@ -51,6 +51,7 @@ data class DeskUiState(
     val showSettings: Boolean = false,
     val voiceSpeed: Float = 1.0f,
     val speakReplies: Boolean = true,
+    val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
     val version: String = "1.0.3",
@@ -69,7 +70,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private val talk = TalkInput(application)
     private val speech = ReplySpeech(application)
     private val _state = MutableStateFlow(
-        DeskUiState(voiceSpeed = store.voiceSpeed, speakReplies = store.speakReplies, queued = store.loadQueue().size)
+        DeskUiState(voiceSpeed = store.voiceSpeed, speakReplies = store.speakReplies, themeColors = store.themeColors, queued = store.loadQueue().size)
     )
     val state: StateFlow<DeskUiState> = _state
     private var reconnectJob: Job? = null
@@ -177,7 +178,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     fun forget() {
         store.clearPairing()
         store.saveQueue(emptyList())
-        _state.update { DeskUiState(voiceSpeed = store.voiceSpeed, speakReplies = store.speakReplies) }
+        _state.update { DeskUiState(voiceSpeed = store.voiceSpeed, speakReplies = store.speakReplies, themeColors = store.themeColors) }
     }
 
     fun select(bot: Bot?) {
@@ -225,6 +226,12 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         store.voiceSpeed = value
         speech.speed = value
         _state.update { it.copy(voiceSpeed = store.voiceSpeed) }
+    }
+
+    fun setThemeColors(value: String) {
+        val clean = if (value == "desktop") "desktop" else "mybot"
+        store.themeColors = clean
+        _state.update { it.copy(themeColors = clean) }
     }
 
     fun setSpeakReplies(value: Boolean) {

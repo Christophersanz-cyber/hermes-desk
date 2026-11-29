@@ -1,6 +1,42 @@
 const version = document.body.dataset.version || "";
 const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+// Theme colours: "mybot" (default periwinkle) or "desktop" (matches the laptop app).
+const themeColors = {
+  mybot: { label: "My Bot (default)", hint: "Periwinkle accent, deep black", dark: ["#0b0b0c", "#7c9cff", "#232327"], light: ["#ffffff", "#3d63f5", "#f0f0f2"] },
+  desktop: { label: "Match desktop", hint: "Same colours as My Bot on the laptop", dark: ["#121212", "#116dd2", "#3c3c3c"], light: ["#f7f7f7", "#116dd2", "#d7d7d7"] },
+};
+function themeCard() {
+  const dark = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  const options = Object.entries(themeColors).map(([id, item]) => {
+    const [bg, accent, bubble] = item[dark];
+    const on = state.colors === id;
+    return `<button class="theme-option" role="radio" aria-checked="${on}" data-colors="${id}" aria-label="Theme colors ${esc(item.label)}"><span class="swatch" style="background:${bg}"><i style="background:${bubble}"></i><i style="background:${accent}"></i></span><span class="grow"><strong>${esc(item.label)}</strong><span class="hint">${esc(item.hint)}</span></span><span class="tick" aria-hidden="true">✓</span></button>`;
+  }).join("");
+  return `<div class="card"><strong>Theme colors</strong><div class="theme-options" role="radiogroup" aria-label="Theme colors">${options}</div><p class="note">Light or dark follows the phone setting.</p></div>`;
+}
+function readColors() {
+  try { return localStorage.getItem("mybot-colors") === "desktop" ? "desktop" : "mybot"; } catch { return "mybot"; }
+}
+function applyColors(value) {
+  const colors = value === "desktop" ? "desktop" : "mybot";
+  if (colors === "desktop") document.documentElement.dataset.colors = "desktop";
+  else delete document.documentElement.dataset.colors;
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    const light = (meta.getAttribute("media") || "").includes("light");
+    meta.setAttribute("content", themeColors[colors][light ? "light" : "dark"][0]);
+  }
+  return colors;
+}
+function setColors(value) {
+  const colors = applyColors(value);
+  try {
+    if (colors === "desktop") localStorage.setItem("mybot-colors", "desktop");
+    else localStorage.removeItem("mybot-colors");
+  } catch { /* storage can be blocked in private mode; the colours still apply for this visit */ }
+  state.colors = colors;
+}
 const state = {
+  colors: applyColors(readColors()),
   token: localStorage.getItem("mybot-device") || "",
   screen: "boot",
   bots: [],
@@ -104,8 +140,11 @@ function draw() {
     return;
   }
   if (state.screen === "settings") {
-    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div><h1>Settings</h1><div class="sub">Version ${esc(version)}</div></div></header><div class="card"><strong>This phone</strong><p>Chat and skills run on the laptop. My Bot does not start a second Hermes gateway.</p><button class="text-btn" id="forget">Forget this phone</button></div>${installBar()}</section>`;
+    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div><h1>Settings</h1><div class="sub">Version ${esc(version)}</div></div></header><div class="card"><strong>This phone</strong><p>Chat and skills run on the laptop. My Bot does not start a second Hermes gateway.</p><button class="text-btn" id="forget">Forget this phone</button></div>${themeCard()}${installBar()}</section>`;
     document.querySelector("#back").onclick = () => { state.screen = "list"; render(); };
+    for (const button of document.querySelectorAll(".theme-option[data-colors]")) {
+      button.onclick = () => { setColors(button.dataset.colors); render(); };
+    }
     document.querySelector("#forget").onclick = () => { localStorage.removeItem("mybot-device"); state.token = ""; state.screen = "pair"; render(); };
     wireInstall();
     return;

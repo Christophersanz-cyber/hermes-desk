@@ -138,6 +138,7 @@ fun DeskRoot(
     onForget: () -> Unit,
     onOpenModels: (Boolean) -> Unit = {},
     onPickModel: (String, String, String) -> Unit = { _, _, _ -> },
+    onThemeColors: (String) -> Unit = {},
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings -> Screen.Pair
@@ -195,7 +196,7 @@ fun DeskRoot(
                 when (target) {
                     Screen.Settings -> {
                         BackHandler { onOpenSettings(false) }
-                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale)
+                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors)
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
@@ -949,6 +950,7 @@ fun SettingsScreen(
     onSpeakReplies: (Boolean) -> Unit,
     onForget: () -> Unit,
     onOpenTailscale: () -> Unit,
+    onThemeColors: (String) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -962,6 +964,15 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(12.dp))
             PillButton("Open Tailscale", onOpenTailscale, Modifier.fillMaxWidth(), primary = false)
+        }
+        SettingsCard("Theme colors") {
+            val current = ThemeColors.from(state.themeColors)
+            ThemeColors.entries.forEachIndexed { index, option ->
+                if (index > 0) Spacer(Modifier.height(8.dp))
+                ThemeOption(option, selected = option == current) { onThemeColors(option.id) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Light or dark follows the phone setting.", color = FgFaint, fontSize = 12.sp)
         }
         SettingsCard("Voice") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -999,6 +1010,35 @@ fun SettingsScreen(
         }
         TextButton(onClick = onForget, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Text("Forget this laptop", color = Danger, fontWeight = FontWeight.SemiBold) }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun ThemeOption(option: ThemeColors, selected: Boolean, onClick: () -> Unit) {
+    val dark = LocalPalette.current.dark
+    val preview = paletteFor(option, dark)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, if (selected) Accent else Line, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Theme colors ${option.label}" }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // A tiny chat preview in that colour set: canvas, user bubble, accent, send button.
+        Box(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(10.dp)).background(preview.ink).border(1.dp, preview.line, RoundedCornerShape(10.dp))) {
+            Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(width = 26.dp, height = 10.dp).clip(CircleShape).background(preview.userBubble))
+            Box(Modifier.align(Alignment.BottomStart).padding(6.dp).size(width = 20.dp, height = 8.dp).clip(CircleShape).background(preview.accent))
+            Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(12.dp).clip(CircleShape).background(preview.fg))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(option.label + if (option == ThemeColors.MyBot) " (default)" else "", color = Fg, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(if (option == ThemeColors.MyBot) "Periwinkle accent, deep black" else "Same colours as My Bot on the laptop", color = FgSoft, fontSize = 13.sp)
+        }
+        if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Accent, modifier = Modifier.size(20.dp))
     }
 }
 

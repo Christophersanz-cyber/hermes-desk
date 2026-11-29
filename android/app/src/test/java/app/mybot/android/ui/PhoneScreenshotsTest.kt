@@ -46,4 +46,8 @@ class PhoneScreenshotsTest {
     @Test fun drawer() = shoot("drawer") { PreviewDrawer() }
     @Test fun brainPicker() = shoot("brain-picker") { PreviewModelSheet() }
     @Test fun chatOffline() = shoot("chat-offline") { PreviewChatOffline() }
+    @Test fun chatDesktop() = shoot("chat-desktop") { PreviewChatDesktop() }
+    @Test fun chatDesktopLight() = shoot("chat-desktop-light") { PreviewChatDesktopLight() }
+    @Test fun botsDesktop() = shoot("bots-desktop") { PreviewBotsDesktop() }
+    @Test fun settingsDesktop() = shoot("settings-desktop") { PreviewSettingsDesktop() }
 }

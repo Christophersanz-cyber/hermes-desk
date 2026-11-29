@@ -121,6 +121,36 @@ describe("left rail hide and switcher flyout", () => {
     expect(clampToolBounds({ left: 100, top: 40, width: 50, height: 600 }, 280)).toEqual({ x: 280, y: 40, width: 0, height: 600 });
   });
 
+  it("keeps Skills inside the right rail instead of taking over the chat", async () => {
+    window.innerWidth = 1400;
+    window.hermesDesk = deskStub({
+      skills: async () => ({
+        skills: [{ folder: "filing", name: "filing", description: "A very long description that would push the rail wider than it should be", category: "mail", enabled: true, essential: false, files: [], frontmatterErrors: [] }],
+        configError: null,
+        protected: false,
+      }),
+      readSkill: async () => ({ text: "---\nname: filing\n---\n# Filing", binary: false }),
+      backups: async () => [],
+    } as unknown as Partial<DeskApi>);
+    const settings = defaultSettings();
+    settings.tools = resolveTools(defaultToolsDocument());
+    settings.lastProfile = "space";
+    settings.window = { ...settings.window, rightOpen: true };
+    await render(<DeskScreen settings={settings} />);
+    const skillsTab = [...document.querySelectorAll('.info [role="tab"]')].find((node) => node.textContent === "Skills") as HTMLButtonElement;
+    expect(skillsTab).toBeTruthy();
+    await act(async () => { skillsTab.click(); });
+    await act(async () => { await Promise.resolve(); });
+    const shell = document.querySelector(".shell");
+    expect(shell?.className).not.toContain("skills-wide");
+    // The chat stays on screen and Skills renders in the rail's own scroll area.
+    expect(document.querySelector("main.chat, .chat")).toBeTruthy();
+    expect(document.querySelector(".info .info-scroll .skill-editor")).toBeTruthy();
+    const css = (await import("node:fs")).readFileSync("src/renderer/styles.css", "utf8");
+    expect(css).not.toMatch(/skills-wide/);
+    expect(css).toMatch(/\.skill-editor input, \.skill-editor select, \.skill-editor textarea \{[^}]*max-width: 100%/);
+  });
+
   it("does not put a whole-rail Hide on the account bar", async () => {
     window.innerWidth = 1400;
     window.hermesDesk = deskStub();

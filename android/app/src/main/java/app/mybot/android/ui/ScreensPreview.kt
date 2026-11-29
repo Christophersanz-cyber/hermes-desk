@@ -50,11 +50,11 @@ internal val sampleChat = DeskUiState(
 )
 
 @Composable
-private fun Frame(dark: Boolean = true, content: @Composable () -> Unit) {
-    MyBotTheme(darkTheme = dark) { Box(Modifier.fillMaxSize().background(Ink)) { content() } }
+private fun Frame(dark: Boolean = true, colors: ThemeColors = ThemeColors.MyBot, content: @Composable () -> Unit) {
+    MyBotTheme(darkTheme = dark, colors = colors) { Box(Modifier.fillMaxSize().background(Ink)) { content() } }
 }
 
-@Preview(name = "Pair", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Pair", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewPair() = Frame { PairScreen(DeskUiState(status = LinkStatus.Unpaired), onPair = { _, _, _ -> }, onScan = {}) }
 
@@ -63,7 +63,7 @@ private fun Bots(dark: Boolean) = Frame(dark) {
     BotListScreen(DeskUiState(status = LinkStatus.Connected, bots = sampleBots, accountName = "Christopher Sanz"), onSelect = {}, onOpenSettings = {}, onOpenTailscale = {})
 }
 
-@Preview(name = "Bots", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Bots", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewBots() = Bots(true)
 
@@ -72,11 +72,11 @@ fun PreviewBots() = Bots(true)
 fun PreviewBotsLight() = Bots(false)
 
 @Composable
-private fun Chat(dark: Boolean, state: DeskUiState = sampleChat) = Frame(dark) {
+private fun Chat(dark: Boolean, state: DeskUiState = sampleChat, colors: ThemeColors = ThemeColors.MyBot) = Frame(dark, colors) {
     ChatScreen(state, onSelect = {}, onDraft = {}, onSend = {}, onStop = {}, onApproval = { _, _ -> }, onTalk = {}, onOpenDrawer = {})
 }
 
-@Preview(name = "Chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewChat() = Chat(true)
 
@@ -84,7 +84,7 @@ fun PreviewChat() = Chat(true)
 @Composable
 fun PreviewChatLight() = Chat(false)
 
-@Preview(name = "Chat approval", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Chat approval", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewChatApproval() = Chat(
     true,
@@ -94,27 +94,27 @@ fun PreviewChatApproval() = Chat(
     ),
 )
 
-@Preview(name = "Empty chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Empty chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewChatEmpty() = Chat(true, sampleChat.copy(selected = sampleBots[2], messages = emptyList(), modelLabel = "Auto"))
 
-@Preview(name = "Drawer", showBackground = true, widthDp = 304, heightDp = 780, backgroundColor = 0xFF0E0E0E)
+@Preview(name = "Drawer", showBackground = true, widthDp = 304, heightDp = 780, backgroundColor = 0xFF111113)
 @Composable
 fun PreviewDrawer() = MyBotTheme(darkTheme = true) {
     Box(Modifier.width(304.dp).fillMaxSize().background(Sidebar)) { BotDrawer(sampleChat, onSelect = {}, onOpenSettings = {}) }
 }
 
-@Preview(name = "Brain picker", showBackground = true, widthDp = 360, heightDp = 520, backgroundColor = 0xFF0E0E0E)
+@Preview(name = "Brain picker", showBackground = true, widthDp = 360, heightDp = 520, backgroundColor = 0xFF111113)
 @Composable
 fun PreviewModelSheet() = MyBotTheme(darkTheme = true) {
     Box(Modifier.fillMaxSize().background(Sidebar)) { ModelSheetContent(sampleChat) { _, _, _ -> } }
 }
 
-@Preview(name = "Settings", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Settings", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewSettings() = Frame {
     SettingsScreen(
-        DeskUiState(status = LinkStatus.Connected, version = "1.0.3", desktopVersion = "0.9.8", voiceSpeed = 1.0f, speakReplies = true, accountName = "Christopher Sanz"),
+        DeskUiState(status = LinkStatus.Connected, version = "1.0.3", desktopVersion = "0.9.9", voiceSpeed = 1.0f, speakReplies = true, accountName = "Christopher Sanz"),
         onOpenSettings = {},
         onVoiceSpeed = {},
         onSpeakReplies = {},
@@ -123,6 +123,29 @@ fun PreviewSettings() = Frame {
     )
 }
 
-@Preview(name = "Chat offline", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Preview(name = "Chat offline", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewChatOffline() = Chat(true, sampleChat.copy(status = LinkStatus.LaptopOffline, queued = 1, draft = "Remind me at 5"))
+
+@Preview(name = "Chat, match desktop", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewChatDesktop() = Chat(true, colors = ThemeColors.Desktop)
+
+@Preview(name = "Chat light, match desktop", showBackground = true, widthDp = 360, heightDp = 780)
+@Composable
+fun PreviewChatDesktopLight() = Chat(false, colors = ThemeColors.Desktop)
+
+@Preview(name = "Bots, match desktop", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewBotsDesktop() = Frame(true, ThemeColors.Desktop) {
+    BotListScreen(DeskUiState(status = LinkStatus.Connected, bots = sampleBots, accountName = "Christopher Sanz"), onSelect = {}, onOpenSettings = {}, onOpenTailscale = {})
+}
+
+@Preview(name = "Settings, match desktop", showBackground = true, widthDp = 360, heightDp = 900, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewSettingsDesktop() = Frame(true, ThemeColors.Desktop) {
+    SettingsScreen(
+        DeskUiState(status = LinkStatus.Connected, version = "1.0.3", desktopVersion = "0.9.9", themeColors = "desktop", accountName = "Christopher Sanz"),
+        onOpenSettings = {}, onVoiceSpeed = {}, onSpeakReplies = {}, onForget = {}, onOpenTailscale = {},
+    )
+}

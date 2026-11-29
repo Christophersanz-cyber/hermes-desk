@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import app.mybot.android.ui.DeskRoot
 import app.mybot.android.ui.MyBotTheme
+import app.mybot.android.ui.ThemeColors
 import io.github.g00fy2.quickie.QRResult
 import io.github.g00fy2.quickie.ScanQRCode
 
@@ -32,7 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val state by model.state.collectAsState()
-            MyBotTheme {
+            MyBotTheme(colors = ThemeColors.from(state.themeColors)) {
                 DeskRoot(
                     state = state,
                     onPair = { scanned, host, code -> model.pair(scanned, host, code) },
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
                     onTalk = { requestTalk() },
                     onVoiceSpeed = { model.setVoiceSpeed(it) },
                     onSpeakReplies = { model.setSpeakReplies(it) },
+                    onThemeColors = { model.setThemeColors(it) },
                     onForget = { model.forget() },
                     onOpenModels = { model.openModelPicker(it) },
                     onPickModel = { mode, provider, id -> model.pickModel(mode, provider, id) },

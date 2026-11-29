@@ -8,7 +8,7 @@ type MobileHooks = {
   pairWithCode: (code: string) => Promise<void>;
   openBot: (slug: string) => Promise<void>;
   pickModel: (mode: string, provider?: string, model?: string) => Promise<void>;
-  getState: () => { modelChoice?: { mode: string; provider: string; model: string }; streaming?: string };
+  getState: () => { modelChoice?: { mode: string; provider: string; model: string }; streaming?: string; screen?: string; colors?: string };
   md: (text: string) => string;
   render: () => void;
 };
@@ -25,11 +25,12 @@ afterEach(() => {
   localStorage.clear();
   delete window.__mybot;
   delete window.__MYBOT_TEST__;
+  delete document.documentElement.dataset.colors;
 });
 
-async function loadApp(href: string) {
+async function loadApp(href: string, keepStorage = false) {
   window.__MYBOT_TEST__ = true;
-  localStorage.clear();
+  if (!keepStorage) localStorage.clear();
   const current = new URL(window.location.href);
   current.search = href.includes("?") ? href.slice(href.indexOf("?")) : "";
   window.history.replaceState(null, "", `${current.pathname}${current.search}`);
@@ -186,5 +187,44 @@ describe("phone pairing page", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toContain('href="javascript');
     expect(window.__mybot?.md("snake_case_name")).toBe("<p>snake_case_name</p>");
+  });
+
+  it("uses My Bot colours by default and remembers Match desktop from Settings", async () => {
+    window.fetch = async () => new Response("{}", { status: 200 });
+    await loadApp("http://127.0.0.1:18791/");
+    expect(document.documentElement.dataset.colors).toBeUndefined();
+    expect(window.__mybot?.getState().colors).toBe("mybot");
+    const state = window.__mybot?.getState();
+    if (state) state.screen = "settings";
+    window.__mybot?.render();
+    const mine = document.querySelector('[aria-label="Theme colors My Bot (default)"]');
+    const desk = document.querySelector('[aria-label="Theme colors Match desktop"]') as HTMLButtonElement;
+    expect(mine?.getAttribute("aria-checked")).toBe("true");
+    expect(desk.getAttribute("aria-checked")).toBe("false");
+    desk.click();
+    expect(document.documentElement.dataset.colors).toBe("desktop");
+    expect(localStorage.getItem("mybot-colors")).toBe("desktop");
+    expect(document.querySelector('[aria-label="Theme colors Match desktop"]')?.getAttribute("aria-checked")).toBe("true");
+
+    // A fresh page load keeps the choice.
+    delete document.documentElement.dataset.colors;
+    await loadApp("http://127.0.0.1:18791/", true);
+    expect(document.documentElement.dataset.colors).toBe("desktop");
+    expect(window.__mybot?.getState().colors).toBe("desktop");
+
+    // Switching back clears it.
+    const again = window.__mybot?.getState();
+    if (again) again.screen = "settings";
+    window.__mybot?.render();
+    (document.querySelector('[aria-label="Theme colors My Bot (default)"]') as HTMLButtonElement).click();
+    expect(document.documentElement.dataset.colors).toBeUndefined();
+    expect(localStorage.getItem("mybot-colors")).toBeNull();
+  });
+
+  it("keeps the periwinkle palette as the default and the desk palette as an option", () => {
+    const css = readFileSync("mobile/app.css", "utf8");
+    expect(css).toMatch(/:root \{[^}]*--accent: #7c9cff/);
+    expect(css).toMatch(/:root\[data-colors="desktop"\] \{[^}]*--accent: #116dd2[^}]*--bg: #121212|:root\[data-colors="desktop"\] \{[^}]*--bg: #121212[^}]*--accent: #116dd2/);
+    expect(css).toMatch(/:root\[data-colors="desktop"\] \{[^}]*--bg: #f7f7f7/);
   });
 });
