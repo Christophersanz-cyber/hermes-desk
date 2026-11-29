@@ -102,6 +102,8 @@ export function parseCronJobs(text: string): CronJob[] {
     return list.map(jobFrom).filter((job): job is CronJob => Boolean(job));
   }
   if (/no scheduled jobs/i.test(text)) return [];
+  const blocks = parseCronBlocks(text);
+  if (blocks.length) return blocks;
   const jobs: CronJob[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -124,6 +126,59 @@ export function parseCronJobs(text: string): CronJob[] {
   return jobs;
 }
 
+const CRON_HEADER = /^([A-Za-z0-9_-]{4,80})\s+\[([A-Za-z _-]{2,30})\]\s*$/;
+const CRON_FIELD = /^([A-Za-z][A-Za-z ]{0,30}):\s*(.*)$/;
+
+/**
+ * Hermes 0.23.x prints one block per job:
+ *
+ *   c5752dec7b7c [active]
+ *     Name:      audit job
+ *     Schedule:  0 9 * * *
+ *     Next run:  2026-11-29T09:00:00-05:00
+ *
+ * Blocks end at a blank line or at the scheduler warning (⚠).
+ */
+function parseCronBlocks(text: string): CronJob[] {
+  const jobs: CronJob[] = [];
+  let current: { id: string; state: string; fields: Record<string, string> } | null = null;
+  const flush = () => {
+    if (!current) return;
+    const { id, state, fields } = current;
+    const next = (fields["next run"] ?? "").trim();
+    jobs.push({
+      id,
+      name: fields.name?.trim() || id,
+      schedule: fields.schedule?.trim() ?? "",
+      paused: /pause|disabled|completed/i.test(state) ? true : /active|running|scheduled/i.test(state) ? false : null,
+      nextRun: next && !/^(none|null|-)$/i.test(next) ? next : null,
+      detail: redact([`[${state}]`, fields.repeat ? `Repeat ${fields.repeat.trim()}` : "", fields.deliver ? `Deliver ${fields.deliver.trim()}` : ""].filter(Boolean).join(" · ")),
+    });
+    current = null;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const header = line.match(CRON_HEADER);
+    if (header) {
+      flush();
+      current = { id: header[1], state: header[2].trim().toLowerCase(), fields: {} };
+      continue;
+    }
+    if (!current) continue;
+    if (!line || line.startsWith("⚠")) {
+      flush();
+      continue;
+    }
+    const field = line.match(CRON_FIELD);
+    if (field) current.fields[field[1].trim().toLowerCase()] = field[2];
+  }
+  flush();
+  return jobs;
+}
+
+/** Plain-text lines Hermes prints when there is nothing to list. They are not runs. */
+const NO_RUNS = /^(no runs|no cron (execution attempts|runs)|no execution attempts|nothing (has )?run)/i;
+
 export function parseCronRuns(text: string): CronRun[] {
   const json = firstJson(text);
   const list = Array.isArray(json) ? json : asRecord(json)?.runs ?? asRecord(json)?.history;
@@ -143,7 +198,7 @@ export function parseCronRuns(text: string): CronRun[] {
   return text
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line && !/no runs|usage:/i.test(line))
+    .filter((line) => line && !NO_RUNS.test(line) && !/no runs|usage:/i.test(line))
     .slice(0, 20)
     .map((line, index) => ({ id: `line-${index}`, jobId: null, at: null, status: null, detail: redact(line) }));
 }

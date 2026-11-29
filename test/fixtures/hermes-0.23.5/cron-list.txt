@@ -1,0 +1,23 @@
+
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         Scheduled Jobs (profile: front-desk)            │
+└─────────────────────────────────────────────────────────────────────────┘
+
+  c5752dec7b7c [active]
+    Name:      audit job
+    Schedule:  0 9 * * *
+    Repeat:    ∞
+    Next run:  2026-11-29T09:00:00-05:00
+    Deliver:   origin
+
+  f3c6a23633a5 [paused]
+    Name:      Paused one
+    Schedule:  every 120m
+    Repeat:    ∞
+    Next run:  None
+    Deliver:   local
+
+  ⚠  Scheduler is not ready for profile 'front-desk': no gateway serves it and no fresh ticker heartbeat.
+     If no gateway is running: hermes gateway install
+                    sudo hermes gateway install --system  # Linux servers
+     Check status:  hermes cron status

@@ -89,7 +89,8 @@ export function usageBreakdown(dataDir: string): { byProvider: UsageRow[]; byBot
 export function tokenCounts(payload: Record<string, unknown>): { inputTokens: number | null; outputTokens: number | null } {
   const usage = payload.usage && typeof payload.usage === "object" ? payload.usage as Record<string, unknown> : payload;
   return {
-    inputTokens: finite(usage.input_tokens ?? usage.prompt_tokens ?? usage.inputTokens),
-    outputTokens: finite(usage.output_tokens ?? usage.completion_tokens ?? usage.outputTokens),
+    // Hermes 0.23.x gateway sends usage as { input, output, prompt, completion, total }.
+    inputTokens: finite(usage.input_tokens ?? usage.prompt_tokens ?? usage.inputTokens ?? usage.input ?? usage.prompt),
+    outputTokens: finite(usage.output_tokens ?? usage.completion_tokens ?? usage.outputTokens ?? usage.output ?? usage.completion),
   };
 }

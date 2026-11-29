@@ -619,10 +619,6 @@ function wireIpc(): void {
     return { revoked: def?.provider === "google" };
   }));
   ipcMain.handle("connectors:add", wrap((connectorId: unknown, label: unknown) => vault.addAccount(String(connectorId ?? ""), String(label ?? ""))));
-  ipcMain.handle("connectors:tenant", wrap((id: unknown, tenant: unknown) => {
-    vault.setTenant(String(id ?? ""), String(tenant ?? ""));
-    return true;
-  }));
   ipcMain.handle("connectors:oauth", wrap(async (id: unknown) => {
     const accountId = String(id ?? "");
     const account = vault.accounts().find((item) => item.id === accountId);

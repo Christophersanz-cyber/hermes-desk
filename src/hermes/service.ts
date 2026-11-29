@@ -24,7 +24,7 @@ import type {
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
 import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, type ModelAvailability, type ModelChoice, type ModelProvider } from "../shared/models";
 import type { SessionMcpServer } from "../shared/session-mcp";
-import { HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
+import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
 import { outgoingMail, outgoingRoute } from "../shared/outgoing";
 import { reviewDecision } from "../shared/review";
@@ -226,6 +226,7 @@ export function createDesk(options: {
   let recapTimer: ReturnType<typeof setInterval> | null = null;
   let recapInflight: Promise<DeskMessage[]> | null = null;
   let mailJobIds: string[] | null = null;
+  let cronJsonUnsupported = false;
   let mailJobAt = 0;
 
   const commands = (): CommandRunner => options.commands ?? spawnCommand;
@@ -1081,6 +1082,13 @@ export function createDesk(options: {
         ollama: probe.ollama,
         ollamaModels: [],
       };
+      const home = settings.hermesHome;
+      const nousState = probe.nousAuth === undefined ? authPresence(home).nous : null;
+      const checked: HostProbe = {
+        ...probe,
+        nousAuth: probe.nousAuth ?? (nousState === "signed-in" ? true : nousState === "not-found" ? false : undefined),
+        profiles: probe.profiles ?? (home && existsSync(home) ? listProfileLocations(home).map((item) => item.slug) : undefined),
+      };
       const decision = chooseModel("hello", choice, cleanRouteTable(settings.routeTable), known, settings.brain);
       const claudePick = decision.provider === "claude"
         ? pickClaudeModel(decision.model, known.claudeModels)
@@ -1091,7 +1099,7 @@ export function createDesk(options: {
         label: decision.provider === "claude" ? claudePick.label : decision.label,
         substituted: decision.provider === "claude" ? claudePick.substituted : false,
         preferred: decision.provider === "claude" ? (settings.claudeModel || DEFAULT_CLAUDE_MODEL) : decision.model,
-        tools: capabilityList().map((tool) => ({ ...tool, connection: connectionFor(tool, probe, live) })),
+        tools: capabilityList().map((tool) => ({ ...tool, connection: connectionFor(tool, checked, live) })),
       };
     },
     addCapability(input: { name?: string; kind?: string; invoke?: string; target?: string; risks?: string[] }) {
@@ -1173,7 +1181,11 @@ export function createDesk(options: {
     async cron(slug: string): Promise<CronSnapshot> {
       if (slug === ORCHESTRATOR_ID) return { ok: true, error: null, jobs: [], runs: [] };
       requireProfile(slug);
-      const listed = await runner().run(["-p", slug, "cron", "list", "--json"], 20000);
+      // Hermes 0.23.x has no `cron list --json`; remember that and go straight to the text list.
+      const listed = cronJsonUnsupported
+        ? { code: 2, stdout: "", stderr: "" }
+        : await runner().run(["-p", slug, "cron", "list", "--json"], 20000);
+      if (listed.code !== 0 && /unrecognized arguments:.*--json/i.test(`${listed.stdout}\n${listed.stderr}`)) cronJsonUnsupported = true;
       let jobs = parseCronJobs(`${listed.stdout}\n${listed.stderr}`);
       let error: string | null = null;
       if (jobs.length === 0 && listed.code !== 0) {
@@ -1198,9 +1210,10 @@ export function createDesk(options: {
     async createCron(slug: string, input: { name: string; schedule: string; prompt: string }) {
       assertWritableProfile(slug);
       requireProfile(slug);
-      const name = input.name.trim().slice(0, 80);
-      const schedule = input.schedule.trim();
-      const prompt = input.prompt.trim().slice(0, 2000);
+      const field = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+      const name = field(input?.name).slice(0, 80);
+      const schedule = field(input?.schedule);
+      const prompt = field(input?.prompt).slice(0, 2000);
       if (!name || !schedule || !prompt || /[\r\n]/.test(schedule) || schedule.startsWith("-") || prompt.startsWith("-") || name.startsWith("-")) {
         throw new Error("A job needs a name, a schedule, and a prompt.");
       }
@@ -1227,8 +1240,13 @@ export function createDesk(options: {
         const needJobIds = roots.some((root) => !root.scoped && existsSync(root.dir));
         if (needJobIds && (!mailJobIds || Date.now() - mailJobAt > 10 * 60_000)) {
           try {
-            const listed = await runner().run(["-p", MAIL_SLUG, "cron", "list", "--json"], 8000);
-            const jobs = parseCronJobs(`${listed.stdout}\n${listed.stderr}`);
+            const listed = await runner().run(["-p", MAIL_SLUG, "cron", "list", ...(cronJsonUnsupported ? [] : ["--json"])], 8000);
+            let jobs = parseCronJobs(`${listed.stdout}\n${listed.stderr}`);
+            if (!jobs.length && listed.code !== 0 && /unrecognized arguments:.*--json/i.test(`${listed.stdout}\n${listed.stderr}`)) {
+              cronJsonUnsupported = true;
+              const plain = await runner().run(["-p", MAIL_SLUG, "cron", "list"], 8000);
+              jobs = parseCronJobs(`${plain.stdout}\n${plain.stderr}`);
+            }
             if (jobs.length) {
               mailJobIds = jobs.map((job) => job.id);
               mailJobAt = Date.now();
@@ -1983,7 +2001,8 @@ export function createDesk(options: {
           return;
         }
         const stored = loadMessages(options.dataDir, slug);
-        if (assistant.trim() && !isBareProviderCode(assistant) && !looksLikeSkillDump(assistant)) {
+        // A "not processed" notice is Hermes' error text, not a reply. Keep it out of history.
+        if (assistant.trim() && !(last instanceof HermesNotProcessedError) && !isBareProviderCode(assistant) && !looksLikeSkillDump(assistant)) {
           stored.push({
             id: assistantId,
             role: "assistant",

@@ -1,0 +1,2 @@
+No scheduled jobs in profile 'audit-bot'.
+Create one with 'hermes cron create ...' or the /cron command in chat.

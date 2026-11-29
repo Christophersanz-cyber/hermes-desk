@@ -240,7 +240,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .page-view h2, .page-view p { color: var(--text); }
 .memory-item p { margin: 4px 0 8px; white-space: pre-wrap; }
 .settings-modal nav { overflow: auto; }
-.unread {
+.avatar > .unread {
   position: absolute;
   right: -1px;
   bottom: -1px;

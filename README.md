@@ -23,13 +23,13 @@ On Windows the first launch looks here:
 
 Chat attaches to the gateway that is already running. Status uses `gateway status` and does not request a ticket.
 
-The desk never passes `--start`, `--recover`, `gateway start`, `gateway ensure`, or `hermes update`. If nothing is listening, the chat shows that the gateway is down.
+When `gateway attach` finds nothing listening, the desk runs `hermes gateway status` and, if the gateway is down, `hermes gateway start` once. That only starts the Hermes service already installed on this computer (`hermes gateway install`); it never runs a second gateway. The desk never passes `--start`, `--recover`, `gateway ensure`, `gateway run`, or `hermes update`. If the gateway still does not come up, the chat says the gateway is not running and how to start it.
 
 The websocket speaks `hermes-gateway-v1` on `127.0.0.1` only. The ticket stays in the main process. The window never receives it.
 
 ## Ports
 
-Living Office keeps `127.0.0.1:3847` and its companion on `127.0.0.1:8791`. My Bot does not bind a port. The gateway socket stays in the main process, on the loopback address Hermes already returned. The renderer dev server, when you are working on the app, uses `127.0.0.1:5180`. The installed app does not.
+Living Office keeps `127.0.0.1:3847` and its companion on `127.0.0.1:8791`. My Bot binds no port of its own unless Settings, Mobile is on. Then the phone companion listens on `127.0.0.1:18791` (the next free port if that one is taken; never 3847 or 8791) and, when Tailscale Serve is off, on this computer's Tailscale address. It answers only loopback and tailnet clients, and every API call needs a paired device token. The gateway socket stays in the main process, on the loopback address Hermes already returned. The renderer dev server, when you are working on the app, uses `127.0.0.1:5180`. The installed app does not.
 
 ## Mail profile
 

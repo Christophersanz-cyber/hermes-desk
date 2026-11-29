@@ -64,7 +64,6 @@ const api: DeskApi = {
   saveConnectorKey: (id, secret) => ipcRenderer.invoke("connectors:save-key", id, secret),
   disconnectConnector: (id) => ipcRenderer.invoke("connectors:disconnect", id),
   addConnectorAccount: (connectorId, label) => ipcRenderer.invoke("connectors:add", connectorId, label),
-  saveConnectorTenant: (id, tenant) => ipcRenderer.invoke("connectors:tenant", id, tenant),
   connectConnector: (id) => ipcRenderer.invoke("connectors:oauth", id),
   testConnector: (id) => ipcRenderer.invoke("connectors:test", id),
   patchConnector: (id, patch) => ipcRenderer.invoke("connectors:patch", id, patch),

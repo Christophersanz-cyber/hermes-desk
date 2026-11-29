@@ -44,6 +44,10 @@ export type HostProbe = {
   hermes: boolean;
   anthropicKey: boolean;
   cursorKey: boolean;
+  /** false when Hermes reports no Nous Portal sign-in. Undefined means not checked. */
+  nousAuth?: boolean;
+  /** Hermes profile slugs on this computer. Undefined means not checked. */
+  profiles?: string[];
 };
 
 const ID = /^[a-z][a-z0-9-]{0,40}$/;
@@ -122,7 +126,12 @@ export function connectionFor(entry: RegistryTool, probe: HostProbe, live: LiveL
   if (liveKey) return live[liveKey] ? "connected" : "not-connected";
   if (entry.invoke === "webview") return "opens-in-view";
   if (entry.invoke === "ollama") return probe.ollama ? "connected" : "not-connected";
-  if (entry.invoke === "hermes") return probe.hermes ? "connected" : "not-connected";
+  if (entry.invoke === "hermes") {
+    if (!probe.hermes) return "not-connected";
+    if (entry.id === "nous" && probe.nousAuth === false) return "not-connected";
+    if (probe.profiles && entry.profile && entry.profile !== "default" && !probe.profiles.includes(entry.profile)) return "not-connected";
+    return "connected";
+  }
   if (entry.command === "claude") return probe.claudeCli || probe.anthropicKey ? "connected" : "not-connected";
   if (entry.command === "codex") return probe.codexCli ? "connected" : "not-connected";
   if (entry.command === "grok") return probe.grokCli ? "connected" : "not-connected";

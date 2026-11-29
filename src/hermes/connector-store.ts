@@ -197,12 +197,7 @@ export class ConnectorVault {
     this.writeAccounts(next);
   }
 
-  setTenant(id: string, tenant: string) {
-    const clean = tenant.trim().slice(0, 64);
-    const accounts = this.accounts().map((account) => account.id === id ? { ...account, tenant: clean } : account);
-    if (!accounts.some((account) => account.id === id)) throw new Error("That account is not in the list.");
-    this.writeAccounts(accounts);
-  }
+
 
   views(_probe: HostProbe): ConnectorView[] {
     return this.accounts().map((account) => {

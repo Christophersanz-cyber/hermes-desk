@@ -11,6 +11,40 @@ export class HermesRequestError extends Error {
   }
 }
 
+/**
+ * Hermes finished the turn without running it: no provider, not logged in, provider
+ * unavailable after every retry. 0.23.x marks these with outcome "failed" / status
+ * "error" on message.complete and ends the text with "Your request was not processed."
+ */
+export class HermesNotProcessedError extends HermesRequestError {
+  constructor(message: string) {
+    super(message, false);
+    this.name = "HermesNotProcessedError";
+  }
+}
+
+const NOT_PROCESSED = /your request was not processed/i;
+
+export function isNotProcessedCompletion(payload: Record<string, unknown>, text: string): boolean {
+  const outcome = typeof payload.outcome === "string" ? payload.outcome.toLowerCase() : "";
+  const status = typeof payload.status === "string" ? payload.status.toLowerCase() : "";
+  if (outcome === "failed" || outcome === "error" || status === "error" || status === "failed") return true;
+  return NOT_PROCESSED.test(text);
+}
+
+/** Retry notices Hermes streams while a provider is down. They are not progress. */
+const RETRY_NOTICE = /waiting on provider|retrying (automatically|in \d)|temporarily unavailable|transient \w*error|before one last primary attempt/i;
+
+export function isRetryNotice(text: string): boolean {
+  return RETRY_NOTICE.test(text);
+}
+
+/** Short, readable form of a retry notice for the working line. */
+export function retryStatusText(text: string): string {
+  const clean = text.replace(/^[^A-Za-z]+/, "").replace(/;?\s*press esc to stop\.?$/i, "").trim();
+  return clean ? `Hermes: ${clean.charAt(0).toUpperCase()}${clean.slice(1)}` : "Hermes is waiting on the model provider.";
+}
+
 export function sessionCreateParams(profile: string, requestId: string, provider?: string | null): Record<string, string> {
   const params: Record<string, string> = {
     source: SESSION_SOURCE,

@@ -170,7 +170,6 @@ export type DeskApi = {
   saveConnectorKey: (id: string, secret: string) => Promise<boolean>;
   disconnectConnector: (id: string) => Promise<boolean>;
   addConnectorAccount: (connectorId: string, label: string) => Promise<{ id: string; label: string }>;
-  saveConnectorTenant: (id: string, tenant: string) => Promise<boolean>;
   connectConnector: (id: string) => Promise<boolean>;
   testConnector: (id: string) => Promise<string>;
   patchConnector: (id: string, patch: { label?: string; preferred?: boolean }) => Promise<boolean>;

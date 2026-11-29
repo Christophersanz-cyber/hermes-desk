@@ -859,7 +859,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           )}
           {groups.map((group) => (
             <div key={group.id} className={mode === "hermes" && selected === `group-${group.id}` ? "bot-row active" : "bot-row"}>
-              <button className="bot-open" onClick={() => { setMode("hermes"); setSelected(`group-${group.id}`); }}>
+              <button className="bot-open" title={group.name} onClick={() => { setMode("hermes"); setSelected(`group-${group.id}`); }}>
+                {/* .bot-open is a two-column grid (avatar, text). Without the avatar the name was squeezed into the 32px column. */}
+                <AvatarFace value="" name={group.name} />
                 <span className="bot-copy"><span className="bot-name">{group.name}</span></span>
               </button>
               <button className="text-btn danger" type="button" aria-label={`Delete group ${group.name}`} onClick={() => {
