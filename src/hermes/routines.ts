@@ -41,13 +41,20 @@ export function routineNote(matches: DeskRoutine[]): string {
   return matches.map((item) => `Routine ${item.name}: ${item.prompt}`).join("\n");
 }
 
-function clean(input: { name: string; match: string; prompt: string }) {
-  const name = input.name.trim().slice(0, 80);
-  const match = input.match.trim().slice(0, 120);
-  const prompt = input.prompt.trim().slice(0, 2000);
-  if (!name || !match || !prompt || /[\r\n]/.test(match)) {
-    throw new Error("A routine needs a name, a match, and an instruction.");
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function clean(input: { name?: unknown; match?: unknown; prompt?: unknown }) {
+  const name = text(input?.name).slice(0, 80);
+  const match = text(input?.match).slice(0, 120);
+  const prompt = text(input?.prompt).slice(0, 2000);
+  const missing = [!name && "a name", !match && "the words to watch for", !prompt && "an instruction"].filter(Boolean);
+  if (missing.length) {
+    const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
+    throw new Error(`This routine still needs ${list}.`);
   }
+  if (/[\r\n]/.test(match)) throw new Error("Keep the words to watch for on one line.");
   return { name, match, prompt };
 }
 

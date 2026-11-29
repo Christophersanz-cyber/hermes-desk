@@ -340,6 +340,14 @@ function ChannelCards() {
                 onChange={(event) => setTokens((current) => ({ ...current, [item.id]: event.target.value }))}
               />
               <button className="text-btn" type="submit">Save token</button>
+              {item.state === "connected" && (
+                <button className="text-btn danger" type="button" onClick={() => {
+                  void window.hermesDesk.clearChannel(item.id).then((next) => {
+                    setItems(next);
+                    setNotice(`${item.name} token removed from this computer.`);
+                  }).catch((error: unknown) => setNotice(plainError(error, "The token was not removed.")));
+                }}>Disconnect</button>
+              )}
             </form>
           )}
         </div>

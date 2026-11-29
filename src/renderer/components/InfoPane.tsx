@@ -51,8 +51,12 @@ export function InfoPane({
   const [jobPrompt, setJobPrompt] = useState("");
 
   useEffect(() => {
+    let stale = false;
     if (tab === "activity") {
-      void window.hermesDesk.cron(bot.slug).then(setCron);
+      // Show "Reading jobs" for the new bot instead of the last bot's list, and drop a
+      // slower answer that arrives after the user has moved on (cron list takes seconds).
+      setCron(null);
+      void window.hermesDesk.cron(bot.slug).then((next) => { if (!stale) setCron(next); });
       if (typeof window.hermesDesk.routines === "function") {
         void window.hermesDesk.routines(bot.slug).then(setRoutines).catch(() => setRoutines([]));
       }
@@ -61,6 +65,7 @@ export function InfoPane({
       void window.hermesDesk.skills(bot.slug).then((result) => setSkills(result.skills)).catch(() => setSkills([]));
       void window.hermesDesk.library(bot.slug).then(setCreated).catch(() => setCreated([]));
     }
+    return () => { stale = true; };
   }, [tab, bot.slug]);
 
   useEffect(() => {

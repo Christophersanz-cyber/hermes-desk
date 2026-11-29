@@ -1,17 +1,26 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
-import { HermesRequestError, isParameterError, promptSubmitParams, readableHermesError, rpcFailure, sessionCreateParams } from "../shared/hermes-request";
+import { HermesNotProcessedError, HermesRequestError, isNotProcessedCompletion, isParameterError, isRetryNotice, promptSubmitParams, readableHermesError, retryStatusText, rpcFailure, sessionCreateParams } from "../shared/hermes-request";
 import type { ChatEvent, ClarifyQuestion } from "../shared/types";
 import { assertLoopbackWs, parseAttach } from "./parse";
 import { tokenCounts } from "./usage-log";
 import { redact } from "./redact";
 import type { Runner } from "./runner";
 
+export const GATEWAY_DOWN =
+  "The Hermes gateway is not running on this computer. My Bot tried to start the installed Hermes service and it did not come up. Start it with `hermes gateway run` (or install the service once with `hermes gateway install`), then send again.";
+
+/** Hermes' own wording when nothing is listening: "gateway absent: not ready", "✗ Gateway is not running", ... */
+export function gatewayDownText(text: string): boolean {
+  return /gateway (is )?absent|absent: not ready|gateway is not running|not_running|no gateway serves/i.test(text);
+}
+
 export function gatewayStatusDetail(reachable: boolean, started: boolean, stdout: string, stderr: string): string {
   if (reachable) return started ? "The Hermes gateway is running." : "The existing Hermes gateway is running.";
   const text = redact(`${stdout}\n${stderr}`).trim();
   if (!text) return "The Hermes gateway is not running.";
   if (/took too long|timed? out/i.test(text)) return "The Hermes gateway did not respond in time.";
+  if (gatewayDownText(text)) return GATEWAY_DOWN;
   return text.slice(0, 400);
 }
 
@@ -56,6 +65,8 @@ type TurnOptions = {
   connect?: Connector;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Hard cap on one turn, not counting time spent waiting on the user. Default 30 minutes. */
+  turnTimeoutMs?: number;
   provider?: string | null;
   onEvent: (event: ChatEvent) => void;
   onApproval: (card: GatewayApproval) => Promise<"once" | "deny">;
@@ -150,14 +161,34 @@ export async function attachGateway(runner: Runner, profile: string): Promise<Re
   if (info.url) return info;
   const ensured = await ensureGatewayRunning(runner);
   if (!ensured.reachable) {
-    return { url: null, protocols: [], message: info.message || "The Hermes gateway is not running." };
+    const message = info.message && !gatewayDownText(info.message) ? info.message : GATEWAY_DOWN;
+    return { url: null, protocols: [], message };
   }
   const second = await runner.run(["-p", profile, "gateway", "attach", "--json"], 6000);
-  return parseAttach(`${second.stdout}\n${second.stderr}`);
+  const again = parseAttach(`${second.stdout}\n${second.stderr}`);
+  if (!again.url && (!again.message || gatewayDownText(again.message))) return { ...again, message: GATEWAY_DOWN };
+  return again;
 }
 
 export function gatewaySessionDropped(error: Error): boolean {
-  return /Stopped|did not finish the reply|connection to Hermes closed|gateway was left running|Could not reach the Hermes gateway/i.test(error.message);
+  if (error instanceof HermesNotProcessedError) return true;
+  return /Stopped|did not finish the reply|took longer than|connection to Hermes closed|gateway was left running|Could not reach the Hermes gateway/i.test(error.message);
+}
+
+export const DEFAULT_TURN_TIMEOUT_MS = 30 * 60_000;
+
+/** Events that say Hermes is alive but not making progress on the reply. */
+const IDLE_EVENTS = new Set(["sessions.changed", "platforms.changed", "session.info", "gateway.ready"]);
+
+/** Text of a progress-free event (retry notice or blank thinking), or null when the event is real progress. */
+export function heartbeatText(type: string, payload: Record<string, unknown>): string | null {
+  if (IDLE_EVENTS.has(type)) return "";
+  if (type === "thinking.delta" || type === "agent.print" || type === "status.update") {
+    const text = String(payload.text ?? "").trim();
+    if (!text) return type === "thinking.delta" ? "" : null;
+    if (isRetryNotice(text)) return text;
+  }
+  return null;
 }
 
 function applyText(current: string, incoming: string, mode: "delta" | "snapshot"): string {
@@ -201,16 +232,40 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     let inputTokens: number | null = null;
     let outputTokens: number | null = null;
     const idleMs = options.timeoutMs ?? 120_000;
+    const turnMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    let turnTimer: ReturnType<typeof setTimeout> | undefined;
+    let turnLeft = turnMs;
+    let turnStarted = Date.now();
     let userWaits = 0;
+    let lastRetry = "";
+    let haltReason: Error | null = null;
+    let toolsRunning = 0;
     const clearIdle = () => {
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = undefined;
+    };
+    const pauseTurn = () => {
+      if (!turnTimer) return;
+      clearTimeout(turnTimer);
+      turnTimer = undefined;
+      turnLeft = Math.max(0, turnLeft - (Date.now() - turnStarted));
+    };
+    const armTurn = () => {
+      if (turnTimer || settled) return;
+      turnStarted = Date.now();
+      turnTimer = setTimeout(() => {
+        turnTimer = undefined;
+        const minutes = Math.max(1, Math.round(turnMs / 60_000));
+        haltReason = new Error(`Hermes took longer than ${minutes} minute${minutes === 1 ? "" : "s"} on this reply, so My Bot stopped waiting.`);
+        haltTurn();
+      }, turnLeft);
     };
     const finish = (text: string) => {
       if (settled) return;
       settled = true;
       clearIdle();
+      pauseTurn();
       socket.close();
       resolve({ text, inputTokens, outputTokens, sessionId });
     };
@@ -218,6 +273,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       if (settled) return;
       settled = true;
       clearIdle();
+      pauseTurn();
       failWaiters(error);
       try { socket.close(); } catch { /* already closed */ }
       reject(error);
@@ -247,37 +303,57 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
         }
       }
       if (!sent) {
-        stop(new Error(GATEWAY_LEFT_RUNNING));
+        stop(haltReason ?? new Error(GATEWAY_LEFT_RUNNING));
         return;
       }
-      setTimeout(() => stop(new Error("Stopped.")), 80);
+      setTimeout(() => stop(haltReason ?? new Error("Stopped.")), 80);
     };
     const armIdle = () => {
       clearIdle();
       if (settled || userWaits > 0) return;
+      // A running tool can be quiet for a long time; the turn cap still applies.
+      if (toolsRunning > 0) return;
       idleTimer = setTimeout(() => {
-        stop(new Error("Hermes did not finish the reply in time."));
+        haltReason = new Error("Hermes did not finish the reply in time.");
+        haltTurn();
       }, idleMs);
     };
     const holdForUser = () => {
       userWaits += 1;
       clearIdle();
+      pauseTurn();
     };
     const releaseUser = () => {
       userWaits = Math.max(0, userWaits - 1);
       if (!settled) armIdle();
+      if (!settled && userWaits === 0) armTurn();
     };
     armIdle();
+    armTurn();
 
     if (options.signal?.aborted) haltTurn();
     else options.signal?.addEventListener("abort", () => haltTurn(), { once: true });
 
     socket.on("message", (raw) => {
-      if (userWaits === 0) armIdle();
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(String(raw)) as Record<string, unknown>;
       } catch {
+        return;
+      }
+      // Retry notices and blank thinking keep arriving while a provider is down.
+      // They must not keep the idle timer alive, or a dead provider hangs the chat.
+      const eventParams = msg.method === "event" ? (msg.params as Record<string, unknown>) || {} : null;
+      const beat = eventParams
+        ? heartbeatText(String(eventParams.type || ""), (eventParams.payload as Record<string, unknown>) || {})
+        : null;
+      if (beat === null && userWaits === 0) armIdle();
+      if (beat) {
+        const status = retryStatusText(beat);
+        if (status !== lastRetry) {
+          lastRetry = status;
+          options.onEvent({ type: "status", text: status });
+        }
         return;
       }
       const id = msg.id !== undefined ? String(msg.id) : "";
@@ -332,14 +408,24 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
           options.onEvent({ type: "delta", text: buffer });
           return;
         }
+        if (type === "session.usage") {
+          const counted = tokenCounts(payload);
+          if (counted.inputTokens !== null) inputTokens = counted.inputTokens;
+          if (counted.outputTokens !== null) outputTokens = counted.outputTokens;
+          return;
+        }
         if (type === "message.complete") {
           const counted = tokenCounts(payload);
-          inputTokens = counted.inputTokens;
-          outputTokens = counted.outputTokens;
+          if (counted.inputTokens !== null) inputTokens = counted.inputTokens;
+          if (counted.outputTokens !== null) outputTokens = counted.outputTokens;
           const finalText = String(payload.text ?? buffer);
           buffer = finalText || buffer;
           if (isParameterError(buffer) && !buffer.includes(" ")) {
             stop(new HermesRequestError(redact(readableHermesError(buffer)), true));
+            return;
+          }
+          if (isNotProcessedCompletion(payload, buffer)) {
+            stop(new HermesNotProcessedError(redact(buffer.trim()) || "Hermes did not run that request."));
             return;
           }
           options.onEvent({ type: "delta", text: buffer });
@@ -353,6 +439,8 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
           stop(new HermesRequestError(redact(readableHermesError(raw, detail)), parameter));
           return;
         }
+        if (type === "tool.start") toolsRunning += 1;
+        if (type === "tool.complete") toolsRunning = Math.max(0, toolsRunning - 1);
         if (type === "tool.start" || type === "tool.complete") {
           options.onEvent({ type: "tool", name: redact(payload.name || type) });
         }

@@ -25,4 +25,26 @@ describe("source does not start a second gateway", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("only asks Hermes to start its installed service, from one place, and never runs or ensures a gateway", () => {
+    const root = path.resolve("src");
+    const starts: string[] = [];
+    const offenders: string[] = [];
+    for (const file of files(root)) {
+      const text = readFileSync(file, "utf8");
+      const rel = path.relative(root, file).split(path.sep).join("/");
+      if (/\[\s*"gateway",\s*"start"\s*\]/.test(text)) starts.push(rel);
+      if (/"gateway",\s*"(ensure|run|restart|install)"/.test(text)) offenders.push(rel);
+    }
+    expect(starts).toEqual(["hermes/gateway.ts"]);
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps the README honest about gateway start and the Mobile port", () => {
+    const readme = readFileSync(path.resolve("README.md"), "utf8");
+    expect(readme).not.toMatch(/never passes[^.]*`gateway start`/);
+    expect(readme).toContain("`hermes gateway start` once");
+    expect(readme).not.toContain("My Bot does not bind a port.");
+    expect(readme).toContain("127.0.0.1:18791");
+  });
 });
