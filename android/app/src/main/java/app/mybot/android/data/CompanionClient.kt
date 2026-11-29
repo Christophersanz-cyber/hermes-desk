@@ -150,6 +150,10 @@ class CompanionClient(
         parseUsageMeter(authed(baseUrl, token, query))
     }
 
+    suspend fun activity(baseUrl: String, token: String, slug: String): LiveActivity = withContext(Dispatchers.IO) {
+        parseLiveActivity(authed(baseUrl, token, "/api/activity?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}"))
+    }
+
     suspend fun models(baseUrl: String, token: String, slug: String): ChatModelCatalog = withContext(Dispatchers.IO) {
         val json = authed(baseUrl, token, "/api/models?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
         parseChatModelCatalog(json)

@@ -2,11 +2,22 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { canonicalClaudeModel } from "../shared/brain";
+import { cliActivityStream } from "./activity";
 import { isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
 
 export { authStatusLabel, loginTerminalPlans, readAuthState, type AuthView } from "../shared/subscription-auth";
 
-export type CliRequest = { file: string; args: string[]; input: string; signal?: AbortSignal; timeoutMs?: number; verbatim?: boolean; env?: NodeJS.ProcessEnv };
+export type CliRequest = {
+  file: string;
+  args: string[];
+  input: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  verbatim?: boolean;
+  env?: NodeJS.ProcessEnv;
+  /** Raw stdout as it arrives, for the live status line. Never changes the result. */
+  onStdout?: (chunk: string) => void;
+};
 
 export type CliResult = {
   code: number | null;
@@ -241,6 +252,8 @@ export async function runSubscriptionTurn(options: {
   run: CliRun;
   forgetSession?: () => void;
   env?: NodeJS.ProcessEnv;
+  /** Called with each real step the CLI reports (tool calls, commands, file reads). */
+  onActivity?: (text: string) => void;
 }): Promise<SubscriptionTurn> {
   const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
   const once = async (sessionId: string | null) => {
@@ -256,6 +269,7 @@ export async function runSubscriptionTurn(options: {
       input: options.provider === "grok" ? "" : input,
       signal: options.signal,
       ...(options.env ? { env: options.env } : {}),
+      ...(options.onActivity ? { onStdout: cliActivityStream(options.provider, options.onActivity) } : {}),
     });
     return { result, parsed: parse(result.stdout) };
   };
@@ -377,7 +391,11 @@ function spawnDirect(request: CliRequest): Promise<CliResult> {
     }, request.timeoutMs ?? 120_000);
     request.signal?.addEventListener("abort", stop);
     child.stdout?.on("data", (chunk: Buffer) => {
-      if (stdout.length < 200_000) stdout += chunk.toString("utf8");
+      const text = chunk.toString("utf8");
+      if (stdout.length < 200_000) stdout += text;
+      if (request.onStdout) {
+        try { request.onStdout(text); } catch { /* the status line never breaks a turn */ }
+      }
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       if (stderr.length < 20_000) stderr += chunk.toString("utf8");

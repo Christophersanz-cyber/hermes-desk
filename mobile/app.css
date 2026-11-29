@@ -234,6 +234,28 @@ button { cursor: pointer; }
 .thinking i { width: 8px; height: 8px; border-radius: 99px; background: var(--soft); animation: blink 1.2s infinite ease-in-out; }
 .thinking i:nth-child(2) { animation-delay: 0.16s; }
 .thinking i:nth-child(3) { animation-delay: 0.32s; }
+/* Live status line: the latest real step with a light sweep moving left to right (a "shimmer").
+   Colours come from the theme tokens, so it matches My Bot colours and Match desktop. */
+.live-status { padding: 6px 0; min-width: 0; font-size: 14px; }
+.shimmer-text {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--soft);
+  background-image: linear-gradient(90deg, var(--soft) 0%, var(--soft) 38%, var(--text) 50%, var(--soft) 62%, var(--soft) 100%);
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-sweep 1.8s linear infinite;
+}
+@keyframes shimmer-sweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text { animation: none; background-image: none; -webkit-text-fill-color: currentColor; }
+}
 @keyframes blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
 .empty-chat { margin: auto; text-align: center; display: grid; justify-items: center; gap: 4px; padding: 32px; }
 .empty-chat .avatar { width: 64px; height: 64px; font-size: 26px; margin-bottom: 10px; }

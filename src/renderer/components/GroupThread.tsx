@@ -3,6 +3,7 @@ import type { DeskGroup, DeskMessage } from "../../shared/types";
 import { MarkdownView } from "./MarkdownView";
 import { QuestionCard } from "./QuestionCard";
 import { SendIcon } from "../icons";
+import { LiveStatus } from "./LiveStatus";
 
 export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?: () => void }) {
   const slug = `group-${group.id}`;
@@ -10,6 +11,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
   const [draft, setDraft] = useState("");
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState("");
+  const [live, setLive] = useState("");
   const requestRef = useRef("");
   const scroller = useRef<HTMLDivElement | null>(null);
 
@@ -21,6 +23,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
   useEffect(() => window.hermesDesk.onChat(({ requestId, event }) => {
     if (requestId !== requestRef.current) return;
     if (event.type === "status") setNotice(event.text);
+    if (event.type === "activity") setLive(event.text);
     if (event.type === "approval" || event.type === "clarify") {
       void window.hermesDesk.messages(slug).then(setMessages);
     }
@@ -38,6 +41,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
   async function send() {
     const text = draft.trim();
     if (!text || working) return;
+    setLive("");
     setDraft("");
     setWorking(true);
     setNotice("");
@@ -99,6 +103,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
           </article>
         ))}
       </div>
+      {working && <LiveStatus text={live} />}
       {notice && <p className="meta" role="status">{notice}</p>}
       <div className="composer-wrap">
         <div className="composer">

@@ -213,3 +213,25 @@ fun PreviewUsageRings() = Frame {
 }
 
 private fun Modifier.androidx_padding(): Modifier = this.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 96.dp)
+
+internal val sampleWorking = sampleChat.copy(
+    messages = sampleChat.messages + ChatMessage("6", "user", "Did the Harbor Dental invoice come in?"),
+    sending = true,
+    activity = "Searching mail for “Harbor Dental invoice”…",
+)
+
+@Preview(name = "Live status line", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatWorking() = Chat(true, sampleWorking)
+
+@Preview(name = "Live status line, light", showBackground = true, widthDp = 360, heightDp = 780)
+@Composable
+fun PreviewChatWorkingLight() = Chat(false, sampleWorking)
+
+@Preview(name = "Live status line, match desktop", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewChatWorkingDesktop() = Chat(true, sampleWorking, colors = ThemeColors.Desktop)
+
+@Preview(name = "Thinking, no step yet", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatThinking() = Chat(true, sampleWorking.copy(activity = ""))

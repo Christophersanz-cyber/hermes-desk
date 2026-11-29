@@ -47,6 +47,8 @@ const state = {
   draft: "",
   streaming: "",
   working: false,
+  activity: "",
+  remote: { busy: false, text: "" },
   skills: [],
   protected: false,
   skill: null,
@@ -182,7 +184,7 @@ function draw() {
       return `<div class="reply">${md(message.text)}</div>`;
     }).join("");
     const live = state.streaming ? `<div class="reply">${md(state.streaming)}</div>` : "";
-    const thinking = state.working && !state.streaming ? `<div class="thinking" aria-label="Thinking"><i></i><i></i><i></i></div>` : "";
+    const thinking = liveStatusHtml();
     const bot = state.bots.find((item) => item.slug === state.slug) || { slug: state.slug, displayName: state.title };
     const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${face(bot)}<h2>${esc(state.title)}</h2><p class="ask">What can I help with?</p><p>Chats sync with My Bot on your laptop.</p></div>`;
     app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${face(bot)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
@@ -454,6 +456,8 @@ async function openBot(slug) {
   state.title = state.bots.find((bot) => bot.slug === slug)?.displayName || slug;
   state.streaming = "";
   state.working = false;
+  state.activity = "";
+  state.remote = { busy: false, text: "" };
   state.modelOpen = false;
   state.drawer = false;
   state.draft = "";
@@ -551,6 +555,7 @@ async function sendChat() {
   state.draft = "";
   state.working = true;
   state.streaming = "";
+  state.activity = "";
   state.messages.push({ id: `local-${Date.now()}`, role: "user", text, approvalState: null });
   state.forceBottom = true;
   render();
@@ -577,6 +582,8 @@ async function sendChat() {
         if (!dataLine) continue;
         const event = JSON.parse(dataLine.slice(5).trim());
         if (event.type === "delta") state.streaming = event.text || "";
+        // The live line only ever shows a step the brain really reported on the laptop.
+        if (event.type === "activity" || (event.type === "status" && !event.notice)) state.activity = event.text || "";
         if (event.type === "approval") state.messages.push({ id: event.id, role: "approval", text: event.text, approvalState: "pending" });
         if (event.type === "tool") state.messages.push({ id: `tool-${Date.now()}`, role: "tool", text: event.name, approvalState: null });
         if (event.type === "done") {
@@ -592,8 +599,66 @@ async function sendChat() {
     if (!(error instanceof Error) || error.message !== "pair") state.screen = "offline";
   }
   state.working = false;
+  state.activity = "";
   render();
   void loadMeter(state.slug);
+}
+
+const THINKING = "Thinking…";
+
+/** The live status line: the latest real step, or "Thinking…" when the brain has not reported one. */
+function liveStatusText(latest) {
+  const clean = typeof latest === "string" ? latest.replace(/\s+/g, " ").trim() : "";
+  return clean || THINKING;
+}
+
+function liveStatusHtml() {
+  const busy = state.working || state.remote.busy;
+  if (!busy) return "";
+  const line = liveStatusText(state.working ? state.activity : state.remote.text);
+  return `<div class="live-status" id="live-status" role="status" aria-live="polite"><span class="shimmer-text">${esc(line)}</span></div>`;
+}
+
+/** Repaint only the live line, so a chat that is working on the laptop never steals the draft's focus. */
+function paintLive() {
+  const scroller = document.querySelector("#messages");
+  if (!scroller) return;
+  const pinned = nearBottom(scroller);
+  const current = document.querySelector("#live-status");
+  const html = liveStatusHtml();
+  if (!html) { if (current) current.remove(); return; }
+  if (current) current.outerHTML = html;
+  else scroller.insertAdjacentHTML("beforeend", html);
+  if (pinned) scroller.scrollTop = scroller.scrollHeight;
+}
+
+async function reloadMessages(slug) {
+  const response = await api(`/api/messages?slug=${encodeURIComponent(slug)}`);
+  if (!response.ok) return;
+  const messages = (await response.json()).messages || [];
+  if (state.slug !== slug || state.working) return;
+  state.messages = messages;
+  render();
+}
+
+/** Chats started on the laptop: show the same live line the desktop shows, then the reply. */
+async function pollActivity() {
+  if (state.screen !== "chat" || !state.slug || state.working) return;
+  if (typeof document !== "undefined" && document.hidden) return;
+  const slug = state.slug;
+  try {
+    const response = await api(`/api/activity?slug=${encodeURIComponent(slug)}`);
+    if (!response.ok) return;
+    const body = await response.json();
+    if (state.slug !== slug || state.working || state.screen !== "chat") return;
+    const next = { busy: body.busy === true, text: body.busy === true ? String(body.text || "") : "" };
+    const was = state.remote;
+    state.remote = next;
+    if (was.busy !== next.busy) { await reloadMessages(slug); return; }
+    if (was.text !== next.text) paintLive();
+  } catch {
+    /* The next poll tries again. */
+  }
 }
 
 async function decide(id, choice) {
@@ -638,8 +703,9 @@ window.addEventListener("beforeinstallprompt", (event) => {
 });
 
 if (window.__MYBOT_TEST__) {
-  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, loadMeter, md, render, getState: () => state };
+  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, loadMeter, md, render, sendChat, pollActivity, liveStatusText, getState: () => state };
 } else {
   if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
   void boot();
+  setInterval(() => { void pollActivity(); }, 2000);
 }

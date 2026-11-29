@@ -21,13 +21,13 @@ import org.robolectric.annotation.GraphicsMode
 class PhoneScreenshotsTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun shoot(name: String, content: @Composable () -> Unit) {
+    private fun shoot(name: String, advanceMs: Long = 1_500, content: @Composable () -> Unit) {
         val dir = System.getProperty("mybot.shots").orEmpty()
         assumeTrue("set -Pshots=<dir> to render screenshots", dir.isNotBlank())
-        // Thinking dots loop forever, so drive the clock by hand instead of waiting for idle.
+        // The shimmer loops forever, so drive the clock by hand instead of waiting for idle.
         compose.mainClock.autoAdvance = false
         compose.setContent(content)
-        compose.mainClock.advanceTimeBy(1_500)
+        compose.mainClock.advanceTimeBy(advanceMs)
         val view = compose.activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         compose.runOnUiThread { view.draw(Canvas(bitmap)) }
@@ -54,4 +54,9 @@ class PhoneScreenshotsTest {
     @Test fun usageTip() = shoot("usage-meter/usage-tooltip") { PreviewUsageTip() }
     @Test fun usageRings() = shoot("usage-meter/usage-rings") { PreviewUsageRings() }
     @Test fun settingsDesktop() = shoot("settings-desktop") { PreviewSettingsDesktop() }
+    @Test fun shimmer() = shoot("shimmer/android-working") { PreviewChatWorking() }
+    @Test fun shimmerMid() = shoot("shimmer/android-working-mid", 2_400) { PreviewChatWorking() }
+    @Test fun shimmerLight() = shoot("shimmer/android-working-light") { PreviewChatWorkingLight() }
+    @Test fun shimmerDesktop() = shoot("shimmer/android-working-desktop") { PreviewChatWorkingDesktop() }
+    @Test fun shimmerThinking() = shoot("shimmer/android-thinking") { PreviewChatThinking() }
 }

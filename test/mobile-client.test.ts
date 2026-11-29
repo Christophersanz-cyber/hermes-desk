@@ -228,3 +228,91 @@ describe("phone pairing page", () => {
     expect(css).toMatch(/:root\[data-colors="desktop"\] \{[^}]*--bg: #f7f7f7/);
   });
 });
+
+describe("phone live status line", () => {
+  type LiveHooks = MobileHooks & {
+    sendChat: () => Promise<void>;
+    pollActivity: () => Promise<void>;
+    liveStatusText: (text: string) => string;
+    getState: () => { draft: string; working: boolean; activity: string; remote: { busy: boolean; text: string }; messages: { role: string; text: string }[] };
+  };
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+
+  it("shows each real step from the laptop while sending, with Thinking… before the first", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    let release: (() => void) | null = null;
+    const seen: string[] = [];
+    window.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/messages")) return json({ messages: [] });
+      if (url.includes("/api/chat")) {
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            await new Promise<void>((resolve) => { release = resolve; });
+            controller.enqueue(encoder.encode(`event: activity\ndata: ${JSON.stringify({ type: "activity", text: "Searching mail for “invoice”…" })}\n\n`));
+            await new Promise<void>((resolve) => { release = resolve; });
+            controller.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify({ type: "done", text: "Found it." })}\n\n`));
+            controller.close();
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      return json({});
+    };
+    await loadApp("/", true);
+    const app = window.__mybot as LiveHooks;
+    await app.openBot("front-desk");
+    app.getState().draft = "Find the invoice";
+    const sending = app.sendChat();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    seen.push(document.querySelector("#live-status .shimmer-text")?.textContent ?? "");
+    (release as (() => void) | null)?.();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    seen.push(document.querySelector("#live-status .shimmer-text")?.textContent ?? "");
+    (release as (() => void) | null)?.();
+    await sending;
+    expect(seen).toEqual(["Thinking…", "Searching mail for “invoice”…"]);
+    expect(document.querySelector("#live-status")).toBeNull();
+    expect(app.getState().activity).toBe("");
+  });
+
+  it("shows the live line for a chat started on the laptop and reloads when it finishes", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    let live = { busy: false, text: "" };
+    let messages: { id: string; role: string; text: string }[] = [{ id: "1", role: "user", text: "hi" }];
+    window.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/messages")) return json({ messages });
+      if (url.includes("/api/activity")) return json(live);
+      return json({});
+    };
+    await loadApp("/", true);
+    const app = window.__mybot as LiveHooks;
+    await app.openBot("front-desk");
+    expect(document.querySelector("#live-status")).toBeNull();
+    live = { busy: true, text: "" };
+    await app.pollActivity();
+    expect(document.querySelector("#live-status .shimmer-text")?.textContent).toBe("Thinking…");
+    const draft = document.querySelector<HTMLTextAreaElement>("#draft");
+    live = { busy: true, text: "Running: npm test…" };
+    await app.pollActivity();
+    expect(document.querySelector("#live-status .shimmer-text")?.textContent).toBe("Running: npm test…");
+    // Only the line was repainted; the composer is the same element, so typing is not interrupted.
+    expect(document.querySelector("#draft")).toBe(draft);
+    live = { busy: false, text: "" };
+    messages = [...messages, { id: "2", role: "assistant", text: "All green." }];
+    await app.pollActivity();
+    expect(document.querySelector("#live-status")).toBeNull();
+    expect(app.getState().messages.at(-1)?.text).toBe("All green.");
+    expect(app.liveStatusText("  ")).toBe("Thinking…");
+  });
+
+  it("styles the shimmer from theme tokens and respects reduced motion", () => {
+    const css = readFileSync("mobile/app.css", "utf8");
+    expect(css).toMatch(/\.shimmer-text \{[^}]*background-clip: text/);
+    expect(css).toMatch(/\.shimmer-text \{[^}]*var\(--soft\)[^}]*var\(--text\)/);
+    expect(css).toMatch(/animation: shimmer-sweep 1\.8s linear infinite/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\)[\s\S]*\.shimmer-text \{ animation: none/);
+  });
+});

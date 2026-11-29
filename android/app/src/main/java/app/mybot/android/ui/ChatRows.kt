@@ -1,6 +1,7 @@
 package app.mybot.android.ui
 
 import app.mybot.android.data.ChatMessage
+import app.mybot.android.data.liveStatusText
 
 /**
  * What the chat list shows, newest first. The list uses reverseLayout, so index 0 sits at the
@@ -12,13 +13,18 @@ sealed interface ChatRow {
 
     data class Message(val message: ChatMessage, override val key: String) : ChatRow
     data class Streaming(val text: String) : ChatRow { override val key: String get() = "stream" }
-    data object Thinking : ChatRow { override val key: String get() = "thinking" }
+    /** The live status line (shimmer). Its text is a real step from the laptop, or "Thinking…". */
+    data class Live(val text: String) : ChatRow { override val key: String get() = "live" }
 }
 
-fun chatRows(messages: List<ChatMessage>, streaming: String, sending: Boolean): List<ChatRow> {
-    val rows = ArrayList<ChatRow>(messages.size + 1)
+/**
+ * [activity] is the latest step the brain reported; [remoteBusy] is true while a chat started on
+ * the laptop is still working. The live line sits at the very bottom, under any streaming text.
+ */
+fun chatRows(messages: List<ChatMessage>, streaming: String, sending: Boolean, activity: String = "", remoteBusy: Boolean = false): List<ChatRow> {
+    val rows = ArrayList<ChatRow>(messages.size + 2)
+    if (sending || remoteBusy) rows += ChatRow.Live(liveStatusText(activity))
     if (streaming.isNotBlank()) rows += ChatRow.Streaming(streaming)
-    else if (sending) rows += ChatRow.Thinking
     val seen = HashSet<String>()
     for (index in messages.indices.reversed()) {
         val message = messages[index]

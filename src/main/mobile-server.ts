@@ -18,6 +18,8 @@ export type CompanionDesk = {
   markRead(slug: string): void;
   streamChat(slug: string, text: string, attachments: { name: string; path: string }[], parentId: string | null, requestId: string): AsyncGenerator<ChatEvent>;
   stop(slug: string): void;
+  /** Live status line for a chat running on this computer (busy + latest real step). */
+  liveActivity?(slug: string): { busy: boolean; text: string };
   answerApproval(id: string, choice: "once" | "deny"): boolean;
   skills(slug: string): { skills: SkillSummary[]; configError: string | null; protected: boolean };
   readSkill(slug: string, folder: string, relativePath: string): { text: string; binary: boolean };
@@ -565,6 +567,14 @@ export class Companion {
       } catch (error) {
         send(res, 400, { error: publicMessage(error) });
       }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/activity") {
+      const slug = query.get("slug") ?? "";
+      if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+      // The same live line the desktop shows, for chats that were started on the laptop.
+      const live = this.options.desk.liveActivity?.(slug) ?? { busy: false, text: "" };
+      send(res, 200, { busy: live.busy === true, text: live.busy ? String(live.text || "").slice(0, 120) : "" });
       return;
     }
     if (req.method === "GET" && pathname === "/api/fallback") {
