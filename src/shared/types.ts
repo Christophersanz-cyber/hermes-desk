@@ -5,7 +5,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.10.1";
+export const APP_VERSION = "0.10.2";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -159,7 +159,12 @@ export type DeskMessage = {
   question?: DeskQuestion;
   clarify?: DeskClarify;
   secretForm?: { name: string; state: "open" | "saved" };
+  /** Real start (the user's message) and end (the reply) of the work behind this reply. */
+  worked?: WorkedSpan;
 };
+
+/** ISO timestamps; the "Worked for 34s" stamp is finishedAt minus startedAt. */
+export type WorkedSpan = { startedAt: string; finishedAt: string };
 
 export type SkillFile = {
   relativePath: string;
@@ -360,7 +365,9 @@ export type ChatEvent =
   /** The live status line: the latest step the brain really reported (see src/hermes/activity.ts). */
   | { type: "activity"; text: string }
   | { type: "step"; tool: string; input: string; result: string; state: "running" | "done" | "denied" }
-  | { type: "done"; text: string }
+  /** Sent first on every turn: when the work really started (the user's message time). */
+  | { type: "start"; startedAt: string }
+  | { type: "done"; text: string; worked?: WorkedSpan }
   | { type: "error"; text: string };
 
 export type NewBotInput = {

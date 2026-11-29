@@ -42,6 +42,8 @@ data class StreamState(
     val notice: String? = null,
     /** The live status line: the latest step the brain really reported ("" until it reports one). */
     val activity: String = "",
+    /** When the laptop says the work started (ISO), for the live timer. */
+    val workStart: String = "",
 )
 
 fun reduceStream(
@@ -53,6 +55,7 @@ fun reduceStream(
     id: String,
     notice: Boolean = false,
     fallback: Boolean = false,
+    worked: WorkedSpan? = null,
 ): StreamState {
     if (!sameOpenChat(openSlug, eventSlug)) return state
     return when (type) {
@@ -71,15 +74,17 @@ fun reduceStream(
             state.copy(messages = messages, approvalId = prompt.id, approvalText = prompt.text)
         }
         "activity" -> if (text.isBlank()) state else state.copy(activity = text.trim())
+        "start" -> if (text.isBlank()) state else state.copy(workStart = text.trim())
         "done" -> {
             val finalText = text.ifBlank { state.streaming }
-            if (finalText.isBlank()) state.copy(streaming = "", approvalId = "", approvalText = "", activity = "")
+            if (finalText.isBlank()) state.copy(streaming = "", approvalId = "", approvalText = "", activity = "", workStart = "")
             else state.copy(
-                messages = state.messages + ChatMessage(id = id.ifBlank { "asst" }, role = "assistant", text = finalText),
+                messages = state.messages + ChatMessage(id = id.ifBlank { "asst" }, role = "assistant", text = finalText, worked = worked),
                 streaming = "",
                 approvalId = "",
                 approvalText = "",
                 activity = "",
+                workStart = "",
             )
         }
         "status" -> {
@@ -88,7 +93,7 @@ fun reduceStream(
             else if (!notice) state.copy(activity = text.trim())
             else state.copy(messages = state.messages + ChatMessage(id = id.ifBlank { "note-${state.messages.size}" }, role = "status", text = text, fallback = fallback))
         }
-        "error" -> state.copy(notice = text.ifBlank { "My Bot could not finish that." }, streaming = "", activity = "")
+        "error" -> state.copy(notice = text.ifBlank { "My Bot could not finish that." }, streaming = "", activity = "", workStart = "")
         else -> state
     }
 }

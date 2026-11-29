@@ -12,7 +12,7 @@ describe("phone live status relay", () => {
     const companion = new Companion({
       dataDir: dir,
       staticDir: path.resolve("mobile"),
-      version: "0.10.1",
+      version: "0.10.2",
       accountName: () => "C",
       tools: () => [],
       desk: {
@@ -41,9 +41,9 @@ describe("phone live status relay", () => {
     const url = `http://127.0.0.1:${port}/api/activity?slug=front-desk`;
     expect((await fetch(url)).status).toBe(401);
     const auth = { headers: { authorization: `Bearer ${token}` } };
-    expect(await (await fetch(url, auth)).json()).toEqual({ busy: true, text: "Running: npm test…" });
+    expect(await (await fetch(url, auth)).json()).toEqual({ busy: true, text: "Running: npm test…", startedAt: null });
     live = { busy: false, text: "stale" };
-    expect(await (await fetch(url, auth)).json()).toEqual({ busy: false, text: "" });
+    expect(await (await fetch(url, auth)).json()).toEqual({ busy: false, text: "", startedAt: null });
     expect((await fetch(`http://127.0.0.1:${port}/api/activity?slug=nope`, auth)).status).toBe(400);
     await companion.shutdown();
   });

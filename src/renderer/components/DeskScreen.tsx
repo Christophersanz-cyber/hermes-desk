@@ -25,7 +25,7 @@ import { GroupThread } from "./GroupThread";
 import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { UsageMeter } from "./UsageMeter";
-import { LiveStatus } from "./LiveStatus";
+import { LiveStatus, WorkedStamp } from "./LiveStatus";
 import { useVoice } from "../use-voice";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
@@ -169,6 +169,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [launchToast, setLaunchToast] = useState("");
   const [iconPreview, setIconPreview] = useState<string | null>(null);
   const [statusLine, setStatusLine] = useState("");
+  const [workStart, setWorkStart] = useState<string | null>(null);
   const [addMenu, setAddMenu] = useState(false);
   const [toolEditor, setToolEditor] = useState<ToolSpec | "new" | null>(null);
   const [toolMenu, setToolMenu] = useState<{ tool: ToolSpec; x: number; y: number } | null>(null);
@@ -269,6 +270,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     setParentId(null);
     setStreaming("");
     setStatusLine("");
+    setWorkStart(null);
     // Drafts are loaded when the bot changes. Saving a draft must not reset the caret.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, mode]);
@@ -530,6 +532,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     if (event.type === "status") setStatusLine(event.text);
     // The live line: the latest step the brain really reported. Never invented.
     if (event.type === "activity") setStatusLine(event.text);
+    // The timer counts from the real start the desk reports, not from a guess here.
+    if (event.type === "start") setWorkStart(event.startedAt);
     if (event.type === "delta") {
       setStreaming(event.text);
       setReply((current) => ({ ...current, text: event.text, final: false }));
@@ -709,6 +713,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     void window.hermesDesk.setDraft(bot.slug, "");
     setWorking(true);
     setStreaming("");
+    setStatusLine("");
+    setWorkStart(null);
     const requestId = crypto.randomUUID();
     requestRef.current = requestId;
     setMessages((current) => [...current, {
@@ -803,6 +809,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       setStreaming("");
       setParentId(null);
       setStatusLine("");
+      setWorkStart(null);
       setMessages([]);
     }
     setPendingApproval((current) => current && current.id.startsWith(`${target.slug}:`) ? null : current);
@@ -1093,6 +1100,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                   {message.draft && <DraftCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
                   {message.secretForm?.state === "open" && <SecretCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
                   {(message.question || message.clarify) && <QuestionCard slug={bot.slug} message={message} onPick={(option) => { void send(option); }} />}
+                  {message.role === "assistant" && <WorkedStamp worked={message.worked} />}
                   {message.role === "assistant" && (message.model || message.modelReason) && (
                     <p className="model-stamp">{[message.model, message.modelReason].filter(Boolean).join(" · ")}</p>
                   )}
@@ -1109,7 +1117,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 </article>
               ))}
               {streaming && <article className="msg assistant"><div className="bubble"><MarkdownView text={streaming} /></div></article>}
-              {working && <LiveStatus text={statusLine} />}
+              {working && <LiveStatus text={statusLine} startedAt={workStart} />}
             </div>
             <div className="composer-wrap">
               {parentId && <div className="thread-chip">Replying in thread <button className="text-btn" onClick={() => setParentId(null)}>Clear</button></div>}

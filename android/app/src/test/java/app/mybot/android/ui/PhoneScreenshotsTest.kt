@@ -59,4 +59,8 @@ class PhoneScreenshotsTest {
     @Test fun shimmerLight() = shoot("shimmer/android-working-light") { PreviewChatWorkingLight() }
     @Test fun shimmerDesktop() = shoot("shimmer/android-working-desktop") { PreviewChatWorkingDesktop() }
     @Test fun shimmerThinking() = shoot("shimmer/android-thinking") { PreviewChatThinking() }
+    @Test fun timer() = shoot("timer/android-timer") { PreviewChatTimer() }
+    @Test fun timerLight() = shoot("timer/android-timer-light") { PreviewChatTimerLight() }
+    @Test fun timerDesktop() = shoot("timer/android-timer-desktop") { PreviewChatTimerDesktop() }
+    @Test fun worked() = shoot("timer/android-worked") { PreviewChatWorked() }
 }

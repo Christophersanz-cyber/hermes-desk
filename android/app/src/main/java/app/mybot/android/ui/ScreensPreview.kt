@@ -235,3 +235,34 @@ fun PreviewChatWorkingDesktop() = Chat(true, sampleWorking, colors = ThemeColors
 @Preview(name = "Thinking, no step yet", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewChatThinking() = Chat(true, sampleWorking.copy(activity = ""))
+
+private fun isoAgo(seconds: Long): String = java.time.Instant.now().minusSeconds(seconds).toString()
+
+internal val sampleTimer = sampleWorking.copy(
+    workStart = isoAgo(34),
+    messages = sampleWorking.messages.dropLast(1) +
+        ChatMessage("7", "user", "Summarize yesterday's no-shows.") +
+        ChatMessage(
+            "8",
+            "assistant",
+            "Three no-shows yesterday: two rescheduled for Thursday, one left a voicemail.",
+            worked = app.mybot.android.data.WorkedSpan("2026-11-29T17:00:00.000Z", "2026-11-29T17:01:12.000Z"),
+        ) +
+        ChatMessage("6", "user", "Did the Harbor Dental invoice come in?"),
+)
+
+@Preview(name = "Thinking timer", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatTimer() = Chat(true, sampleTimer)
+
+@Preview(name = "Thinking timer, light", showBackground = true, widthDp = 360, heightDp = 780)
+@Composable
+fun PreviewChatTimerLight() = Chat(false, sampleTimer)
+
+@Preview(name = "Thinking timer, match desktop", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewChatTimerDesktop() = Chat(true, sampleTimer, colors = ThemeColors.Desktop)
+
+@Preview(name = "Worked for stamp", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatWorked() = Chat(true, sampleTimer.copy(sending = false, activity = "", workStart = "", messages = sampleTimer.messages.dropLast(1)))

@@ -48,7 +48,9 @@ const state = {
   streaming: "",
   working: false,
   activity: "",
-  remote: { busy: false, text: "" },
+  workStart: null,
+  remote: { busy: false, text: "", startedAt: null },
+  chatAbort: null,
   skills: [],
   protected: false,
   skill: null,
@@ -144,11 +146,13 @@ function draw() {
     return;
   }
   if (state.screen === "settings") {
-    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div><h1>Settings</h1><div class="sub">Version ${esc(version)}</div></div></header><div class="card"><strong>This phone</strong><p>Chat and skills run on the laptop. My Bot does not start a second Hermes gateway.</p><button class="text-btn" id="forget">Forget this phone</button></div>${themeCard()}${installBar()}</section>`;
+    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div><h1>Settings</h1><div class="sub">Version ${esc(version)}</div></div></header><div class="card"><strong>This phone</strong><p>Chat and skills run on the laptop. My Bot does not start a second Hermes gateway.</p><button class="text-btn" id="forget">Forget this phone</button></div>${notifyCard()}${themeCard()}${installBar()}</section>`;
     document.querySelector("#back").onclick = () => { state.screen = "list"; render(); };
     for (const button of document.querySelectorAll(".theme-option[data-colors]")) {
       button.onclick = () => { setColors(button.dataset.colors); render(); };
     }
+    const notify = document.querySelector("#notify");
+    if (notify) notify.onclick = () => { void Notification.requestPermission().then(() => render()); };
     document.querySelector("#forget").onclick = () => { localStorage.removeItem("mybot-device"); state.token = ""; state.screen = "pair"; render(); };
     wireInstall();
     return;
@@ -181,7 +185,7 @@ function draw() {
       if (message.role === "user") return `<div class="bubble user">${esc(message.text)}</div>`;
       if (message.role === "tool") return `<div class="tool-line">${icons.tool}<span>${esc(message.text || "Used a tool")}</span></div>`;
       if (message.role === "status") return `<div class="status-line${message.fallback ? " fallback" : ""}">${message.fallback ? "↪ " : ""}${esc(message.text)}</div>`;
-      return `<div class="reply">${md(message.text)}</div>`;
+      return `<div class="reply">${md(message.text)}</div>${workedHtml(message.worked)}`;
     }).join("");
     const live = state.streaming ? `<div class="reply">${md(state.streaming)}</div>` : "";
     const thinking = liveStatusHtml();
@@ -411,6 +415,11 @@ async function boot() {
     state.tools = tools.ok ? (await tools.json()).tools || [] : [];
     state.screen = "list";
     render();
+    const wanted = new URLSearchParams(location.hash.slice(1)).get("chat");
+    if (wanted && state.bots.some((bot) => bot.slug === wanted)) {
+      history.replaceState(null, "", location.pathname + location.search);
+      await openBot(wanted);
+    }
   } catch (error) {
     if (error instanceof Error && error.message === "pair") { render(); return; }
     state.screen = "offline";
@@ -457,7 +466,8 @@ async function openBot(slug) {
   state.streaming = "";
   state.working = false;
   state.activity = "";
-  state.remote = { busy: false, text: "" };
+  state.workStart = null;
+  state.remote = { busy: false, text: "", startedAt: null };
   state.modelOpen = false;
   state.drawer = false;
   state.draft = "";
@@ -556,11 +566,15 @@ async function sendChat() {
   state.working = true;
   state.streaming = "";
   state.activity = "";
+  state.workStart = null;
+  const slug = state.slug;
+  const abort = typeof AbortController === "function" ? new AbortController() : null;
+  state.chatAbort = abort;
   state.messages.push({ id: `local-${Date.now()}`, role: "user", text, approvalState: null });
   state.forceBottom = true;
   render();
   try {
-    const response = await api("/api/chat", { method: "POST", body: JSON.stringify({ slug: state.slug, text }) });
+    const response = await api("/api/chat", { method: "POST", body: JSON.stringify({ slug, text }), ...(abort ? { signal: abort.signal } : {}) });
     if (!response.ok || !response.body) {
       const message = await response.json().catch(() => null);
       state.messages.push({ id: `err-${Date.now()}`, role: "status", text: message?.error || "Could not send.", approvalState: null });
@@ -586,9 +600,13 @@ async function sendChat() {
         if (event.type === "activity" || (event.type === "status" && !event.notice)) state.activity = event.text || "";
         if (event.type === "approval") state.messages.push({ id: event.id, role: "approval", text: event.text, approvalState: "pending" });
         if (event.type === "tool") state.messages.push({ id: `tool-${Date.now()}`, role: "tool", text: event.name, approvalState: null });
+        // The timer counts from the start time the laptop reports.
+        if (event.type === "start" && event.startedAt) state.workStart = event.startedAt;
         if (event.type === "done") {
-          state.messages.push({ id: `done-${Date.now()}`, role: "assistant", text: event.text || state.streaming, approvalState: null });
+          const reply = event.text || state.streaming;
+          state.messages.push({ id: `done-${Date.now()}`, role: "assistant", text: reply, approvalState: null, ...(event.worked ? { worked: event.worked } : {}) });
           state.streaming = "";
+          notifyReply(slug, reply);
         }
         if (event.type === "status" && event.notice) state.messages.push({ id: `note-${Date.now()}-${state.messages.length}`, role: "status", text: event.text, approvalState: null, fallback: event.fallback === true });
         if (event.type === "error") state.messages.push({ id: `err-${Date.now()}`, role: "status", text: event.text, approvalState: null });
@@ -596,10 +614,23 @@ async function sendChat() {
       }
     }
   } catch (error) {
-    if (!(error instanceof Error) || error.message !== "pair") state.screen = "offline";
+    if (error instanceof Error && error.message === "pair") {
+      /* pairing screen already shown */
+    } else if (state.chatAbort === abort) {
+      // The stream broke (the phone slept or switched apps). The laptop keeps working, so catch
+      // up instead of showing "offline": reload the chat and follow the live line.
+      state.working = false;
+      state.chatAbort = null;
+      state.activity = "";
+      if (!(await catchUp(slug))) state.screen = "offline";
+      render();
+      return;
+    }
   }
+  if (state.chatAbort === abort) state.chatAbort = null;
   state.working = false;
   state.activity = "";
+  state.workStart = null;
   render();
   void loadMeter(state.slug);
 }
@@ -616,7 +647,10 @@ function liveStatusHtml() {
   const busy = state.working || state.remote.busy;
   if (!busy) return "";
   const line = liveStatusText(state.working ? state.activity : state.remote.text);
-  return `<div class="live-status" id="live-status" role="status" aria-live="polite"><span class="shimmer-text">${esc(line)}</span></div>`;
+  const started = state.working ? state.workStart : state.remote.startedAt;
+  const ms = spanMs(started, Date.now());
+  const timer = ms === null ? "" : `<span class="elapsed" data-started="${esc(started)}">${formatElapsed(ms)}</span>`;
+  return `<div class="live-status" id="live-status" role="status" aria-live="polite"><span class="shimmer-text">${esc(line)}</span>${timer}</div>`;
 }
 
 /** Repaint only the live line, so a chat that is working on the laptop never steals the draft's focus. */
@@ -644,20 +678,131 @@ async function reloadMessages(slug) {
 /** Chats started on the laptop: show the same live line the desktop shows, then the reply. */
 async function pollActivity() {
   if (state.screen !== "chat" || !state.slug || state.working) return;
-  if (typeof document !== "undefined" && document.hidden) return;
+  // In the background, keep checking only while a reply is pending (the browser may slow this down).
+  if (typeof document !== "undefined" && document.hidden && !state.remote.busy) return;
   const slug = state.slug;
   try {
     const response = await api(`/api/activity?slug=${encodeURIComponent(slug)}`);
     if (!response.ok) return;
     const body = await response.json();
     if (state.slug !== slug || state.working || state.screen !== "chat") return;
-    const next = { busy: body.busy === true, text: body.busy === true ? String(body.text || "") : "" };
+    const next = liveFrom(body);
     const was = state.remote;
     state.remote = next;
-    if (was.busy !== next.busy) { await reloadMessages(slug); return; }
-    if (was.text !== next.text) paintLive();
+    if (was.busy !== next.busy) {
+      await reloadMessages(slug);
+      if (was.busy && !next.busy) {
+        const last = [...state.messages].reverse().find((message) => message.role === "assistant");
+        if (last) notifyReply(slug, last.text);
+      }
+      return;
+    }
+    if (was.text !== next.text || was.startedAt !== next.startedAt) paintLive();
   } catch {
     /* The next poll tries again. */
+  }
+}
+
+function liveFrom(body) {
+  const busy = body && body.busy === true;
+  return { busy, text: busy ? String(body.text || "") : "", startedAt: busy && typeof body.startedAt === "string" ? body.startedAt : null };
+}
+
+/** Milliseconds between two real timestamps, or null when one is missing. */
+function spanMs(startedAt, finishedAt) {
+  if (!startedAt || finishedAt === null || finishedAt === undefined) return null;
+  const start = Date.parse(startedAt);
+  const end = typeof finishedAt === "number" ? finishedAt : Date.parse(finishedAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  return Math.max(0, end - start);
+}
+
+/** Live counter: m:ss (h:mm:ss past an hour). */
+function formatElapsed(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const ss = String(total % 60).padStart(2, "0");
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${ss}` : `${minutes}:${ss}`;
+}
+
+/** Finished stamp: 34s, 1m 12s, 1h 5m. */
+function formatWorked(ms) {
+  const total = Math.max(0, Math.round(ms / 1000));
+  if (total < 60) return `${total}s`;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+  return seconds ? `${minutes}m ${seconds}s` : `${minutes}m`;
+}
+
+function workedHtml(worked) {
+  const ms = worked ? spanMs(worked.startedAt, worked.finishedAt) : null;
+  return ms === null ? "" : `<div class="worked-stamp">Worked for ${formatWorked(ms)}</div>`;
+}
+
+/** Tick every live counter on screen once a second without re-rendering the chat. */
+function tickTimers() {
+  for (const node of document.querySelectorAll(".live-status .elapsed[data-started]")) {
+    const ms = spanMs(node.dataset.started, Date.now());
+    if (ms !== null) node.textContent = formatElapsed(ms);
+  }
+}
+
+function notifyCard() {
+  if (typeof Notification === "undefined") return "";
+  const granted = Notification.permission === "granted";
+  const denied = Notification.permission === "denied";
+  return `<div class="card"><strong>Reply notifications</strong><p>${granted ? "On. When a reply finishes while My Bot is in the background, this phone shows a notification." : denied ? "Blocked in this browser's site settings. Replies still appear when you come back." : "Get a notification when a reply finishes while My Bot is in the background."}</p>${granted || denied ? "" : `<button class="text-btn primary" id="notify">Turn on</button>`}</div>`;
+}
+
+/** Only when the page is hidden and the person allowed notifications; otherwise the chat catches up on return. */
+function notifyReply(slug, text) {
+  if (typeof document === "undefined" || !document.hidden) return false;
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
+  const name = state.bots.find((bot) => bot.slug === slug)?.displayName || state.title || "My Bot";
+  const body = String(text || "").replace(/\s+/g, " ").trim().slice(0, 140);
+  const options = { body, tag: `reply-${slug}`, data: { slug } };
+  const title = `${name} replied`;
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      void navigator.serviceWorker.ready.then((registration) => registration.showNotification(title, options)).catch(() => { new Notification(title, options); });
+    } else {
+      new Notification(title, options);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Coming back to the app (or a dropped stream): pull the saved chat and the live line from the
+ * laptop. A reply that finished while away appears; a reply still running keeps its true timer.
+ */
+async function catchUp(slug = state.slug) {
+  if (state.screen !== "chat" || !slug) return true;
+  try {
+    const response = await api(`/api/activity?slug=${encodeURIComponent(slug)}`);
+    if (!response.ok) return false;
+    const live = liveFrom(await response.json());
+    if (state.slug !== slug) return true;
+    if (state.working && !live.busy && state.chatAbort) {
+      // Our stream went quiet in the background but the laptop already finished.
+      state.chatAbort.abort();
+      state.chatAbort = null;
+      state.working = false;
+      state.activity = "";
+      state.workStart = null;
+    }
+    if (!state.working) state.remote = live;
+    const messages = await api(`/api/messages?slug=${encodeURIComponent(slug)}`);
+    if (messages.ok && state.slug === slug && !state.working) state.messages = (await messages.json()).messages || [];
+    render();
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -703,9 +848,17 @@ window.addEventListener("beforeinstallprompt", (event) => {
 });
 
 if (window.__MYBOT_TEST__) {
-  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, loadMeter, md, render, sendChat, pollActivity, liveStatusText, getState: () => state };
+  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, loadMeter, md, render, sendChat, pollActivity, liveStatusText, catchUp, notifyReply, formatElapsed, formatWorked, tickTimers, getState: () => state };
 } else {
   if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
   void boot();
   setInterval(() => { void pollActivity(); }, 2000);
+  setInterval(tickTimers, 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void catchUp(); });
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.addEventListener("message", (event) => {
+      const slug = event.data && event.data.type === "open-chat" ? String(event.data.slug || "") : "";
+      if (slug && state.bots.some((bot) => bot.slug === slug)) void openBot(slug);
+    });
+  }
 }

@@ -252,6 +252,10 @@ button { cursor: pointer; }
   -webkit-text-fill-color: transparent;
   animation: shimmer-sweep 1.8s linear infinite;
 }
+.live-status { display: flex; align-items: baseline; gap: 10px; }
+.live-status .shimmer-text { min-width: 0; }
+.live-status .elapsed { flex: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.worked-stamp { margin: -6px 0 2px; color: var(--faint); font-size: 12px; }
 @keyframes shimmer-sweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 @media (prefers-reduced-motion: reduce) {
   .shimmer-text { animation: none; background-image: none; -webkit-text-fill-color: currentColor; }

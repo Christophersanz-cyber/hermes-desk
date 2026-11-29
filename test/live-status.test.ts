@@ -230,7 +230,7 @@ describe("live line in the desk", () => {
         ].join("\n");
         expect(desk.liveActivity("my-bot").busy).toBe(true);
         request.onStdout?.(`${stdout}\n`);
-        expect(desk.liveActivity("my-bot")).toEqual({ busy: true, text: "Searching mail for “invoice”…" });
+        expect(desk.liveActivity("my-bot")).toMatchObject({ busy: true, text: "Searching mail for “invoice”…" });
         return { code: 0, stdout, stderr: "" };
       },
     });
@@ -240,7 +240,7 @@ describe("live line in the desk", () => {
     expect(live).toEqual(["Running: ANTHROPIC_API_KEY=[redacted] npm test…", "Searching mail for “invoice”…"]);
     expect(JSON.stringify(events)).not.toContain(SECRET);
     expect(events.some((event) => event.type === "done")).toBe(true);
-    expect(desk.liveActivity("my-bot")).toEqual({ busy: false, text: "" });
+    expect(desk.liveActivity("my-bot")).toEqual({ busy: false, text: "", startedAt: null });
     // The live line is not chat history.
     expect(desk.messages("my-bot").some((message) => message.text.includes("Searching mail"))).toBe(false);
   });

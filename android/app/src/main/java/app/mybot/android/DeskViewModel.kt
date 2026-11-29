@@ -16,7 +16,13 @@ import app.mybot.android.data.ChatModelGroup
 import app.mybot.android.data.CompanionClient
 import app.mybot.android.data.CompanionException
 import app.mybot.android.data.LinkStatus
+import app.mybot.android.data.AppVisibility
 import app.mybot.android.data.LiveActivity
+import app.mybot.android.data.PendingWatch
+import app.mybot.android.data.ResumeAction
+import app.mybot.android.data.parseWorked
+import app.mybot.android.data.resumeAction
+import app.mybot.android.data.shouldWatchInBackground
 import app.mybot.android.data.QueuedMessage
 import app.mybot.android.data.SecureStore
 import app.mybot.android.data.StreamState
@@ -56,7 +62,7 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.5",
+    val version: String = "1.0.6",
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",
@@ -67,6 +73,8 @@ data class DeskUiState(
     val meter: UsageMeter? = null,
     /** The live status line for this phone's own send: the latest real step from the laptop. */
     val activity: String = "",
+    /** When the laptop says this phone's request started (ISO), for the live timer. */
+    val workStart: String = "",
     /** A chat started on the laptop that is still working, with its latest real step. */
     val remote: LiveActivity = LiveActivity(),
 )
@@ -97,11 +105,68 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var sendJob: Job? = null
+    @Volatile private var sendTurn = 0
+    private var pendingOpen: String? = null
+
+    /** A notification tap: open that chat now, or as soon as the bot list arrives. */
+    fun openChat(slug: String?) {
+        val clean = slug?.trim().orEmpty()
+        if (clean.isEmpty()) return
+        val bot = _state.value.bots.find { it.slug == clean }
+        if (bot != null) { pendingOpen = null; select(bot) } else pendingOpen = clean
+    }
+
+    /** What the background watcher needs when the app leaves the screen, or null when nothing is pending. */
+    fun pendingWatch(): PendingWatch? {
+        val current = _state.value
+        val bot = current.selected ?: return null
+        if (!shouldWatchInBackground(current.sending, current.remote.busy)) return null
+        val last = current.messages.lastOrNull { it.role == "assistant" }
+        return PendingWatch(bot.slug, bot.displayName, last?.id, last?.text)
+    }
+
+    /**
+     * Back on screen (onStart): reconnect and pull the latest messages and live line, so a reply
+     * that finished while away appears and a running one keeps its true timer.
+     */
+    fun onForeground() {
+        AppVisibility.foreground = true
+        viewModelScope.launch { runCatching { catchUp() } }
+    }
+
+    fun onBackground() {
+        AppVisibility.foreground = false
+    }
+
+    private suspend fun catchUp() {
+        val slug = _state.value.selected?.slug ?: return
+        val base = store.baseUrl ?: return
+        val token = store.token ?: return
+        val live = client.activity(base, token, slug)
+        when (resumeAction(_state.value.sending, live)) {
+            ResumeAction.KeepStreaming -> Unit
+            ResumeAction.StopAndReload -> {
+                // The stream died in the background; the laptop already finished and saved the reply.
+                sendTurn += 1
+                sendJob?.cancel()
+                _state.update { it.copy(sending = false, streaming = "", activity = "", workStart = "", remote = live) }
+                refreshMessages(slug)
+            }
+            ResumeAction.Reload -> {
+                _state.update { if (it.selected?.slug == slug) it.copy(remote = live) else it }
+                refreshMessages(slug)
+            }
+        }
+    }
+
     /** Chats started on the laptop show the same live line the desktop shows, then the reply. */
     private suspend fun pollActivity() {
         val current = _state.value
         val slug = current.selected?.slug ?: return
         if (current.sending || current.status != LinkStatus.Connected || current.showSettings) return
+        // Off screen, the background watcher (ReplyWatchWorker) does the polling instead.
+        if (!AppVisibility.foreground) return
         val base = store.baseUrl ?: return
         val token = store.token ?: return
         val next = client.activity(base, token, slug)
@@ -217,6 +282,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                 messages = emptyList(),
                 streaming = "",
                 activity = "",
+                workStart = "",
                 remote = LiveActivity(),
                 showSettings = false,
                 draft = "",
@@ -278,8 +344,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         val clean = text.trim()
         val bot = _state.value.selected ?: return
         if (clean.isEmpty()) return
-        _state.update { it.copy(draft = "", sending = true, notice = null, activity = "", remote = LiveActivity()) }
-        viewModelScope.launch {
+        _state.update { it.copy(draft = "", sending = true, notice = null, activity = "", workStart = "", remote = LiveActivity()) }
+        sendJob = viewModelScope.launch {
             if (_state.value.status != LinkStatus.Connected) {
                 enqueue(bot.slug, clean)
                 _state.update { it.copy(sending = false, notice = "Saved. I'll send this when the laptop is back.") }
@@ -296,7 +362,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(notice = detail) }
                 }
             } finally {
-                _state.update { it.copy(sending = false, streaming = "", activity = "") }
+                _state.update { it.copy(sending = false, streaming = "", activity = "", workStart = "") }
             }
         }
     }
@@ -357,6 +423,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             val selected = state.selected?.let { current -> bots.find { it.slug == current.slug } }
             state.copy(bots = bots, selected = selected)
         }
+        pendingOpen?.let { wanted -> bots.find { it.slug == wanted }?.let { pendingOpen = null; select(it) } }
     }
 
     private suspend fun refreshMessages(slug: String) {
@@ -407,13 +474,17 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             if (!sameOpenChat(state.selected?.slug, slug)) state
             else state.copy(messages = messages, streaming = "", approvalId = "", approvalText = "")
         }
+        val turn = ++sendTurn
         client.sendChat(base, token, slug, text) { type, payload ->
-            val eventText = payload.optString("text", payload.optString("delta", payload.optString("title")))
+            // A stream the phone already gave up on (resume found the laptop done) is ignored.
+            if (turn != sendTurn) return@sendChat
+            val eventText = if (type == "start") payload.optString("startedAt")
+                else payload.optString("text", payload.optString("delta", payload.optString("title")))
             val eventId = payload.optString("id").ifBlank { if (type == "done") "asst-${UUID.randomUUID()}" else "" }
             val spoken = if (type == "done") eventText.ifBlank { _state.value.streaming } else ""
             _state.update { state ->
                 val reduced = reduceStream(
-                    StreamState(state.messages, state.streaming, state.approvalId, state.approvalText, state.notice, state.activity),
+                    StreamState(state.messages, state.streaming, state.approvalId, state.approvalText, state.notice, state.activity, state.workStart),
                     state.selected?.slug,
                     slug,
                     type,
@@ -421,6 +492,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                     eventId,
                     notice = payload.optBoolean("notice"),
                     fallback = payload.optBoolean("fallback"),
+                    worked = parseWorked(payload.optJSONObject("worked")),
                 )
                 state.copy(
                     messages = reduced.messages,
@@ -429,6 +501,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                     approvalText = reduced.approvalText,
                     notice = reduced.notice,
                     activity = reduced.activity,
+                    workStart = reduced.workStart,
                 )
             }
             if (type == "done" && sameOpenChat(_state.value.selected?.slug, slug) && spoken.isNotBlank() && store.speakReplies) {
