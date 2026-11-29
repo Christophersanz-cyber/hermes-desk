@@ -167,7 +167,7 @@ private fun italicEnd(text: String, start: Int): Int {
 fun MarkdownText(text: String, modifier: Modifier = Modifier) {
     val blocks = remember(text) { parseMarkdown(text) }
     val codeBg = Elevated
-    val link = Accent
+    val link = Link
     val fg = Fg
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

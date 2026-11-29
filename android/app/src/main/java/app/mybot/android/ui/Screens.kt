@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -172,6 +173,10 @@ fun DeskRoot(
                         onOpenSettings = {
                             scope.launch { drawer.close() }
                             onOpenSettings(true)
+                        },
+                        onHome = {
+                            scope.launch { drawer.close() }
+                            onSelect(null)
                         },
                     )
                 }
@@ -500,13 +505,27 @@ private fun Pin(bot: Bot, onClick: () -> Unit) {
 }
 
 @Composable
-fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () -> Unit) {
+fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () -> Unit, onHome: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             AppMark(30.dp)
             Spacer(Modifier.width(10.dp))
             Text("My Bot", color = Fg, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             StatusPill(state.status)
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onHome)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .semantics { contentDescription = "All chats" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Home, contentDescription = null, tint = FgSoft, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(14.dp))
+            Text("All chats", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
         SectionLabel("Chats", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp))
         LazyColumn(Modifier.weight(1f)) {
@@ -628,6 +647,11 @@ private fun ChatBody(
         if (state.approvalId.isNotBlank() && state.messages.none { it.id == state.approvalId && it.approvalState == "pending" }) {
             ApprovalCard(state.approvalText, "pending", { onApproval(state.approvalId, "once") }, { onApproval(state.approvalId, "deny") }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
+        when (state.status) {
+            LinkStatus.TailscaleOff -> Banner("Tailscale is off. Messages will wait and send when the laptop is reachable.", tone = Danger)
+            LinkStatus.LaptopOffline, LinkStatus.Reconnecting -> Banner("Laptop offline. Messages will wait and send when it's back.")
+            else -> Unit
+        }
         state.notice?.let { Banner(it, tone = Danger) }
         Composer(bot, state, onDraft, onSend, onStop, onTalk)
     }
@@ -679,7 +703,9 @@ private fun EmptyChat(bot: Bot) {
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Avatar(bot, 64.dp)
         Spacer(Modifier.height(16.dp))
-        Text("Ask ${bot.displayName} anything", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(bot.displayName, color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(4.dp))
+        Text("What can I help with?", color = Fg, fontSize = 16.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text("Chats sync with My Bot on your laptop.", color = FgSoft, fontSize = 14.sp, textAlign = TextAlign.Center)
     }

@@ -54,7 +54,7 @@ private fun Frame(dark: Boolean = true, content: @Composable () -> Unit) {
     MyBotTheme(darkTheme = dark) { Box(Modifier.fillMaxSize().background(Ink)) { content() } }
 }
 
-@Preview(name = "Pair", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Preview(name = "Pair", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
 @Composable
 fun PreviewPair() = Frame { PairScreen(DeskUiState(status = LinkStatus.Unpaired), onPair = { _, _, _ -> }, onScan = {}) }
 
@@ -63,7 +63,7 @@ private fun Bots(dark: Boolean) = Frame(dark) {
     BotListScreen(DeskUiState(status = LinkStatus.Connected, bots = sampleBots, accountName = "Christopher Sanz"), onSelect = {}, onOpenSettings = {}, onOpenTailscale = {})
 }
 
-@Preview(name = "Bots", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Preview(name = "Bots", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
 @Composable
 fun PreviewBots() = Bots(true)
 
@@ -76,7 +76,7 @@ private fun Chat(dark: Boolean, state: DeskUiState = sampleChat) = Frame(dark) {
     ChatScreen(state, onSelect = {}, onDraft = {}, onSend = {}, onStop = {}, onApproval = { _, _ -> }, onTalk = {}, onOpenDrawer = {})
 }
 
-@Preview(name = "Chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Preview(name = "Chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
 @Composable
 fun PreviewChat() = Chat(true)
 
@@ -84,7 +84,7 @@ fun PreviewChat() = Chat(true)
 @Composable
 fun PreviewChatLight() = Chat(false)
 
-@Preview(name = "Chat approval", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Preview(name = "Chat approval", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
 @Composable
 fun PreviewChatApproval() = Chat(
     true,
@@ -94,23 +94,23 @@ fun PreviewChatApproval() = Chat(
     ),
 )
 
-@Preview(name = "Empty chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Preview(name = "Empty chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
 @Composable
 fun PreviewChatEmpty() = Chat(true, sampleChat.copy(selected = sampleBots[2], messages = emptyList(), modelLabel = "Auto"))
 
-@Preview(name = "Drawer", showBackground = true, widthDp = 304, heightDp = 780, backgroundColor = 0xFF111113)
+@Preview(name = "Drawer", showBackground = true, widthDp = 304, heightDp = 780, backgroundColor = 0xFF0E0E0E)
 @Composable
 fun PreviewDrawer() = MyBotTheme(darkTheme = true) {
     Box(Modifier.width(304.dp).fillMaxSize().background(Sidebar)) { BotDrawer(sampleChat, onSelect = {}, onOpenSettings = {}) }
 }
 
-@Preview(name = "Brain picker", showBackground = true, widthDp = 360, heightDp = 520, backgroundColor = 0xFF111113)
+@Preview(name = "Brain picker", showBackground = true, widthDp = 360, heightDp = 520, backgroundColor = 0xFF0E0E0E)
 @Composable
 fun PreviewModelSheet() = MyBotTheme(darkTheme = true) {
     Box(Modifier.fillMaxSize().background(Sidebar)) { ModelSheetContent(sampleChat) { _, _, _ -> } }
 }
 
-@Preview(name = "Settings", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Preview(name = "Settings", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
 @Composable
 fun PreviewSettings() = Frame {
     SettingsScreen(
@@ -122,3 +122,7 @@ fun PreviewSettings() = Frame {
         onOpenTailscale = {},
     )
 }
+
+@Preview(name = "Chat offline", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewChatOffline() = Chat(true, sampleChat.copy(status = LinkStatus.LaptopOffline, queued = 1, draft = "Remind me at 5"))

@@ -8,11 +8,13 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import app.mybot.android.DeskUiState
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.LinkStatus
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,5 +87,24 @@ class ChatScrollTest {
         compose.waitForIdle()
         compose.onNodeWithText("My message 0", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Jump to latest").assertIsDisplayed()
+    }
+
+    @Test
+    fun drawerHasAWayBackToAllChats() {
+        var home = 0
+        compose.setContent {
+            MyBotTheme(darkTheme = true) {
+                BotDrawer(DeskUiState(bots = listOf(myBot, mail), selected = mail), onSelect = {}, onOpenSettings = {}, onHome = { home += 1 })
+            }
+        }
+        compose.onNodeWithContentDescription("All chats").performClick()
+        assertEquals(1, home)
+    }
+
+    @Test
+    fun offlineChatSaysMessagesWillWait() {
+        state = DeskUiState(status = LinkStatus.LaptopOffline, selected = mail, messages = history("Mail", 3))
+        show()
+        compose.onNodeWithText("Laptop offline", substring = true).assertIsDisplayed()
     }
 }

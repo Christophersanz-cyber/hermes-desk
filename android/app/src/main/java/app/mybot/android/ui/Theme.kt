@@ -16,7 +16,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** One palette per system theme. Dark is the primary look; light follows the phone setting. */
+/**
+ * One palette per system theme. Dark is the primary look; light follows the phone setting.
+ * Values come from the desk app's src/renderer/theme.css so the phone and laptop match.
+ */
 @Immutable
 data class Palette(
     val dark: Boolean,
@@ -31,6 +34,7 @@ data class Palette(
     val fgFaint: Color,
     val accent: Color,
     val onAccent: Color,
+    val link: Color,
     val userBubble: Color,
     val danger: Color,
     val good: Color,
@@ -39,40 +43,42 @@ data class Palette(
 
 val DarkPalette = Palette(
     dark = true,
-    ink = Color(0xFF0B0B0C),
-    sidebar = Color(0xFF111113),
-    raised = Color(0xFF17171A),
-    elevated = Color(0xFF1F1F23),
-    hover = Color(0xFF2A2A2F),
-    line = Color(0xFF26262B),
-    fg = Color(0xFFF4F4F5),
-    fgSoft = Color(0xFFA1A1AA),
-    fgFaint = Color(0xFF71717A),
-    accent = Color(0xFF7C9CFF),
-    onAccent = Color(0xFF0B0B0C),
-    userBubble = Color(0xFF232327),
-    danger = Color(0xFFFF6B6B),
-    good = Color(0xFF34D399),
-    warn = Color(0xFFFBBF24),
+    ink = Color(0xFF121212),
+    sidebar = Color(0xFF0E0E0E),
+    raised = Color(0xFF1F1F1F),
+    elevated = Color(0xFF242424),
+    hover = Color(0xFF282828),
+    line = Color(0xFF2B2B2B),
+    fg = Color(0xFFF5F5F5),
+    fgSoft = Color(0xFFACACAC),
+    fgFaint = Color(0xFF6E6E6E),
+    accent = Color(0xFF116DD2),
+    onAccent = Color(0xFFF5F5F5),
+    link = Color(0xFF8EB6FF),
+    userBubble = Color(0xFF3C3C3C),
+    danger = Color(0xFFFF6463),
+    good = Color(0xFF00BA69),
+    warn = Color(0xFFFFC857),
 )
 
 val LightPalette = Palette(
     dark = false,
-    ink = Color(0xFFFFFFFF),
-    sidebar = Color(0xFFF7F7F8),
-    raised = Color(0xFFF4F4F5),
-    elevated = Color(0xFFECECEE),
-    hover = Color(0xFFE4E4E7),
-    line = Color(0xFFE4E4E7),
-    fg = Color(0xFF0B0B0C),
-    fgSoft = Color(0xFF52525B),
-    fgFaint = Color(0xFF8A8A93),
-    accent = Color(0xFF3D63F5),
-    onAccent = Color(0xFFFFFFFF),
-    userBubble = Color(0xFFF0F0F2),
-    danger = Color(0xFFDC2626),
-    good = Color(0xFF059669),
-    warn = Color(0xFFD97706),
+    ink = Color(0xFFF7F7F7),
+    sidebar = Color(0xFFECECEC),
+    raised = Color(0xFFFFFFFF),
+    elevated = Color(0xFFE8E8E8),
+    hover = Color(0xFFE4E4E4),
+    line = Color(0xFFCFCFCF),
+    fg = Color(0xFF161616),
+    fgSoft = Color(0xFF3A3A3A),
+    fgFaint = Color(0xFF5C5C5C),
+    accent = Color(0xFF116DD2),
+    onAccent = Color(0xFFF5F5F5),
+    link = Color(0xFF0B4F9E),
+    userBubble = Color(0xFFD7D7D7),
+    danger = Color(0xFF9F1239),
+    good = Color(0xFF166534),
+    warn = Color(0xFFB45309),
 )
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
@@ -88,6 +94,7 @@ val FgSoft: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.f
 val FgFaint: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.fgFaint
 val Accent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
 val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onAccent
+val Link: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.link
 val UserBubble: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.userBubble
 val Danger: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.danger
 val Good: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.good
