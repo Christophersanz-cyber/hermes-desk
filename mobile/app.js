@@ -23,6 +23,7 @@ const state = {
   modelChoice: { mode: "auto", provider: "claude", model: "" },
   modelGroups: [],
   modelOpen: false,
+  stickToBottom: true,
 };
 
 const app = document.querySelector("#app");
@@ -115,13 +116,22 @@ function render() {
       return `<div class="bubble ${role}">${esc(message.text)}</div>`;
     }).join("");
     const live = state.streaming ? `<div class="bubble assistant">${esc(state.streaming)}</div>` : "";
+    const empty = !state.messages.length && !state.streaming && !state.working
+      ? `<div class="empty"><strong>${esc(state.title)}</strong>What can I help with?</div>`
+      : "";
     const groups = (state.modelGroups || []).filter((group) => group.connected);
     const modelMenu = state.modelOpen
       ? `<div class="model-menu" role="menu">${[`<button type="button" class="${state.modelChoice.mode === "auto" ? "on" : ""}" data-mode="auto">Auto</button>`, ...groups.flatMap((group) => [`<div class="model-group-head">${esc(group.label)}</div>`, ...(group.models || []).map((model) => `<button type="button" class="${state.modelChoice.mode === "manual" && state.modelChoice.provider === group.id && state.modelChoice.model === model.id ? "on" : ""}" data-mode="manual" data-provider="${esc(group.id)}" data-model="${esc(model.id)}">${esc(model.label)}</button>`)])].join("")}</div>`
       : "";
-    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(state.title)}</h1><button class="text-btn model-btn" id="model" aria-label="Model">${esc(state.modelLabel || "Auto")}</button></div><button class="text-btn" id="skills">Skills</button></header>${modelMenu}<div class="messages" id="messages">${bubbles}${live}${state.working && !state.streaming ? `<div class="bubble assistant">···</div>` : ""}</div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea>${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">■</button>` : `<button class="send" type="submit" aria-label="Send">↑</button>`}</form></div></section>`;
+    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(state.title)}</h1><button class="text-btn model-btn" id="model" aria-label="Model">${esc(state.modelLabel || "Auto")}</button></div><button class="text-btn" id="skills">Skills</button></header>${modelMenu}<div class="messages" id="messages">${empty}${bubbles}${live}${state.working && !state.streaming ? `<div class="bubble assistant">···</div>` : ""}</div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea>${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">■</button>` : `<button class="send" type="submit" aria-label="Send">↑</button>`}</form></div></section>`;
     const scroller = document.querySelector("#messages");
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    if (scroller) {
+      if (state.stickToBottom) scroller.scrollTop = scroller.scrollHeight;
+      scroller.onscroll = () => {
+        const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+        state.stickToBottom = gap < 120;
+      };
+    }
     document.querySelector("#back").onclick = () => { state.screen = "list"; state.modelOpen = false; render(); };
     document.querySelector("#skills").onclick = () => void loadSkills();
     const modelBtn = document.querySelector("#model");
@@ -245,6 +255,7 @@ async function openBot(slug) {
   state.streaming = "";
   state.working = false;
   state.modelOpen = false;
+  state.stickToBottom = true;
   try {
     const response = await api(`/api/messages?slug=${encodeURIComponent(slug)}`);
     if (!response.ok) throw new Error("offline");
@@ -305,6 +316,7 @@ async function sendChat() {
   state.draft = "";
   state.working = true;
   state.streaming = "";
+  state.stickToBottom = true;
   state.messages.push({ id: `local-${Date.now()}`, role: "user", text, approvalState: null });
   render();
   try {

@@ -24,9 +24,18 @@ button { cursor: pointer; }
   min-height: 56px;
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
 }
-.top h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.top h1 { margin: 0; font-size: 16px; font-weight: 600; }
 .top .sub { color: var(--soft); font-size: 13px; }
-.model-btn { height: 28px; padding: 0 10px; font-size: 12px; margin-top: 4px; }
+.model-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 4px;
+  border: 1px solid var(--text);
+  background: transparent;
+  border-radius: 999px;
+}
 .model-menu {
   margin: 0 12px 8px;
   padding: 6px;
@@ -49,13 +58,20 @@ button { cursor: pointer; }
 .grow { flex: 1; min-width: 0; }
 .icon-btn, .pill, .text-btn {
   border: 0;
-  background: #282828;
+  background: var(--card);
   color: var(--text);
   border-radius: 999px;
 }
 .icon-btn { width: 36px; height: 36px; }
 .pill, .text-btn { height: 32px; padding: 0 14px; font-size: 13px; font-weight: 600; }
 .text-btn.primary { background: var(--accent); color: #f5f5f5; }
+.text-btn.model-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border: 1px solid var(--text);
+  background: transparent;
+}
 .list { flex: 1; overflow: auto; padding: 0 8px 96px; }
 .bot {
   width: 100%;
@@ -96,8 +112,21 @@ button { cursor: pointer; }
 .avatar.sm { width: 28px; height: 28px; font-size: 13px; }
 .name { font-size: 15px; font-weight: 600; }
 .preview { color: var(--soft); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.label { margin: 14px 12px 4px; color: #a7a7a7; font-size: 13px; font-weight: 500; }
-.messages { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 16px; padding: 8px 16px 12px; }
+.label {
+  margin: 14px 16px 4px;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.messages { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 20px; padding: 8px 16px 12px; }
+.messages .empty {
+  margin: auto;
+  text-align: center;
+  padding: 48px 16px;
+}
+.messages .empty strong { display: block; color: var(--text); font-size: 18px; font-weight: 600; margin-bottom: 6px; }
 .bubble { max-width: min(560px, 88%); padding: 7px 12px; border-radius: 16px; font-size: 15px; line-height: 23px; white-space: pre-wrap; }
 .bubble.user { margin-left: auto; background: var(--user); }
 .bubble.assistant, .bubble.tool, .bubble.status { background: var(--card); }

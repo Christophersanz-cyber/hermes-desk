@@ -53,7 +53,7 @@ data class DeskUiState(
     val speakReplies: Boolean = true,
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.2",
+    val version: String = "1.0.3",
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",

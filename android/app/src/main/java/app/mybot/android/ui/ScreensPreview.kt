@@ -15,8 +15,9 @@ import app.mybot.android.data.ChatModelOption
 import app.mybot.android.data.LinkStatus
 
 private val sampleBots = listOf(
-    Bot("my-bot", "My Bot", avatar = "M", pinned = true, preview = "You're talking to Claude Opus 5.5"),
+    Bot("my-bot", "My Bot", avatar = "M", pinned = true, preview = "You're talking to Claude Opus 4.6"),
     Bot("front-desk", "Front Desk", avatar = "F", pinned = true, preview = "No messages yet"),
+    Bot("mail", "Mail", avatar = "M", preview = "Re: tomorrow's notes"),
     Bot("claude", "Claude", avatar = "C", pinned = true, preview = "Ready when you are"),
     Bot("grok", "Grok", avatar = "G"),
 )
@@ -81,6 +82,44 @@ fun PreviewChat() {
     }
 }
 
+@Preview(name = "Chat empty", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewChatEmpty() {
+    MyBotTheme {
+        Box(Modifier.fillMaxSize().background(Ink)) {
+            ChatScreen(
+                DeskUiState(
+                    status = LinkStatus.Connected,
+                    selected = sampleBots[2],
+                    messages = emptyList(),
+                    modelLabel = "Auto",
+                ),
+                onSelect = {},
+                onDraft = {},
+                onSend = {},
+                onStop = {},
+                onApproval = { _, _ -> },
+                onTalk = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Offline", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
+@Composable
+fun PreviewOffline() {
+    MyBotTheme {
+        Box(Modifier.fillMaxSize().background(Ink)) {
+            BotListScreen(
+                DeskUiState(status = LinkStatus.LaptopOffline, bots = sampleBots),
+                onSelect = {},
+                onOpenSettings = {},
+                onOpenTailscale = {},
+            )
+        }
+    }
+}
+
 @Preview(name = "Settings", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF121212)
 @Composable
 fun PreviewSettings() {
@@ -89,7 +128,7 @@ fun PreviewSettings() {
             SettingsScreen(
                 DeskUiState(
                     status = LinkStatus.Connected,
-                    version = "1.0.2",
+                    version = "1.0.3",
                     desktopVersion = "0.9.8",
                     voiceSpeed = 1.0f,
                     speakReplies = true,
