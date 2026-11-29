@@ -70,6 +70,9 @@ dependencies {
     implementation("io.github.g00fy2.quickie:quickie-bundled:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    // JVM unit tests use the stub android.jar. Without a real org.json, JSONObject
+    // throws RuntimeException ("not mocked") and the catalog parser never runs.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
