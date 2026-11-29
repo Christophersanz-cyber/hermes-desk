@@ -20,6 +20,7 @@ import type {
   SaveResult,
   SkillSummary,
   UsageReport,
+  WorkedSpan,
 } from "../shared/types";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel, type BrainId } from "../shared/brain";
 import { cleanFallback, Cooldowns, fallbackChain, fallbackNote, parseResetHint, runWithFallback, shouldAdvance, skippedNote, type BrainFailure, type FailReason } from "../shared/fallback";
@@ -227,7 +228,7 @@ export function createDesk(options: {
   const notices = new Map<string, (text: string, extra?: { fallback?: boolean }) => void>();
   /** Live status line per chat: only real steps a brain reported (src/hermes/activity.ts). */
   const activities = new Map<string, (text: string) => void>();
-  const liveActivity = new Map<string, { text: string; at: number; turn: object }>();
+  const liveActivity = new Map<string, { text: string; at: number; turn: object; startedAt: string }>();
   const meter = options.usageMeter ?? new UsageMeterService();
   const cooldowns = new Cooldowns();
   const stops = new Map<string, AbortController>();
@@ -1611,9 +1612,9 @@ export function createDesk(options: {
       return messages;
     },
     /** Whether a chat is working right now and the latest real step it reported ("" when none yet). */
-    liveActivity(slug: string): { busy: boolean; text: string } {
+    liveActivity(slug: string): { busy: boolean; text: string; startedAt: string | null } {
       const live = liveActivity.get(slug);
-      return live ? { busy: true, text: live.text } : { busy: false, text: "" };
+      return live ? { busy: true, text: live.text, startedAt: live.startedAt } : { busy: false, text: "", startedAt: null };
     },
     async *streamChat(
       slug: string,
@@ -1646,7 +1647,29 @@ export function createDesk(options: {
       const queue: ChatEvent[] = [];
       let waiting: ((value: ChatEvent | null) => void) | null = null;
       let ended = false;
-      const push = (event: ChatEvent) => {
+      const startedAt = userMessage.createdAt;
+      /** Stamp a finished reply with its real start and end, on the event and in the saved chat. */
+      const stampWorked = (event: Extract<ChatEvent, { type: "done" }>): ChatEvent => {
+        const worked: WorkedSpan = { startedAt, finishedAt: new Date().toISOString() };
+        if (live()) {
+          try {
+            const stored = loadMessages(options.dataDir, slug);
+            for (let index = stored.length - 1; index >= 0; index -= 1) {
+              const message = stored[index];
+              if (message.role === "assistant" && message.parentId === userMessage.id && !message.worked) {
+                stored[index] = { ...message, worked };
+                saveMessages(options.dataDir, slug, stored);
+                break;
+              }
+            }
+          } catch {
+            /* The stamp never breaks a reply. */
+          }
+        }
+        return { ...event, worked };
+      };
+      const push = (raw: ChatEvent) => {
+        const event = raw.type === "done" ? stampWorked(raw) : raw;
         if (waiting) {
           const resolve = waiting;
           waiting = null;
@@ -1680,13 +1703,14 @@ export function createDesk(options: {
         stored.push(message);
         saveMessages(options.dataDir, slug, stored);
       };
-      liveActivity.set(slug, { text: "", at: Date.now(), turn: liveTurn });
+      liveActivity.set(slug, { text: "", at: Date.now(), turn: liveTurn, startedAt });
+      push({ type: "start", startedAt });
       activities.set(slug, (line) => {
         const text = line.trim();
         if (!text || !stillThisTurn()) return;
         const current = liveActivity.get(slug);
         if (current?.turn === liveTurn && current.text === text) return;
-        liveActivity.set(slug, { text, at: Date.now(), turn: liveTurn });
+        liveActivity.set(slug, { text, at: Date.now(), turn: liveTurn, startedAt });
         push({ type: "activity", text });
       });
       const seenNotices = new Set<string>();

@@ -568,6 +568,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   -webkit-text-fill-color: transparent;
   animation: shimmer-sweep 1.8s linear infinite;
 }
+.live-status .elapsed { flex: none; color: var(--text-soft); font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.worked-stamp { margin: 4px 0 0; color: var(--text-soft); font-size: 12px; opacity: 0.75; }
 @keyframes shimmer-sweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 @media (prefers-reduced-motion: reduce) {
   .shimmer-text { animation: none; background-image: none; -webkit-text-fill-color: currentColor; }

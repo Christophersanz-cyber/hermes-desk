@@ -19,7 +19,7 @@ export type CompanionDesk = {
   streamChat(slug: string, text: string, attachments: { name: string; path: string }[], parentId: string | null, requestId: string): AsyncGenerator<ChatEvent>;
   stop(slug: string): void;
   /** Live status line for a chat running on this computer (busy + latest real step). */
-  liveActivity?(slug: string): { busy: boolean; text: string };
+  liveActivity?(slug: string): { busy: boolean; text: string; startedAt?: string | null };
   answerApproval(id: string, choice: "once" | "deny"): boolean;
   skills(slug: string): { skills: SkillSummary[]; configError: string | null; protected: boolean };
   readSkill(slug: string, folder: string, relativePath: string): { text: string; binary: boolean };
@@ -482,6 +482,7 @@ export class Companion {
           approvalState: message.approvalState ?? null,
           attachments: message.attachments.map((file) => ({ name: file.name })),
           fallback: message.fallback === true,
+          ...(message.worked ? { worked: { startedAt: message.worked.startedAt, finishedAt: message.worked.finishedAt } } : {}),
         }));
         this.options.desk.markRead(slug);
         send(res, 200, { messages });
@@ -574,7 +575,8 @@ export class Companion {
       if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
       // The same live line the desktop shows, for chats that were started on the laptop.
       const live = this.options.desk.liveActivity?.(slug) ?? { busy: false, text: "" };
-      send(res, 200, { busy: live.busy === true, text: live.busy ? String(live.text || "").slice(0, 120) : "" });
+      const busy = live.busy === true;
+      send(res, 200, { busy, text: busy ? String(live.text || "").slice(0, 120) : "", startedAt: busy && typeof live.startedAt === "string" ? live.startedAt : null });
       return;
     }
     if (req.method === "GET" && pathname === "/api/fallback") {
@@ -653,16 +655,19 @@ export class Companion {
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
     });
+    // The phone leaving (another app, screen off, lost signal) never stops the work on this
+    // computer. Only the Stop button (/api/stop) does. The reply is saved as usual and the phone
+    // catches up from /api/messages and /api/activity when it comes back.
     let closed = false;
     const onClose = () => {
       if (res.writableEnded) return;
       closed = true;
-      this.options.desk.stop(slug);
     };
     req.socket.on("close", onClose);
     try {
       for await (const event of this.options.desk.streamChat(slug, text, [], null, randomUUID())) {
-        if (closed) break;
+        // Keep draining so the turn finishes and saves; just stop writing to a gone phone.
+        if (closed || res.writableEnded || res.destroyed) continue;
         res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
       }
     } catch (error) {

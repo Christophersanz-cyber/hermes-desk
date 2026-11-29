@@ -3,7 +3,7 @@ import type { DeskGroup, DeskMessage } from "../../shared/types";
 import { MarkdownView } from "./MarkdownView";
 import { QuestionCard } from "./QuestionCard";
 import { SendIcon } from "../icons";
-import { LiveStatus } from "./LiveStatus";
+import { LiveStatus, WorkedStamp } from "./LiveStatus";
 
 export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?: () => void }) {
   const slug = `group-${group.id}`;
@@ -12,6 +12,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState("");
   const [live, setLive] = useState("");
+  const [workStart, setWorkStart] = useState<string | null>(null);
   const requestRef = useRef("");
   const scroller = useRef<HTMLDivElement | null>(null);
 
@@ -24,6 +25,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
     if (requestId !== requestRef.current) return;
     if (event.type === "status") setNotice(event.text);
     if (event.type === "activity") setLive(event.text);
+    if (event.type === "start") setWorkStart(event.startedAt);
     if (event.type === "approval" || event.type === "clarify") {
       void window.hermesDesk.messages(slug).then(setMessages);
     }
@@ -42,6 +44,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
     const text = draft.trim();
     if (!text || working) return;
     setLive("");
+    setWorkStart(null);
     setDraft("");
     setWorking(true);
     setNotice("");
@@ -97,13 +100,14 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
                 {!message.clarify && (
                   <div className="bubble">{message.role === "assistant" ? <MarkdownView text={message.text} /> : <p>{message.text}</p>}</div>
                 )}
+                {message.role === "assistant" && <WorkedStamp worked={message.worked} />}
                 {(message.question || message.clarify) && <QuestionCard slug={slug} message={message} />}
               </>
             )}
           </article>
         ))}
       </div>
-      {working && <LiveStatus text={live} />}
+      {working && <LiveStatus text={live} startedAt={workStart} />}
       {notice && <p className="meta" role="status">{notice}</p>}
       <div className="composer-wrap">
         <div className="composer">

@@ -596,13 +596,14 @@ private fun ChatBody(
     onPickModel: (String, String, String) -> Unit,
     onOpenDrawer: (() -> Unit)?,
 ) {
-    val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote) {
+    val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote, state.workStart) {
         chatRows(
             state.messages,
             state.streaming,
             state.sending,
             activity = if (state.sending) state.activity else state.remote.text,
             remoteBusy = state.remote.busy,
+            startedAt = if (state.sending) state.workStart else state.remote.startedAt,
         )
     }
     val listState = rememberLazyListState()
@@ -636,7 +637,7 @@ private fun ChatBody(
                             when (row) {
                                 is ChatRow.Message -> MessageRow(row.message, onApproval)
                                 is ChatRow.Streaming -> AssistantText(row.text, showActions = false)
-                                is ChatRow.Live -> ShimmerStatus(row.text)
+                                is ChatRow.Live -> ShimmerStatus(row.text, startedAt = row.startedAt)
                             }
                         }
                     }
@@ -746,8 +747,42 @@ private fun MessageRow(message: ChatMessage, onApproval: (String, String) -> Uni
         "tool" -> ToolLine(message.text)
         "status" -> if (message.fallback) FallbackNote(message.text)
             else Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
-        else -> AssistantText(message.text)
+        else -> Column(Modifier.fillMaxWidth()) {
+            AssistantText(message.text)
+            WorkedStamp(message.worked)
+        }
     }
+}
+
+/** "Worked for 34s" under a finished reply, from the timestamps the laptop saved with it. */
+@Composable
+fun WorkedStamp(worked: app.mybot.android.data.WorkedSpan?) {
+    val label = app.mybot.android.data.workedLabel(worked) ?: return
+    Text(label, color = FgFaint, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp).testTag("worked-stamp"))
+}
+
+/** A ticking m:ss counter from the real start the laptop reported; nothing until it is known. */
+@Composable
+fun ElapsedTimer(startedAt: String?, nowMs: Long? = null) {
+    if (startedAt.isNullOrBlank()) return
+    var now by remember(startedAt) { mutableStateOf(nowMs ?: System.currentTimeMillis()) }
+    if (nowMs == null) {
+        LaunchedEffect(startedAt) {
+            while (true) {
+                now = System.currentTimeMillis()
+                kotlinx.coroutines.delay(1_000)
+            }
+        }
+    }
+    val ms = app.mybot.android.data.spanMs(startedAt, nowMs ?: now) ?: return
+    val label = app.mybot.android.data.formatElapsed(ms)
+    Text(
+        label,
+        color = FgFaint,
+        fontSize = 12.sp,
+        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+        modifier = Modifier.testTag("live-elapsed").semantics { contentDescription = "Working for $label" },
+    )
 }
 
 @Composable
@@ -812,7 +847,18 @@ private fun ToolLine(text: String) {
  * With animations turned off on the phone, the text is drawn plain.
  */
 @Composable
-fun ShimmerStatus(text: String, modifier: Modifier = Modifier) {
+fun ShimmerStatus(text: String, modifier: Modifier = Modifier, startedAt: String? = null) {
+    Row(modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        ShimmerText(text, Modifier.weight(1f, fill = false))
+        if (!startedAt.isNullOrBlank()) {
+            Spacer(Modifier.width(10.dp))
+            ElapsedTimer(startedAt)
+        }
+    }
+}
+
+@Composable
+private fun ShimmerText(text: String, modifier: Modifier = Modifier) {
     val base = FgSoft
     val shine = Fg
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -844,7 +890,6 @@ fun ShimmerStatus(text: String, modifier: Modifier = Modifier) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
-            .padding(vertical = 6.dp)
             .testTag("live-status")
             .semantics { contentDescription = text }
             .onSizeChanged { width = it.width.toFloat() },

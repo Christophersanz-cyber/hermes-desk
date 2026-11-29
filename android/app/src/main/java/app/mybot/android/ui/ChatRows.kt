@@ -14,16 +14,23 @@ sealed interface ChatRow {
     data class Message(val message: ChatMessage, override val key: String) : ChatRow
     data class Streaming(val text: String) : ChatRow { override val key: String get() = "stream" }
     /** The live status line (shimmer). Its text is a real step from the laptop, or "Thinking…". */
-    data class Live(val text: String) : ChatRow { override val key: String get() = "live" }
+    data class Live(val text: String, val startedAt: String? = null) : ChatRow { override val key: String get() = "live" }
 }
 
 /**
  * [activity] is the latest step the brain reported; [remoteBusy] is true while a chat started on
  * the laptop is still working. The live line sits at the very bottom, under any streaming text.
  */
-fun chatRows(messages: List<ChatMessage>, streaming: String, sending: Boolean, activity: String = "", remoteBusy: Boolean = false): List<ChatRow> {
+fun chatRows(
+    messages: List<ChatMessage>,
+    streaming: String,
+    sending: Boolean,
+    activity: String = "",
+    remoteBusy: Boolean = false,
+    startedAt: String? = null,
+): List<ChatRow> {
     val rows = ArrayList<ChatRow>(messages.size + 2)
-    if (sending || remoteBusy) rows += ChatRow.Live(liveStatusText(activity))
+    if (sending || remoteBusy) rows += ChatRow.Live(liveStatusText(activity), startedAt?.ifBlank { null })
     if (streaming.isNotBlank()) rows += ChatRow.Streaming(streaming)
     val seen = HashSet<String>()
     for (index in messages.indices.reversed()) {

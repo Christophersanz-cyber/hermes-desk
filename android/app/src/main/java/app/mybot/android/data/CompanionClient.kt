@@ -88,6 +88,7 @@ class CompanionClient(
                         createdAt = item.optString("createdAt"),
                         approvalState = item.optString("approvalState").ifBlank { null },
                         fallback = item.optBoolean("fallback"),
+                        worked = parseWorked(item.optJSONObject("worked")),
                     )
                 )
             }

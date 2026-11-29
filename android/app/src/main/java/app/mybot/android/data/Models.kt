@@ -21,7 +21,54 @@ data class ChatMessage(
     val createdAt: String = "",
     val approvalState: String? = null,
     val fallback: Boolean = false,
+    /** Real start and end of the work behind a reply, saved on the laptop. */
+    val worked: WorkedSpan? = null,
 )
+
+/** ISO timestamps from the laptop; "Worked for 34s" is finishedAt minus startedAt. */
+data class WorkedSpan(val startedAt: String, val finishedAt: String)
+
+fun parseWorked(json: org.json.JSONObject?): WorkedSpan? {
+    if (json == null) return null
+    val start = json.optString("startedAt")
+    val end = json.optString("finishedAt")
+    return if (start.isBlank() || end.isBlank()) null else WorkedSpan(start, end)
+}
+
+private fun parseInstantMs(value: String?): Long? =
+    if (value.isNullOrBlank()) null else runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrNull()
+
+/** Milliseconds between a real start and [nowMs], or null when the start is missing or bad. */
+fun spanMs(startedAt: String?, endMs: Long?): Long? {
+    val start = parseInstantMs(startedAt) ?: return null
+    val end = endMs ?: return null
+    return (end - start).coerceAtLeast(0)
+}
+
+/** The live counter next to the status line: m:ss, or h:mm:ss past an hour. */
+fun formatElapsed(ms: Long): String {
+    val total = (ms.coerceAtLeast(0) / 1000)
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
+}
+
+/** The stamp on a finished reply: "34s", "1m 12s", "1h 5m". */
+fun formatWorked(ms: Long): String {
+    val total = Math.round(ms.coerceAtLeast(0) / 1000.0)
+    if (total < 60) return "${total}s"
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    if (hours > 0) return if (minutes > 0) "${hours}h ${minutes}m" else "${hours}h"
+    return if (seconds > 0) "${minutes}m ${seconds}s" else "${minutes}m"
+}
+
+fun workedLabel(worked: WorkedSpan?): String? {
+    val ms = worked?.let { spanMs(it.startedAt, parseInstantMs(it.finishedAt)) } ?: return null
+    return "Worked for ${formatWorked(ms)}"
+}
 
 /** Plan usage for the bot's brain. The laptop reads it; the phone only shows it. */
 data class UsageMeter(
@@ -155,9 +202,10 @@ const val THINKING_TEXT = "Thinking…"
 fun liveStatusText(latest: String?): String = latest?.replace(Regex("\\s+"), " ")?.trim().orEmpty().ifBlank { THINKING_TEXT }
 
 /** GET /api/activity: whether a chat is working on the laptop and the latest real step it reported. */
-data class LiveActivity(val busy: Boolean = false, val text: String = "")
+data class LiveActivity(val busy: Boolean = false, val text: String = "", val startedAt: String? = null)
 
 fun parseLiveActivity(json: org.json.JSONObject): LiveActivity {
     val busy = json.optBoolean("busy")
-    return LiveActivity(busy = busy, text = if (busy) json.optString("text").take(120) else "")
+    val started = if (busy && !json.isNull("startedAt")) json.optString("startedAt").ifBlank { null } else null
+    return LiveActivity(busy = busy, text = if (busy) json.optString("text").take(120) else "", startedAt = started)
 }

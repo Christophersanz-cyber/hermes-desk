@@ -230,7 +230,7 @@ describe("Hermes 0.23.5 gateway turns", () => {
     const sessions = JSON.parse(readFileSync(path.join(data, "gateway-sessions.json"), "utf8") || "{}") as Record<string, unknown>;
     expect(Object.values(sessions).filter(Boolean)).toEqual([]);
     const ok = await collect(desk.streamChat("front-desk", "second try", []));
-    expect(ok.at(-1)).toEqual({ type: "done", text: "FAKE-LLM says: you wrote [contract test]" });
+    expect(ok.at(-1)).toMatchObject({ type: "done", text: "FAKE-LLM says: you wrote [contract test]" });
     expect(gateway.seen.filter((frame) => frame.method === "session.resume")).toEqual([]);
     expect(gateway.seen.filter((frame) => frame.method === "session.create")).toHaveLength(2);
     gateway.http.close();

@@ -316,3 +316,223 @@ describe("phone live status line", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce\)[\s\S]*\.shimmer-text \{ animation: none/);
   });
 });
+
+describe("phone thinking timer and background catch-up", () => {
+  type TimerHooks = MobileHooks & {
+    sendChat: () => Promise<void>;
+    pollActivity: () => Promise<void>;
+    catchUp: (slug?: string) => Promise<boolean>;
+    notifyReply: (slug: string, text: string) => boolean;
+    formatElapsed: (ms: number) => string;
+    formatWorked: (ms: number) => string;
+    tickTimers: () => void;
+    getState: () => { draft: string; working: boolean; workStart: string | null; remote: { busy: boolean; startedAt: string | null }; messages: { role: string; text: string; worked?: unknown }[]; chatAbort: AbortController | null };
+  };
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const setHidden = (hidden: boolean) => Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  afterEach(() => {
+    setHidden(false);
+    delete (window as { Notification?: unknown }).Notification;
+  });
+
+  it("formats the counter and the worked stamp", async () => {
+    await loadApp("/");
+    const app = window.__mybot as TimerHooks;
+    expect(app.formatElapsed(7_900)).toBe("0:07");
+    expect(app.formatElapsed(72_000)).toBe("1:12");
+    expect(app.formatElapsed(3_723_000)).toBe("1:02:03");
+    expect(app.formatWorked(34_000)).toBe("34s");
+    expect(app.formatWorked(72_000)).toBe("1m 12s");
+  });
+
+  it("counts from the laptop's start time for a chat started on the laptop, and ticks", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    const startedAt = new Date(Date.now() - 34_000).toISOString();
+    window.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/messages")) return json({ messages: [{ id: "1", role: "user", text: "hi" }] });
+      if (url.includes("/api/activity")) return json({ busy: true, text: "Running: npm test…", startedAt });
+      return json({});
+    };
+    await loadApp("/", true);
+    const app = window.__mybot as TimerHooks;
+    await app.openBot("front-desk");
+    await app.pollActivity();
+    const timer = document.querySelector<HTMLElement>("#live-status .elapsed");
+    expect(timer?.dataset.started).toBe(startedAt);
+    expect(timer?.textContent).toMatch(/^0:3[45]$/);
+    timer!.dataset.started = new Date(Date.now() - 72_000).toISOString();
+    app.tickTimers();
+    expect(timer?.textContent).toMatch(/^1:1[23]$/);
+  });
+
+  it("shows no timer until a real start time is known", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    window.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/messages")) return json({ messages: [] });
+      if (url.includes("/api/activity")) return json({ busy: true, text: "" });
+      return json({});
+    };
+    await loadApp("/", true);
+    const app = window.__mybot as TimerHooks;
+    await app.openBot("front-desk");
+    await app.pollActivity();
+    expect(document.querySelector("#live-status .shimmer-text")?.textContent).toBe("Thinking…");
+    expect(document.querySelector("#live-status .elapsed")).toBeNull();
+  });
+
+  it("uses the start event while sending and keeps the Worked for stamp on the reply after a reload", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    const worked = { startedAt: "2026-11-29T17:00:00.000Z", finishedAt: "2026-11-29T17:01:12.000Z" };
+    let release: (() => void) | null = null;
+    let stored: unknown[] = [];
+    window.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/messages")) return json({ messages: stored });
+      if (url.includes("/api/chat")) {
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(encoder.encode(`event: start\ndata: ${JSON.stringify({ type: "start", startedAt: worked.startedAt })}\n\n`));
+            await new Promise<void>((resolve) => { release = resolve; });
+            controller.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify({ type: "done", text: "Found it.", worked })}\n\n`));
+            controller.close();
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      return json({});
+    };
+    await loadApp("/", true);
+    const app = window.__mybot as TimerHooks;
+    await app.openBot("front-desk");
+    app.getState().draft = "Find the invoice";
+    const sending = app.sendChat();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(app.getState().workStart).toBe(worked.startedAt);
+    expect(document.querySelector<HTMLElement>("#live-status .elapsed")?.dataset.started).toBe(worked.startedAt);
+    (release as (() => void) | null)?.();
+    await sending;
+    expect(document.querySelector("#live-status")).toBeNull();
+    expect(document.querySelector(".worked-stamp")?.textContent).toBe("Worked for 1m 12s");
+    // Reload: the stamp comes from what the laptop saved.
+    stored = [{ id: "u", role: "user", text: "Find the invoice" }, { id: "a", role: "assistant", text: "Found it.", worked }];
+    await loadApp("/", true);
+    await (window.__mybot as TimerHooks).openBot("front-desk");
+    expect(document.querySelector(".worked-stamp")?.textContent).toBe("Worked for 1m 12s");
+    expect(document.querySelectorAll(".worked-stamp")).toHaveLength(1);
+  });
+
+  it("on resume, stops waiting on a dead stream and pulls the reply the laptop finished", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    let stored: unknown[] = [];
+    let aborted = false;
+    window.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/messages")) return json({ messages: stored });
+      if (url.includes("/api/activity")) return json({ busy: false, text: "" });
+      if (url.includes("/api/chat")) {
+        // A stream that went silent while the phone was in another app.
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => { aborted = true; controller.error(new DOMException("aborted", "AbortError")); });
+          },
+        });
+        return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      return json({});
+    };
+    await loadApp("/", true);
+    const app = window.__mybot as TimerHooks;
+    await app.openBot("front-desk");
+    app.getState().draft = "Summarize my mail";
+    const sending = app.sendChat();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(app.getState().working).toBe(true);
+    stored = [{ id: "u", role: "user", text: "Summarize my mail" }, { id: "a", role: "assistant", text: "Three new emails." }];
+    expect(await app.catchUp()).toBe(true);
+    await sending;
+    expect(aborted).toBe(true);
+    expect(app.getState().working).toBe(false);
+    expect(app.getState().messages.at(-1)?.text).toBe("Three new emails.");
+    expect(document.querySelector("#live-status")).toBeNull();
+  });
+
+  it("on resume while the laptop is still working, keeps the live line and the true timer", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    const startedAt = new Date(Date.now() - 90_000).toISOString();
+    window.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/messages")) return json({ messages: [{ id: "u", role: "user", text: "hi" }] });
+      if (url.includes("/api/activity")) return json({ busy: true, text: "Reading notes.md…", startedAt });
+      return json({});
+    };
+    await loadApp("/", true);
+    const app = window.__mybot as TimerHooks;
+    await app.openBot("front-desk");
+    expect(await app.catchUp()).toBe(true);
+    expect(app.getState().remote).toMatchObject({ busy: true, startedAt });
+    expect(document.querySelector("#live-status .elapsed")?.textContent).toMatch(/^1:3[01]$/);
+  });
+
+  it("notifies only when hidden and notifications are allowed, and the tap opens that chat", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    window.fetch = async () => json({ messages: [] });
+    const shown: { title: string; options: { body: string; data: { slug: string } } }[] = [];
+    class FakeNotification {
+      static permission = "default";
+      static requestPermission = async () => "granted";
+      constructor(title: string, options: { body: string; data: { slug: string } }) { shown.push({ title, options }); }
+    }
+    (window as { Notification?: unknown }).Notification = FakeNotification;
+    await loadApp("/", true);
+    const app = window.__mybot as TimerHooks;
+    app.getState().bots = [{ slug: "front-desk", displayName: "Front Desk" }] as never;
+    setHidden(false);
+    FakeNotification.permission = "granted";
+    expect(app.notifyReply("front-desk", "Done.")).toBe(false);
+    setHidden(true);
+    FakeNotification.permission = "default";
+    expect(app.notifyReply("front-desk", "Done.")).toBe(false);
+    FakeNotification.permission = "granted";
+    expect(app.notifyReply("front-desk", "Three   new\nemails.")).toBe(true);
+    expect(shown).toEqual([{ title: "Front Desk replied", options: { body: "Three new emails.", tag: "reply-front-desk", data: { slug: "front-desk" } } }]);
+    const sw = readFileSync("mobile/sw.js", "utf8");
+    expect(sw).toContain("notificationclick");
+    expect(sw).toMatch(/#chat=/);
+  });
+
+  it("notifies when a laptop chat finishes while the phone page is hidden", async () => {
+    localStorage.setItem("mybot-device", "device-token");
+    let live: Record<string, unknown> = { busy: true, text: "", startedAt: new Date().toISOString() };
+    let messages: unknown[] = [{ id: "u", role: "user", text: "hi" }];
+    window.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/api/messages")) return json({ messages });
+      if (url.includes("/api/activity")) return json(live);
+      return json({});
+    };
+    const shown: string[] = [];
+    class FakeNotification {
+      static permission = "granted";
+      constructor(title: string) { shown.push(title); }
+    }
+    (window as { Notification?: unknown }).Notification = FakeNotification;
+    await loadApp("/", true);
+    const app = window.__mybot as TimerHooks;
+    await app.openBot("front-desk");
+    await app.pollActivity();
+    setHidden(true);
+    live = { busy: false, text: "" };
+    messages = [...messages, { id: "a", role: "assistant", text: "All green." }];
+    await app.pollActivity();
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatch(/ replied$/);
+    // Hidden and idle: no more polling.
+    let calls = 0;
+    window.fetch = async () => { calls += 1; return json({}); };
+    await app.pollActivity();
+    expect(calls).toBe(0);
+  });
+});
