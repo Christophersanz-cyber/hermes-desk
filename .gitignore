@@ -9,3 +9,15 @@ public/icon.raw.png
 coverage/
 .vite/
 .capture/
+
+# Notes and documents that may contain secrets must never be committed.
+[Aa][Pp][Ii] [Kk]ey*
+*[Aa][Pp][Ii] [Kk]ey*
+*[Aa][Pp][Ii]-[Kk]ey*
+*[Aa][Pp][Ii]_[Kk]ey*
+*[Aa][Pp][Ii][Kk]ey*
+*credentials*.json
+*.docx
+*.doc
+*.pem
+*.pfx

@@ -12,9 +12,17 @@ function named(key: string, names: string[]): boolean {
   return names.some((name) => lower === name || lower.includes(name));
 }
 
+function hasTokenField(item: unknown): boolean {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+  return Object.entries(item).some(([key, field]) => /token|api_?key|secret/i.test(key) && typeof field === "string" && field.trim().length > 0);
+}
+
 function credential(value: unknown): boolean {
   if (typeof value === "string") return value.trim().length > 0;
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!value || typeof value !== "object") return false;
+  // Hermes keeps pooled logins as a list: credential_pool."openai-codex" = [{ access_token, ... }]
+  // Pool entries also carry ids and labels, so only a token-like field counts.
+  if (Array.isArray(value)) return value.some(hasTokenField);
   return Object.values(value).some((item) => typeof item === "string" && item.trim().length > 0);
 }
 
