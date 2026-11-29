@@ -5,6 +5,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import type { MobileStatus } from "../shared/api";
 import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
+import { cleanModelChoice, selectionLabel, type ModelChoice, type ModelGroupView } from "../shared/models";
 import type { ChatEvent, DeskMessage, SaveResult, SkillSummary } from "../shared/types";
 import { readAvatarDataUrl } from "../hermes/avatars";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
@@ -20,6 +21,9 @@ export type CompanionDesk = {
   readSkill(slug: string, folder: string, relativePath: string): { text: string; binary: boolean };
   saveSkill(slug: string, folder: string, content: string): SaveResult;
   saveHelper(slug: string, folder: string, relativePath: string, content: string): SaveResult;
+  chatModel(slug: string): ModelChoice;
+  setChatModel(slug: string, choice: ModelChoice): ModelChoice;
+  modelCatalog(): ModelGroupView[] | Promise<ModelGroupView[]>;
 };
 
 export type CompanionTool = { id: string; name: string; url: string; icon: string; iconData: string | null };
@@ -544,6 +548,14 @@ export class Companion {
       await this.chat(req, res);
       return;
     }
+    if (req.method === "GET" && pathname === "/api/models") {
+      await this.getModels(res, query);
+      return;
+    }
+    if ((req.method === "PUT" || req.method === "POST") && pathname === "/api/models") {
+      await this.putModel(req, res);
+      return;
+    }
     send(res, 404, { error: "Not found." });
   }
 
@@ -652,6 +664,45 @@ export class Companion {
   private visibleBot(slug: string): ReturnType<CompanionDesk["listBots"]>[number] | null {
     if (!SLUG.test(slug)) return null;
     return this.options.desk.listBots().find((bot) => bot.slug === slug && !bot.hidden) ?? null;
+  }
+
+  private async modelPayload(slug: string): Promise<{ slug: string; choice: ModelChoice; label: string; groups: ModelGroupView[] }> {
+    const choice = this.options.desk.chatModel(slug);
+    const groups = await Promise.resolve(this.options.desk.modelCatalog());
+    return { slug, choice, label: selectionLabel(choice), groups };
+  }
+
+  private async getModels(res: http.ServerResponse, query: URLSearchParams): Promise<void> {
+    const slug = query.get("slug") ?? "";
+    if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+    try {
+      send(res, 200, await this.modelPayload(slug));
+    } catch (error) {
+      send(res, 400, { error: publicMessage(error) });
+    }
+  }
+
+  private async putModel(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const body = await this.jsonBody(req, res);
+    if (!body) return;
+    const slug = String(body.slug ?? "");
+    if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+    const raw = body.choice && typeof body.choice === "object" && !Array.isArray(body.choice)
+      ? body.choice as Record<string, unknown>
+      : body;
+    const current = this.options.desk.chatModel(slug);
+    const clean = cleanModelChoice({
+      mode: raw.mode ?? current.mode,
+      provider: raw.provider ?? current.provider,
+      model: raw.model ?? current.model,
+    });
+    if (!clean) { send(res, 400, { error: "That model is not valid." }); return; }
+    try {
+      this.options.desk.setChatModel(slug, clean);
+      send(res, 200, await this.modelPayload(slug));
+    } catch (error) {
+      send(res, 400, { error: publicMessage(error) });
+    }
   }
 
   private async jsonBody(req: http.IncomingMessage, res: http.ServerResponse, limit = 40_000): Promise<Record<string, unknown> | null> {

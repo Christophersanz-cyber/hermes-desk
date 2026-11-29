@@ -22,7 +22,7 @@ import type {
   UsageReport,
 } from "../shared/types";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
-import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, type ModelAvailability, type ModelChoice, type ModelProvider } from "../shared/models";
+import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
@@ -739,6 +739,18 @@ export function createDesk(options: {
     getSettings: () => settings,
     updateSettings(patch: Partial<DeskSettings>, options: { allowPaths?: boolean } = {}) {
       return persist(patchSettings(settings, patch, options));
+    },
+    chatModel(slug: string): ModelChoice {
+      return chatChoice(slug);
+    },
+    setChatModel(slug: string, choice: unknown): ModelChoice {
+      const clean = cleanModelChoice(choice);
+      if (!clean) throw new Error("That model is not valid.");
+      persist(patchSettings(settings, { chatModels: { [slug]: clean } }));
+      return clean;
+    },
+    async modelCatalog(): Promise<ModelGroupView[]> {
+      return modelGroups(await availability());
     },
     listBots(): BotSummary[] {
       const home = settings.hermesHome;

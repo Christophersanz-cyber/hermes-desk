@@ -9,6 +9,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import app.mybot.android.DeskUiState
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
+import app.mybot.android.data.ChatModelChoice
+import app.mybot.android.data.ChatModelGroup
+import app.mybot.android.data.ChatModelOption
 import app.mybot.android.data.LinkStatus
 
 private val sampleBots = listOf(
@@ -60,6 +63,12 @@ fun PreviewChat() {
                             "I can check that from your laptop once Calendar is connected. For now I can help with your bots and notes.",
                         ),
                     ),
+                    modelLabel = "Auto",
+                    modelChoice = ChatModelChoice(mode = "auto", provider = "claude", model = "claude-opus-4-6"),
+                    modelGroups = listOf(
+                        ChatModelGroup("claude", "Claude", true, listOf(ChatModelOption("claude-opus-4-6", "Claude Opus 4.6"))),
+                        ChatModelGroup("nous", "Nous", true, listOf(ChatModelOption("nous", "Nous"))),
+                    ),
                 ),
                 onSelect = {},
                 onDraft = {},
@@ -80,8 +89,8 @@ fun PreviewSettings() {
             SettingsScreen(
                 DeskUiState(
                     status = LinkStatus.Connected,
-                    version = "1.0.1",
-                    desktopVersion = "0.9.6",
+                    version = "1.0.2",
+                    desktopVersion = "0.9.8",
                     voiceSpeed = 1.0f,
                     speakReplies = true,
                 ),

@@ -4,8 +4,43 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { saveAvatarFile } from "../src/hermes/avatars";
 import { MobileStore, newSecret } from "../src/hermes/mobile-store";
-import { Companion } from "../src/main/mobile-server";
+import { Companion, type CompanionDesk } from "../src/main/mobile-server";
+import { DEFAULT_MODEL_CHOICE, type ModelChoice, type ModelGroupView } from "../src/shared/models";
 import { DEFAULT_MOBILE_PORT, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
+
+const connectedGroups: ModelGroupView[] = [
+  { id: "claude", label: "Claude", connected: true, connect: "settings", models: [{ id: "claude-opus-4-6", label: "Claude Opus 4.6" }] },
+  { id: "chatgpt", label: "ChatGPT", connected: true, connect: "settings", models: [{ id: "chatgpt", label: "ChatGPT" }] },
+  { id: "grok", label: "Grok Build", connected: false, connect: "settings", models: [{ id: "grok", label: "Grok Build" }] },
+  { id: "nous", label: "Nous", connected: true, connect: "nous", models: [{ id: "nous", label: "Nous" }] },
+  { id: "ollama", label: "Ollama", connected: true, connect: "ollama", models: [{ id: "llama3", label: "llama3" }] },
+];
+
+function stubDesk(overrides: Partial<CompanionDesk> = {}, store: Record<string, ModelChoice> = {}): CompanionDesk {
+  return {
+    listBots: () => [
+      { slug: "front-desk", displayName: "Front desk", title: "", avatar: "F", pinned: true, hidden: false, preview: "Hello", protected: false, unread: 0, directory: "/secret/front-desk" },
+      { slug: "mail", displayName: "Mail", title: "", avatar: "M", pinned: false, hidden: false, preview: "", protected: true, unread: 0, directory: "/secret/mail" },
+      { slug: "old", displayName: "Old", title: "", avatar: "O", pinned: false, hidden: true, preview: "", protected: false, unread: 0, directory: "/secret/old" },
+    ],
+    messages: () => [],
+    markRead: () => undefined,
+    streamChat: async function* () { yield { type: "done" as const, text: "ok" }; },
+    stop: () => undefined,
+    answerApproval: () => false,
+    skills: () => ({ skills: [], configError: null, protected: false }),
+    readSkill: () => ({ text: "", binary: false }),
+    saveSkill: () => ({ ok: true, errors: [], backups: [] }),
+    saveHelper: () => ({ ok: true, errors: [], backups: [] }),
+    chatModel: (slug) => store[slug] ?? DEFAULT_MODEL_CHOICE,
+    setChatModel: (slug, choice) => {
+      store[slug] = choice;
+      return choice;
+    },
+    modelCatalog: () => connectedGroups,
+    ...overrides,
+  };
+}
 
 describe("mobile companion", () => {
   it("keeps Tailscale on the tailnet", () => {
@@ -58,22 +93,7 @@ describe("mobile companion", () => {
       version: "0.4.0",
       accountName: () => "Christopher",
       tools: () => [{ id: "notes", name: "Notes", url: "https://notes.example.com", icon: "N", iconData: null }],
-      desk: {
-        listBots: () => [
-          { slug: "front-desk", displayName: "Front desk", title: "", avatar: "F", pinned: true, hidden: false, preview: "Hello", protected: false, unread: 0, directory: "/secret/front-desk" },
-          { slug: "mail", displayName: "Mail", title: "", avatar: "M", pinned: false, hidden: false, preview: "", protected: true, unread: 0, directory: "/secret/mail" },
-          { slug: "old", displayName: "Old", title: "", avatar: "O", pinned: false, hidden: true, preview: "", protected: false, unread: 0, directory: "/secret/old" },
-        ],
-        messages: () => [],
-        markRead: () => undefined,
-        streamChat: async function* () { yield { type: "done" as const, text: "ok" }; },
-        stop: () => undefined,
-        answerApproval: () => false,
-        skills: () => ({ skills: [], configError: null, protected: false }),
-        readSkill: () => ({ text: "", binary: false }),
-        saveSkill: () => ({ ok: true, errors: [], backups: [] }),
-        saveHelper: () => ({ ok: true, errors: [], backups: [] }),
-      },
+      desk: stubDesk(),
     });
     await companion.setEnabled(true);
     const port = companion.status().port;
@@ -160,21 +180,13 @@ describe("tailnet fallback addresses", () => {
       version: "0.9.6",
       accountName: () => "Christopher",
       tools: () => [],
-      desk: {
+      desk: stubDesk({
         listBots: () => [
           { slug: "front-desk", displayName: "Front desk", title: "", avatar: relative, pinned: false, hidden: false, preview: "", protected: false, unread: 2, directory: "/secret/front-desk" },
           { slug: "mail", displayName: "Mail", title: "", avatar: "#116dd2", pinned: false, hidden: false, preview: "", protected: true, unread: 1, directory: "/secret/mail" },
         ],
-        messages: () => [],
         markRead: (slug: string) => { read.push(slug); },
-        streamChat: async function* () { yield { type: "done" as const, text: "ok" }; },
-        stop: () => undefined,
-        answerApproval: () => false,
-        skills: () => ({ skills: [], configError: null, protected: false }),
-        readSkill: () => ({ text: "", binary: false }),
-        saveSkill: () => ({ ok: true, errors: [], backups: [] }),
-        saveHelper: () => ({ ok: true, errors: [], backups: [] }),
-      },
+      }),
     });
     await companion.setEnabled(true);
     const port = companion.status().port;
@@ -208,5 +220,69 @@ describe("tailnet fallback addresses", () => {
     expect(normalizePairingCode("K7P3QD2M")).toBe("K7P3QD2M");
     expect(formatPairingCode("k7p3qd2m")).toBe("K7P3-QD2M");
     expect(normalizePairingCode(" K7P3-QD2M ")).toBe("K7P3QD2M");
+  });
+
+  it("lists Auto and connected brains and persists a per-bot chat model", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-mobile-models-"));
+    const saved: Record<string, ModelChoice> = {};
+    const companion = new Companion({
+      dataDir: dir,
+      staticDir: path.resolve("mobile"),
+      version: "0.9.8",
+      accountName: () => "Christopher",
+      tools: () => [],
+      desk: stubDesk({}, saved),
+    });
+    await companion.setEnabled(true);
+    const port = companion.status().port;
+    await companion.openPairing(`http://127.0.0.1:${port}/`);
+    const code = new URL(companion.status().pairingUrl ?? "").searchParams.get("pair") ?? "";
+    const pair = await fetch(`http://127.0.0.1:${port}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    const token = String((await pair.json() as { token?: string }).token ?? "");
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const denied = await fetch(`http://127.0.0.1:${port}/api/models?slug=front-desk`);
+    expect(denied.status).toBe(401);
+    const missing = await fetch(`http://127.0.0.1:${port}/api/models?slug=old`, { headers: { authorization: `Bearer ${token}` } });
+    expect(missing.status).toBe(400);
+    const listed = await fetch(`http://127.0.0.1:${port}/api/models?slug=front-desk`, { headers: { authorization: `Bearer ${token}` } });
+    expect(listed.status).toBe(200);
+    const body = await listed.json() as { slug: string; label: string; choice: ModelChoice; groups: ModelGroupView[] };
+    expect(body.slug).toBe("front-desk");
+    expect(body.label).toBe("Auto");
+    expect(body.choice.mode).toBe("auto");
+    expect(body.groups.map((group) => group.id)).toEqual(["claude", "chatgpt", "grok", "nous", "ollama"]);
+    expect(body.groups.find((group) => group.id === "nous")?.connected).toBe(true);
+    const put = await fetch(`http://127.0.0.1:${port}/api/models`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ slug: "front-desk", mode: "manual", provider: "nous", model: "nous" }),
+    });
+    expect(put.status).toBe(200);
+    const after = await put.json() as { label: string; choice: ModelChoice };
+    expect(after.label).toBe("Nous");
+    expect(after.choice).toEqual({ mode: "manual", provider: "nous", model: "nous" });
+    expect(saved["front-desk"]).toEqual({ mode: "manual", provider: "nous", model: "nous" });
+    const auto = await fetch(`http://127.0.0.1:${port}/api/models`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ slug: "front-desk", mode: "auto" }),
+    });
+    expect(auto.status).toBe(200);
+    const autoBody = await auto.json() as { label: string; choice: ModelChoice };
+    expect(autoBody.label).toBe("Auto");
+    expect(autoBody.choice.mode).toBe("auto");
+    expect(autoBody.choice.provider).toBe("nous");
+    expect(saved["front-desk"].mode).toBe("auto");
+    const hidden = await fetch(`http://127.0.0.1:${port}/api/models`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ slug: "old", mode: "manual", provider: "nous", model: "nous" }),
+    });
+    expect(hidden.status).toBe(400);
+    await companion.shutdown();
   });
 });

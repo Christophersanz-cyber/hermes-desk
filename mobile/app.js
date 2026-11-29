@@ -19,6 +19,10 @@ const state = {
   pairCode: "",
   installEvent: null,
   installHidden: localStorage.getItem("mybot-install-dismissed") === "1" || standalone,
+  modelLabel: "Auto",
+  modelChoice: { mode: "auto", provider: "claude", model: "" },
+  modelGroups: [],
+  modelOpen: false,
 };
 
 const app = document.querySelector("#app");
@@ -111,11 +115,20 @@ function render() {
       return `<div class="bubble ${role}">${esc(message.text)}</div>`;
     }).join("");
     const live = state.streaming ? `<div class="bubble assistant">${esc(state.streaming)}</div>` : "";
-    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(state.title)}</h1></div><button class="text-btn" id="skills">Skills</button></header><div class="messages" id="messages">${bubbles}${live}${state.working && !state.streaming ? `<div class="bubble assistant">···</div>` : ""}</div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea>${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">■</button>` : `<button class="send" type="submit" aria-label="Send">↑</button>`}</form></div></section>`;
+    const groups = (state.modelGroups || []).filter((group) => group.connected);
+    const modelMenu = state.modelOpen
+      ? `<div class="model-menu" role="menu">${[`<button type="button" class="${state.modelChoice.mode === "auto" ? "on" : ""}" data-mode="auto">Auto</button>`, ...groups.flatMap((group) => [`<div class="model-group-head">${esc(group.label)}</div>`, ...(group.models || []).map((model) => `<button type="button" class="${state.modelChoice.mode === "manual" && state.modelChoice.provider === group.id && state.modelChoice.model === model.id ? "on" : ""}" data-mode="manual" data-provider="${esc(group.id)}" data-model="${esc(model.id)}">${esc(model.label)}</button>`)])].join("")}</div>`
+      : "";
+    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(state.title)}</h1><button class="text-btn model-btn" id="model" aria-label="Model">${esc(state.modelLabel || "Auto")}</button></div><button class="text-btn" id="skills">Skills</button></header>${modelMenu}<div class="messages" id="messages">${bubbles}${live}${state.working && !state.streaming ? `<div class="bubble assistant">···</div>` : ""}</div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea>${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">■</button>` : `<button class="send" type="submit" aria-label="Send">↑</button>`}</form></div></section>`;
     const scroller = document.querySelector("#messages");
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
-    document.querySelector("#back").onclick = () => { state.screen = "list"; render(); };
+    document.querySelector("#back").onclick = () => { state.screen = "list"; state.modelOpen = false; render(); };
     document.querySelector("#skills").onclick = () => void loadSkills();
+    const modelBtn = document.querySelector("#model");
+    if (modelBtn) modelBtn.onclick = () => { state.modelOpen = !state.modelOpen; render(); };
+    document.querySelectorAll(".model-menu [data-mode]").forEach((button) => {
+      button.onclick = () => void pickModel(button.dataset.mode, button.dataset.provider, button.dataset.model);
+    });
     const draft = document.querySelector("#draft");
     draft.oninput = () => { state.draft = draft.value; };
     document.querySelector("#composer").onsubmit = (event) => { event.preventDefault(); void sendChat(); };
@@ -231,15 +244,57 @@ async function openBot(slug) {
   state.title = state.bots.find((bot) => bot.slug === slug)?.displayName || slug;
   state.streaming = "";
   state.working = false;
+  state.modelOpen = false;
   try {
     const response = await api(`/api/messages?slug=${encodeURIComponent(slug)}`);
     if (!response.ok) throw new Error("offline");
     state.messages = (await response.json()).messages || [];
     state.screen = "chat";
     render();
+    await loadModels(slug);
   } catch (error) {
     if (error instanceof Error && error.message === "pair") { render(); return; }
     state.screen = "offline";
+    render();
+  }
+}
+
+function applyModel(body) {
+  if (!body || typeof body !== "object") return;
+  state.modelChoice = body.choice && typeof body.choice === "object" ? body.choice : state.modelChoice;
+  state.modelLabel = body.label || "Auto";
+  state.modelGroups = Array.isArray(body.groups) ? body.groups : [];
+  state.modelOpen = false;
+}
+
+async function loadModels(slug) {
+  try {
+    const response = await api(`/api/models?slug=${encodeURIComponent(slug)}`);
+    if (!response.ok) return;
+    applyModel(await response.json());
+    if (state.screen === "chat" && state.slug === slug) render();
+  } catch {
+    // Keep Auto when the laptop has no catalog yet.
+  }
+}
+
+async function pickModel(mode, provider, model) {
+  const choice = state.modelChoice || {};
+  try {
+    const response = await api("/api/models", {
+      method: "PUT",
+      body: JSON.stringify({
+        slug: state.slug,
+        mode,
+        provider: provider || choice.provider,
+        model: model || choice.model,
+      }),
+    });
+    if (!response.ok) return;
+    applyModel(await response.json());
+    render();
+  } catch {
+    state.modelOpen = false;
     render();
   }
 }
@@ -334,7 +389,7 @@ window.addEventListener("beforeinstallprompt", (event) => {
 });
 
 if (window.__MYBOT_TEST__) {
-  window.__mybot = { boot, face, pairWithCode, getState: () => state };
+  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, getState: () => state };
 } else {
   if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
   void boot();

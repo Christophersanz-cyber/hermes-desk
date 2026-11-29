@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { otherChatDigest } from "../src/hermes/chat-digest";
+import { createDesk } from "../src/hermes/service";
 import { defaultSettings, patchSettings } from "../src/hermes/settings";
 import { cliInvocation, planToolSpawn } from "../src/hermes/tool-run";
 import { DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL } from "../src/shared/brain";
@@ -92,6 +93,22 @@ describe("model routing", () => {
     expect(next.chatModels?.["front-desk"]).toEqual({ mode: "manual", provider: "ollama", model: "llama3" });
     expect(next.bots["front-desk"]?.privateChats).toBe(true);
     expect(cleanRouteTable(next.routeTable).private).toEqual({ provider: "ollama", model: "local" });
+  });
+
+  it("persists a phone chat model on the desk settings store", async () => {
+    const desk = createDesk({
+      dataDir: mkdtempSync(path.join(tmpdir(), "chat-model-")),
+      modelAvailability: async () => connected,
+    });
+    expect(desk.chatModel("front-desk").mode).toBe("auto");
+    const manual = desk.setChatModel("front-desk", { mode: "manual", provider: "ollama", model: "llama3" });
+    expect(manual).toEqual({ mode: "manual", provider: "ollama", model: "llama3" });
+    expect(desk.getSettings().chatModels?.["front-desk"]).toEqual(manual);
+    expect(desk.chatModel("front-desk")).toEqual(manual);
+    const groups = await desk.modelCatalog();
+    expect(groups.find((group) => group.id === "ollama")?.connected).toBe(true);
+    expect(groups.find((group) => group.id === "grok")?.connected).toBe(true);
+    expect(() => desk.setChatModel("front-desk", { mode: "nope", provider: "nous", model: "nous" })).toThrow(/not valid/);
   });
 });
 

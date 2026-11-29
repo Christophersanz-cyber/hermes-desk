@@ -62,9 +62,14 @@ export function isLeftoverHomeProductPath(execPath: string, userProfile: string)
   return false;
 }
 
-export function shortcutShouldRetarget(targetPath: string, localAppData: string, userProfile = "C:\\Users\\chris"): boolean {
+/** Current user profile from env. Never a named person; empty when none is provided. */
+export function userProfileDir(env: { USERPROFILE?: string; HOME?: string } = {}): string {
+  return (env.USERPROFILE || env.HOME || "").trim();
+}
+
+export function shortcutShouldRetarget(targetPath: string, localAppData: string, userProfile = userProfileDir()): boolean {
   if (isUnderLegacyInstall(targetPath, localAppData)) return true;
-  if (isLeftoverHomeProductPath(targetPath, userProfile)) return true;
+  if (userProfile && isLeftoverHomeProductPath(targetPath, userProfile)) return true;
   return /\\release\\win-unpacked\\mybot\.exe$/i.test(targetPath.replace(/\//g, "\\"));
 }
 

@@ -6,6 +6,9 @@ type MobileHooks = {
   boot: () => Promise<void>;
   face: (bot: { avatar?: string; displayName?: string; icon?: string }) => string;
   pairWithCode: (code: string) => Promise<void>;
+  openBot: (slug: string) => Promise<void>;
+  pickModel: (mode: string, provider?: string, model?: string) => Promise<void>;
+  getState: () => { modelChoice?: { mode: string; provider: string; model: string } };
 };
 
 declare global {
@@ -78,5 +81,51 @@ describe("phone pairing page", () => {
     const letter = window.__mybot?.face({ avatar: "#116dd2", displayName: "Mail" }) ?? "";
     expect(letter).toContain("background:#116dd2");
     expect(letter).not.toContain(">#116dd2<");
+  });
+
+  it("shows the current brain in an open chat and can change it", async () => {
+    let choice = { mode: "auto", provider: "claude", model: "claude-opus-4-6" };
+    window.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/pair")) {
+        return new Response(JSON.stringify({ token: "device-token" }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/api/bots")) {
+        return new Response(JSON.stringify({ bots: [{ slug: "front-desk", displayName: "Front desk", avatar: "F", pinned: false, preview: "" }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/api/messages")) {
+        return new Response(JSON.stringify({ messages: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/api/models") && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body ?? "{}")) as { mode?: string; provider?: string; model?: string };
+        choice = { mode: body.mode === "manual" ? "manual" : "auto", provider: body.provider || "nous", model: body.model || "nous" };
+        return new Response(JSON.stringify({
+          slug: "front-desk",
+          choice,
+          label: choice.mode === "auto" ? "Auto" : "Nous",
+          groups: [{ id: "nous", label: "Nous", connected: true, models: [{ id: "nous", label: "Nous" }] }],
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/api/models")) {
+        return new Response(JSON.stringify({
+          slug: "front-desk",
+          choice,
+          label: choice.mode === "auto" ? "Auto" : "Nous",
+          groups: [
+            { id: "nous", label: "Nous", connected: true, models: [{ id: "nous", label: "Nous" }] },
+            { id: "grok", label: "Grok Build", connected: false, models: [{ id: "grok", label: "Grok Build" }] },
+          ],
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ tools: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    await loadApp("http://127.0.0.1:18791/?pair=K7P3QD2M");
+    await window.__mybot?.boot();
+    await window.__mybot?.openBot("front-desk");
+    expect(document.body.textContent).toContain("Auto");
+    expect(document.querySelector("#model")).toBeTruthy();
+    await window.__mybot?.pickModel("manual", "nous", "nous");
+    expect(document.body.textContent).toContain("Nous");
+    expect(window.__mybot?.getState?.().modelChoice).toEqual({ mode: "manual", provider: "nous", model: "nous" });
   });
 });

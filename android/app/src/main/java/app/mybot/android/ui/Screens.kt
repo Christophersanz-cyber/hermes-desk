@@ -86,6 +86,8 @@ fun DeskRoot(
     onVoiceSpeed: (Float) -> Unit,
     onSpeakReplies: (Boolean) -> Unit,
     onForget: () -> Unit,
+    onOpenModels: (Boolean) -> Unit = {},
+    onPickModel: (String, String, String) -> Unit = { _, _, _ -> },
 ) {
     Box(
         Modifier
@@ -104,7 +106,7 @@ fun DeskRoot(
             }
             state.selected != null -> {
                 BackHandler { onSelect(null) }
-                ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk)
+                ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel)
             }
             else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale)
         }
@@ -225,6 +227,8 @@ fun ChatScreen(
     onStop: () -> Unit,
     onApproval: (String, String) -> Unit,
     onTalk: () -> Unit,
+    onOpenModels: (Boolean) -> Unit = {},
+    onPickModel: (String, String, String) -> Unit = { _, _, _ -> },
 ) {
     val bot = state.selected ?: return
     val listState = rememberLazyListState()
@@ -239,8 +243,18 @@ fun ChatScreen(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(bot.displayName, color = Text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                StatusPill(state.status)
+                TextButton(
+                    onClick = { onOpenModels(!state.showModelPicker) },
+                    modifier = Modifier.semantics { contentDescription = "Model" },
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(state.modelLabel.ifBlank { "Auto" }, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
+            StatusPill(state.status)
+        }
+        if (state.showModelPicker) {
+            ModelSheet(state, onPickModel)
         }
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(state.messages, key = { it.id }) { message -> Bubble(message, onApproval) }
@@ -314,6 +328,38 @@ fun SettingsScreen(
         Button(onClick = onOpenTailscale, colors = ButtonDefaults.buttonColors(containerColor = Elevated, contentColor = Text), modifier = Modifier.fillMaxWidth()) { Text("Open Tailscale") }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onForget) { Text("Forget this laptop", color = Danger) }
+    }
+}
+
+@Composable
+private fun ModelSheet(state: DeskUiState, onPickModel: (String, String, String) -> Unit) {
+    val choice = state.modelChoice
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Elevated)
+            .padding(vertical = 6.dp),
+    ) {
+        TextButton(
+            onClick = { onPickModel("auto", choice.provider, choice.model) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Auto", color = if (choice.mode == "auto") Accent else Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+        }
+        state.modelGroups.filter { it.connected }.forEach { group ->
+            Text(group.label, color = TextSoft, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            group.models.forEach { model ->
+                val selected = choice.mode == "manual" && choice.provider == group.id && choice.model == model.id
+                TextButton(
+                    onClick = { onPickModel("manual", group.id, model.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(model.label, color = if (selected) Accent else Text, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
     }
 }
 

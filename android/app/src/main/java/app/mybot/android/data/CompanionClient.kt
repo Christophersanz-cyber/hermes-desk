@@ -144,6 +144,27 @@ class CompanionClient(
         authedPost(baseUrl, token, "/api/approval", JSONObject().put("id", id).put("choice", decision))
     }
 
+    suspend fun models(baseUrl: String, token: String, slug: String): ChatModelCatalog = withContext(Dispatchers.IO) {
+        val json = authed(baseUrl, token, "/api/models?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
+        parseChatModelCatalog(json)
+    }
+
+    suspend fun setModel(
+        baseUrl: String,
+        token: String,
+        slug: String,
+        mode: String,
+        provider: String,
+        model: String,
+    ): ChatModelCatalog = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("slug", slug)
+            .put("mode", mode)
+            .put("provider", provider)
+            .put("model", model)
+        parseChatModelCatalog(authedPut(baseUrl, token, "/api/models", body))
+    }
+
     private suspend fun authed(baseUrl: String, token: String, path: String): JSONObject = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url(baseUrl, path))
@@ -158,6 +179,15 @@ class CompanionClient(
             .url(url(baseUrl, path))
             .header("Authorization", "Bearer $token")
             .post(json.toString().toRequestBody(JSON))
+            .build()
+        http.newCall(request).execute().use { it.requireJson(token) }
+    }
+
+    private suspend fun authedPut(baseUrl: String, token: String, path: String, json: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url(baseUrl, path))
+            .header("Authorization", "Bearer $token")
+            .put(json.toString().toRequestBody(JSON))
             .build()
         http.newCall(request).execute().use { it.requireJson(token) }
     }

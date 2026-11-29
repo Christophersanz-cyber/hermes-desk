@@ -10,6 +10,7 @@ import {
   isUnderLegacyInstall,
   looksLikeMyBotExe,
   shortcutShouldRetarget,
+  userProfileDir,
 } from "../src/shared/install-paths";
 import { shouldKillHolder } from "../src/shared/instance";
 
@@ -40,6 +41,21 @@ describe("retire Programs\\hermes-desk on install", () => {
     expect(shortcutShouldRetarget(`${local}\\Programs\\Hermes Desk\\Hermes Desk.exe`, local, home)).toBe(true);
     expect(shortcutShouldRetarget(cloneUnpacked, local, home)).toBe(true);
     expect(shortcutShouldRetarget(currentExe, local, home)).toBe(false);
+  });
+
+  it("derives the profile from the environment, not a named user", () => {
+    expect(userProfileDir({ USERPROFILE: "D:\\Pat" })).toBe("D:\\Pat");
+    expect(userProfileDir({ HOME: "/home/pat" })).toBe("/home/pat");
+    expect(userProfileDir({ USERPROFILE: "D:\\Pat", HOME: "/home/other" })).toBe("D:\\Pat");
+    expect(userProfileDir({})).toBe("");
+    expect(readFileSync("src/shared/install-paths.ts", "utf8")).not.toContain("C:\\\\Users\\\\chris");
+    expect(shortcutShouldRetarget(`${home}\\My Bot .6\\MyBot.exe`, local, "D:\\Pat")).toBe(false);
+    expect(shortcutShouldRetarget("D:\\Pat\\My Bot .6\\MyBot.exe", local, "D:\\Pat")).toBe(true);
+    for (const file of ["src/shared/install-paths.ts", "src/hermes/mail-recap.ts", "src/hermes/paths.ts", "src/main/mobile-server.ts"]) {
+      const text = readFileSync(file, "utf8");
+      expect(text).not.toContain("C:\\\\Users\\\\chris");
+      expect(text).not.toContain("C:/Users/chris");
+    }
   });
 
   it("neutralizes leftover home product dirs such as My Bot .6, not the git clone", () => {
