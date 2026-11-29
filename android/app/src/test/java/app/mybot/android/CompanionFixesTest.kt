@@ -147,31 +147,62 @@ class CompanionFixesTest {
 
     @Test
     fun chatModelCatalogParsesAutoAndConnectedBrains() {
-        val json = JSONObject(
-            """
-            {
-              "slug": "front-desk",
-              "label": "Nous",
-              "choice": { "mode": "manual", "provider": "nous", "model": "nous" },
-              "groups": [
-                { "id": "claude", "label": "Claude", "connected": true, "models": [{ "id": "claude-opus-4-6", "label": "Claude Opus 4.6" }] },
-                { "id": "grok", "label": "Grok Build", "connected": false, "models": [{ "id": "grok", "label": "Grok Build" }] }
-              ]
-            }
-            """.trimIndent(),
+        // Same shape GET /api/models returns in test/mobile.test.ts (connectedGroups).
+        val listed = parseChatModelCatalog(
+            JSONObject(
+                """
+                {
+                  "slug": "front-desk",
+                  "label": "Auto",
+                  "choice": { "mode": "auto", "provider": "claude", "model": "claude-opus-4-6" },
+                  "groups": [
+                    { "id": "claude", "label": "Claude", "connected": true, "connect": "settings", "models": [{ "id": "claude-opus-4-6", "label": "Claude Opus 4.6" }] },
+                    { "id": "chatgpt", "label": "ChatGPT", "connected": true, "connect": "settings", "models": [{ "id": "chatgpt", "label": "ChatGPT" }] },
+                    { "id": "grok", "label": "Grok Build", "connected": false, "connect": "settings", "models": [{ "id": "grok", "label": "Grok Build" }] },
+                    { "id": "nous", "label": "Nous", "connected": true, "connect": "nous", "models": [{ "id": "nous", "label": "Nous" }] },
+                    { "id": "ollama", "label": "Ollama", "connected": true, "connect": "ollama", "models": [{ "id": "llama3", "label": "llama3" }] }
+                  ]
+                }
+                """.trimIndent(),
+            ),
         )
-        val catalog = parseChatModelCatalog(json)
-        assertEquals("front-desk", catalog.slug)
-        assertEquals("Nous", catalog.label)
-        assertEquals("manual", catalog.choice.mode)
-        assertEquals("nous", catalog.choice.provider)
-        assertEquals("Nous", catalog.choice.selectionLabel())
-        assertEquals(2, catalog.groups.size)
-        assertTrue(catalog.groups[0].connected)
-        assertFalse(catalog.groups[1].connected)
-        assertEquals("Claude Opus 4.6", catalog.groups[0].models.single().label)
-        val auto = parseChatModelCatalog(JSONObject("""{"slug":"mail","choice":{"mode":"auto","provider":"claude","model":"claude-opus-4-6"},"groups":[]}"""))
+        assertEquals("front-desk", listed.slug)
+        assertEquals("Auto", listed.label)
+        assertEquals("auto", listed.choice.mode)
+        assertEquals("claude", listed.choice.provider)
+        assertEquals("claude-opus-4-6", listed.choice.model)
+        assertEquals("Auto", listed.choice.selectionLabel())
+        assertEquals(listOf("claude", "chatgpt", "grok", "nous", "ollama"), listed.groups.map { it.id })
+        assertTrue(listed.groups.single { it.id == "nous" }.connected)
+        assertFalse(listed.groups.single { it.id == "grok" }.connected)
+        assertEquals("Claude Opus 4.6", listed.groups[0].models.single().label)
+        assertEquals("llama3", listed.groups.single { it.id == "ollama" }.models.single().id)
+
+        val afterPut = parseChatModelCatalog(
+            JSONObject(
+                """
+                {
+                  "slug": "front-desk",
+                  "label": "Nous",
+                  "choice": { "mode": "manual", "provider": "nous", "model": "nous" },
+                  "groups": [
+                    { "id": "nous", "label": "Nous", "connected": true, "connect": "nous", "models": [{ "id": "nous", "label": "Nous" }] },
+                    { "id": "grok", "label": "Grok Build", "connected": false, "connect": "settings", "models": [{ "id": "grok", "label": "Grok Build" }] }
+                  ]
+                }
+                """.trimIndent(),
+            ),
+        )
+        assertEquals("Nous", afterPut.label)
+        assertEquals("manual", afterPut.choice.mode)
+        assertEquals("nous", afterPut.choice.provider)
+        assertEquals("Nous", afterPut.choice.selectionLabel())
+        assertTrue(afterPut.groups[0].connected)
+        assertFalse(afterPut.groups[1].connected)
+
+        val auto = parseChatModelCatalog(JSONObject("""{"slug":"mail","choice":{"mode":"auto","provider":"claude","model":"claude-opus-4-6"}}"""))
         assertEquals("Auto", auto.choice.selectionLabel())
         assertEquals("Auto", auto.label)
+        assertTrue(auto.groups.isEmpty())
     }
 }
