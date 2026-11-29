@@ -1,3 +1,11 @@
+import type { BrainId } from "./brain";
+import type { FallbackSettings } from "./fallback";
+import type { MeterSnapshot } from "./usage-meter";
+
+export type UsageMeterView = { brain: BrainId; snapshot: MeterSnapshot; cooldownUntil: number | null };
+export type FallbackSync = { at: string; rows: { slug: string; written: boolean; entries: { provider: string; model: string; base_url?: string }[]; skipped?: string }[]; error?: string };
+export type FallbackStatus = { settings: FallbackSettings; cooldowns: Record<string, number>; lastSync: FallbackSync | null };
+
 import type {
   BackupEntry,
   BotSummary,
@@ -234,6 +242,10 @@ export type DeskApi = {
   answerClarify: (id: string, answers: Record<string, string>) => Promise<boolean>;
   gateway: () => Promise<GatewaySnapshot>;
   usage: () => Promise<UsageReport>;
+  usageMeter: (slug: string, refresh?: boolean) => Promise<UsageMeterView>;
+  onUsageMeter: (listener: (snapshot: MeterSnapshot) => void) => () => void;
+  fallbackStatus: () => Promise<FallbackStatus>;
+  syncFallback: () => Promise<FallbackSync>;
   sharedMemories: () => Promise<SharedFact[]>;
   addSharedMemory: (text: string) => Promise<SharedFact>;
   editSharedMemory: (id: string, text: string) => Promise<void>;

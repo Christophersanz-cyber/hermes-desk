@@ -36,6 +36,8 @@ import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
 import { probeHost } from "../hermes/probe";
 import { ToolCatalog } from "../hermes/tool-store";
 import { Companion } from "./mobile-server";
+import { probeCodexAppServer, UsageMeterService } from "../hermes/usage-meter";
+import { fallbackNote } from "../shared/fallback";
 import { synthesizeEdge, synthesizePiper, transcribeLocal, windowsMicPrivacy } from "./voice-engine";
 import { createDesk, type Desk } from "../hermes/service";
 import { saveMessages } from "../hermes/messages";
@@ -77,6 +79,7 @@ let imagination: ReturnType<typeof createImaginationHost>;
 let beginCursorWatch: (id: string) => void = () => undefined;
 let vault: ConnectorVault;
 let companion: Companion | null = null;
+let usageMeter: UsageMeterService | null = null;
 let activeToken: string | null = null;
 let updates: ReturnType<typeof createUpdateController> | null = null;
 
@@ -793,6 +796,9 @@ function wireIpc(): void {
   ipcMain.handle("chat:clarify", wrap((id, answers) => desk.answerClarify(id as string, answers && typeof answers === "object" ? answers as Record<string, string> : {})));
   ipcMain.handle("gateway:status", wrap(() => desk.gateway()));
   ipcMain.handle("usage:get", wrap(() => desk.usage()));
+  ipcMain.handle("usage:meter", wrap((slug, refresh) => desk.usageMeter(String(slug ?? ""), refresh === true)));
+  ipcMain.handle("fallback:status", wrap(() => desk.fallbackStatus()));
+  ipcMain.handle("fallback:sync", wrap(() => desk.syncFallbackConfig()));
   ipcMain.handle("memory:shared", wrap(() => desk.sharedMemories()));
   ipcMain.handle("memory:shared-add", wrap((text) => desk.addSharedMemory(String(text ?? ""))));
   ipcMain.handle("memory:shared-edit", wrap((id, text) => desk.editSharedMemory(String(id ?? ""), String(text ?? ""))));
@@ -1194,6 +1200,8 @@ async function currentModels(): Promise<ModelAvailability> {
     nous: probe.hermes,
     ollama: local.installed,
     ollamaModels: local.models.map((item) => item.name).filter(modelAllowed),
+    claudeCli: probe.claudeCli,
+    codexCli: probe.codexCli,
   };
 }
 
@@ -1258,9 +1266,17 @@ app.whenReady().then(async () => {
     spawn,
     { logDir: path.join(dataDir, "logs"), composeFile },
   );
+  usageMeter = new UsageMeterService({
+    env: process.env,
+    probeCodex: probeCodexAppServer,
+    ollamaUp: () => ollamaModels().then((listed) => listed.installed).catch(() => false),
+  });
+  usageMeter.onChange((snapshot) => { appContents?.send("usage:meter-changed", snapshot); });
+  const meterService = usageMeter;
   desk = createDesk({
     dataDir,
     env: process.env,
+    usageMeter: meterService,
     readKey: () => readAnthropicKey(),
     readOpenAIKey: () => readOpenAIKey(),
     readCursorKey: () => readCursorKey(),
@@ -1315,6 +1331,8 @@ app.whenReady().then(async () => {
     settleImagination: () => imagination.settle(),
   });
   void desk.gateway();
+  // Keep each profile's Hermes fallback_providers in step with the fallback order: subscriptions and free brains only.
+  void desk.syncFallbackConfig();
   desk.watchMailRecaps();
   imagination.scanOutputs();
   const sessionToken = randomBytes(32).toString("hex");
@@ -1814,6 +1832,57 @@ async function captureShots(contents: WebContents): Promise<void> {
     })()`);
     await new Promise((resolve) => setTimeout(resolve, 300));
     await save("settings-signin.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "usage-meter") {
+    // Sample numbers on this test VM; no model is called.
+    const now = Date.now();
+    desk.updateSettings({ chatModels: { "my-bot": { mode: "manual", provider: "claude", model: "claude-opus-4-6" } } });
+    usageMeter?.observe({
+      brain: "claude",
+      state: "limited",
+      windows: [
+        { label: "5-hour", usedPercent: 100, resetsAt: now + 100 * 60_000 },
+        { label: "Weekly", usedPercent: 41, resetsAt: now + 3 * 86_400_000 },
+      ],
+      source: "Claude Code",
+      fetchedAt: now,
+    });
+    saveMessages(dataDir, "my-bot", [
+      { id: "u-1", role: "user", text: "Draft the reply to Dr. Patel about the billing codes.", createdAt: new Date(now - 60_000).toISOString(), parentId: null, attachments: [], reactions: [] },
+      { id: "n-1", role: "status", text: fallbackNote({ brain: "claude", reason: "limit", window: "5-hour", resetsAt: now + 100 * 60_000 }, "chatgpt", now), createdAt: new Date(now - 55_000).toISOString(), parentId: "u-1", attachments: [], reactions: [], notice: true, fallback: true },
+      { id: "a-1", role: "assistant", text: "Here's a short reply:\n\n> Dr. Patel, thanks for flagging the codes. We corrected them and resubmitted today.", createdAt: new Date(now - 50_000).toISOString(), parentId: "u-1", attachments: [], reactions: [], model: "ChatGPT, your subscription" },
+    ]);
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => { writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG()); };
+    await save("desktop-chat-fallback.png");
+    await contents.executeJavaScript(`(() => {
+      document.querySelector(".usage-meter")?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await save("desktop-usage-tooltip.png");
+    await contents.executeJavaScript(`(() => {
+      document.querySelector(".usage-meter")?.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+    })()`);
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const button = [...document.querySelectorAll("button")].find((node) => (node.textContent || "").trim() === "Tools");
+      if (button) button.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Brain fallback']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await save("desktop-settings-fallback.png");
     quitting = true;
     app.quit();
     return;

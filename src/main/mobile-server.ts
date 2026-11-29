@@ -7,6 +7,8 @@ import type { MobileStatus } from "../shared/api";
 import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
 import { cleanModelChoice, selectionLabel, type ModelChoice, type ModelGroupView } from "../shared/models";
 import type { ChatEvent, DeskMessage, SaveResult, SkillSummary } from "../shared/types";
+import { meterLines, meterPercent, type MeterSnapshot } from "../shared/usage-meter";
+import type { FallbackSettings } from "../shared/fallback";
 import { readAvatarDataUrl } from "../hermes/avatars";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
@@ -24,6 +26,9 @@ export type CompanionDesk = {
   chatModel(slug: string): ModelChoice;
   setChatModel(slug: string, choice: ModelChoice): ModelChoice;
   modelCatalog(): ModelGroupView[] | Promise<ModelGroupView[]>;
+  usageMeter?(slug: string, refresh?: boolean): Promise<{ brain: string; snapshot: MeterSnapshot; cooldownUntil: number | null }>;
+  fallbackStatus?(): { settings: FallbackSettings; cooldowns: Record<string, number> };
+  getSettings?(): { timezone?: string };
 };
 
 export type CompanionTool = { id: string; name: string; url: string; icon: string; iconData: string | null };
@@ -474,6 +479,7 @@ export class Companion {
           createdAt: message.createdAt,
           approvalState: message.approvalState ?? null,
           attachments: message.attachments.map((file) => ({ name: file.name })),
+          fallback: message.fallback === true,
         }));
         this.options.desk.markRead(slug);
         send(res, 200, { messages });
@@ -546,6 +552,24 @@ export class Companion {
     }
     if (req.method === "POST" && pathname === "/api/chat") {
       await this.chat(req, res);
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/usage/meter") {
+      const slug = query.get("slug") ?? "";
+      if (!this.visibleBot(slug) || !this.options.desk.usageMeter) { send(res, 400, { error: "That bot was not found." }); return; }
+      try {
+        // The laptop does all the reading; the phone only gets the numbers.
+        const view = await this.options.desk.usageMeter(slug, query.get("refresh") === "1");
+        const zone = this.options.desk.getSettings?.().timezone;
+        send(res, 200, { ...view, percent: meterPercent(view.snapshot), lines: meterLines(view.snapshot, Date.now(), zone === "system" ? undefined : zone) });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/fallback") {
+      const status = this.options.desk.fallbackStatus?.();
+      send(res, 200, { order: status?.settings.order ?? [], enabled: status?.settings.enabled !== false, cooldowns: status?.cooldowns ?? {} });
       return;
     }
     if (req.method === "GET" && pathname === "/api/models") {

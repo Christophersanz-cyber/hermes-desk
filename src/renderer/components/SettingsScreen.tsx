@@ -13,6 +13,7 @@ import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
 import { ConnectorsPage } from "./ConnectorPane";
 import { OrchestratorSettings } from "./OrchestratorSettings";
+import { FallbackSettings } from "./FallbackSettings";
 import { ChartIcon, CloseIcon, GearIcon, HeaderButtonIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
 import { ComputerPane } from "./ComputerPane";
 import { MemoryPane } from "./MemoryPane";
@@ -553,6 +554,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
           {page === "Tools" && (
             <>
               <OrchestratorSettings settings={settings} save={save} />
+              <FallbackSettings settings={settings} save={save} />
               {(() => {
                 const hiddenTools = settings.tools.filter((tool) => tool.hidden);
                 const hiddenBots = profiles.filter((bot) => settings.hidden.includes(bot.slug) && bot.slug !== "my-bot");

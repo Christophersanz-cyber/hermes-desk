@@ -127,48 +127,55 @@ describe("subscription CLIs", () => {
     expect(seen.every((args) => args.join(" ").includes(KEY) === false)).toBe(true);
   });
 
-  it("falls back to the Anthropic key when Claude Code is signed out", async () => {
+  it("never falls back to the Anthropic key when Claude Code is signed out; moves to the next subscription", async () => {
     const urls: string[] = [];
-    const { desk, calls } = deskWith(async () => ({ code: 1, stdout: "", stderr: "Not logged in. Please run /login" }), {
+    const { desk, calls } = deskWith(async (request) => {
+      if (request.file === "claude") return { code: 1, stdout: "", stderr: "Not logged in. Please run /login" };
+      if (request.file === "codex") {
+        return { code: 0, stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: PLAN } }), stderr: "" };
+      }
+      return { code: null, stdout: "", stderr: "", missing: true };
+    }, {
       key: KEY,
       fetchImpl: async (url) => {
         urls.push(String(url));
-        return new Response(JSON.stringify({ content: [{ type: "text", text: PLAN }], model: "claude-opus-5-5" }), { status: 200 });
+        return new Response("paid", { status: 500 });
       },
     });
     const events = [];
     for await (const event of desk.streamChat("my-bot", "Hello", [])) events.push(event);
-    expect(calls).toHaveLength(1);
-    expect(events.some((event) => event.type === "status" && event.notice && event.text === subscriptionNotice("claude", "signed-out", true))).toBe(true);
+    expect(calls[0]?.file).toBe("claude");
+    expect(calls.some((call) => call.file === "codex")).toBe(true);
+    expect(urls).toEqual([]);
+    expect(events.some((event) => event.type === "status" && event.notice && event.text === "Claude is signed out. Switched to ChatGPT.")).toBe(true);
     expect(events.some((event) => event.type === "done" && event.text === "Hello from the subscription")).toBe(true);
-    expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
     expect(JSON.stringify(events)).not.toContain(KEY);
   });
 
-  it("uses Codex for ChatGPT, then the OpenAI key on a plan limit, and never calls xAI", async () => {
+  it("on a ChatGPT plan limit moves on to Grok Build, never the OpenAI key, and never calls xAI", async () => {
     const urls: string[] = [];
     const { desk, calls } = deskWith(async (request) => {
       if (request.file === "claude") return { code: null, stdout: "", stderr: "", missing: true };
-      return { code: 1, stdout: "", stderr: "You've hit your usage limit" };
+      if (request.file === "codex") return { code: 1, stdout: "", stderr: "You've hit your usage limit. Try again in 2 hours." };
+      return { code: 0, stdout: JSON.stringify({ sessionId: "session-grok", agentResult: PLAN }), stderr: "" };
     }, {
       openai: OPENAI,
-      fetchImpl: async (url, init) => {
+      fetchImpl: async (url) => {
         urls.push(String(url));
-        const body = JSON.parse(String(init?.body)) as { model?: string };
-        expect(body.model).toBe("gpt-4.1");
-        expect(JSON.stringify(init?.headers)).not.toMatch(/xai|x\.ai/i);
-        return new Response(JSON.stringify({ choices: [{ message: { content: PLAN } }] }), { status: 200 });
+        return new Response("paid", { status: 500 });
       },
     });
     const events = [];
     for await (const event of desk.streamChat("my-bot", "Hello", [])) events.push(event);
-    expect(calls.map((call) => call.file)).toEqual(["claude", "codex"]);
+    expect(calls.map((call) => call.file)).toEqual(["claude", "codex", "grok"]);
     expect(calls[1]?.args.slice(0, 5)).toEqual(["exec", "--json", "--skip-git-repo-check", "--color", "never"]);
-    expect(events.some((event) => event.type === "status" && event.text.includes("Claude Code is not installed"))).toBe(true);
-    expect(events.some((event) => event.type === "status" && event.text === subscriptionNotice("chatgpt", "limit", true))).toBe(true);
+    const notes = events.filter((event) => event.type === "status" && event.notice).map((event) => (event as { text: string }).text);
+    expect(notes).toContain("Claude is not installed. Switched to ChatGPT.");
+    expect(notes.some((text) => /^ChatGPT hit its plan limit, resets .+\. Switched to Grok\.$/.test(text))).toBe(true);
     expect(events.some((event) => event.type === "done" && event.text === "Hello from the subscription")).toBe(true);
-    expect(urls).toEqual(["https://api.openai.com/v1/chat/completions"]);
-    expect(urls.some((url) => url.includes("x.ai"))).toBe(false);
+    expect(urls).toEqual([]);
+    // Fallback CLIs run without any paid key in their environment.
+    expect(calls.slice(1).every((call) => call.env && !("OPENAI_API_KEY" in call.env) && !("XAI_API_KEY" in call.env) && !("ANTHROPIC_API_KEY" in call.env))).toBe(true);
     expect(JSON.stringify(events) + calls.map((call) => call.args.join(" ")).join("\n")).not.toContain(OPENAI);
   });
 
@@ -286,26 +293,16 @@ describe("subscription CLIs", () => {
     expect(emptyCalls).toBe(2);
   });
 
-  it("uses the saved API key when the Windows CLI is not installed", async () => {
+  it("does not use a saved API key when the Windows CLIs are not installed", async () => {
     const urls: string[] = [];
-    const headersSeen: string[] = [];
     const { desk } = deskWith(async (request) => {
       const name = request.file;
       return { code: 9009, stdout: "", stderr: `'${name}' is not recognized as an internal or external command, operable program or batch file.` };
     }, {
       key: KEY,
       openai: OPENAI,
-      fetchImpl: async (url, init) => {
+      fetchImpl: async (url) => {
         urls.push(String(url));
-        const headers = init?.headers as Record<string, string> | undefined;
-        if (headers?.["anthropic-version"]) headersSeen.push(headers["anthropic-version"]);
-        const body = init?.body ? JSON.parse(String(init.body)) as { model?: string; output_config?: unknown } : {};
-        expect(body.model).not.toBe("claude-opus-5-5");
-        expect(body.model).not.toBe("claude-sonnet-5-5");
-        expect(body.output_config).toBeUndefined();
-        if (String(url).includes("anthropic")) {
-          return new Response(JSON.stringify({ content: [{ type: "text", text: PLAN }], model: body.model }), { status: 200 });
-        }
         return new Response(JSON.stringify({ choices: [{ message: { content: PLAN } }] }), { status: 200 });
       },
     });
@@ -314,10 +311,7 @@ describe("subscription CLIs", () => {
     const notices = events.filter((event) => event.type === "status").map((event) => event.text);
     expect(notices.some((text) => text.includes("is not installed"))).toBe(true);
     expect(notices.some((text) => /signed out|not signed in/i.test(text))).toBe(false);
-    expect(events.some((event) => event.type === "done" && event.text === "Hello from the subscription")).toBe(true);
-    expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
-    expect(headersSeen).toEqual(["2023-06-01"]);
-    expect(headersSeen).not.toContain("2026-10-21");
+    expect(urls).toEqual([]);
   });
 
   it("answers the main chat through Grok Build and does not call xAI", async () => {
@@ -363,8 +357,57 @@ describe("subscription CLIs", () => {
     const events = [];
     for await (const event of desk.streamChat("my-bot", "Hello", [])) events.push(event);
     expect(calls.some((call) => call.file === "grok")).toBe(true);
-    expect(events.some((event) => event.type === "status" && event.text === subscriptionNotice("grok", "missing", false))).toBe(true);
+    expect(events.some((event) => event.type === "status" && event.text.startsWith("Grok is not installed."))).toBe(true);
     expect(urls).toEqual([]);
     expect(JSON.stringify(events)).not.toMatch(/api\.x\.ai/i);
+  });
+
+  it("rests a capped brain until its reset, and a stop never falls back", async () => {
+    const resetAt = Math.floor(Date.now() / 1000) + 2 * 3600;
+    const limited = [
+      JSON.stringify({ type: "system", subtype: "init", session_id: "s-1" }),
+      JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: resetAt } }),
+    ].join("\n");
+    const { desk, calls } = deskWith(async (request) => {
+      if (request.file === "claude") return { code: 1, stdout: limited, stderr: "Claude AI usage limit reached" };
+      if (request.file === "codex") return { code: 0, stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: PLAN } }), stderr: "" };
+      return { code: null, stdout: "", stderr: "", missing: true };
+    });
+    desk.updateSettings({ chatModels: { "my-bot": { mode: "manual", provider: "claude", model: "claude-opus-4-6" } } });
+    const first = [];
+    for await (const event of desk.streamChat("my-bot", "Hello", [])) first.push(event);
+    const firstNotes = first.filter((event) => event.type === "status" && event.notice).map((event) => (event as { text: string }).text);
+    expect(firstNotes.some((text) => /^Claude hit its 5-hour limit, resets .+\. Switched to ChatGPT\.$/.test(text))).toBe(true);
+    expect(first.some((event) => event.type === "status" && event.fallback === true)).toBe(true);
+    expect(desk.messages("my-bot").some((message) => message.role === "status" && message.fallback === true)).toBe(true);
+    const meter = await desk.usageMeter("my-bot", false);
+    expect(meter.brain).toBe("claude");
+    expect(meter.snapshot.state).toBe("limited");
+    expect(meter.cooldownUntil).toBe(resetAt * 1000);
+    const claudeCalls = calls.filter((call) => call.file === "claude").length;
+    const second = [];
+    for await (const event of desk.streamChat("my-bot", "Again", [])) second.push(event);
+    expect(calls.filter((call) => call.file === "claude").length).toBe(claudeCalls);
+    expect(second.some((event) => event.type === "status" && /^Claude is still at its limit until .+\. Using ChatGPT\.$/.test(event.text))).toBe(true);
+    expect(desk.fallbackStatus().cooldowns.claude).toBe(resetAt * 1000);
+  });
+
+  it("does not try another brain after Stop", async () => {
+    let release: () => void = () => undefined;
+    const { desk, calls } = deskWith(async (request) => {
+      if (request.file === "claude") {
+        await new Promise<void>((resolve) => { release = resolve; });
+        return { code: null, stdout: "", stderr: "", stopped: true } as CliResult;
+      }
+      return { code: 0, stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: PLAN } }), stderr: "" };
+    });
+    const events = [];
+    const run = (async () => { for await (const event of desk.streamChat("my-bot", "Hello", [])) events.push(event); })();
+    for (let i = 0; i < 50 && !calls.some((call) => call.file === "claude"); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    desk.stop("my-bot");
+    release();
+    await run;
+    expect(calls.map((call) => call.file)).toEqual(["claude"]);
+    expect(events.some((event) => event.type === "status" && event.fallback === true)).toBe(false);
   });
 });

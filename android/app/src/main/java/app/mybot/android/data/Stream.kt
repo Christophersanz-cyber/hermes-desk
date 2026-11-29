@@ -49,6 +49,8 @@ fun reduceStream(
     type: String,
     text: String,
     id: String,
+    notice: Boolean = false,
+    fallback: Boolean = false,
 ): StreamState {
     if (!sameOpenChat(openSlug, eventSlug)) return state
     return when (type) {
@@ -75,6 +77,11 @@ fun reduceStream(
                 approvalId = "",
                 approvalText = "",
             )
+        }
+        "status" -> {
+            // Only notices are kept (for example "Claude hit its 5-hour limit. Switched to ChatGPT.").
+            if (!notice || text.isBlank()) state
+            else state.copy(messages = state.messages + ChatMessage(id = id.ifBlank { "note-${state.messages.size}" }, role = "status", text = text, fallback = fallback))
         }
         "error" -> state.copy(notice = text.ifBlank { "My Bot could not finish that." }, streaming = "")
         else -> state

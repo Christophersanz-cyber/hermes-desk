@@ -5,6 +5,7 @@ import type { ChatEvent, ClarifyQuestion } from "../shared/types";
 import { assertLoopbackWs, parseAttach } from "./parse";
 import { tokenCounts } from "./usage-log";
 import { redact } from "./redact";
+import { hermesFallbackText } from "./fallback-config";
 import type { Runner } from "./runner";
 
 export const GATEWAY_DOWN =
@@ -69,6 +70,8 @@ type TurnOptions = {
   turnTimeoutMs?: number;
   provider?: string | null;
   onEvent: (event: ChatEvent) => void;
+  /** Each `session.usage` / `message.complete` payload, for the usage meter. */
+  onUsage?: (payload: Record<string, unknown>) => void;
   onApproval: (card: GatewayApproval) => Promise<"once" | "deny">;
   onClarify: (card: GatewayClarify) => Promise<Record<string, string>>;
 };
@@ -344,6 +347,16 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       // Retry notices and blank thinking keep arriving while a provider is down.
       // They must not keep the idle timer alive, or a dead provider hangs the chat.
       const eventParams = msg.method === "event" ? (msg.params as Record<string, unknown>) || {} : null;
+      // Hermes owns fallback on this path. Its switch notice is a status.update of kind "fallback":
+      // show it in the chat instead of dropping it with the other status lines.
+      if (eventParams && String(eventParams.type || "") === "status.update") {
+        const payload = (eventParams.payload as Record<string, unknown>) || {};
+        if (String(payload.kind || "") === "fallback" && String(payload.text || "").trim()) {
+          armIdle();
+          options.onEvent({ type: "status", text: redact(hermesFallbackText(String(payload.text))), notice: true, fallback: true });
+          return;
+        }
+      }
       const beat = eventParams
         ? heartbeatText(String(eventParams.type || ""), (eventParams.payload as Record<string, unknown>) || {})
         : null;
@@ -407,6 +420,9 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
           buffer = applyText(buffer, piece, mode);
           options.onEvent({ type: "delta", text: buffer });
           return;
+        }
+        if (type === "session.usage" || type === "message.complete") {
+          try { options.onUsage?.(payload); } catch { /* the meter never breaks a turn */ }
         }
         if (type === "session.usage") {
           const counted = tokenCounts(payload);

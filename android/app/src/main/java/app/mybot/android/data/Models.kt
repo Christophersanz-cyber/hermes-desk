@@ -20,7 +20,35 @@ data class ChatMessage(
     val text: String,
     val createdAt: String = "",
     val approvalState: String? = null,
+    val fallback: Boolean = false,
 )
+
+/** Plan usage for the bot's brain. The laptop reads it; the phone only shows it. */
+data class UsageMeter(
+    val brain: String = "",
+    val state: String = "unknown",
+    val percent: Int? = null,
+    val lines: List<String> = listOf("Usage unknown"),
+)
+
+fun parseUsageMeter(json: JSONObject): UsageMeter {
+    val snapshot = json.optJSONObject("snapshot") ?: JSONObject()
+    val linesJson = json.optJSONArray("lines") ?: JSONArray()
+    val lines = buildList {
+        for (i in 0 until linesJson.length()) {
+            val line = linesJson.optString(i)
+            if (line.isNotBlank()) add(line)
+        }
+    }
+    val percent = if (json.has("percent") && !json.isNull("percent")) json.optDouble("percent", Double.NaN) else Double.NaN
+    val state = snapshot.optString("state").ifBlank { "unknown" }
+    return UsageMeter(
+        brain = json.optString("brain").ifBlank { snapshot.optString("brain") },
+        state = if (state in setOf("ok", "warning", "limited", "unknown", "local", "offline")) state else "unknown",
+        percent = if (percent.isNaN()) null else percent.coerceIn(0.0, 100.0).toInt(),
+        lines = lines.ifEmpty { listOf("Usage unknown") },
+    )
+}
 
 data class QueuedMessage(
     val id: String,

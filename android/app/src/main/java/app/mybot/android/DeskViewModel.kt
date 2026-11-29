@@ -19,6 +19,7 @@ import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.QueuedMessage
 import app.mybot.android.data.SecureStore
 import app.mybot.android.data.StreamState
+import app.mybot.android.data.UsageMeter
 import app.mybot.android.data.applyFlushedMessages
 import app.mybot.android.data.httpCodeOf
 import app.mybot.android.data.normalizePairingCode
@@ -54,7 +55,7 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.3",
+    val version: String = "1.0.4",
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",
@@ -62,6 +63,7 @@ data class DeskUiState(
     val modelChoice: ChatModelChoice = ChatModelChoice(),
     val modelGroups: List<ChatModelGroup> = emptyList(),
     val showModelPicker: Boolean = false,
+    val meter: UsageMeter? = null,
 )
 
 class DeskViewModel(application: Application) : AndroidViewModel(application) {
@@ -195,11 +197,13 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                 modelLabel = "Auto",
                 modelChoice = ChatModelChoice(),
                 modelGroups = emptyList(),
+                meter = null,
             )
         }
         if (bot != null) viewModelScope.launch {
             refreshMessages(bot.slug)
             refreshModels(bot.slug)
+            refreshMeter(bot.slug)
         }
     }
 
@@ -212,6 +216,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             val token = store.token ?: return@launch
             try {
                 applyCatalog(client.setModel(base, token, bot.slug, mode, provider, model))
+                refreshMeter(bot.slug)
             } catch (error: Exception) {
                 _state.update { it.copy(notice = error.message ?: "My Bot could not change the model.", showModelPicker = false) }
             }
@@ -340,6 +345,18 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { applyCatalog(client.models(base, token, slug)) }
     }
 
+    fun refreshMeterNow() {
+        val slug = _state.value.selected?.slug ?: return
+        viewModelScope.launch { refreshMeter(slug, refresh = true) }
+    }
+
+    private suspend fun refreshMeter(slug: String, refresh: Boolean = false) {
+        val base = store.baseUrl ?: return
+        val token = store.token ?: return
+        val meter = runCatching { client.usageMeter(base, token, slug, refresh) }.getOrNull() ?: return
+        _state.update { state -> if (state.selected?.slug == slug) state.copy(meter = meter) else state }
+    }
+
     private fun applyCatalog(catalog: ChatModelCatalog) {
         _state.update { state ->
             if (state.selected?.slug != catalog.slug && catalog.slug.isNotBlank()) state
@@ -373,6 +390,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                     type,
                     eventText,
                     eventId,
+                    notice = payload.optBoolean("notice"),
+                    fallback = payload.optBoolean("fallback"),
                 )
                 state.copy(
                     messages = reduced.messages,
@@ -402,6 +421,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             if (store.speakReplies) speech.speak(leftover)
         }
         runCatching { refreshMessages(slug) }
+        runCatching { refreshMeter(slug) }
     }
 
     private fun enqueue(slug: String, text: String) {
