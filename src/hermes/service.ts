@@ -21,7 +21,11 @@ import type {
   SkillSummary,
   UsageReport,
 } from "../shared/types";
-import { DEFAULT_CLAUDE_MODEL, pickClaudeModel } from "../shared/brain";
+import { DEFAULT_CLAUDE_MODEL, pickClaudeModel, type BrainId } from "../shared/brain";
+import { cleanFallback, Cooldowns, fallbackChain, fallbackNote, parseResetHint, runWithFallback, shouldAdvance, skippedNote, type BrainFailure, type FailReason } from "../shared/fallback";
+import { limitedWindow, parseClaudeRateLimit, parseHermesPlanGauge, type MeterSnapshot } from "../shared/usage-meter";
+import { UsageMeterService } from "./usage-meter";
+import { brainForHermesProvider, syncHermesFallback, type FallbackSyncRow } from "./fallback-config";
 import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
@@ -41,6 +45,7 @@ import {
   runSubscriptionTurn,
   spawnCli,
   subscriptionNotice,
+  subscriptionOnlyEnv,
   writeSubscriptionSession,
   type CliRun,
 } from "./subscription-cli";
@@ -212,12 +217,15 @@ export function createDesk(options: {
   vaultPlatform?: string;
   modelAvailability?: () => Promise<ModelAvailability>;
   mcpServers?: () => Promise<SessionMcpServer[]>;
+  usageMeter?: UsageMeterService;
 }) {
   const env = options.env ?? process.env;
   let settings = loadSettings(options.dataDir, env);
   const approvals = new Map<string, (choice: "once" | "deny") => void>();
   const clarifies = new Map<string, (answers: Record<string, string>) => void>();
-  const notices = new Map<string, (text: string) => void>();
+  const notices = new Map<string, (text: string, extra?: { fallback?: boolean }) => void>();
+  const meter = options.usageMeter ?? new UsageMeterService();
+  const cooldowns = new Cooldowns();
   const stops = new Map<string, AbortController>();
   const taskStops = new Map<string, AbortController>();
   const chatEpoch = new Map<string, number>();
@@ -425,6 +433,7 @@ export function createDesk(options: {
     signal?: AbortSignal;
     timeoutMs?: number;
     onEvent: (event: ChatEvent) => void;
+    onUsage?: (payload: Record<string, unknown>) => void;
     gate?: ApprovalGate;
   }) => {
     const provider = input.provider ?? null;
@@ -441,6 +450,7 @@ export function createDesk(options: {
         signal: input.signal,
         timeoutMs: input.timeoutMs,
         onEvent: input.onEvent,
+        onUsage: input.onUsage,
         onApproval: (card) => input.gate ? waitApproval(input.gate, card) : externalApproval(card),
         onClarify: (card) => input.gate ? waitClarify(input.gate, card) : Promise.resolve({}),
       });
@@ -591,6 +601,45 @@ export function createDesk(options: {
     };
   };
 
+  type BrainAnswer = { ok: true; text: string; model: string } | { ok: false; error: string; failure: BrainFailure };
+
+  const fail = (brain: BrainId, reason: FailReason, error: string, extra: Partial<BrainFailure> = {}): BrainAnswer => {
+    const failure: BrainFailure = { brain, reason, detail: error, ...extra };
+    meter.noteFailure(failure);
+    return { ok: false, error, failure };
+  };
+
+  const subscriptionFailure = (brain: "claude" | "chatgpt" | "grok", ran: { reason: string; raw: string }, error: string): BrainAnswer => {
+    const reason: FailReason = ran.reason === "signed-out" ? "signed_out" : ran.reason === "limit" || ran.reason === "missing" || ran.reason === "offline" ? ran.reason : "failed";
+    if (reason !== "limit") return fail(brain, reason, error);
+    const now = Date.now();
+    let window: string | null = null;
+    let resetsAt: number | null = null;
+    if (brain === "claude") {
+      const hit = limitedWindow(parseClaudeRateLimit(ran.raw, now));
+      if (hit) ({ label: window, resetsAt } = hit);
+    } else if (brain === "chatgpt") {
+      const hit = limitedWindow(meter.get("chatgpt"));
+      if (hit) ({ label: window, resetsAt } = hit);
+    }
+    return fail(brain, "limit", error, { window, resetsAt: resetsAt ?? parseResetHint(ran.raw, now) });
+  };
+
+  const classifyError = (brain: BrainId, error: string): BrainAnswer => {
+    if (/usage limit|rate.?limit|quota|too many requests|\b429\b|plan limit|credits? (are )?(exhausted|used up)|insufficient credits/i.test(error)) {
+      return fail(brain, "limit", error, { resetsAt: parseResetHint(error) });
+    }
+    if (/not (logged|signed) in|unauthori[sz]ed|\b401\b|sign in/i.test(error)) return fail(brain, "signed_out", error);
+    if (/gateway is not running|not running on this computer|ECONNREFUSED|ENOTFOUND|offline|could not reach|timed? out/i.test(error)) return fail(brain, "offline", error);
+    return fail(brain, "failed", error);
+  };
+
+  /**
+   * One brain, one try. `fallback` is set when this brain is standing in for another: then only the
+   * user's subscription or a free route may answer. There is no paid API-key fallback at all
+   * (PAID_KEY_FALLBACK is false and has no setting); an API key answers only when the user picked
+   * that brain with "Use my subscription" turned off.
+   */
   const askBrain = async (
     brain: ModelProvider,
     model: string,
@@ -598,13 +647,15 @@ export function createDesk(options: {
     signal: AbortSignal,
     slug: string,
     gate?: ApprovalGate,
-  ): Promise<{ ok: true; text: string; model: string } | { ok: false; error: string }> => {
-    if (signal.aborted) return { ok: false, error: "Stopped." };
+    mode: { fallback?: boolean } = {},
+  ): Promise<BrainAnswer> => {
+    if (signal.aborted) return { ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } };
     const history = earlierTranscript(loadMessages(options.dataDir, slug));
     const withHistory = history ? `Earlier messages:\n${history}\n\n${prompt}` : prompt;
+    const cliEnv = mode.fallback ? subscriptionOnlyEnv(env) : undefined;
+    const stopped = (): BrainAnswer => ({ ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } });
     if (brain === "claude") {
       const preferred = model || settings.claudeModel || DEFAULT_CLAUDE_MODEL;
-      const key = (await options.readKey?.())?.trim() || "";
       const sessionKey = `${slug}:claude`;
       if (settings.useClaudeSubscription !== false) {
         const ran = await runSubscriptionTurn({
@@ -617,32 +668,27 @@ export function createDesk(options: {
           signal,
           run: options.runCli ?? spawnCli,
           forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+          env: cliEnv,
         });
-        if (signal.aborted) return { ok: false, error: "Stopped." };
+        meter.observe(parseClaudeRateLimit(ran.raw));
+        if (signal.aborted) return stopped();
         if (ran.ok) {
           if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
           return { ok: true, text: ran.text, model: answerRoute("claude", "subscription") };
         }
-        if (ran.reason === "missing" || ran.reason === "signed-out" || ran.reason === "limit") {
-          notices.get(slug)?.(subscriptionNotice("claude", ran.reason, Boolean(key)));
-          if (key) {
-            const reply = await claudeWithFallbackModel({ key, preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
-            return reply.ok
-              ? { ok: true, text: reply.text, model: answerRoute("claude", "api") }
-              : { ok: false, error: reply.error };
-          }
-        }
-        return { ok: false, error: "Claude Code did not answer." };
+        const notice = ran.reason === "failed" ? "Claude Code did not answer." : subscriptionNotice("claude", ran.reason);
+        return subscriptionFailure("claude", ran, notice);
       }
-      if (!key) return { ok: false, error: "No Anthropic key is saved." };
+      if (mode.fallback) return fail("claude", "signed_out", "Use my Claude subscription is off, and fallback never uses a paid API key.");
+      const key = (await options.readKey?.())?.trim() || "";
+      if (!key) return fail("claude", "signed_out", "No Anthropic key is saved.");
       const reply = await claudeWithFallbackModel({ key, preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
       return reply.ok
         ? { ok: true, text: reply.text, model: answerRoute("claude", "api") }
-        : { ok: false, error: reply.error };
+        : classifyError("claude", reply.error);
     }
     if (brain === "chatgpt") {
       const preferred = model || "chatgpt";
-      const key = (await options.readOpenAIKey?.())?.trim() || "";
       const sessionKey = `${slug}:chatgpt`;
       if (settings.useChatgptSubscription !== false) {
         const ran = await runSubscriptionTurn({
@@ -655,35 +701,30 @@ export function createDesk(options: {
           signal,
           run: options.runCli ?? spawnCli,
           forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+          env: cliEnv,
         });
-        if (signal.aborted) return { ok: false, error: "Stopped." };
+        meter.afterCodexTurn();
+        if (signal.aborted) return stopped();
         if (ran.ok) {
           if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
           return { ok: true, text: ran.text, model: answerRoute("chatgpt", "subscription") };
         }
-        if (ran.reason === "missing" || ran.reason === "signed-out" || ran.reason === "limit") {
-          notices.get(slug)?.(subscriptionNotice("chatgpt", ran.reason, Boolean(key)));
-          if (key) {
-            const reply = await openaiChat({ key, model: preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
-            return reply.ok
-              ? { ok: true, text: reply.text, model: answerRoute("chatgpt", "api") }
-              : { ok: false, error: reply.error };
-          }
-        }
-        return { ok: false, error: "Codex did not answer." };
+        const notice = ran.reason === "failed" ? "Codex did not answer." : subscriptionNotice("chatgpt", ran.reason);
+        return subscriptionFailure("chatgpt", ran, notice);
       }
-      if (!key) return { ok: false, error: "No OpenAI key is saved." };
+      if (mode.fallback) return fail("chatgpt", "signed_out", "Use my ChatGPT subscription is off, and fallback never uses a paid API key.");
+      const key = (await options.readOpenAIKey?.())?.trim() || "";
+      if (!key) return fail("chatgpt", "signed_out", "No OpenAI key is saved.");
       const reply = await openaiChat({ key, model: preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
       return reply.ok
         ? { ok: true, text: reply.text, model: answerRoute("chatgpt", "api") }
-        : { ok: false, error: reply.error };
+        : classifyError("chatgpt", reply.error);
     }
     if (brain === "grok") {
       const preferred = model || "grok";
       const sessionKey = `${slug}:grok`;
-      const envKey = Boolean((options.env?.XAI_API_KEY || process.env.XAI_API_KEY || "").trim());
       if (settings.useGrokSubscription === false) {
-        return { ok: false, error: "Use my Grok subscription is off. Grok Build is how Grok answers." };
+        return fail("grok", "signed_out", "Use my Grok subscription is off. Grok Build is how Grok answers.");
       }
       const ran = await runSubscriptionTurn({
         provider: "grok",
@@ -695,23 +736,22 @@ export function createDesk(options: {
         signal,
         run: options.runCli ?? spawnCli,
         forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+        env: cliEnv,
       });
-      if (signal.aborted) return { ok: false, error: "Stopped." };
+      if (signal.aborted) return stopped();
       if (ran.ok) {
         if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
         return { ok: true, text: ran.text, model: answerRoute("grok", "subscription") };
       }
-      if (ran.reason === "missing" || ran.reason === "signed-out" || ran.reason === "limit") {
-        notices.get(slug)?.(subscriptionNotice("grok", ran.reason, envKey));
-      }
-      if (ran.reason === "missing") return { ok: false, error: "Grok Build is not installed." };
-      if (ran.reason === "signed-out") return { ok: false, error: "Grok Build is not signed in." };
-      if (ran.reason === "limit") return { ok: false, error: "Grok Build hit its plan limit." };
-      return { ok: false, error: "Grok Build did not answer." };
+      if (ran.reason === "missing") return subscriptionFailure("grok", ran, "Grok Build is not installed.");
+      if (ran.reason === "signed-out") return subscriptionFailure("grok", ran, "Grok Build is not signed in.");
+      if (ran.reason === "limit") return subscriptionFailure("grok", ran, "Grok Build hit its plan limit.");
+      if (ran.reason === "offline") return subscriptionFailure("grok", ran, "Grok Build could not reach xAI.");
+      return subscriptionFailure("grok", ran, "Grok Build did not answer.");
     }
     if (brain === "nous") {
       const profile = profileFor("");
-      if (!profile) return { ok: false, error: "Hermes has no profile on this computer." };
+      if (!profile) return fail("nous", "missing", "Hermes has no profile on this computer.");
       try {
         const reply = await gatewayTurn({
           profile,
@@ -720,26 +760,134 @@ export function createDesk(options: {
           provider: "nous",
           signal,
           timeoutMs: 90_000,
-          onEvent: () => undefined,
+          onEvent: (event) => {
+            if (event.type === "status" && event.fallback) notices.get(slug)?.(event.text, { fallback: true });
+          },
+          onUsage: (payload) => meter.observe(parseHermesPlanGauge(payload, "nous")),
           gate,
         });
         return { ok: true, text: reply.text, model: answerRoute("nous", "api") };
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : "Hermes did not answer." };
+        if (signal.aborted) return stopped();
+        return classifyError("nous", error instanceof Error ? error.message : "Hermes did not answer.");
       }
     }
     const listed = await ollamaModels();
     const name = model && listed.models.some((item) => item.name === model) ? model : listed.models[0]?.name;
-    if (!name) return { ok: false, error: "Ollama is not running on this computer." };
+    if (!name) return fail("ollama", "offline", "Ollama is not running on this computer.");
     const reply = await ollamaChat(name, withHistory, 8000);
-    return reply.ok ? { ok: true, text: reply.text, model: answerRoute("ollama", "api") } : { ok: false, error: reply.text };
+    if (signal.aborted) return stopped();
+    return reply.ok ? { ok: true, text: reply.text, model: answerRoute("ollama", "api") } : classifyError("ollama", reply.text);
+  };
+
+  /** Which brains may stand in for another: only subscriptions and free options, never a paid key. */
+  const fallbackEligible = (availability: ModelAvailability) => (brain: BrainId): boolean => {
+    if (brain === "claude") return settings.useClaudeSubscription !== false && (availability.claudeCli ?? availability.claude);
+    if (brain === "chatgpt") return settings.useChatgptSubscription !== false && (availability.codexCli ?? availability.chatgpt);
+    if (brain === "grok") return settings.useGrokSubscription !== false && availability.grok;
+    if (brain === "nous") return availability.nous;
+    return availability.ollama && availability.ollamaModels.length > 0;
+  };
+
+  const lastBrain = new Map<string, BrainId>();
+
+  /** Ask `primary`, then the user's fallback order, with a note in the chat at each switch. */
+  const askWithFallback = async (
+    primary: BrainId,
+    model: string,
+    prompt: string,
+    signal: AbortSignal,
+    slug: string,
+    gate?: ApprovalGate,
+  ): Promise<{ ok: true; text: string; model: string; brain: BrainId } | { ok: false; error: string; failures: BrainFailure[] }> => {
+    const fallback = cleanFallback(settings.fallback);
+    const known = await availability();
+    const { chain, skipped } = fallbackChain(primary, fallback, fallbackEligible(known), cooldowns);
+    const zone = settings.timezone;
+    if (skipped.length && chain[0] && chain[0] !== primary) {
+      const first = skipped.find((item) => item.brain === primary) ?? skipped[0];
+      notices.get(slug)?.(skippedNote(first, chain[0], Date.now(), zone), { fallback: true });
+    }
+    let lastError = "";
+    const result = await runWithFallback({
+      chain,
+      cooldowns,
+      signal,
+      attempt: async (brain) => {
+        const reply = await askBrain(brain, brain === primary ? model : "", prompt, signal, slug, gate, { fallback: brain !== primary });
+        if (reply.ok) return { ok: true, value: reply };
+        lastError = reply.error;
+        return { ok: false, failure: reply.failure };
+      },
+      onSwitch: (failure, next) => notices.get(slug)?.(fallbackNote(failure, next, Date.now(), zone), { fallback: true }),
+    });
+    if (result.ok) {
+      lastBrain.set(slug, result.brain);
+      return { ...result.value, brain: result.brain };
+    }
+    const last = result.failures.at(-1);
+    if (last && shouldAdvance(last.reason) && fallback.enabled) {
+      notices.get(slug)?.(fallbackNote(last, null, Date.now(), zone), { fallback: true });
+    }
+    return { ok: false, error: lastError || "That model could not answer. Try again.", failures: result.failures };
+  };
+
+  const meterBrain = (slug: string): BrainId => {
+    const selection = chatChoice(slug);
+    if (slug !== "mail" && selection.mode === "manual") return selection.provider;
+    if (slug !== ORCHESTRATOR_ID && !groupChat(slug)) {
+      try {
+        const provider = readModelConfig(requireProfile(slug)).provider;
+        const brain = brainForHermesProvider(provider);
+        if (brain) return brain;
+      } catch {
+        /* not a profile */
+      }
+    }
+    return lastBrain.get(slug) ?? (settings.brain && ["claude", "chatgpt", "grok", "nous", "ollama"].includes(settings.brain) ? settings.brain : "claude");
+  };
+
+  let fallbackSync: { at: string; rows: FallbackSyncRow[]; error?: string } | null = null;
+
+  const syncFallbackConfig = async (): Promise<{ at: string; rows: FallbackSyncRow[]; error?: string }> => {
+    try {
+      const local = await ollamaModels().catch(() => ({ installed: false, models: [] as { name: string }[] }));
+      const rows = syncHermesFallback({
+        hermesHome: settings.hermesHome,
+        fallback: cleanFallback(settings.fallback),
+        claudeModel: settings.claudeModel || DEFAULT_CLAUDE_MODEL,
+        ollamaModel: local.installed ? local.models[0]?.name ?? null : null,
+      });
+      fallbackSync = { at: new Date().toISOString(), rows };
+    } catch (error) {
+      fallbackSync = { at: new Date().toISOString(), rows: [], error: error instanceof Error ? error.message : "Hermes fallback was not updated." };
+    }
+    return fallbackSync;
   };
 
   return {
     getSettings: () => settings,
     updateSettings(patch: Partial<DeskSettings>, options: { allowPaths?: boolean } = {}) {
-      return persist(patchSettings(settings, patch, options));
+      const next = persist(patchSettings(settings, patch, options));
+      const touchesFallback = patch.fallback !== undefined || patch.useClaudeSubscription !== undefined
+        || patch.useChatgptSubscription !== undefined || patch.useGrokSubscription !== undefined;
+      if (touchesFallback) void syncFallbackConfig();
+      return next;
     },
+    /** The brain a chat's meter follows, and that brain's latest usage reading. */
+    async usageMeter(slug: string, refresh = false): Promise<{ brain: BrainId; snapshot: MeterSnapshot; cooldownUntil: number | null }> {
+      const brain = meterBrain(slug);
+      const snapshot = refresh ? await meter.refresh(brain) : meter.get(brain);
+      const cooling = cooldowns.active(brain);
+      return { brain, snapshot, cooldownUntil: cooling?.resetsAt ?? null };
+    },
+    usageMeters(): MeterSnapshot[] {
+      return meter.all();
+    },
+    fallbackStatus() {
+      return { settings: cleanFallback(settings.fallback), cooldowns: cooldowns.snapshot(), lastSync: fallbackSync };
+    },
+    syncFallbackConfig,
     chatModel(slug: string): ModelChoice {
       return chatChoice(slug);
     },
@@ -1515,7 +1663,7 @@ export function createDesk(options: {
         saveMessages(options.dataDir, slug, stored);
       };
       const seenNotices = new Set<string>();
-      notices.set(slug, (text) => {
+      notices.set(slug, (text, extra = {}) => {
         if (seenNotices.has(text)) return;
         seenNotices.add(text);
         remember({
@@ -1527,8 +1675,9 @@ export function createDesk(options: {
           attachments: [],
           reactions: [],
           notice: true,
+          ...(extra.fallback ? { fallback: true } : {}),
         });
-        push({ type: "status", text, notice: true });
+        push({ type: "status", text, notice: true, ...(extra.fallback ? { fallback: true } : {}) });
       });
       const primary = slug === ORCHESTRATOR_ID || groupChat(slug) ? null : readModelConfig(requireProfile(slug)).provider;
       const providers: Array<string | null> = [null];
@@ -1782,11 +1931,11 @@ export function createDesk(options: {
         const useOrchestrator = slug === ORCHESTRATOR_ID || wantsConnector(body, catalog);
         if (!useOrchestrator && slug !== "mail" && selection.mode === "manual") {
           try {
-            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
+            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain, cleanFallback(settings.fallback).order);
             if (!decision.provider) throw new Error(decision.reason);
-            const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, slug, gate);
+            const reply = await askWithFallback(decision.provider, decision.model, modelNote, controller.signal, slug, gate);
             if (!reply.ok) throw new Error(reply.error);
-            logTurn(slug, decision.provider, reply.model, null, null);
+            logTurn(slug, reply.brain, reply.model, null, null);
             remember({
               id: assistantId,
               role: "assistant",
@@ -1817,7 +1966,8 @@ export function createDesk(options: {
         }
         if (useOrchestrator) {
           try {
-            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
+            const known = await availability();
+            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), known, settings.brain, cleanFallback(settings.fallback).order);
             if (!decision.provider || !decision.order.length) {
               const offline = decision.reason.includes("computer");
               const textOut = offline
@@ -1838,6 +1988,12 @@ export function createDesk(options: {
               finishQueue();
               return;
             }
+            const planned = fallbackChain(decision.provider, cleanFallback(settings.fallback), fallbackEligible(known), cooldowns);
+            const orchestratorChain = planned.chain;
+            if (planned.skipped.length && orchestratorChain[0] && orchestratorChain[0] !== decision.provider) {
+              const first = planned.skipped.find((item) => item.brain === decision.provider) ?? planned.skipped[0];
+              notices.get(slug)?.(skippedNote(first, orchestratorChain[0], Date.now(), settings.timezone), { fallback: true });
+            }
             const saved = readOrchestratorMemory(options.dataDir).entries.map((entry) => `${entry.label}: ${entry.text}`).join("\n");
             const digest = otherChatDigest(options.dataDir, settings);
             const memory = [saved, digest ? `Other chats:\n${digest}` : ""].filter(Boolean).join("\n");
@@ -1845,8 +2001,24 @@ export function createDesk(options: {
               text: modelNote,
               memory,
               tools: catalog,
-              order: decision.order,
-              ask: (brain, prompt) => askBrain(brain, brain === decision.provider ? decision.model : "", prompt, controller.signal, slug, gate),
+              order: orchestratorChain,
+              ask: async (brain, prompt) => {
+                const lead = brain === decision.provider;
+                const cooling = cooldowns.active(brain);
+                if (cooling && brain !== orchestratorChain.at(-1)) return { ok: false, error: cooling.detail || "That brain is at its limit." };
+                const reply = await askBrain(brain, lead ? decision.model : "", prompt, controller.signal, slug, gate, { fallback: !lead });
+                if (reply.ok) {
+                  cooldowns.clear(brain);
+                  lastBrain.set(slug, brain);
+                  return reply;
+                }
+                if (shouldAdvance(reply.failure.reason)) {
+                  if (reply.failure.reason === "limit" || reply.failure.reason === "offline") cooldowns.note(reply.failure);
+                  const next = orchestratorChain[orchestratorChain.indexOf(brain) + 1] ?? null;
+                  notices.get(slug)?.(fallbackNote(reply.failure, next, Date.now(), settings.timezone), { fallback: true });
+                }
+                return reply;
+              },
               requiresAsk: (step) => reviewDecision(settings.autoReview, step) === "ask",
               invoke: (step) => executeTool(step, controller.signal),
               approve: (step) => {
@@ -1955,7 +2127,16 @@ export function createDesk(options: {
               history: earlierTranscript(loadMessages(options.dataDir, slug)),
               provider: providers[attempt],
               signal: controller.signal,
+              onUsage: (payload) => {
+                const brain = brainForHermesProvider(providers[attempt] || primary);
+                if (brain) meter.observe(parseHermesPlanGauge(payload, brain));
+              },
               onEvent: (event) => {
+                if (event.type === "status" && event.fallback) {
+                  // Hermes switched brains inside this turn (its own fallback_providers chain).
+                  notices.get(slug)?.(event.text, { fallback: true });
+                  return;
+                }
                 if (event.type === "delta") assistant = event.text;
                 if (event.type === "tool") {
                   notices.get(slug)?.(`Working on ${event.name}.`);

@@ -1,10 +1,11 @@
 import type { BrainId } from "./brain";
+import type { FallbackSettings } from "./fallback";
 import type { ImaginationSettings } from "./imagination";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.9.9";
+export const APP_VERSION = "0.10.0";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -75,6 +76,8 @@ export type DeskSettings = {
   useClaudeSubscription?: boolean;
   useChatgptSubscription?: boolean;
   useGrokSubscription?: boolean;
+  /** Brain fallback: on a limit, sign-out, missing CLI or offline brain, try the next one. Never a paid API key. */
+  fallback?: FallbackSettings;
   modelDefault?: ModelChoice;
   chatModels?: Record<string, ModelChoice>;
   routeTable?: RouteTable;
@@ -150,6 +153,8 @@ export type DeskMessage = {
   model?: string;
   modelReason?: string;
   notice?: boolean;
+  /** A brain-fallback note ("Claude hit its 5-hour limit… Switched to ChatGPT."). */
+  fallback?: boolean;
   draft?: DeskDraft;
   question?: DeskQuestion;
   clarify?: DeskClarify;
@@ -347,7 +352,7 @@ export type GatewaySnapshot = {
 };
 
 export type ChatEvent =
-  | { type: "status"; text: string; notice?: boolean }
+  | { type: "status"; text: string; notice?: boolean; fallback?: boolean }
   | { type: "delta"; text: string }
   | { type: "approval"; id: string; text: string }
   | { type: "clarify"; id: string; prompt: string; questions: ClarifyQuestion[] }

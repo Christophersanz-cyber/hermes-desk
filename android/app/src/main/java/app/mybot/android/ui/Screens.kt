@@ -111,6 +111,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.unit.IntOffset
+import app.mybot.android.data.UsageMeter
 import app.mybot.android.DeskUiState
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
@@ -723,7 +735,8 @@ private fun MessageRow(message: ChatMessage, onApproval: (String, String) -> Uni
             { onApproval(message.id, "deny") },
         )
         "tool" -> ToolLine(message.text)
-        "status" -> Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
+        "status" -> if (message.fallback) FallbackNote(message.text)
+            else Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
         else -> AssistantText(message.text)
     }
 }
@@ -862,6 +875,7 @@ private fun Composer(bot: Bot, state: DeskUiState, onDraft: (String) -> Unit, on
             },
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            UsageMeterButton(state.meter)
             if (state.queued > 0) Text("${state.queued} waiting to send", color = FgFaint, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             IconButton(
@@ -889,6 +903,115 @@ private fun Composer(bot: Bot, state: DeskUiState, onDraft: (String) -> Unit, on
                     Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = if (canSend) Ink else FgFaint, modifier = Modifier.size(20.dp))
                 }
             }
+        }
+    }
+}
+
+/** In-chat note when the chat switched brains. */
+@Composable
+fun FallbackNote(text: String) {
+    Row(
+        Modifier
+            .widthIn(max = 340.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, Line, RoundedCornerShape(14.dp))
+            .background(Raised)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics { contentDescription = "Brain switched: $text" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("↪", color = FgSoft, fontSize = 14.sp)
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = FgSoft, fontSize = 14.sp, lineHeight = 19.sp)
+    }
+}
+
+/** Small plan-usage ring. Grey and dashed when usage is unknown; a dot for local brains. */
+@Composable
+fun UsageRing(meter: UsageMeter?, size: Dp = 20.dp) {
+    val state = meter?.state ?: "unknown"
+    val percent = meter?.percent
+    val track = if (state == "unknown" || state == "offline") FgFaint else Line
+    val fill = when (state) {
+        "limited" -> Danger
+        "warning" -> Warn
+        else -> Fg
+    }
+    val dot = FgSoft
+    Canvas(Modifier.size(size)) {
+        val stroke = this.size.minDimension * 0.13f
+        val inset = stroke / 2f + 1f
+        val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
+        val dashed = state == "unknown" || state == "offline"
+        drawArc(
+            color = track,
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = stroke, pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(stroke, stroke * 1.2f)) else null),
+        )
+        if (state == "local") {
+            drawCircle(color = dot, radius = this.size.minDimension * 0.17f)
+        } else if (percent != null && percent > 0) {
+            drawArc(
+                color = fill,
+                startAngle = -90f,
+                sweepAngle = 360f * percent.coerceIn(0, 100) / 100f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
+
+@Composable
+fun UsageMeterButton(meter: UsageMeter?, startOpen: Boolean = false) {
+    var open by remember { mutableStateOf(startOpen) }
+    val lines = meter?.lines ?: listOf("Usage unknown")
+    Box {
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .pointerInput(Unit) { detectTapGestures(onTap = { open = !open }, onLongPress = { open = true }) }
+                .semantics { contentDescription = "Plan usage: " + lines.joinToString(". ") },
+            contentAlignment = Alignment.Center,
+        ) { UsageRing(meter) }
+        if (open) {
+            Popup(
+                alignment = Alignment.BottomStart,
+                offset = IntOffset(0, -140),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                UsageTip(lines)
+            }
+        }
+    }
+}
+
+@Composable
+fun UsageTip(lines: List<String>) {
+    Column(
+        Modifier
+            .widthIn(min = 200.dp, max = 300.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, Line, RoundedCornerShape(12.dp))
+            .background(Raised)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        lines.forEachIndexed { index, line ->
+            Text(
+                line,
+                color = if (index == 0) Fg else FgSoft,
+                fontSize = 13.sp,
+                fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
+                lineHeight = 18.sp,
+            )
         }
     }
 }

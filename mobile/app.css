@@ -384,3 +384,24 @@ button { cursor: pointer; }
 .offline > div { max-width: 360px; }
 .offline h2 { margin: 0 0 8px; font-size: 24px; }
 .offline p { color: var(--soft); line-height: 22px; }
+
+/* Brain fallback note and plan usage ring */
+.status-line.fallback { color: var(--soft); border: 1px dashed var(--line); border-radius: 12px; padding: 8px 12px; align-self: flex-start; max-width: 92%; }
+.composer-row { position: relative; }
+.usage-meter { position: relative; margin-right: auto; display: inline-flex; }
+.meter-btn { width: 36px; height: 36px; }
+.usage-ring .ring-track { stroke: var(--line); }
+.usage-ring .ring-fill { stroke: var(--text); }
+.usage-ring.warning .ring-fill { stroke: var(--warn); }
+.usage-ring.limited .ring-fill { stroke: var(--danger); }
+.usage-ring.unknown .ring-track, .usage-ring.offline .ring-track { stroke: var(--faint); stroke-dasharray: 2 2.4; }
+.usage-ring .ring-dot { fill: var(--soft); }
+.usage-tip {
+  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30;
+  display: flex; flex-direction: column; gap: 2px; width: max-content; min-width: 220px; max-width: 86vw;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--raised); color: var(--text); font-size: 13px; line-height: 1.4;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.usage-tip .tip-title { font-weight: 600; }
+.usage-tip .tip-line { color: var(--soft); }

@@ -24,6 +24,7 @@ import { MarkdownView } from "./MarkdownView";
 import { GroupThread } from "./GroupThread";
 import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
+import { UsageMeter } from "./UsageMeter";
 import { useVoice } from "../use-voice";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
@@ -159,6 +160,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [tab, setTab] = useState<"activity" | "library" | "skills" | "memory">("activity");
   const [mode, setMode] = useState<"hermes" | "tool">("hermes");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [meterTick, setMeterTick] = useState(0);
   const [pendingApproval, setPendingApproval] = useState<{ id: string; title: string; detail: string } | null>(null);
   const [cursorLive, setCursorLive] = useState<CursorWatch | null>(null);
   const [toolId, setToolId] = useState<string | null>(null);
@@ -578,6 +580,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       }]);
     }
     if (event.type === "status" && event.notice === true) {
+      if (event.fallback === true) setMeterTick((tick) => tick + 1);
       setMessages((current) => [...current, {
         id: crypto.randomUUID(),
         role: "status",
@@ -587,8 +590,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         attachments: [],
         reactions: [],
         notice: true,
+        ...(event.fallback === true ? { fallback: true } : {}),
       }]);
     }
+    if (event.type === "done") setMeterTick((tick) => tick + 1);
     if (event.type === "done") setReply((current) => ({ ...current, text: event.text || current.text, final: true }));
     if (event.type === "done" || event.type === "error") {
       setWorking(false);
@@ -1030,7 +1035,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <div className="messages" ref={scroller}>
               {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
               {messages.map((message, index) => (
-                <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${message.notice ? " notice" : ""}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
+                <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${message.notice ? " notice" : ""}${message.fallback ? " fallback" : ""}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
                   {message.role === "tool" && message.step && imagineCard(message.step.result) && (
                     <ImagineProgress result={message.step.result} preview={settings.imagination?.shareMedia === true} />
                   )}
@@ -1168,6 +1173,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     if (command && event.key.toLowerCase() === "d") { event.preventDefault(); voice.toggleMic(); }
                   }}
                 />
+                {bot.slug !== "mail" && <UsageMeter slug={bot.slug} timezone={settings.timezone} refreshKey={meterTick} />}
                 {bot.slug !== "mail" && (
                   <ModelPicker
                     choice={cleanModelChoice(settings.chatModels?.[bot.slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE}

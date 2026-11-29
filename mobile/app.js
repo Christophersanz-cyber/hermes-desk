@@ -59,6 +59,8 @@ const state = {
   modelChoice: { mode: "auto", provider: "claude", model: "" },
   modelGroups: [],
   modelOpen: false,
+  meter: null,
+  meterOpen: false,
   drawer: false,
   renderedSlug: "",
   forceBottom: false,
@@ -176,14 +178,14 @@ function draw() {
       }
       if (message.role === "user") return `<div class="bubble user">${esc(message.text)}</div>`;
       if (message.role === "tool") return `<div class="tool-line">${icons.tool}<span>${esc(message.text || "Used a tool")}</span></div>`;
-      if (message.role === "status") return `<div class="status-line">${esc(message.text)}</div>`;
+      if (message.role === "status") return `<div class="status-line${message.fallback ? " fallback" : ""}">${message.fallback ? "↪ " : ""}${esc(message.text)}</div>`;
       return `<div class="reply">${md(message.text)}</div>`;
     }).join("");
     const live = state.streaming ? `<div class="reply">${md(state.streaming)}</div>` : "";
     const thinking = state.working && !state.streaming ? `<div class="thinking" aria-label="Thinking"><i></i><i></i><i></i></div>` : "";
     const bot = state.bots.find((item) => item.slug === state.slug) || { slug: state.slug, displayName: state.title };
     const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${face(bot)}<h2>${esc(state.title)}</h2><p class="ask">What can I help with?</p><p>Chats sync with My Bot on your laptop.</p></div>`;
-    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${face(bot)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
+    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${face(bot)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
     const scroller = document.querySelector("#messages");
     const jump = document.querySelector("#jump");
     // Opening or switching a chat always lands on the newest message. While the same chat
@@ -203,6 +205,11 @@ function draw() {
       jump.onclick = () => { scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }); };
     }
     document.querySelector("#menu").onclick = () => { state.drawer = true; render(); };
+    const meterBtn = document.querySelector("#meter");
+    if (meterBtn) {
+      meterBtn.onclick = () => { state.meterOpen = !state.meterOpen; render(); if (state.meterOpen) void loadMeter(state.slug, true); };
+      meterBtn.oncontextmenu = (event) => { event.preventDefault(); state.meterOpen = true; render(); };
+    }
     document.querySelector("#skills").onclick = () => void loadSkills();
     const modelBtn = document.querySelector("#model");
     if (modelBtn) modelBtn.onclick = () => { state.modelOpen = !state.modelOpen; render(); };
@@ -458,12 +465,42 @@ async function openBot(slug) {
     state.messages = messages;
     state.screen = "chat";
     state.renderedSlug = "";
+    state.meter = null;
+    state.meterOpen = false;
     render();
     await loadModels(slug);
+    void loadMeter(slug);
   } catch (error) {
     if (error instanceof Error && error.message === "pair") { render(); return; }
     state.screen = "offline";
     render();
+  }
+}
+
+// Plan usage ring. The laptop reads the numbers; the phone only shows them.
+function meterRing() {
+  const meter = state.meter;
+  const stateName = meter && meter.snapshot ? meter.snapshot.state : "unknown";
+  const percent = meter && typeof meter.percent === "number" ? Math.max(0, Math.min(100, meter.percent)) : null;
+  const lines = meter && Array.isArray(meter.lines) && meter.lines.length ? meter.lines : ["Usage unknown"];
+  const circumference = 2 * Math.PI * 7;
+  const fill = stateName === "local"
+    ? `<circle class="ring-dot" cx="9" cy="9" r="3"/>`
+    : percent ? `<circle class="ring-fill" cx="9" cy="9" r="7" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="${((percent / 100) * circumference).toFixed(2)} ${circumference.toFixed(2)}" transform="rotate(-90 9 9)"/>` : "";
+  const tip = state.meterOpen ? `<div class="usage-tip" role="tooltip">${lines.map((line, index) => `<span class="${index === 0 ? "tip-title" : "tip-line"}">${esc(line)}</span>`).join("")}</div>` : "";
+  return `<span class="usage-meter"><button class="icon-btn ghost meter-btn" type="button" id="meter" aria-label="${esc(`Plan usage: ${lines.join(". ")}`)}" aria-expanded="${state.meterOpen ? "true" : "false"}"><svg class="usage-ring ${esc(stateName)}" width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><circle class="ring-track" cx="9" cy="9" r="7" fill="none" stroke-width="2.4"/>${fill}</svg></button>${tip}</span>`;
+}
+
+async function loadMeter(slug, refresh = false) {
+  try {
+    const response = await api(`/api/usage/meter?slug=${encodeURIComponent(slug)}${refresh ? "&refresh=1" : ""}`);
+    if (!response.ok) return;
+    const body = await response.json();
+    if (state.slug !== slug) return;
+    state.meter = body;
+    if (state.screen === "chat") render();
+  } catch {
+    // Grey ring stays when the laptop cannot read usage.
   }
 }
 
@@ -501,6 +538,7 @@ async function pickModel(mode, provider, model) {
     if (!response.ok) return;
     applyModel(await response.json());
     render();
+    void loadMeter(state.slug);
   } catch {
     state.modelOpen = false;
     render();
@@ -545,6 +583,7 @@ async function sendChat() {
           state.messages.push({ id: `done-${Date.now()}`, role: "assistant", text: event.text || state.streaming, approvalState: null });
           state.streaming = "";
         }
+        if (event.type === "status" && event.notice) state.messages.push({ id: `note-${Date.now()}-${state.messages.length}`, role: "status", text: event.text, approvalState: null, fallback: event.fallback === true });
         if (event.type === "error") state.messages.push({ id: `err-${Date.now()}`, role: "status", text: event.text, approvalState: null });
         render();
       }
@@ -554,6 +593,7 @@ async function sendChat() {
   }
   state.working = false;
   render();
+  void loadMeter(state.slug);
 }
 
 async function decide(id, choice) {
@@ -598,7 +638,7 @@ window.addEventListener("beforeinstallprompt", (event) => {
 });
 
 if (window.__MYBOT_TEST__) {
-  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, md, render, getState: () => state };
+  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, loadMeter, md, render, getState: () => state };
 } else {
   if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
   void boot();

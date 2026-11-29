@@ -3,6 +3,7 @@ package app.mybot.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -149,3 +150,66 @@ fun PreviewSettingsDesktop() = Frame(true, ThemeColors.Desktop) {
         onOpenSettings = {}, onVoiceSpeed = {}, onSpeakReplies = {}, onForget = {}, onOpenTailscale = {},
     )
 }
+
+internal val sampleMeter = app.mybot.android.data.UsageMeter(
+    brain = "claude",
+    state = "ok",
+    percent = 62,
+    lines = listOf("Claude", "5-hour: 62% used · resets 3:40 PM", "Weekly: 18% used · resets Wed 9:00 AM", "Updated just now · Claude Code"),
+)
+
+internal val sampleFallbackChat = sampleChat.copy(
+    messages = listOf(
+        ChatMessage("1", "user", "Draft the reply to Dr. Patel about the billing codes."),
+        ChatMessage("2", "status", "Claude hit its 5-hour limit, resets 3:40 PM. Switched to ChatGPT.", fallback = true),
+        ChatMessage("3", "assistant", "Here's a short reply:\n\n> Dr. Patel, thanks for flagging the codes. We corrected them and resubmitted today."),
+    ),
+    modelLabel = "Claude",
+    meter = app.mybot.android.data.UsageMeter(
+        brain = "claude",
+        state = "limited",
+        percent = 100,
+        lines = listOf("Claude", "5-hour: 100% used · resets 3:40 PM", "Weekly: 41% used · resets Wed 9:00 AM", "Updated just now · Claude Code"),
+    ),
+)
+
+@Preview(name = "Chat fallback", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatFallback() = Chat(true, sampleFallbackChat)
+
+@Preview(name = "Chat meter", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatMeter() = Chat(true, sampleChat.copy(meter = sampleMeter))
+
+/** The tap tooltip, drawn in place (a Popup is its own window and does not show in a view snapshot). */
+@Preview(name = "Usage tooltip", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewUsageTip() = Frame {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+        Chat(true, sampleChat.copy(meter = sampleMeter))
+        androidx.compose.foundation.layout.Column(
+            Modifier.align(androidx.compose.ui.Alignment.BottomStart).androidx_padding(),
+        ) {
+            UsageTip(sampleMeter.lines)
+        }
+    }
+}
+
+@Preview(name = "Usage rings", showBackground = true, widthDp = 360, heightDp = 120, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewUsageRings() = Frame {
+    androidx.compose.foundation.layout.Row(Modifier.androidx_padding()) {
+        listOf(
+            app.mybot.android.data.UsageMeter(state = "ok", percent = 35),
+            app.mybot.android.data.UsageMeter(state = "warning", percent = 86),
+            app.mybot.android.data.UsageMeter(state = "limited", percent = 100),
+            app.mybot.android.data.UsageMeter(state = "unknown"),
+            app.mybot.android.data.UsageMeter(state = "local"),
+        ).forEach { meter ->
+            UsageRing(meter, 32.dp)
+            androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
+        }
+    }
+}
+
+private fun Modifier.androidx_padding(): Modifier = this.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 96.dp)

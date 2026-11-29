@@ -6,7 +6,7 @@ import { isWindowsCli, programBase, programMissing, readAuthState, windowsSubscr
 
 export { authStatusLabel, loginTerminalPlans, readAuthState, type AuthView } from "../shared/subscription-auth";
 
-export type CliRequest = { file: string; args: string[]; input: string; signal?: AbortSignal; timeoutMs?: number; verbatim?: boolean };
+export type CliRequest = { file: string; args: string[]; input: string; signal?: AbortSignal; timeoutMs?: number; verbatim?: boolean; env?: NodeJS.ProcessEnv };
 
 export type CliResult = {
   code: number | null;
@@ -18,11 +18,21 @@ export type CliResult = {
 
 export type CliRun = (request: CliRequest) => Promise<CliResult>;
 
-export type SubscriptionReason = "missing" | "signed-out" | "limit" | "failed";
+export type SubscriptionReason = "missing" | "signed-out" | "limit" | "offline" | "failed";
 
 export type SubscriptionTurn =
-  | { ok: true; text: string; sessionId: string | null }
-  | { ok: false; reason: SubscriptionReason };
+  | { ok: true; text: string; sessionId: string | null; raw: string }
+  | { ok: false; reason: SubscriptionReason; raw: string };
+
+/** Paid API keys a subscription CLI would quietly bill instead of the user's plan. */
+export const PAID_KEY_ENV = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "XAI_API_KEY", "GROK_API_KEY"] as const;
+
+/** The environment for a fallback CLI run: the same as ours minus any paid API key. */
+export function subscriptionOnlyEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = { ...env };
+  for (const name of PAID_KEY_ENV) delete next[name];
+  return next;
+}
 
 const SESSION_ID = /^[A-Za-z0-9_-]{8,80}$/;
 
@@ -65,21 +75,17 @@ export function earlierTranscript(messages: { role: string; text: string }[]): s
   }).join("\n");
 }
 
-export function subscriptionNotice(provider: "claude" | "chatgpt" | "grok", reason: "missing" | "signed-out" | "limit", hasKey: boolean): string {
+export function subscriptionNotice(provider: "claude" | "chatgpt" | "grok", reason: "missing" | "signed-out" | "limit" | "offline", _hasKey = false): string {
+  // My Bot never falls back to a paid API key, so the notice says only what happened.
   if (provider === "grok") {
     if (reason === "missing") return "Grok Build is not installed. My Bot does not call xAI without the grok CLI.";
-    if (reason === "signed-out") {
-      return hasKey
-        ? "Grok Build is not signed in. The grok CLI can use XAI_API_KEY from the environment."
-        : "Grok Build is not signed in. Sign in from Settings, or set XAI_API_KEY.";
-    }
+    if (reason === "signed-out") return "Grok Build is not signed in. Sign in from Settings.";
+    if (reason === "offline") return "Grok Build could not reach xAI.";
     return "Grok Build hit its plan limit.";
   }
   const app = provider === "claude" ? "Claude Code" : "Codex";
-  const key = provider === "claude" ? "Anthropic key" : "OpenAI key";
-  const why = reason === "missing" ? "is not installed" : reason === "signed-out" ? "is not signed in" : "hit its plan limit";
-  const next = hasKey ? `Using the ${key}.` : `No ${key} is saved.`;
-  return `${app} ${why}. ${next}`;
+  const why = reason === "missing" ? "is not installed" : reason === "signed-out" ? "is not signed in" : reason === "offline" ? "could not reach the internet" : "hit its plan limit";
+  return `${app} ${why}.`;
 }
 
 export function failureKind(result: CliResult): SubscriptionReason | null {
@@ -88,6 +94,7 @@ export function failureKind(result: CliResult): SubscriptionReason | null {
   const text = `${result.stderr}\n${result.stdout}`;
   if (/usage limit|rate limit|hit your|plan limit|quota|too many requests|\b429\b|extra usage/i.test(text)) return "limit";
   if (/not logged in|not signed in|\/login|please log in|sign in to|authentication required|unauthorized|\b401\b/i.test(text)) return "signed-out";
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network (is )?unreachable|could not resolve host|getaddrinfo|no internet|you are offline|connection (refused|reset|timed out)|failed to connect/i.test(text)) return "offline";
   return null;
 }
 
@@ -117,7 +124,8 @@ export function claudeStreamText(stdout: string): { text: string; sessionId: str
   let sessionId: string | null = null;
   for (const row of readJsonLines(stdout)) {
     sessionId = cleanSession(row.session_id) ?? sessionId;
-    if (row.type === "result" && typeof row.result === "string") text = row.result;
+    // An error result ("You've hit your limit") is not an answer; failureKind reads it instead.
+    if (row.type === "result" && typeof row.result === "string" && row.is_error !== true) text = row.result;
   }
   if (!text) {
     for (const row of readJsonLines(stdout)) {
@@ -232,6 +240,7 @@ export async function runSubscriptionTurn(options: {
   signal?: AbortSignal;
   run: CliRun;
   forgetSession?: () => void;
+  env?: NodeJS.ProcessEnv;
 }): Promise<SubscriptionTurn> {
   const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
   const once = async (sessionId: string | null) => {
@@ -246,22 +255,26 @@ export async function runSubscriptionTurn(options: {
       args,
       input: options.provider === "grok" ? "" : input,
       signal: options.signal,
+      ...(options.env ? { env: options.env } : {}),
     });
     return { result, parsed: parse(result.stdout) };
   };
   let { result, parsed } = await once(options.sessionId);
-  if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed" };
-  let kind = failureKind(result);
+  const rawOf = () => `${result.stdout}\n${result.stderr}`;
+  if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed", raw: rawOf() };
+  // A clean exit with an answer is an answer, even when the answer talks about rate limits.
+  const classify = () => (result.code === 0 && parsed.text ? null : failureKind(result));
+  let kind = classify();
   const unusable = Boolean(kind) || !parsed.text;
-  if (options.sessionId && unusable && kind !== "missing" && kind !== "signed-out" && kind !== "limit") {
+  if (options.sessionId && unusable && kind !== "missing" && kind !== "signed-out" && kind !== "limit" && kind !== "offline") {
     options.forgetSession?.();
     ({ result, parsed } = await once(null));
-    if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed" };
-    kind = failureKind(result);
+    if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed", raw: rawOf() };
+    kind = classify();
   }
-  if (kind === "missing" || kind === "signed-out" || kind === "limit") return { ok: false, reason: kind };
-  if (!parsed.text) return { ok: false, reason: "failed" };
-  return { ok: true, text: parsed.text, sessionId: parsed.sessionId };
+  if (kind === "missing" || kind === "signed-out" || kind === "limit" || kind === "offline") return { ok: false, reason: kind, raw: rawOf() };
+  if (!parsed.text) return { ok: false, reason: "failed", raw: rawOf() };
+  return { ok: true, text: parsed.text, sessionId: parsed.sessionId, raw: rawOf() };
 }
 
 const whereCache = new Map<string, string>();
@@ -308,6 +321,16 @@ export function whereCommandOutput(name: WindowsCliName, lookup: (name: WindowsC
   return lookup(name).then((text) => rememberWhere(name, text), () => rememberWhere(name, ""));
 }
 
+/** The file and args to spawn for a CLI, resolving Windows .cmd shims the same way chats do. */
+export async function resolveCliLaunch(file: string, args: string[]): Promise<{ file: string; args: string[]; verbatim: boolean }> {
+  const name = programBase(file);
+  if (process.platform === "win32" && isWindowsCli(name)) {
+    const output = await whereCommandOutput(name);
+    return windowsSubscriptionLaunch(name, args, output);
+  }
+  return { file, args, verbatim: false };
+}
+
 export function spawnCli(request: CliRequest): Promise<CliResult> {
   const name = programBase(request.file);
   if (process.platform === "win32" && isWindowsCli(name)) {
@@ -328,6 +351,7 @@ function spawnDirect(request: CliRequest): Promise<CliResult> {
         windowsHide: true,
         windowsVerbatimArguments: request.verbatim === true,
         stdio: ["pipe", "pipe", "pipe"],
+        ...(request.env ? { env: request.env } : {}),
       });
     } catch {
       resolve({ code: null, stdout: "", stderr: "", missing: true });

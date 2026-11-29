@@ -87,6 +87,7 @@ class CompanionClient(
                         text = item.optString("text"),
                         createdAt = item.optString("createdAt"),
                         approvalState = item.optString("approvalState").ifBlank { null },
+                        fallback = item.optBoolean("fallback"),
                     )
                 )
             }
@@ -142,6 +143,11 @@ class CompanionClient(
     suspend fun approval(baseUrl: String, token: String, id: String, choice: String) {
         val decision = if (choice == "once") "once" else "deny"
         authedPost(baseUrl, token, "/api/approval", JSONObject().put("id", id).put("choice", decision))
+    }
+
+    suspend fun usageMeter(baseUrl: String, token: String, slug: String, refresh: Boolean = false): UsageMeter = withContext(Dispatchers.IO) {
+        val query = "/api/usage/meter?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}" + if (refresh) "&refresh=1" else ""
+        parseUsageMeter(authed(baseUrl, token, query))
     }
 
     suspend fun models(baseUrl: String, token: String, slug: String): ChatModelCatalog = withContext(Dispatchers.IO) {

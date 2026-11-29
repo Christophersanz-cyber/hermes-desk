@@ -269,6 +269,28 @@ describe("Hermes 0.23.5 gateway turns", () => {
     gateway.http.close();
   });
 
+  it("shows Hermes's own brain fallback as a chat note and passes the plan gauge on", async () => {
+    // Synthetic: gateway-ok.jsonl plus a status.update {kind: "fallback"} frame in the shape Hermes documents.
+    const gateway = await replayGateway(() => ({ name: "../synthetic/gateway-fallback.jsonl" }));
+    const events: ChatEvent[] = [];
+    const usage: unknown[] = [];
+    await runGatewayTurn({
+      profile: "default",
+      text: "contract test",
+      runner: gateway.runner,
+      connect: connectWebSocket,
+      timeoutMs: 5_000,
+      onEvent: (event) => events.push(event),
+      onUsage: (payload) => usage.push(payload),
+      onApproval: async () => "deny",
+      onClarify: async () => ({}),
+    });
+    const note = events.find((event) => event.type === "status" && event.fallback === true);
+    expect(note).toMatchObject({ type: "status", notice: true, fallback: true, text: "Claude hit its limit. Switched to ChatGPT (gpt-5.5)." });
+    expect(usage.some((payload) => JSON.stringify(payload).includes("plan_gauge"))).toBe(true);
+    gateway.http.close();
+  });
+
   it("caps the whole turn even while frames keep arriving", async () => {
     const gateway = await replayGateway(() => ({ name: "gateway-ok.jsonl", gapMs: 60, limit: 9 }));
     const failure = await runGatewayTurn({

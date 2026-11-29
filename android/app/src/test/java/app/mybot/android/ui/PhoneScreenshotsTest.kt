@@ -31,7 +31,7 @@ class PhoneScreenshotsTest {
         val view = compose.activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         compose.runOnUiThread { view.draw(Canvas(bitmap)) }
-        File(dir).mkdirs()
+        File(dir, "$name.png").parentFile?.mkdirs()
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -49,5 +49,9 @@ class PhoneScreenshotsTest {
     @Test fun chatDesktop() = shoot("chat-desktop") { PreviewChatDesktop() }
     @Test fun chatDesktopLight() = shoot("chat-desktop-light") { PreviewChatDesktopLight() }
     @Test fun botsDesktop() = shoot("bots-desktop") { PreviewBotsDesktop() }
+    @Test fun chatFallback() = shoot("usage-meter/chat-fallback") { PreviewChatFallback() }
+    @Test fun chatMeter() = shoot("usage-meter/chat-meter") { PreviewChatMeter() }
+    @Test fun usageTip() = shoot("usage-meter/usage-tooltip") { PreviewUsageTip() }
+    @Test fun usageRings() = shoot("usage-meter/usage-rings") { PreviewUsageRings() }
     @Test fun settingsDesktop() = shoot("settings-desktop") { PreviewSettingsDesktop() }
 }

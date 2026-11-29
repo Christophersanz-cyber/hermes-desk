@@ -1289,3 +1289,34 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   }
   .model-btn { max-width: 108px; }
 }
+
+/* Plan usage ring in the chat bar */
+.usage-meter { position: relative; display: inline-flex; align-items: center; }
+.usage-meter-btn { display: inline-flex; align-items: center; justify-content: center; }
+.usage-ring-track { stroke: var(--border, rgba(127, 127, 127, 0.35)); }
+.usage-ring-fill { stroke: var(--text); transition: stroke-dasharray 0.3s ease; }
+.usage-ring.warning .usage-ring-fill { stroke: #e0a100; }
+.usage-ring.limited .usage-ring-fill { stroke: var(--danger, #c62828); }
+.usage-ring.unknown .usage-ring-track,
+.usage-ring.offline .usage-ring-track { stroke: rgba(127, 127, 127, 0.35); stroke-dasharray: 2 2.4; }
+.usage-ring-dot { fill: var(--text-soft); }
+.usage-tip {
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 40;
+  display: flex; flex-direction: column; gap: 2px; width: max-content; min-width: 210px; max-width: 320px;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  background: var(--bg); color: var(--text); font-size: var(--fs-meta); line-height: 1.35;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); white-space: normal; text-align: left;
+}
+.usage-tip-title { font-weight: 600; }
+.usage-tip-title, .usage-tip-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-tip-line { color: var(--text-soft); }
+.msg.status.notice.fallback .bubble { border-style: dashed; display: flex; gap: 8px; align-items: baseline; }
+.msg.status.notice.fallback .bubble::before { content: "↪"; color: var(--text-soft); flex: none; }
+.msg.status.notice.fallback .bubble > * { margin: 0; }
+
+/* Brain fallback order in Settings */
+.fallback-order { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fallback-order li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border, rgba(127, 127, 127, 0.35)); border-radius: 8px; }
+.fallback-order li .fallback-rank { width: 18px; color: var(--text-soft); }
+.fallback-order li .fallback-name { flex: 1; }
+.fallback-order li .fallback-cool { color: var(--text-soft); font-size: var(--fs-meta); }

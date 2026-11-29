@@ -29,6 +29,9 @@ export type ModelAvailability = {
   nous: boolean;
   ollama: boolean;
   ollamaModels: string[];
+  /** The subscription CLI is installed (Claude Code / Codex). A saved API key alone is not a subscription. */
+  claudeCli?: boolean;
+  codexCli?: boolean;
 };
 
 export type ModelDecision = {
@@ -207,6 +210,7 @@ export function chooseModel(
   table: RouteTable,
   availability: ModelAvailability,
   brain?: ModelProvider,
+  userOrder?: readonly ModelProvider[],
 ): ModelDecision {
   if (selection.mode === "manual") {
     if (!connected(selection.provider, availability)) {
@@ -236,7 +240,7 @@ export function chooseModel(
     const model = modelFor("ollama", "local", availability);
     return { provider: "ollama", model, label: choiceLabel("ollama", model), reason: kind.reason, order: ["ollama"] };
   }
-  const tail = brain && brainAllowed(brain) ? fallbackOrder(brain) : FALLBACK;
+  const tail = userOrder?.length ? [...userOrder] : brain && brainAllowed(brain) ? fallbackOrder(brain) : FALLBACK;
   const order = [target.provider, ...tail.filter((provider) => provider !== target.provider)].filter((provider) => connected(provider, availability));
   const provider = order[0] ?? null;
   if (!provider) {

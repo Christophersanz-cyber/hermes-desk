@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { brainAllowed, canonicalClaudeModel, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
 import { timezoneAllowed } from "../shared/time";
+import { cleanFallback, DEFAULT_FALLBACK } from "../shared/fallback";
 import { accentAllowed, contrast } from "../shared/accent";
 
 export { accentAllowed, contrast };
@@ -55,6 +56,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     useClaudeSubscription: true,
     useChatgptSubscription: true,
     useGrokSubscription: true,
+    fallback: { ...DEFAULT_FALLBACK, order: [...DEFAULT_FALLBACK.order] },
     modelDefault: DEFAULT_MODEL_CHOICE,
     chatModels: {},
     routeTable: DEFAULT_ROUTE_TABLE,
@@ -137,6 +139,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       useClaudeSubscription: parsed.useClaudeSubscription !== false,
       useChatgptSubscription: parsed.useChatgptSubscription !== false,
       useGrokSubscription: parsed.useGrokSubscription !== false,
+      fallback: cleanFallback(parsed.fallback),
       modelDefault: cleanModelChoice(parsed.modelDefault) ?? DEFAULT_MODEL_CHOICE,
       chatModels: cleanChatModels(parsed.chatModels),
       routeTable: cleanRouteTable(parsed.routeTable),
@@ -258,6 +261,7 @@ export function patchSettings(
   if (typeof patch.useClaudeSubscription === "boolean") next.useClaudeSubscription = patch.useClaudeSubscription;
   if (typeof patch.useChatgptSubscription === "boolean") next.useChatgptSubscription = patch.useChatgptSubscription;
   if (typeof patch.useGrokSubscription === "boolean") next.useGrokSubscription = patch.useGrokSubscription;
+  if (patch.fallback && typeof patch.fallback === "object") next.fallback = cleanFallback({ ...cleanFallback(current.fallback), ...patch.fallback });
   const modelDefault = cleanModelChoice(patch.modelDefault);
   if (modelDefault) next.modelDefault = modelDefault;
   if (patch.chatModels && typeof patch.chatModels === "object") {

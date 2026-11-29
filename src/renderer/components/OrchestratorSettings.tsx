@@ -65,7 +65,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
           <div className="set-row">
             <div className="grow">
               <strong>Use my Claude subscription</strong>
-              <p>Claude Code on this computer answers Claude chats. The Anthropic key is the fallback.</p>
+              <p>Claude Code on this computer answers Claude chats. Paid API keys are never used as a fallback.</p>
               <p className="sub-auth" aria-label="Claude subscription status">{auth ? authStatusLabel(auth.claude) : "Checking sign-in"}</p>
             </div>
             <button type="button" className="text-btn sign-in" aria-label="Sign in to Claude" onClick={() => { void window.hermesDesk.subscriptionLogin("claude").then(() => loadAuth()).catch((error: Error) => setNotice(error.message)); }}>Sign in</button>
@@ -74,7 +74,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
           <div className="set-row">
             <div className="grow">
               <strong>Use my ChatGPT subscription</strong>
-              <p>Codex on this computer answers ChatGPT chats. The OpenAI key is the fallback.</p>
+              <p>Codex on this computer answers ChatGPT chats. Paid API keys are never used as a fallback.</p>
               <p className="sub-auth" aria-label="ChatGPT subscription status">{auth ? authStatusLabel(auth.chatgpt) : "Checking sign-in"}</p>
             </div>
             <button type="button" className="text-btn sign-in" aria-label="Sign in to ChatGPT" onClick={() => { void window.hermesDesk.subscriptionLogin("chatgpt").then(() => loadAuth()).catch((error: Error) => setNotice(error.message)); }}>Sign in</button>

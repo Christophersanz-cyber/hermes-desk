@@ -3,6 +3,7 @@ import type { AccountProfile } from "../shared/profile";
 import type { ChatEvent, DeskSettings } from "../shared/types";
 import type { DeskApi } from "../shared/api";
 import type { UpdateView } from "../shared/updates";
+import type { MeterSnapshot } from "../shared/usage-meter";
 import type { CursorWatch } from "../shared/cursor";
 
 const api: DeskApi = {
@@ -136,6 +137,14 @@ const api: DeskApi = {
   answerClarify: (id, answers) => ipcRenderer.invoke("chat:clarify", id, answers),
   gateway: () => ipcRenderer.invoke("gateway:status"),
   usage: () => ipcRenderer.invoke("usage:get"),
+  usageMeter: (slug, refresh) => ipcRenderer.invoke("usage:meter", slug, refresh === true),
+  onUsageMeter: (listener) => {
+    const wrapped = (_event: unknown, snapshot: MeterSnapshot) => listener(snapshot);
+    ipcRenderer.on("usage:meter-changed", wrapped);
+    return () => ipcRenderer.removeListener("usage:meter-changed", wrapped);
+  },
+  fallbackStatus: () => ipcRenderer.invoke("fallback:status"),
+  syncFallback: () => ipcRenderer.invoke("fallback:sync"),
   sharedMemories: () => ipcRenderer.invoke("memory:shared"),
   addSharedMemory: (text) => ipcRenderer.invoke("memory:shared-add", text),
   editSharedMemory: (id, text) => ipcRenderer.invoke("memory:shared-edit", id, text),
