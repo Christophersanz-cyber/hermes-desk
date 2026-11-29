@@ -821,7 +821,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     });
   }
   return (
-    <div className={`${compact ? "shell compact" : "shell"}${tab === "skills" && rightOpen ? " skills-wide" : ""}`}>
+    <div className={compact ? "shell compact" : "shell"}>
       <aside className="sidebar" aria-label="Bots">
         <div className="sidebar-top">
           <button className="search-launch" aria-label="Search" aria-expanded={switcher} onClick={() => setSwitcher((open) => !open)}><SearchIcon /></button>

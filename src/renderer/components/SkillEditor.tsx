@@ -100,7 +100,7 @@ export function SkillEditor({ slug, locked, structureLocked = locked }: { slug: 
   }
 
   return (
-    <div>
+    <div className="skill-editor">
       {locked && <div className="lock">The mail profile is read-only. You can read its skills. My Bot will not edit, rename, disable, or remove them.</div>}
       {!locked && structureLocked && <div className="lock">Mail's schedule, persona, and model stay locked. Skill files can be edited. Disable, rename, and remove stay off so filing is not taken out from under its job.</div>}
       {configError && <div className="banner">{configError}</div>}

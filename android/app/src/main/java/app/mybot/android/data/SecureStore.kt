@@ -47,6 +47,11 @@ class SecureStore(context: Context) {
         get() = prefs.getFloat("voiceSpeed", 1.0f)
         set(value) { prefs.edit().putFloat("voiceSpeed", value.coerceIn(0.6f, 1.6f)).apply() }
 
+    /** "mybot" (default) or "desktop". */
+    var themeColors: String
+        get() = prefs.getString("themeColors", "mybot") ?: "mybot"
+        set(value) { prefs.edit().putString("themeColors", value).apply() }
+
     var speakReplies: Boolean
         get() = prefs.getBoolean("speakReplies", true)
         set(value) { prefs.edit().putBoolean("speakReplies", value).apply() }

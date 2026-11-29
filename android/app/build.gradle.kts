@@ -17,8 +17,8 @@ android {
         applicationId = "app.mybot.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -50,6 +50,19 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                test.maxHeapSize = "1536m"
+                // ./gradlew testDebugUnitTest -Pshots=/some/dir writes phone screenshots there.
+                test.systemProperty("mybot.shots", (project.findProperty("shots") as String?) ?: "")
+                // Compose UI tests need the test activity from ui-test-manifest, which only the
+                // debug variant carries. The UI code is the same in release, so run them once.
+                if (test.name.contains("Release")) test.exclude("**/ChatScrollTest*", "**/PhoneScreenshotsTest*", "**/ThemeColorsTest*")
+            }
+        }
+    }
 }
 
 dependencies {
@@ -70,6 +83,10 @@ dependencies {
     implementation("io.github.g00fy2.quickie:quickie-bundled:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     // JVM unit tests use the stub android.jar. Without a real org.json, JSONObject
     // throws RuntimeException ("not mocked") and the catalog parser never runs.
     testImplementation("org.json:json:20240303")
