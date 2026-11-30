@@ -229,7 +229,17 @@ button { cursor: pointer; }
 .approval.pending { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
 .approval strong { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); margin-bottom: 8px; }
 .approval.pending strong { color: var(--warn); }
-.row-actions { display: flex; gap: 8px; margin-top: 12px; }
+.row-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.question-card, .draft-card, .page-card { background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.question-card .field, .draft-card .field { display: flex; flex-direction: column; gap: 6px; }
+.page-view { padding: 16px; overflow: auto; }
+.page-table table { width: 100%; border-collapse: collapse; }
+.page-table th, .page-table td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+.page-callout { border-left: 3px solid var(--accent, var(--line)); padding: 8px 12px; }
+.page-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.page-bars { display: flex; align-items: flex-end; gap: 8px; min-height: 100px; }
+.page-bar { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; }
+.page-bar i { display: block; width: 100%; max-width: 28px; background: var(--accent, #116dd2); border-radius: 4px 4px 0 0; }
 .thinking { display: flex; gap: 6px; padding: 8px 0; }
 .thinking i { width: 8px; height: 8px; border-radius: 99px; background: var(--soft); animation: blink 1.2s infinite ease-in-out; }
 .thinking i:nth-child(2) { animation-delay: 0.16s; }

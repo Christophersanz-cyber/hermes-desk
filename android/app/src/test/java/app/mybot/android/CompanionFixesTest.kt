@@ -17,6 +17,8 @@ import app.mybot.android.data.prepareRequestUrl
 import app.mybot.android.data.queueAfterSendFailure
 import app.mybot.android.data.reduceStream
 import app.mybot.android.data.StreamState
+import app.mybot.android.data.parseChatMessage
+import app.mybot.android.data.parsePageView
 import java.security.GeneralSecurityException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,6 +85,54 @@ class CompanionFixesTest {
         val hidden = reduceStream(StreamState(messages = listOf(ChatMessage("1", "user", "hi"))), "front-desk", "mail", "approval", "Secret", "mail:1")
         assertEquals("", hidden.approvalId)
         assertEquals("hi", hidden.messages.single().text)
+    }
+
+    @Test
+    fun questionDraftAndPageRoundTripOnThePhone() {
+        val json = JSONObject(
+            """{"id":"m1","role":"assistant","text":"Pick one","question":{"prompt":"Which?","options":["A","B"],"picked":""},"page":{"id":"p1","title":"Compare"},"draft":{"channel":"mail","recipients":"a@b.c","subject":"Hi","body":"Hello","state":"pending"},"clarify":{"state":"pending","answer":"","questions":[{"qid":"q0","question":"Name?","choices":["Ann"]}]}}""",
+        )
+        val message = parseChatMessage(json)
+        assertEquals(listOf("A", "B"), message.question?.options)
+        assertEquals("p1", message.page?.id)
+        assertEquals("pending", message.draft?.state)
+        assertEquals("Name?", message.clarify?.questions?.single()?.question)
+        val clarify = reduceStream(
+            StreamState(),
+            "front-desk",
+            "front-desk",
+            "clarify",
+            "Name?",
+            "front-desk:req:q",
+            payload = JSONObject("""{"questions":[{"qid":"q0","question":"Name?","choices":["Ann"]}]}"""),
+        )
+        assertEquals("pending", clarify.messages.single().clarify?.state)
+        val page = parsePageView(
+            JSONObject()
+                .put(
+                    "page",
+                    JSONObject()
+                        .put("id", "p1")
+                        .put("title", "Compare")
+                        .put("body", "Hi")
+                        .put(
+                            "document",
+                            JSONObject()
+                                .put("title", "Compare")
+                                .put(
+                                    "sections",
+                                    org.json.JSONArray().put(
+                                        JSONObject()
+                                            .put("type", "table")
+                                            .put("columns", org.json.JSONArray().put("A").put("B"))
+                                            .put("rows", org.json.JSONArray().put(org.json.JSONArray().put("1").put("2"))),
+                                    ),
+                                ),
+                        ),
+                ),
+        )
+        assertEquals("Compare", page.title)
+        assertEquals(1, page.sections.size)
     }
 
     @Test

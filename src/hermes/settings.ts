@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { cleanBrainAccess, DEFAULT_BRAIN_ACCESS } from "../shared/brain-access";
 import { brainAllowed, canonicalClaudeModel, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
 import { timezoneAllowed } from "../shared/time";
 import { cleanFallback, DEFAULT_FALLBACK } from "../shared/fallback";
@@ -41,6 +42,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     timezone: "system",
     sendWithCtrlEnter: false,
     autoReview: "",
+    brainAccess: DEFAULT_BRAIN_ACCESS,
     pinned: [],
     pinnedTools: [...RAIL_TOOL_IDS],
     tools: [],
@@ -134,6 +136,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       speechVoice: typeof parsed.speechVoice === "string" && voiceNameAllowed(parsed.speechVoice) ? parsed.speechVoice : "",
       speechRate: typeof parsed.speechRate === "number" && speechRateAllowed(parsed.speechRate) ? parsed.speechRate : 1,
       whisperDevice: parsed.whisperDevice === "gpu" ? "gpu" : "cpu",
+      brainAccess: cleanBrainAccess(parsed.brainAccess),
       brain: brainAllowed(String(parsed.brain ?? "")) ? parsed.brain : "claude",
       claudeModel: canonicalClaudeModel(typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL) || DEFAULT_CLAUDE_MODEL,
       useClaudeSubscription: parsed.useClaudeSubscription !== false,
@@ -234,6 +237,7 @@ export function patchSettings(
   }
   if (typeof patch.sendWithCtrlEnter === "boolean") next.sendWithCtrlEnter = patch.sendWithCtrlEnter;
   if (typeof patch.autoReview === "string") next.autoReview = patch.autoReview.slice(0, 4000);
+  if (typeof patch.brainAccess === "string") next.brainAccess = cleanBrainAccess(patch.brainAccess);
   if (typeof patch.lastProfile === "string" || patch.lastProfile === null) next.lastProfile = patch.lastProfile;
   const pinned = stringList(patch.pinned);
   if (pinned) next.pinned = pinned;

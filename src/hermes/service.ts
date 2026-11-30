@@ -22,7 +22,9 @@ import type {
   UsageReport,
   WorkedSpan,
 } from "../shared/types";
+import { accessDecision, cleanBrainAccess, extraReadRoots, hermesAccessHint, looksLikeShell } from "../shared/brain-access";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel, type BrainId } from "../shared/brain";
+import { extractPageFence, pageFollowUp, pageIntent, pagePromptHint } from "../shared/page";
 import { cleanFallback, Cooldowns, fallbackChain, fallbackNote, parseResetHint, runWithFallback, shouldAdvance, skippedNote, type BrainFailure, type FailReason } from "../shared/fallback";
 import { limitedWindow, parseClaudeRateLimit, unknownMeter, parseHermesPlanGauge, type MeterSnapshot } from "../shared/usage-meter";
 import { UsageMeterService } from "./usage-meter";
@@ -84,7 +86,7 @@ import { channelViews, clearChannelToken, saveChannelToken } from "./channels";
 import type { Cipher } from "./secret-box";
 import { addMemory, changeMemory, listMemories } from "./memory";
 import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
-import { fileRequest, libraryFilePath, listLibrary, pageRequest, readPage, saveLibraryText, writePage } from "./library";
+import { fileRequest, libraryFilePath, listLibrary, pageRequest, readPage, saveLibraryText, upsertPage, writePage } from "./library";
 import { createGroup, groupIdFromSlug, listGroups, removeGroup } from "./groups";
 import { parseTemplate, templateDocument } from "./templates";
 import { recordUsage, usageBreakdown } from "./usage-log";
@@ -357,9 +359,51 @@ export function createDesk(options: {
     }
   };
 
+  const accessLevel = () => cleanBrainAccess(settings.brainAccess);
+
+  const lastPageFor = (slug: string): { id: string; title: string } | null => {
+    const rows = loadMessages(options.dataDir, slug);
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const page = rows[i]?.page;
+      if (page?.id) return page;
+    }
+    return null;
+  };
+
+  const turnHints = (slug: string, userText: string): string => {
+    const last = lastPageFor(slug);
+    const wantPage = pageIntent(userText) || Boolean(last && pageFollowUp(userText));
+    return wantPage ? pagePromptHint(last) : "";
+  };
+
+  const saveStructuredPage = (slug: string, userText: string, replyText: string): { text: string; page?: { id: string; title: string } } => {
+    const extracted = extractPageFence(replyText);
+    if (!extracted) return { text: replyText };
+    const last = lastPageFor(slug);
+    const edit = Boolean(last && (pageFollowUp(userText) || extracted.document.title === last.title));
+    const made = upsertPage(options.dataDir, slug, extracted.document, edit ? last?.id : undefined);
+    return { text: extracted.rest.trim() || `Opened the page ${made.title}.`, page: { id: made.id, title: made.title } };
+  };
+
   const waitApproval = (gate: ApprovalGate, card: { id: string; text: string }): Promise<"once" | "deny"> => {
-    const decision = reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text });
-    if (decision === "allow") return Promise.resolve("once");
+    const review = reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text });
+    const verdict = accessDecision(accessLevel(), card.text, review);
+    if (verdict === "once") return Promise.resolve("once");
+    if (verdict === "deny") {
+      const key = `${gate.slug}:${gate.requestId}:${card.id}`;
+      gate.remember({
+        id: key,
+        role: "approval",
+        text: card.text,
+        createdAt: new Date().toISOString(),
+        parentId: gate.parentId,
+        attachments: [],
+        reactions: [],
+        approvalState: "deny",
+      });
+      gate.push({ type: "status", text: "Denied. That command is blocked by Brain access." });
+      return Promise.resolve("deny");
+    }
     const key = `${gate.slug}:${gate.requestId}:${card.id}`;
     if (gate.slug === "mail") {
       gate.remember({
@@ -423,8 +467,10 @@ export function createDesk(options: {
   };
 
   const externalApproval = async (card: { id: string; text: string }): Promise<"once" | "deny"> => {
-    const decision = reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text });
-    if (decision === "allow") return "once";
+    const review = reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text });
+    const verdict = accessDecision(accessLevel(), card.text, review);
+    if (verdict === "once") return "once";
+    if (verdict === "deny") return "deny";
     const allowed = await askApproval("Approval", card.text);
     return allowed ? "once" : "deny";
   };
@@ -674,6 +720,8 @@ export function createDesk(options: {
           run: options.runCli ?? spawnCli,
           forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
           env: cliEnv,
+          access: accessLevel(),
+          extraDirs: extraReadRoots(env),
           onActivity: (text) => activities.get(slug)?.(text),
         });
         meter.observe(parseClaudeRateLimit(ran.raw));
@@ -708,6 +756,8 @@ export function createDesk(options: {
           run: options.runCli ?? spawnCli,
           forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
           env: cliEnv,
+          access: accessLevel(),
+          extraDirs: extraReadRoots(env),
           onActivity: (text) => activities.get(slug)?.(text),
         });
         meter.afterCodexTurn();
@@ -744,6 +794,8 @@ export function createDesk(options: {
         run: options.runCli ?? spawnCli,
         forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
         env: cliEnv,
+        access: accessLevel(),
+        extraDirs: extraReadRoots(env),
         onActivity: (text) => activities.get(slug)?.(text),
       });
       if (signal.aborted) return stopped();
@@ -764,7 +816,7 @@ export function createDesk(options: {
         const reply = await gatewayTurn({
           profile,
           sessionSlug: slug,
-          text: withHistory,
+          text: `${withHistory}\n\n${hermesAccessHint(accessLevel())}`,
           provider: "nous",
           signal,
           timeoutMs: 90_000,
@@ -784,7 +836,7 @@ export function createDesk(options: {
     const listed = await ollamaModels();
     const name = model && listed.models.some((item) => item.name === model) ? model : listed.models[0]?.name;
     if (!name) return fail("ollama", "offline", "Ollama is not running on this computer.");
-    const reply = await ollamaChat(name, withHistory, 8000);
+    const reply = await ollamaChat(name, `${withHistory}\n\n${hermesAccessHint(accessLevel())}`, 8000);
     if (signal.aborted) return stopped();
     return reply.ok ? { ok: true, text: reply.text, model: answerRoute("ollama", "api") } : classifyError("ollama", reply.text);
   };
@@ -1942,6 +1994,21 @@ export function createDesk(options: {
             if (page?.body) {
               const made = writePage(options.dataDir, slug, page.title, page.body);
               textOut = `Wrote the page ${made.title}. Open it from Library, Pages.`;
+              if (live()) {
+                remember({
+                  id: assistantId,
+                  role: "assistant",
+                  text: textOut,
+                  createdAt: new Date().toISOString(),
+                  parentId: userMessage.id,
+                  attachments: [],
+                  reactions: [],
+                  page: { id: made.id, title: made.title },
+                });
+                push({ type: "done", text: textOut, page: { id: made.id, title: made.title } });
+              }
+              finishQueue();
+              return;
             } else if (file?.body) {
               const made = saveLibraryText(options.dataDir, slug, file.name, file.body);
               textOut = `Saved ${made.name} in this bot’s library.`;
@@ -1967,6 +2034,7 @@ export function createDesk(options: {
         const shared = sharedMemoryBlock(listSharedMemory(options.dataDir));
         const matched = matchingRoutines(listRoutines(options.dataDir, slug), body);
         const routine = routineNote(matched);
+        const hints = turnHints(slug, body);
         if (matched.length && live()) {
           const names = matched.map((item) => item.name).join(", ");
           remember({
@@ -1980,7 +2048,7 @@ export function createDesk(options: {
             notice: true,
           });
         }
-        const modelNote = [shared, routine, note].filter(Boolean).join("\n\n");
+        const modelNote = [shared, routine, note, hints].filter(Boolean).join("\n\n");
         const selection = chatChoice(slug);
         const catalog = capabilityList();
         const useOrchestrator = slug === ORCHESTRATOR_ID || wantsConnector(body, catalog);
@@ -1991,18 +2059,20 @@ export function createDesk(options: {
             const reply = await askWithFallback(decision.provider, decision.model, modelNote, controller.signal, slug, gate);
             if (!reply.ok) throw new Error(reply.error);
             logTurn(slug, reply.brain, reply.model, null, null);
+            const saved = saveStructuredPage(slug, body, reply.text);
             remember({
               id: assistantId,
               role: "assistant",
-              text: reply.text,
+              text: saved.text,
               createdAt: new Date().toISOString(),
               parentId: userMessage.id,
               attachments: [],
               reactions: [],
               model: reply.model,
               modelReason: decision.reason,
+              ...(saved.page ? { page: saved.page } : {}),
             });
-            push({ type: "done", text: reply.text });
+            push({ type: "done", text: saved.text, ...(saved.page ? { page: saved.page } : {}) });
           } catch (error) {
             const message = error instanceof Error ? readableHermesError(redact(error.message)) : "That model could not answer. Try again.";
             remember({
@@ -2077,7 +2147,12 @@ export function createDesk(options: {
               requiresAsk: (step) => reviewDecision(settings.autoReview, step) === "ask",
               invoke: (step) => executeTool(step, controller.signal),
               approve: (step) => {
-                if (reviewDecision(settings.autoReview, step) === "allow") return Promise.resolve(true);
+                const text = `${step.name} ${step.action} ${step.input}`;
+                const review = reviewDecision(settings.autoReview, step);
+                const verdict = accessDecision(accessLevel(), text, review);
+                if (verdict === "deny") return Promise.resolve(false);
+                if (looksLikeShell(text) && verdict === "once") return Promise.resolve(true);
+                if (review === "allow") return Promise.resolve(true);
                 return new Promise<boolean>((resolve) => {
                 const key = `${slug}:${requestId}:${step.id}`;
                 remember({
@@ -2143,18 +2218,20 @@ export function createDesk(options: {
               },
             });
             logTurn(slug, decision.provider || "hermes", result.model || decision.label, null, null);
+            const pageReply = saveStructuredPage(slug, body, result.text);
             remember({
               id: assistantId,
               role: "assistant",
-              text: result.text,
+              text: pageReply.text,
               createdAt: new Date().toISOString(),
               parentId: userMessage.id,
               attachments: [],
               reactions: [],
               model: result.model || decision.label,
               modelReason: decision.reason,
+              ...(pageReply.page ? { page: pageReply.page } : {}),
             });
-            push({ type: "done", text: result.text });
+            push({ type: "done", text: pageReply.text, ...(pageReply.page ? { page: pageReply.page } : {}) });
           } catch (error) {
             const message = error instanceof Error ? readableHermesError(redact(error.message)) : "My Bot could not answer. Try again.";
             remember({
@@ -2220,19 +2297,21 @@ export function createDesk(options: {
             const stored = loadMessages(options.dataDir, slug);
             const spoken = readModelConfig(requireProfile(slug)).model || "";
             logTurn(slug, providers[attempt] || "hermes", spoken || "hermes", result.inputTokens, result.outputTokens);
+            const saved = saveStructuredPage(slug, body, result.text);
             stored.push({
               id: assistantId,
               role: "assistant",
-              text: result.text,
+              text: saved.text,
               createdAt: new Date().toISOString(),
               parentId: userMessage.id,
               attachments: [],
               reactions: [],
               model: spoken || undefined,
               modelReason: spoken ? "This bot's model." : undefined,
+              ...(saved.page ? { page: saved.page } : {}),
             });
             saveMessages(options.dataDir, slug, stored);
-            push({ type: "done", text: result.text });
+            push({ type: "done", text: saved.text, ...(saved.page ? { page: saved.page } : {}) });
             finishQueue();
             return;
           } catch (error) {

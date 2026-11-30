@@ -2,6 +2,15 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { canonicalClaudeModel } from "../shared/brain";
+import {
+  claudeAccessArgs,
+  cleanBrainAccess,
+  codexAccessArgs,
+  DEFAULT_BRAIN_ACCESS,
+  extraReadRoots,
+  grokAccessArgs,
+  type BrainAccessLevel,
+} from "../shared/brain-access";
 import { cliActivityStream } from "./activity";
 import { isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
 
@@ -47,25 +56,27 @@ export function subscriptionOnlyEnv(env: NodeJS.ProcessEnv = process.env): NodeJ
 
 const SESSION_ID = /^[A-Za-z0-9_-]{8,80}$/;
 
-export function claudePrintArgs(model: string, sessionId: string | null): string[] {
+export function claudePrintArgs(model: string, sessionId: string | null, access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS, extraDirs: string[] = extraReadRoots(process.env)): string[] {
   const args = ["-p", "--output-format", "stream-json", "--verbose"];
   const name = canonicalClaudeModel(model);
   if (name) args.push("--model", name);
   if (sessionId) args.push("--resume", sessionId);
+  args.push(...claudeAccessArgs(cleanBrainAccess(access), extraDirs));
   return args;
 }
 
-export function codexExecArgs(model: string, sessionId: string | null): string[] {
+export function codexExecArgs(model: string, sessionId: string | null, access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS, extraDirs: string[] = extraReadRoots(process.env)): string[] {
   const args = sessionId
     ? ["exec", "resume", sessionId, "--json", "--skip-git-repo-check", "--color", "never"]
     : ["exec", "--json", "--skip-git-repo-check", "--color", "never"];
   const name = model.trim();
   if (name && name !== "chatgpt") args.push("--model", name);
+  args.push(...codexAccessArgs(cleanBrainAccess(access), extraDirs));
   return args;
 }
 
-export function grokPrintArgs(model: string, sessionId: string | null, prompt: string): string[] {
-  const args = ["--no-auto-update", "--no-alt-screen", "--always-approve", "--output-format", "json"];
+export function grokPrintArgs(model: string, sessionId: string | null, prompt: string, access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS): string[] {
+  const args = ["--no-auto-update", "--no-alt-screen", ...grokAccessArgs(cleanBrainAccess(access)), "--output-format", "json"];
   const name = model.trim();
   if (name && name !== "grok" && name !== "fast") args.push("-m", name);
   if (sessionId) args.push("-r", sessionId);
@@ -252,17 +263,21 @@ export async function runSubscriptionTurn(options: {
   run: CliRun;
   forgetSession?: () => void;
   env?: NodeJS.ProcessEnv;
+  access?: BrainAccessLevel;
+  extraDirs?: string[];
   /** Called with each real step the CLI reports (tool calls, commands, file reads). */
   onActivity?: (text: string) => void;
 }): Promise<SubscriptionTurn> {
   const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
+  const access = cleanBrainAccess(options.access);
+  const dirs = options.extraDirs ?? extraReadRoots(process.env);
   const once = async (sessionId: string | null) => {
     const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId));
     const args = options.provider === "claude"
-      ? claudePrintArgs(options.model, sessionId)
+      ? claudePrintArgs(options.model, sessionId, access, dirs)
       : options.provider === "grok"
-        ? grokPrintArgs(options.model, sessionId, input)
-        : codexExecArgs(options.model, sessionId);
+        ? grokPrintArgs(options.model, sessionId, input, access)
+        : codexExecArgs(options.model, sessionId, access, dirs);
     const result = await options.run({
       file: options.command,
       args,

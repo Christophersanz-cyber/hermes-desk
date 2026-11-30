@@ -34,6 +34,12 @@ describe("android companion policy", () => {
     expect(store).toContain("deleteSharedPreferences");
     expect(screens).toContain('Text("Once"');
     expect(screens).toContain('Text("Deny"');
+    expect(screens).toContain("question-card");
+    expect(screens).toContain("draft-card");
+    expect(screens).toContain("page-card");
+    expect(client).toContain("pickQuestion");
+    expect(client).toContain("/api/clarify");
+    expect(client).toContain("/api/outgoing");
     expect(screens).toContain('contentDescription = "Stop"');
     expect(client).toContain("prepareRequestUrl");
     expect(client).toContain("TailnetDns");

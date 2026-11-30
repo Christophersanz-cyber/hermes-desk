@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { claudeAccessArgs, codexAccessArgs, grokAccessArgs, DEFAULT_BRAIN_ACCESS, extraReadRoots } from "../shared/brain-access";
 import { canonicalClaudeModel } from "../shared/brain";
 import { endpointAllowed } from "../shared/registry";
 import { claudeMcpConfig, codexMcpLaunch, usableMcpServers, type SessionMcpServer } from "../shared/session-mcp";
@@ -23,11 +24,12 @@ export function cliInvocation(command: string, model: string, text: string, mcpF
     const args = ["-p", "--output-format", "text", ...config];
     const modelId = canonicalClaudeModel(model);
     if (modelId) args.push("--model", modelId);
+    args.push(...claudeAccessArgs(DEFAULT_BRAIN_ACCESS, extraReadRoots(process.env)));
     return { file: command, args, input: task };
   }
-  if (base === "codex") return { file: command, args: ["exec", task], input: "" };
+  if (base === "codex") return { file: command, args: ["exec", ...codexAccessArgs(DEFAULT_BRAIN_ACCESS, extraReadRoots(process.env)), task], input: "" };
   if (base === "grok") {
-    return { file: command, args: ["--no-auto-update", "--no-alt-screen", "--always-approve", "--output-format", "json", "-p", task], input: "" };
+    return { file: command, args: ["--no-auto-update", "--no-alt-screen", ...grokAccessArgs(DEFAULT_BRAIN_ACCESS), "--output-format", "json", "-p", task], input: "" };
   }
   if (base === "cursor-agent") return { file: command, args: [...config, "-p", task], input: "" };
   return { file: command, args: [task], input: "" };

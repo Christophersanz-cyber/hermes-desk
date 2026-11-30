@@ -55,6 +55,7 @@ const state = {
   protected: false,
   skill: null,
   skillText: "",
+  openPage: null,
   error: "",
   pairCode: "",
   installEvent: null,
@@ -157,6 +158,34 @@ function draw() {
     wireInstall();
     return;
   }
+  if (state.screen === "page" && state.openPage) {
+    const page = state.openPage;
+    const sections = (page.document && page.document.sections) || [{ type: "markdown", body: page.body || "" }];
+    const body = sections.map((section) => {
+      if (section.type === "table") {
+        const head = `<tr>${(section.columns || []).map((col) => `<th>${esc(col)}</th>`).join("")}</tr>`;
+        const rows = (section.rows || []).map((row) => `<tr>${(section.columns || []).map((_, i) => `<td>${esc(row[i] || "")}</td>`).join("")}</tr>`).join("");
+        return `<div class="page-table"><table>${head}${rows}</table></div>`;
+      }
+      if (section.type === "chart") {
+        const labels = section.labels || [];
+        const values = ((section.series && section.series[0] && section.series[0].values) || []).map((n) => Number(n) || 0);
+        const max = Math.max(1, ...values.map((n) => Math.abs(n)));
+        const bars = labels.map((label, i) => {
+          const h = Math.round(((Math.abs(values[i] || 0) / max) * 80));
+          return `<div class="page-bar"><i style="height:${h}px"></i><span>${esc(label)}</span></div>`;
+        }).join("");
+        return `<figure class="page-chart-wrap"><figcaption>${esc(section.title || "Chart")}</figcaption><div class="page-bars">${bars}</div></figure>`;
+      }
+      if (section.type === "checklist") return `<ul>${(section.items || []).map((item) => `<li>${item.done ? "☑" : "☐"} ${esc(item.text)}</li>`).join("")}</ul>`;
+      if (section.type === "callout") return `<aside class="page-callout">${esc(section.body)}</aside>`;
+      if (section.type === "stat") return `<div class="page-stat"><strong>${esc(section.value)}</strong><span>${esc(section.label)}</span></div>`;
+      return `<div class="reply">${md(section.body || "")}</div>`;
+    }).join("");
+    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(page.title)}</h1></div></header><div class="page-view">${body}</div></section>`;
+    document.querySelector("#back").onclick = () => { state.screen = "chat"; state.openPage = null; render(); };
+    return;
+  }
   if (state.screen === "skill") {
     app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(state.skill.name)}</h1><div class="sub">${esc(state.skill.path)}</div></div><button class="text-btn primary" id="save">Save</button></header><textarea class="editor" id="skill-text" ${state.protected || state.skill.binary ? "readonly" : ""}>${esc(state.skillText)}</textarea><p class="empty">${esc(state.error)}</p></section>`;
     document.querySelector("#back").onclick = () => { state.screen = "skills"; render(); };
@@ -185,7 +214,7 @@ function draw() {
       if (message.role === "user") return `<div class="bubble user">${esc(message.text)}</div>`;
       if (message.role === "tool") return `<div class="tool-line">${icons.tool}<span>${esc(message.text || "Used a tool")}</span></div>`;
       if (message.role === "status") return `<div class="status-line${message.fallback ? " fallback" : ""}">${message.fallback ? "↪ " : ""}${esc(message.text)}</div>`;
-      return `<div class="reply">${md(message.text)}</div>${workedHtml(message.worked)}`;
+      return `${message.clarify ? "" : `<div class="reply">${md(message.text)}</div>`}${cardHtml(message)}${workedHtml(message.worked)}`;
     }).join("");
     const live = state.streaming ? `<div class="reply">${md(state.streaming)}</div>` : "";
     const thinking = liveStatusHtml();
@@ -244,6 +273,37 @@ function draw() {
     if (stop) stop.onclick = () => void api("/api/stop", { method: "POST", body: JSON.stringify({ slug: state.slug }) });
     document.querySelectorAll("[data-once]").forEach((button) => { button.onclick = () => void decide(button.dataset.once, "once"); });
     document.querySelectorAll("[data-deny]").forEach((button) => { button.onclick = () => void decide(button.dataset.deny, "deny"); });
+    document.querySelectorAll("[data-option]").forEach((button) => { button.onclick = () => void pickOption(button.dataset.id, button.dataset.option); });
+    document.querySelectorAll("[data-clarify]").forEach((form) => {
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const id = form.dataset.clarify;
+        const answers = {};
+        form.querySelectorAll("input[data-qid]").forEach((input) => {
+          if (input.value.trim()) answers[input.dataset.qid] = input.value.trim();
+        });
+        void sendClarify(id, answers);
+      };
+    });
+    document.querySelectorAll("[data-choice]").forEach((button) => {
+      button.onclick = () => {
+        const input = button.closest("label")?.querySelector("input[data-qid]");
+        if (input) input.value = button.dataset.choice;
+      };
+    });
+    document.querySelectorAll("[data-draft-send]").forEach((form) => {
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        void sendDraft(form.dataset.draftSend, {
+          recipients: form.querySelector("[name=recipients]")?.value || "",
+          subject: form.querySelector("[name=subject]")?.value || "",
+          body: form.querySelector("[name=body]")?.value || "",
+          from: form.querySelector("[name=from]")?.value || "",
+        });
+      };
+    });
+    document.querySelectorAll("[data-draft-discard]").forEach((button) => { button.onclick = () => void discardDraft(button.dataset.draftDiscard); });
+    document.querySelectorAll("[data-page]").forEach((button) => { button.onclick = () => void openPage(button.dataset.page); });
     return;
   }
   state.renderedSlug = "";
@@ -599,12 +659,22 @@ async function sendChat() {
         // The live line only ever shows a step the brain really reported on the laptop.
         if (event.type === "activity" || (event.type === "status" && !event.notice)) state.activity = event.text || "";
         if (event.type === "approval") state.messages.push({ id: event.id, role: "approval", text: event.text, approvalState: "pending" });
+        if (event.type === "clarify" && !state.messages.some((message) => message.id === event.id)) {
+          state.messages.push({
+            id: event.id,
+            role: "assistant",
+            text: event.prompt,
+            approvalState: null,
+            question: { prompt: event.prompt, options: (event.questions || []).flatMap((item) => item.choices || []), picked: "" },
+            clarify: { state: "pending", answer: "", questions: event.questions || [] },
+          });
+        }
         if (event.type === "tool") state.messages.push({ id: `tool-${Date.now()}`, role: "tool", text: event.name, approvalState: null });
         // The timer counts from the start time the laptop reports.
         if (event.type === "start" && event.startedAt) state.workStart = event.startedAt;
         if (event.type === "done") {
           const reply = event.text || state.streaming;
-          state.messages.push({ id: `done-${Date.now()}`, role: "assistant", text: reply, approvalState: null, ...(event.worked ? { worked: event.worked } : {}) });
+          state.messages.push({ id: `done-${Date.now()}`, role: "assistant", text: reply, approvalState: null, ...(event.worked ? { worked: event.worked } : {}), ...(event.page ? { page: event.page } : {}) });
           state.streaming = "";
           notifyReply(slug, reply);
         }
@@ -804,6 +874,67 @@ async function catchUp(slug = state.slug) {
   } catch {
     return false;
   }
+}
+
+function cardHtml(message) {
+  const parts = [];
+  if (message.page) {
+    parts.push(`<div class="page-card"><strong>Page</strong><p>${esc(message.page.title)}</p><button class="text-btn primary" data-page="${esc(message.page.id)}">Open</button></div>`);
+  }
+  const clarify = message.clarify;
+  if (clarify && clarify.state === "pending") {
+    const questions = (clarify.questions && clarify.questions.length) ? clarify.questions : [{ qid: "q0", question: message.text, choices: [] }];
+    const fields = questions.map((item) => {
+      const choices = (item.choices || []).map((choice) => `<button class="text-btn" type="button" data-choice="${esc(choice)}">${esc(choice)}</button>`).join("");
+      return `<label class="field"><span>${esc(item.question)}</span>${choices ? `<div class="row-actions">${choices}</div>` : ""}<input data-qid="${esc(item.qid)}" aria-label="Answer: ${esc(item.question)}"></label>`;
+    }).join("");
+    parts.push(`<form class="question-card" data-clarify="${esc(message.id)}">${fields}<button class="text-btn primary" type="submit">Send answer</button></form>`);
+  } else if (message.question && message.question.options && message.question.options.length) {
+    const buttons = message.question.options.map((option) => `<button class="text-btn${message.question.picked === option ? " primary" : ""}" type="button" data-id="${esc(message.id)}" data-option="${esc(option)}" ${message.question.picked ? "disabled" : ""}>${esc(option)}</button>`).join("");
+    parts.push(`<div class="question-card"><p>${esc(message.question.prompt)}</p><div class="row-actions">${buttons}</div></div>`);
+  }
+  const draft = message.draft;
+  if (draft && draft.state === "pending") {
+    const from = draft.channel === "resend" || draft.from ? `<label class="field"><span>From</span><input name="from" value="${esc(draft.from || "")}"></label>` : "";
+    parts.push(`<form class="draft-card" data-draft-send="${esc(message.id)}"><strong>Draft</strong>${from}<label class="field"><span>To</span><input name="recipients" value="${esc(draft.recipients || "")}"></label><label class="field"><span>Subject</span><input name="subject" value="${esc(draft.subject || "")}"></label><label class="field"><span>Message</span><textarea name="body" rows="4">${esc(draft.body || "")}</textarea></label><div class="row-actions"><button class="text-btn primary" type="submit">Send</button><button class="text-btn" type="button" data-draft-discard="${esc(message.id)}">Discard</button></div></form>`);
+  } else if (draft) {
+    parts.push(`<p class="meta">${draft.state === "sent" ? "Sent" : "Discarded"}</p>`);
+  }
+  return parts.join("");
+}
+
+async function pickOption(id, option) {
+  await api("/api/question", { method: "POST", body: JSON.stringify({ slug: state.slug, id, option }) });
+  state.messages = state.messages.map((message) => message.id === id && message.question ? { ...message, question: { ...message.question, picked: option } } : message);
+  render();
+  state.draft = option;
+  void sendChat();
+}
+
+async function sendClarify(id, answers) {
+  await api("/api/clarify", { method: "POST", body: JSON.stringify({ id, answers }) });
+  const answer = Object.values(answers).join("\n");
+  state.messages = state.messages.map((message) => message.id === id && message.clarify ? { ...message, clarify: { ...message.clarify, state: "answered", answer } } : message);
+  render();
+}
+
+async function sendDraft(id, fields) {
+  await api("/api/outgoing", { method: "POST", body: JSON.stringify({ slug: state.slug, id, action: "send", ...fields }) });
+  await catchUp();
+}
+
+async function discardDraft(id) {
+  await api("/api/outgoing", { method: "POST", body: JSON.stringify({ slug: state.slug, id, action: "discard" }) });
+  await catchUp();
+}
+
+async function openPage(id) {
+  const response = await api(`/api/page?id=${encodeURIComponent(id)}`);
+  if (!response.ok) return;
+  const body = await response.json();
+  state.openPage = body.page;
+  state.screen = "page";
+  render();
 }
 
 async function decide(id, choice) {

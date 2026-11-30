@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { DeskGroup, DeskMessage } from "../../shared/types";
+import type { DeskGroup, DeskMessage, DeskPage } from "../../shared/types";
 import { MarkdownView } from "./MarkdownView";
+import { PageCard, PageView } from "./PageView";
 import { QuestionCard } from "./QuestionCard";
 import { SendIcon } from "../icons";
 import { LiveStatus, WorkedStamp } from "./LiveStatus";
@@ -13,6 +14,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
   const [notice, setNotice] = useState("");
   const [live, setLive] = useState("");
   const [workStart, setWorkStart] = useState<string | null>(null);
+  const [openPage, setOpenPage] = useState<DeskPage | null>(null);
   const requestRef = useRef("");
   const scroller = useRef<HTMLDivElement | null>(null);
 
@@ -77,6 +79,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
           void window.hermesDesk.deleteGroup(group.id).then(() => onDeleted?.());
         }}>Delete group</button>
       </header>
+      {openPage && <PageView page={openPage} onClose={() => setOpenPage(null)} />}
       <div className="messages" ref={scroller}>
         {!messages.length && <div className="empty">Messages in this group stay on this computer.</div>}
         {messages.map((message) => (
@@ -101,6 +104,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
                   <div className="bubble">{message.role === "assistant" ? <MarkdownView text={message.text} /> : <p>{message.text}</p>}</div>
                 )}
                 {message.role === "assistant" && <WorkedStamp worked={message.worked} />}
+                {message.page && <PageCard title={message.page.title} onOpen={() => { void window.hermesDesk.page(message.page!.id).then(setOpenPage); }} />}
                 {(message.question || message.clarify) && <QuestionCard slug={slug} message={message} />}
               </>
             )}

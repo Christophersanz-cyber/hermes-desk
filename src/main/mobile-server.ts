@@ -6,7 +6,8 @@ import { spawn } from "node:child_process";
 import type { MobileStatus } from "../shared/api";
 import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
 import { cleanModelChoice, selectionLabel, type ModelChoice, type ModelGroupView } from "../shared/models";
-import type { ChatEvent, DeskMessage, SaveResult, SkillSummary } from "../shared/types";
+import { documentFromLegacy, pageToMarkdown } from "../shared/page";
+import type { ChatEvent, DeskMessage, DeskPage, LibraryEntry, SaveResult, SkillSummary } from "../shared/types";
 import { meterLines, meterPercent, type MeterSnapshot } from "../shared/usage-meter";
 import type { FallbackSettings } from "../shared/fallback";
 import { readAvatarDataUrl } from "../hermes/avatars";
@@ -21,6 +22,12 @@ export type CompanionDesk = {
   /** Live status line for a chat running on this computer (busy + latest real step). */
   liveActivity?(slug: string): { busy: boolean; text: string; startedAt?: string | null };
   answerApproval(id: string, choice: "once" | "deny"): boolean;
+  answerClarify?(id: string, answers: Record<string, string>): boolean;
+  pickQuestion?(slug: string, messageId: string, option: string): void;
+  sendOutgoing?(slug: string, messageId: string, fields: { recipients: string; subject: string; body: string; from?: string }): Promise<{ ok: boolean; message: string }>;
+  discardOutgoing?(slug: string, messageId: string): void;
+  page?(id: string): DeskPage;
+  library?(slug: string): LibraryEntry[];
   skills(slug: string): { skills: SkillSummary[]; configError: string | null; protected: boolean };
   readSkill(slug: string, folder: string, relativePath: string): { text: string; binary: boolean };
   saveSkill(slug: string, folder: string, content: string): SaveResult;
@@ -180,6 +187,33 @@ function publicMessage(error: unknown): string {
   const message = error instanceof Error ? error.message.trim() : "";
   if (!message || message.length >= 240 || /[\\/]/.test(message)) return "My Bot could not do that.";
   return message;
+}
+
+function phoneMessage(message: DeskMessage): Record<string, unknown> {
+  return {
+    id: message.id,
+    role: message.role,
+    text: message.text,
+    createdAt: message.createdAt,
+    approvalState: message.approvalState ?? null,
+    attachments: message.attachments.map((file) => ({ name: file.name })),
+    fallback: message.fallback === true,
+    ...(message.worked ? { worked: { startedAt: message.worked.startedAt, finishedAt: message.worked.finishedAt } } : {}),
+    ...(message.question ? { question: message.question } : {}),
+    ...(message.draft ? { draft: message.draft } : {}),
+    ...(message.clarify ? { clarify: message.clarify } : {}),
+    ...(message.page ? { page: message.page } : {}),
+  };
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[ch] ?? ch));
+}
+
+function pageShareHtml(page: DeskPage): string {
+  const document = page.document?.sections?.length ? page.document : documentFromLegacy(page.title, page.body);
+  const body = escapeHtml(pageToMarkdown(document)).replace(/\n/g, "<br>");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(document.title)}</title></head><body><h1>${escapeHtml(document.title)}</h1><p>Stored on this computer. This link stays on your tailnet.</p><div>${body}</div></body></html>`;
 }
 
 async function qrImage(text: string): Promise<string | null> {
@@ -416,6 +450,23 @@ export class Companion {
       this.serveFile(res, file);
       return;
     }
+    if (/^\/p\/[a-z0-9-]{8,80}$/i.test(pathname) && this.options.desk.page) {
+      try {
+        const page = this.options.desk.page(pathname.slice(3));
+        const html = pageShareHtml(page);
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff",
+          "content-length": Buffer.byteLength(html),
+        });
+        res.end(html);
+      } catch {
+        send(res, 404, { error: "That page was not found." });
+      }
+      return;
+    }
     if (!pathname.startsWith("/api/")) {
       send(res, 404, { error: "Not found." });
       return;
@@ -474,16 +525,7 @@ export class Companion {
       const slug = query.get("slug") ?? "";
       if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
       try {
-        const messages = this.options.desk.messages(slug).map((message) => ({
-          id: message.id,
-          role: message.role,
-          text: message.text,
-          createdAt: message.createdAt,
-          approvalState: message.approvalState ?? null,
-          attachments: message.attachments.map((file) => ({ name: file.name })),
-          fallback: message.fallback === true,
-          ...(message.worked ? { worked: { startedAt: message.worked.startedAt, finishedAt: message.worked.finishedAt } } : {}),
-        }));
+        const messages = this.options.desk.messages(slug).map((message) => phoneMessage(message));
         this.options.desk.markRead(slug);
         send(res, 200, { messages });
       } catch (error) {
@@ -551,6 +593,78 @@ export class Companion {
       const choice = body.choice === "once" ? "once" : "deny";
       if (!/^[a-z0-9:_-]{1,200}$/i.test(id)) { send(res, 400, { error: "That approval is not waiting." }); return; }
       send(res, 200, { ok: this.options.desk.answerApproval(id, choice) });
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/clarify") {
+      const body = await this.jsonBody(req, res);
+      if (!body) return;
+      const id = String(body.id ?? "");
+      if (!/^[a-z0-9:_-]{1,200}$/i.test(id) || !this.options.desk.answerClarify) {
+        send(res, 400, { error: "That question is not waiting." });
+        return;
+      }
+      const answers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers)
+        ? body.answers as Record<string, string>
+        : { q0: String(body.answer ?? body.text ?? "") };
+      send(res, 200, { ok: this.options.desk.answerClarify(id, answers) });
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/question") {
+      const body = await this.jsonBody(req, res);
+      if (!body) return;
+      const slug = String(body.slug ?? "");
+      const id = String(body.id ?? "");
+      const option = String(body.option ?? "").slice(0, 200);
+      if (!this.visibleBot(slug) || !/^[a-z0-9:_-]{1,200}$/i.test(id) || !this.options.desk.pickQuestion) {
+        send(res, 400, { error: "That question was not found." });
+        return;
+      }
+      this.options.desk.pickQuestion(slug, id, option);
+      send(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/outgoing") {
+      const body = await this.jsonBody(req, res);
+      if (!body) return;
+      const slug = String(body.slug ?? "");
+      const id = String(body.id ?? "");
+      if (!this.visibleBot(slug) || !/^[a-z0-9:_-]{1,200}$/i.test(id)) {
+        send(res, 400, { error: "That draft was not found." });
+        return;
+      }
+      if (body.action === "discard") {
+        this.options.desk.discardOutgoing?.(slug, id);
+        send(res, 200, { ok: true });
+        return;
+      }
+      if (!this.options.desk.sendOutgoing) { send(res, 400, { error: "That draft was not found." }); return; }
+      const result = await this.options.desk.sendOutgoing(slug, id, {
+        recipients: String(body.recipients ?? ""),
+        subject: String(body.subject ?? ""),
+        body: String(body.body ?? ""),
+        from: String(body.from ?? ""),
+      });
+      send(res, result.ok ? 200 : 400, result);
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/library") {
+      const slug = query.get("slug") ?? "";
+      if (!this.visibleBot(slug) || !this.options.desk.library) { send(res, 400, { error: "That bot was not found." }); return; }
+      try {
+        send(res, 200, { entries: this.options.desk.library(slug) });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/page") {
+      const id = query.get("id") ?? "";
+      if (!/^[a-z0-9-]{8,80}$/i.test(id) || !this.options.desk.page) { send(res, 400, { error: "That page was not found." }); return; }
+      try {
+        send(res, 200, { page: this.options.desk.page(id) });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
       return;
     }
     if (req.method === "POST" && pathname === "/api/chat") {

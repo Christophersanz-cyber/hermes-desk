@@ -56,6 +56,7 @@ fun reduceStream(
     notice: Boolean = false,
     fallback: Boolean = false,
     worked: WorkedSpan? = null,
+    payload: org.json.JSONObject? = null,
 ): StreamState {
     if (!sameOpenChat(openSlug, eventSlug)) return state
     return when (type) {
@@ -73,13 +74,34 @@ fun reduceStream(
             )
             state.copy(messages = messages, approvalId = prompt.id, approvalText = prompt.text)
         }
+        "clarify" -> {
+            val clean = id.trim()
+            if (clean.isEmpty() || state.messages.any { it.id == clean }) return state
+            val questions = parseClarify(payload)?.questions.orEmpty()
+            val prompt = text.ifBlank { questions.joinToString("\n") { it.question } }.ifBlank { "Hermes has a question." }
+            state.copy(
+                messages = state.messages + ChatMessage(
+                    id = clean,
+                    role = "assistant",
+                    text = prompt,
+                    question = QuestionPrompt(prompt, questions.flatMap { it.choices }),
+                    clarify = ClarifyState("pending", "", questions),
+                ),
+            )
+        }
         "activity" -> if (text.isBlank()) state else state.copy(activity = text.trim())
         "start" -> if (text.isBlank()) state else state.copy(workStart = text.trim())
         "done" -> {
             val finalText = text.ifBlank { state.streaming }
             if (finalText.isBlank()) state.copy(streaming = "", approvalId = "", approvalText = "", activity = "", workStart = "")
             else state.copy(
-                messages = state.messages + ChatMessage(id = id.ifBlank { "asst" }, role = "assistant", text = finalText, worked = worked),
+                messages = state.messages + ChatMessage(
+                    id = id.ifBlank { "asst" },
+                    role = "assistant",
+                    text = finalText,
+                    worked = worked,
+                    page = parsePageRef(payload?.optJSONObject("page")),
+                ),
                 streaming = "",
                 approvalId = "",
                 approvalText = "",

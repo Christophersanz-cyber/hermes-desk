@@ -69,13 +69,15 @@ function deskWith(run: (request: CliRequest) => Promise<CliResult>, extra: { key
 describe("subscription CLIs", () => {
   it("keeps the prompt and any key off the Claude and Codex command lines", () => {
     const prompt = `tidy this\n${KEY}`;
-    expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toBe(
+    expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toContain(
       "-p --output-format stream-json --verbose --model claude-opus-4-6 --resume session-1234",
     );
+    expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toContain("--permission-mode acceptEdits");
     expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).not.toContain("claude-opus-5-5");
     expect(claudePrintArgs("claude-sonnet-5-5", null).join(" ")).not.toContain("claude-sonnet-5-5");
     expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).toContain("--model claude-opus-4-6");
-    expect(codexExecArgs("gpt-4.1", null).join(" ")).toBe("exec --json --skip-git-repo-check --color never --model gpt-4.1");
+    expect(codexExecArgs("gpt-4.1", null).join(" ")).toContain("exec --json --skip-git-repo-check --color never --model gpt-4.1");
+    expect(codexExecArgs("gpt-4.1", null).join(" ")).toContain("--sandbox workspace-write");
     expect(codexExecArgs("chatgpt", "thread-1234")).not.toContain("chatgpt");
     const input = subscriptionInput(prompt, "User: earlier", false);
     expect(input).toContain(KEY);

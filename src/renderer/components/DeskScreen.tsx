@@ -22,6 +22,7 @@ import { CursorPane } from "./CursorPane";
 import type { CursorWatch } from "../../shared/cursor";
 import { MarkdownView } from "./MarkdownView";
 import { GroupThread } from "./GroupThread";
+import { PageCard, PageView } from "./PageView";
 import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { UsageMeter } from "./UsageMeter";
@@ -177,6 +178,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [switcher, setSwitcher] = useState(false);
   const [creating, setCreating] = useState(false);
   const [openPage, setOpenPage] = useState<DeskPage | null>(null);
+  const [pageShareBase, setPageShareBase] = useState("");
   const [groups, setGroups] = useState<DeskGroup[]>([]);
   const [groupDraft, setGroupDraft] = useState(false);
   const [groupName, setGroupName] = useState("");
@@ -254,6 +256,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       if (info.accountName) setAccountName(info.accountName);
     });
     void window.hermesDesk.getAccount().then(setAccount);
+    void window.hermesDesk.mobileStatus?.().then((status) => {
+      const base = (status.tailscaleUrl || status.pairingUrl || "").split("?")[0].replace(/\/$/, "");
+      setPageShareBase(base);
+    }).catch(() => undefined);
     return window.hermesDesk.onAccount(setAccount);
   }, []);
 
@@ -1035,12 +1041,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               <div className="banner">{gateway.detail || (gateway.connecting ? "Connecting to Hermes…" : "The Hermes gateway is not running.")}</div>
             )}
             {openPage && openPage.slug === bot.slug && (
-              <section className="page-view" aria-label={openPage.title}>
-                <button className="text-btn" type="button" onClick={() => setOpenPage(null)}>Back to chat</button>
-                <h2>{openPage.title}</h2>
-                <p className="meta">Written by {bot.displayName}. Stored on this computer.</p>
-                <MarkdownView text={openPage.body} />
-              </section>
+              <PageView
+                page={openPage}
+                author={bot.displayName}
+                shareUrl={pageShareBase ? `${pageShareBase}/p/${openPage.id}` : undefined}
+                onClose={() => setOpenPage(null)}
+              />
             )}
             <div className="messages" ref={scroller}>
               {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
@@ -1088,14 +1094,21 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     <div className="bubble">
                       {message.role === "assistant" ? <MarkdownView text={message.text} /> : <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{message.text}</p>}
                       {message.attachments.map((file) => (
-                        <div key={file.path}>
+                        <div key={file.path} className="file-card">
                           <div className="meta">{file.name}</div>
                           {previews[file.path] && <img className="attach" alt="" src={previews[file.path]} />}
+                          <button className="text-btn" type="button" onClick={() => { void window.hermesDesk.openFile(bot.slug, file.path); }}>Open</button>
                         </div>
                       ))}
                     </div>
                     {message.role === "user" && <AvatarFace value={account.avatar} name={account.displayName || accountName} small />}
                     </div>
+                  )}
+                  {message.page && (
+                    <PageCard
+                      title={message.page.title}
+                      onOpen={() => { void window.hermesDesk.page(message.page!.id).then(setOpenPage); }}
+                    />
                   )}
                   {message.draft && <DraftCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
                   {message.secretForm?.state === "open" && <SecretCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}

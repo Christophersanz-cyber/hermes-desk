@@ -285,4 +285,53 @@ describe("tailnet fallback addresses", () => {
     expect(hidden.status).toBe(400);
     await companion.shutdown();
   });
+
+  it("sends question, draft, clarify, and page payloads to the phone", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-cards-"));
+    const picked: string[] = [];
+    const clarified: string[] = [];
+    const desk = stubDesk({
+      messages: () => [{
+        id: "q1",
+        role: "assistant",
+        text: "Which?",
+        createdAt: new Date().toISOString(),
+        parentId: null,
+        attachments: [],
+        reactions: [],
+        question: { prompt: "Which?", options: ["A", "B"], picked: "" },
+        page: { id: "11111111-1111-1111-1111-111111111111", title: "Compare" },
+        draft: { channel: "mail", recipients: "a@b.c", subject: "Hi", body: "Hello", state: "pending" },
+        clarify: { state: "pending", answer: "", questions: [{ qid: "q0", question: "Name?", choices: ["Ann"] }] },
+      }],
+      pickQuestion: (_slug, id, option) => { picked.push(`${id}:${option}`); },
+      answerClarify: (id) => { clarified.push(id); return true; },
+      sendOutgoing: async () => ({ ok: true, message: "Sent." }),
+      discardOutgoing: () => undefined,
+      page: (id) => ({ id, slug: "front-desk", title: "Compare", body: "Hi", createdAt: "", updatedAt: "", document: { title: "Compare", sections: [{ type: "markdown", body: "Hi" }] } }),
+      library: () => [{ id: "e1", slug: "front-desk", name: "Compare", kind: "page", createdAt: "", pageId: "11111111-1111-1111-1111-111111111111", relativePath: "" }],
+    });
+    const companion = new Companion({ dataDir: dir, staticDir: path.resolve("mobile"), version: "0.11.0", accountName: () => "C", tools: () => [], desk });
+    await companion.setEnabled(true);
+    const port = companion.status().port;
+    await companion.openPairing(`http://127.0.0.1:${port}/`);
+    const code = new URL(companion.status().pairingUrl ?? "").searchParams.get("pair") ?? "";
+    const pair = await fetch(`http://127.0.0.1:${port}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+    const token = String((await pair.json() as { token?: string }).token ?? "");
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const messages = await (await fetch(`http://127.0.0.1:${port}/api/messages?slug=front-desk`, { headers: { authorization: `Bearer ${token}` } })).json() as { messages: { question?: { options: string[] }; page?: { title: string }; draft?: { state: string } }[] };
+    expect(messages.messages[0]?.question?.options).toEqual(["A", "B"]);
+    expect(messages.messages[0]?.page?.title).toBe("Compare");
+    expect(messages.messages[0]?.draft?.state).toBe("pending");
+    expect((await fetch(`http://127.0.0.1:${port}/api/question`, { method: "POST", headers, body: JSON.stringify({ slug: "front-desk", id: "q1", option: "A" }) })).status).toBe(200);
+    expect(picked).toEqual(["q1:A"]);
+    expect((await fetch(`http://127.0.0.1:${port}/api/clarify`, { method: "POST", headers, body: JSON.stringify({ id: "q1", answers: { q0: "Ann" } }) })).status).toBe(200);
+    expect(clarified).toEqual(["q1"]);
+    const page = await (await fetch(`http://127.0.0.1:${port}/api/page?id=11111111-1111-1111-1111-111111111111`, { headers: { authorization: `Bearer ${token}` } })).json() as { page: { title: string } };
+    expect(page.page.title).toBe("Compare");
+    const share = await fetch(`http://127.0.0.1:${port}/p/11111111-1111-1111-1111-111111111111`);
+    expect(share.status).toBe(200);
+    expect(await share.text()).toContain("Compare");
+    await companion.shutdown();
+  });
 });

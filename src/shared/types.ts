@@ -1,3 +1,4 @@
+import type { BrainAccessLevel } from "./brain-access";
 import type { BrainId } from "./brain";
 import type { FallbackSettings } from "./fallback";
 import type { ImaginationSettings } from "./imagination";
@@ -5,7 +6,7 @@ import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.10.3";
+export const APP_VERSION = "0.11.0";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -58,6 +59,8 @@ export type DeskSettings = {
   timezone: string;
   sendWithCtrlEnter: boolean;
   autoReview: string;
+  /** How far every brain may go on this computer without a prompt. Default Standard. */
+  brainAccess?: BrainAccessLevel;
   hermesBin: string;
   hermesHome: string;
   updateChannel: "stable";
@@ -158,6 +161,7 @@ export type DeskMessage = {
   draft?: DeskDraft;
   question?: DeskQuestion;
   clarify?: DeskClarify;
+  page?: { id: string; title: string };
   secretForm?: { name: string; state: "open" | "saved" };
   /** Real start (the user's message) and end (the reply) of the work behind this reply. */
   worked?: WorkedSpan;
@@ -254,6 +258,19 @@ export type LibraryEntry = {
   relativePath: string;
 };
 
+export type PageSection =
+  | { type: "markdown"; body: string }
+  | { type: "table"; caption?: string; columns: string[]; rows: string[][] }
+  | { type: "chart"; kind: "bar" | "line" | "pie"; title?: string; labels: string[]; series: { name: string; values: number[] }[] }
+  | { type: "checklist"; items: { text: string; done: boolean }[] }
+  | { type: "callout"; tone: "info" | "warn" | "ok"; body: string }
+  | { type: "stat"; label: string; value: string; hint?: string };
+
+export type PageDocument = {
+  title: string;
+  sections: PageSection[];
+};
+
 export type DeskPage = {
   id: string;
   slug: string;
@@ -261,6 +278,7 @@ export type DeskPage = {
   body: string;
   createdAt: string;
   updatedAt: string;
+  document?: PageDocument;
 };
 
 export type MemorySnapshot = {
@@ -367,7 +385,7 @@ export type ChatEvent =
   | { type: "step"; tool: string; input: string; result: string; state: "running" | "done" | "denied" }
   /** Sent first on every turn: when the work really started (the user's message time). */
   | { type: "start"; startedAt: string }
-  | { type: "done"; text: string; worked?: WorkedSpan }
+  | { type: "done"; text: string; worked?: WorkedSpan; page?: { id: string; title: string } }
   | { type: "error"; text: string };
 
 export type NewBotInput = {
