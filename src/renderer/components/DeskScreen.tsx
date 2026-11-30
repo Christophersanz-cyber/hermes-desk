@@ -1184,7 +1184,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     if (command && event.key.toLowerCase() === "d") { event.preventDefault(); voice.toggleMic(); }
                   }}
                 />
-                {bot.slug !== "mail" && <UsageMeter slug={bot.slug} timezone={settings.timezone} refreshKey={meterTick} />}
+                {bot.slug !== "mail" && (() => {
+                  const chosen = cleanModelChoice(settings.chatModels?.[bot.slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
+                  return <UsageMeter slug={bot.slug} timezone={settings.timezone} refreshKey={meterTick} brainKey={`${chosen.mode}:${chosen.provider}`} />;
+                })()}
                 {bot.slug !== "mail" && (
                   <ModelPicker
                     choice={cleanModelChoice(settings.chatModels?.[bot.slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE}

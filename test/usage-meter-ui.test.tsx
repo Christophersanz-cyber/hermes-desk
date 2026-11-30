@@ -76,7 +76,7 @@ describe("desktop usage ring", () => {
     expect(rings[1].querySelector(".usage-ring-dot")).toBeTruthy();
     // No meter API (older preload): still renders a grey ring and says so.
     expect(rings[2].getAttribute("data-state")).toBe("unknown");
-    expect(document.querySelector(".usage-meter-btn")?.getAttribute("aria-label")).toBe("Plan usage: Usage unknown");
+    expect(document.querySelector(".usage-meter-btn")?.getAttribute("aria-label")).toBe("Plan usage: No usage data");
   });
 });
 

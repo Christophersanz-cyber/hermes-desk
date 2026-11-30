@@ -256,7 +256,7 @@ export function meterLines(snapshot: MeterSnapshot, now = Date.now(), timeZone?:
     const reset = window.resetsAt && window.resetsAt > now ? ` · resets ${formatClock(window.resetsAt, now, timeZone)}` : "";
     lines.push(`${window.label}: ${Math.round(window.usedPercent)}% used${reset}`);
   }
-  if (!snapshot.windows.length) lines.push(snapshot.state === "limited" ? "At its limit" : "Usage unknown");
+  if (!snapshot.windows.length) lines.push(snapshot.state === "limited" ? "At its limit" : "No usage data");
   if (snapshot.note) lines.push(snapshot.note);
   if (snapshot.fetchedAt > 0) {
     const mins = Math.max(0, Math.round((now - snapshot.fetchedAt) / 60_000));

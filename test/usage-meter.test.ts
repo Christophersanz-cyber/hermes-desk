@@ -128,7 +128,7 @@ describe("meter display", () => {
     expect(fresh.state).toBe("ok");
     expect(meterLines(fresh, NOW, ZONE).at(-1)).toBe("Updated 5 min ago · Claude Code");
     expect(meterLines({ brain: "ollama", state: "local", windows: [], source: "Ollama", fetchedAt: NOW })[0]).toBe("Ollama: local, no limit");
-    expect(meterLines({ brain: "grok", state: "unknown", windows: [], source: "Grok Build", fetchedAt: 0, note: "Grok Build does not share plan usage." })).toEqual(["Grok", "Usage unknown", "Grok Build does not share plan usage.", "Grok Build"]);
+    expect(meterLines({ brain: "grok", state: "unknown", windows: [], source: "Grok Build", fetchedAt: 0, note: "Grok Build does not share plan usage." })).toEqual(["Grok", "No usage data", "Grok Build does not share plan usage.", "Grok Build"]);
     expect(meterPercent({ brain: "grok", state: "unknown", windows: [], source: "", fetchedAt: 0 })).toBeNull();
   });
 

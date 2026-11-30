@@ -24,7 +24,7 @@ import type {
 } from "../shared/types";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel, type BrainId } from "../shared/brain";
 import { cleanFallback, Cooldowns, fallbackChain, fallbackNote, parseResetHint, runWithFallback, shouldAdvance, skippedNote, type BrainFailure, type FailReason } from "../shared/fallback";
-import { limitedWindow, parseClaudeRateLimit, parseHermesPlanGauge, type MeterSnapshot } from "../shared/usage-meter";
+import { limitedWindow, parseClaudeRateLimit, unknownMeter, parseHermesPlanGauge, type MeterSnapshot } from "../shared/usage-meter";
 import { UsageMeterService } from "./usage-meter";
 import { brainForHermesProvider, syncHermesFallback, type FallbackSyncRow } from "./fallback-config";
 import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
@@ -886,7 +886,9 @@ export function createDesk(options: {
     /** The brain a chat's meter follows, and that brain's latest usage reading. */
     async usageMeter(slug: string, refresh = false): Promise<{ brain: BrainId; snapshot: MeterSnapshot; cooldownUntil: number | null }> {
       const brain = meterBrain(slug);
-      const snapshot = refresh ? await meter.refresh(brain) : meter.get(brain);
+      const read = refresh ? await meter.refresh(brain) : meter.get(brain);
+      // Each brain shows only its own reading; anything else becomes an honest "no usage data".
+      const snapshot = read.brain === brain ? read : unknownMeter(brain, "No usage data for this brain yet.");
       const cooling = cooldowns.active(brain);
       return { brain, snapshot, cooldownUntil: cooling?.resetsAt ?? null };
     },
@@ -2181,8 +2183,8 @@ export function createDesk(options: {
               provider: providers[attempt],
               signal: controller.signal,
               onUsage: (payload) => {
-                const brain = brainForHermesProvider(providers[attempt] || primary);
-                if (brain) meter.observe(parseHermesPlanGauge(payload, brain));
+                // Hermes's plan gauge is the Nous Portal plan; never file it under another brain.
+                if (brainForHermesProvider(providers[attempt] || primary) === "nous") meter.observe(parseHermesPlanGauge(payload, "nous"));
               },
               onEvent: (event) => {
                 if (event.type === "status" && event.fallback) {
