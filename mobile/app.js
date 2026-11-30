@@ -161,13 +161,24 @@ function draw() {
   if (state.screen === "page" && state.openPage) {
     const page = state.openPage;
     const sections = (page.document && page.document.sections) || [{ type: "markdown", body: page.body || "" }];
-    const body = sections.map((section) => {
+    const parts = [];
+    let stats = [];
+    const flushStats = () => {
+      if (!stats.length) return;
+      parts.push(`<div class="page-stat-grid">${stats.join("")}</div>`);
+      stats = [];
+    };
+    for (const section of sections) {
+      if (section.type === "stat") {
+        stats.push(`<div class="page-stat"><strong>${esc(section.value)}</strong><span>${esc(section.label)}</span></div>`);
+        continue;
+      }
+      flushStats();
       if (section.type === "table") {
         const head = `<tr>${(section.columns || []).map((col) => `<th>${esc(col)}</th>`).join("")}</tr>`;
         const rows = (section.rows || []).map((row) => `<tr>${(section.columns || []).map((_, i) => `<td>${esc(row[i] || "")}</td>`).join("")}</tr>`).join("");
-        return `<div class="page-table"><table>${head}${rows}</table></div>`;
-      }
-      if (section.type === "chart") {
+        parts.push(`<div class="page-table"><table>${head}${rows}</table></div>`);
+      } else if (section.type === "chart") {
         const labels = section.labels || [];
         const values = ((section.series && section.series[0] && section.series[0].values) || []).map((n) => Number(n) || 0);
         const max = Math.max(1, ...values.map((n) => Math.abs(n)));
@@ -175,14 +186,17 @@ function draw() {
           const h = Math.round(((Math.abs(values[i] || 0) / max) * 80));
           return `<div class="page-bar"><i style="height:${h}px"></i><span>${esc(label)}</span></div>`;
         }).join("");
-        return `<figure class="page-chart-wrap"><figcaption>${esc(section.title || "Chart")}</figcaption><div class="page-bars">${bars}</div></figure>`;
+        parts.push(`<figure class="page-chart-wrap"><figcaption>${esc(section.title || "Chart")}</figcaption><div class="page-bars">${bars}</div></figure>`);
+      } else if (section.type === "checklist") {
+        parts.push(`<ul>${(section.items || []).map((item) => `<li>${item.done ? "☑" : "☐"} ${esc(item.text)}</li>`).join("")}</ul>`);
+      } else if (section.type === "callout") {
+        parts.push(`<aside class="page-callout">${esc(section.body)}</aside>`);
+      } else {
+        parts.push(`<div class="reply">${md(section.body || "")}</div>`);
       }
-      if (section.type === "checklist") return `<ul>${(section.items || []).map((item) => `<li>${item.done ? "☑" : "☐"} ${esc(item.text)}</li>`).join("")}</ul>`;
-      if (section.type === "callout") return `<aside class="page-callout">${esc(section.body)}</aside>`;
-      if (section.type === "stat") return `<div class="page-stat"><strong>${esc(section.value)}</strong><span>${esc(section.label)}</span></div>`;
-      return `<div class="reply">${md(section.body || "")}</div>`;
-    }).join("");
-    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(page.title)}</h1></div></header><div class="page-view">${body}</div></section>`;
+    }
+    flushStats();
+    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div class="grow"><h1>${esc(page.title)}</h1></div></header><div class="page-view"><p class="page-kicker">Page</p><p class="page-lede">Stored on this computer.</p>${parts.join("")}</div></section>`;
     document.querySelector("#back").onclick = () => { state.screen = "chat"; state.openPage = null; render(); };
     return;
   }

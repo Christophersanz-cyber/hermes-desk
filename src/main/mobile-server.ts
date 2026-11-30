@@ -213,7 +213,7 @@ function escapeHtml(value: string): string {
 function pageShareHtml(page: DeskPage): string {
   const document = page.document?.sections?.length ? page.document : documentFromLegacy(page.title, page.body);
   const body = escapeHtml(pageToMarkdown(document)).replace(/\n/g, "<br>");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(document.title)}</title></head><body><h1>${escapeHtml(document.title)}</h1><p>Stored on this computer. This link stays on your tailnet.</p><div>${body}</div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(document.title)}</title><style>body{margin:0;background:#121212;color:#f5f5f5;font:16px/1.6 system-ui,sans-serif}main{max-width:780px;margin:0 auto;padding:48px 24px 96px}h1{font-size:40px;line-height:1.15;letter-spacing:-.03em;margin:0 0 12px}p{color:#acacac}</style></head><body><main><p>Page</p><h1>${escapeHtml(document.title)}</h1><p>Stored on this computer. This link stays on your tailnet.</p><div>${body}</div></main></body></html>`;
 }
 
 async function qrImage(text: string): Promise<string | null> {

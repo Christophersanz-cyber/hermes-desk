@@ -643,7 +643,9 @@ private fun ChatBody(
     Column(Modifier.fillMaxSize()) {
         ChatTopBar(bot, state, onSelect, onOpenModels, onOpenDrawer)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (rows.isEmpty()) {
+            if (state.openPage != null) {
+                PageViewer(state.openPage, onClosePage)
+            } else if (rows.isEmpty()) {
                 EmptyChat(bot)
             } else {
                 LazyColumn(
@@ -664,7 +666,7 @@ private fun ChatBody(
                     }
                 }
             }
-            val showJump = !stick && rows.isNotEmpty()
+            val showJump = state.openPage == null && !stick && rows.isNotEmpty()
             androidx.compose.animation.AnimatedVisibility(
                 visible = showJump,
                 enter = fadeIn() + scaleIn(),
@@ -697,9 +699,7 @@ private fun ChatBody(
             else -> Unit
         }
         state.notice?.let { Banner(it, tone = Danger) }
-        if (state.openPage != null) {
-            PageViewer(state.openPage, onClosePage)
-        } else {
+        if (state.openPage == null) {
             Composer(bot, state, onDraft, onSend, onStop, onTalk)
         }
     }
@@ -1047,11 +1047,13 @@ private fun DraftCard(
 @Composable
 private fun PageViewer(page: app.mybot.android.data.PageView, onClose: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(18.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(18.dp)).padding(14.dp).verticalScroll(rememberScrollState()).testTag("page-view"),
+        Modifier.fillMaxSize().background(Sidebar).padding(horizontal = 20.dp, vertical = 8.dp).verticalScroll(rememberScrollState()).testTag("page-view"),
     ) {
         TextButton(onClick = onClose) { Text("Back to chat") }
-        Text(page.title, color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
+        Text("PAGE", color = FgSoft, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(page.title, color = Fg, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(16.dp))
         if (page.sections.isEmpty()) {
             AssistantText(page.body, showActions = false)
         } else {
@@ -1060,14 +1062,16 @@ private fun PageViewer(page: app.mybot.android.data.PageView, onClose: () -> Uni
                     "table" -> {
                         val columns = section.optJSONArray("columns")
                         val rows = section.optJSONArray("rows")
-                        Text(section.optString("caption").ifBlank { "Table" }, color = FgSoft, fontSize = 13.sp)
-                        if (columns != null) {
-                            Row { (0 until columns.length()).forEach { Text(columns.optString(it), color = Fg, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(4.dp)) } }
-                        }
-                        if (rows != null) {
-                            (0 until rows.length()).forEach { r ->
-                                val row = rows.optJSONArray(r)
-                                Row { (0 until (row?.length() ?: 0)).forEach { c -> Text(row!!.optString(c), color = Fg, modifier = Modifier.padding(4.dp)) } }
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(16.dp)) {
+                            Text(section.optString("caption").ifBlank { "Table" }, color = FgSoft, fontSize = 13.sp)
+                            if (columns != null) {
+                                Row { (0 until columns.length()).forEach { Text(columns.optString(it), color = Fg, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(4.dp)) } }
+                            }
+                            if (rows != null) {
+                                (0 until rows.length()).forEach { r ->
+                                    val row = rows.optJSONArray(r)
+                                    Row { (0 until (row?.length() ?: 0)).forEach { c -> Text(row!!.optString(c), color = Fg, modifier = Modifier.padding(4.dp)) } }
+                                }
                             }
                         }
                     }
@@ -1079,14 +1083,20 @@ private fun PageViewer(page: app.mybot.android.data.PageView, onClose: () -> Uni
                             Text((if (item?.optBoolean("done") == true) "☑ " else "☐ ") + item?.optString("text").orEmpty(), color = Fg)
                         }
                     }
-                    "callout" -> Text(section.optString("body"), color = Fg, modifier = Modifier.padding(vertical = 6.dp))
+                    "callout" -> Text(
+                        section.optString("body"),
+                        color = Fg,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(16.dp),
+                    )
                     "stat" -> {
-                        Text(section.optString("value"), color = Fg, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                        Text(section.optString("label"), color = FgSoft)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(16.dp)) {
+                            Text(section.optString("value"), color = Fg, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                            Text(section.optString("label"), color = FgSoft, fontSize = 13.sp)
+                        }
                     }
                     else -> AssistantText(section.optString("body"), showActions = false)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
             }
         }
     }

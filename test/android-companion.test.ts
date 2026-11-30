@@ -37,6 +37,8 @@ describe("android companion policy", () => {
     expect(screens).toContain("question-card");
     expect(screens).toContain("draft-card");
     expect(screens).toContain("page-card");
+    expect(screens).toContain("page-view");
+    expect(screens).toContain("fillMaxSize()");
     expect(client).toContain("pickQuestion");
     expect(client).toContain("/api/clarify");
     expect(client).toContain("/api/outgoing");

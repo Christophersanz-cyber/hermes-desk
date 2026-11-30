@@ -71,7 +71,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
 
   const count = group.members.length === 1 ? "1 bot" : `${group.members.length} bots`;
   return (
-    <>
+    <div className="group-thread">
       <header className="group-head">
         <strong>{group.name}</strong>
         <span>{count}. Each member answers in this chat.</span>
@@ -79,7 +79,9 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
           void window.hermesDesk.deleteGroup(group.id).then(() => onDeleted?.());
         }}>Delete group</button>
       </header>
+      <div className={openPage ? "page-split" : "chat-flow"}>
       {openPage && <PageView page={openPage} onClose={() => setOpenPage(null)} />}
+      <div className={openPage ? "page-chat" : "chat-flow"}>
       <div className="messages" ref={scroller}>
         {!messages.length && <div className="empty">Messages in this group stay on this computer.</div>}
         {messages.map((message) => (
@@ -124,6 +126,8 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
           <button className="send-btn" aria-label="Send" disabled={!draft.trim() || working} onClick={() => void send()}><SendIcon /></button>
         </div>
       </div>
-    </>
+      </div>
+      </div>
+    </div>
   );
 }

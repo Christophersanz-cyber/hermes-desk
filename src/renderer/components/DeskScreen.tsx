@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import { imagineCard, type ImaginationStatus } from "../../shared/imagination";
 import { isParameterError } from "../../shared/hermes-request";
-import type { BotSummary, ChatEvent, DeskGroup, DeskMessage, DeskPage, DeskSettings, GatewaySnapshot } from "../../shared/types";
+import type { BotSummary, ChatEvent, DeskGroup, DeskMessage, DeskPage, DeskSettings, GatewaySnapshot, LibraryEntry } from "../../shared/types";
 import { repliesSpoken } from "../../shared/voice";
 import { formatClock } from "../../shared/time";
 import { AVATAR_CHOICES } from "../../shared/types";
@@ -22,7 +22,7 @@ import { CursorPane } from "./CursorPane";
 import type { CursorWatch } from "../../shared/cursor";
 import { MarkdownView } from "./MarkdownView";
 import { GroupThread } from "./GroupThread";
-import { PageCard, PageView } from "./PageView";
+import { PageCard, PageWorkspace } from "./PageView";
 import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { UsageMeter } from "./UsageMeter";
@@ -178,6 +178,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [switcher, setSwitcher] = useState(false);
   const [creating, setCreating] = useState(false);
   const [openPage, setOpenPage] = useState<DeskPage | null>(null);
+  const [pagesOpen, setPagesOpen] = useState(false);
+  const [botPages, setBotPages] = useState<LibraryEntry[]>([]);
   const [pageShareBase, setPageShareBase] = useState("");
   const [groups, setGroups] = useState<DeskGroup[]>([]);
   const [groupDraft, setGroupDraft] = useState(false);
@@ -277,9 +279,18 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     setStreaming("");
     setStatusLine("");
     setWorkStart(null);
+    setPagesOpen(false);
+    setOpenPage(null);
     // Drafts are loaded when the bot changes. Saving a draft must not reset the caret.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, mode]);
+
+  useEffect(() => {
+    if (!pagesOpen || !selected || selected.startsWith("group-")) return;
+    void window.hermesDesk.library?.(selected).then((rows) => {
+      setBotPages(rows.filter((entry) => entry.kind === "page"));
+    }).catch(() => setBotPages([]));
+  }, [pagesOpen, selected, openPage?.id]);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
@@ -634,6 +645,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             setMessages(rows);
           })
           .then(refreshBots);
+      }
+      if (event.type === "done" && event.page?.id) {
+        void window.hermesDesk.page(event.page.id).then((page) => {
+          setOpenPage(page);
+          setPagesOpen(true);
+          setRightOpen(false);
+        }).catch(() => undefined);
       }
       if (event.type === "done" && settings.sounds && !document.hasFocus()) void beep();
     }
@@ -1025,6 +1043,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               sidebarOpen={rightOpen}
               onHome={() => {
                 setMode("hermes");
+                setPagesOpen(false);
+                setOpenPage(null);
                 setParentId(null);
                 const visible = bots.filter((item) => botOnRail(item));
                 const home = visible.find((item) => item.slug === settings.lastProfile) ?? visible.find((item) => item.pinned) ?? visible[0];
@@ -1036,18 +1056,27 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               onOpenMessage={(id) => document.getElementById(`message-${id}`)?.scrollIntoView({ block: "center" })}
               onOpenSettings={() => { window.location.hash = "#/settings"; }}
               onShare={shareLatest}
+              onOpenPages={() => { setPagesOpen(true); setRightOpen(false); }}
+              pagesOpen={pagesOpen}
             />
             {bot.slug !== "my-bot" && !gateway.reachable && (
               <div className="banner">{gateway.detail || (gateway.connecting ? "Connecting to Hermes…" : "The Hermes gateway is not running.")}</div>
             )}
-            {openPage && openPage.slug === bot.slug && (
-              <PageView
-                page={openPage}
+            <div className={pagesOpen ? "page-split" : "chat-flow"}>
+            {pagesOpen && (
+              <PageWorkspace
+                page={openPage && openPage.slug === bot.slug ? openPage : null}
+                pages={botPages}
                 author={bot.displayName}
-                shareUrl={pageShareBase ? `${pageShareBase}/p/${openPage.id}` : undefined}
-                onClose={() => setOpenPage(null)}
+                shareUrl={openPage && pageShareBase ? `${pageShareBase}/p/${openPage.id}` : undefined}
+                onOpen={(id) => {
+                  if (!id) { setOpenPage(null); return; }
+                  void window.hermesDesk.page(id).then(setOpenPage);
+                }}
+                onClose={() => { setOpenPage(null); setPagesOpen(false); }}
               />
             )}
+            <div className={pagesOpen ? "page-chat" : "chat-flow"}>
             <div className="messages" ref={scroller}>
               {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
               {messages.map((message, index) => (
@@ -1107,7 +1136,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                   {message.page && (
                     <PageCard
                       title={message.page.title}
-                      onOpen={() => { void window.hermesDesk.page(message.page!.id).then(setOpenPage); }}
+                      onOpen={() => {
+                        void window.hermesDesk.page(message.page!.id).then((page) => {
+                          setOpenPage(page);
+                          setPagesOpen(true);
+                          setRightOpen(false);
+                        });
+                      }}
                     />
                   )}
                   {message.draft && <DraftCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
@@ -1181,7 +1216,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 })}><PlusIcon /></button>
                 <textarea
                   aria-label="Message"
-                  placeholder={`Message ${bot.displayName}`}
+                  placeholder={pagesOpen && openPage ? `Message about ${openPage.title}` : `Message ${bot.displayName}`}
                   value={draft}
                   rows={1}
                   onChange={(event) => {
@@ -1216,12 +1251,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                   : <button className="send-btn" aria-label="Send" disabled={!draft.trim() && attachments.length === 0} onClick={() => void send()}><SendIcon /></button>}
               </div>
             </div>
+            </div>
+            </div>
           </>
         ) : (
           <div className="empty">Choose a Hermes profile, or create one when Hermes is available.</div>
         )}
       </main>
-      {mode === "hermes" && bot && (
+      {mode === "hermes" && bot && !pagesOpen && (
         <InfoPane
           className={rightOpen ? "" : "closed"}
           bot={bot}
@@ -1231,7 +1268,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           onTab={setTab}
           onClose={() => setRightOpen(false)}
           onChanged={() => void refreshBots()}
-          onOpenPage={(page) => setOpenPage(page)}
+          onOpenPage={(page) => { setOpenPage(page); setPagesOpen(true); setRightOpen(false); }}
         />
       )}
       {mode === "tool" && activeTool && (
