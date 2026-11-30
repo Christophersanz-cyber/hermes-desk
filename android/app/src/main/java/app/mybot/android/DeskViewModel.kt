@@ -62,7 +62,7 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.7",
+    val version: String = "1.0.8",
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",

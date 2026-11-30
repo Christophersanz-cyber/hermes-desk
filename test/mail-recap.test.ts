@@ -114,15 +114,44 @@ describe("mail recap parsing", () => {
   });
 
   it("turns a live filing CSV into a plain recap", () => {
-    expect(summarizeFilingCsv(SAMPLE_CSV)).toBe(
-      "Moved 4 emails to Pending from Acme Inc, Bob Smith, Contoso, and Ed Holt; 1 email to Finance from Dana Lee.",
-    );
+    const recap = summarizeFilingCsv(SAMPLE_CSV, "run-20261128-090200.csv") ?? "";
+    expect(recap).toContain("Moved 5 emails at 9:02 AM ET, and 4 need your eyes.");
+    expect(recap).toContain("Needs your attention (Pending):");
+    expect(recap).toContain('- Acme Inc, "Invoice 12"');
+    expect(recap).toContain('- Bob Smith, "Q4 report"');
+    expect(recap).toContain("Also filed:");
+    expect(recap).toContain('Finance (1 email): "Receipt" from Dana Lee');
+    expect(recap).toContain("No filing errors.");
+    expect(recap).toContain("Undo file: run-20261128-090200.csv.");
     expect(summarizeFilingCsv("timestamp,sender,to-folder,status\n2026-11-28,Acme Inc,Pending,PLANNED\n")).toBeNull();
-    expect(plainMailRecap(SAMPLE_CSV, "run-20261128-090200.csv")).toContain("Moved 4 emails to Pending");
+    expect(plainMailRecap(SAMPLE_CSV, "run-20261128-090200.csv")).toContain("4 need your eyes");
     expect(plainMailRecap("sender,to-folder,status\nAcme,Pending,PLANNED\n", "plan-20261128-090200.csv")).toBeNull();
-    expect(plainMailRecap("- Acme Inc -> Pending\n- Contoso -> Finance")).toBe(
-      "Moved 1 email to Pending from Acme Inc; 1 email to Finance from Contoso.",
-    );
+    const arrows = plainMailRecap("- Acme Inc -> Pending\n- Contoso -> Finance") ?? "";
+    expect(arrows).toContain("Needs your attention (Pending):");
+    expect(arrows).toContain("- Acme Inc");
+    expect(arrows).toContain("Also filed:");
+    expect(arrows).toContain("Finance (1 email): Contoso");
+  });
+
+  it("names senders, leftovers, and errors in the recap", () => {
+    const csv = `Timestamp,Mode,Mailbox,Sender,SenderName,Subject,FromFolder,ToFolder,Rule,Flag,MarkRead,Status
+2026-11-30 14:00:50,LIVE,chris@live.com,updates@example.com,Kaj Turunen,November SBA loan payment,Inbox,Elevation HFC Pending,Kaj Turunen / Rosalita -> Pending,,keep-unread-state,MOVED
+2026-11-30 14:00:50,LIVE,chris@live.com,mcinfo@ups.com,UPS,Your package is out for delivery,Inbox,UPS My Choice,UPS My Choice -> live Tech/UPS My Choice,,true,MOVED
+2026-11-30 14:00:50,LIVE,chris@live.com,no-reply@organizations.oci.oraclecloud.com,Oracle Cloud,Oracle Cloud Services: your subscription(s) has been updated,Inbox,(leave in inbox),LEFT_IN_INBOX(no rule, no folder history, no category guess),,,LEFT_IN_INBOX(no rule, no folder history, no category guess)
+2026-11-30 14:00:51,LIVE,chris@live.com,alerts@bank.test,First Bank,Wire failed,Inbox,Financial,Finance senders -> live Financial,,true,ERROR: dest folder locked
+`;
+    const recap = summarizeFilingCsv(csv, "run-20261130-140038.csv") ?? "";
+    expect(recap).toContain("Moved 2 emails at 2:00 PM ET, and 1 needs your eyes.");
+    expect(recap).toContain("Needs your attention (Elevation HFC Pending):");
+    expect(recap).toContain('- Kaj Turunen, "November SBA loan payment" (left unread)');
+    expect(recap).toContain("Also filed:");
+    expect(recap).toContain('UPS My Choice (1 email): "Your package is out for delivery" from UPS');
+    expect(recap).toContain("Left in your inbox (no matching rule):");
+    expect(recap).toContain('- Oracle Cloud, "Oracle Cloud Services: your subscription(s) has been updated"');
+    expect(recap).toContain("Error:");
+    expect(recap).toContain('- First Bank, "Wire failed"');
+    expect(recap).toContain("Undo file: run-20261130-140038.csv.");
+    expect(recap).not.toMatch(/updates@example\.com|no-reply@organizations/);
   });
 
   it("reads profile-scoped output and skips foreign jobs in the shared folder", () => {
@@ -230,7 +259,7 @@ describe("mail recap parsing", () => {
       readText: (filePath) => filePath.endsWith(".csv") ? SAMPLE_CSV : SKILL_DUMP,
     });
     expect(collected.messages).toHaveLength(1);
-    expect(collected.messages[0]?.text).toContain("Moved 4 emails to Pending");
+    expect(collected.messages[0]?.text).toContain("4 need your eyes");
     expect(collected.messages[0]?.text).not.toMatch(/powershell|Review, logs, and undo/i);
     expect(collected.skippedDump).toBe(0);
   });
@@ -335,7 +364,7 @@ describe("mail recap ingest", () => {
     expect(listLiveRunCsvs(filingLogDirs({ USERPROFILE: root }))).toHaveLength(1);
     const posted = await desk.ingestMailRecaps(now);
     expect(posted).toHaveLength(1);
-    expect(posted[0]?.text).toContain("Moved 4 emails to Pending");
+    expect(posted[0]?.text).toContain("4 need your eyes");
     expect(posted[0]?.text).not.toMatch(/powershell|SKILL|ExecutionPolicy/i);
     expect(desk.messages("mail")).toHaveLength(1);
     expect(notices[0]).toMatch(/^mail:Moved /);

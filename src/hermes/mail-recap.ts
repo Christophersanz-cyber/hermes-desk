@@ -63,6 +63,10 @@ type FiledItem = {
   sender: string;
   subject: string;
   folder: string;
+  kind?: "moved" | "left" | "error";
+  why?: string;
+  time?: string;
+  unread?: boolean;
 };
 
 function seenPath(dataDir: string): string {
@@ -356,6 +360,77 @@ function displayName(sender: string): string {
   return trimmed;
 }
 
+function preferredSender(row: Record<string, string>): string {
+  const named = pickCell(row, ["sendername", "fromname", "displayname", "fromdisplay"]);
+  if (named) return displayName(named);
+  return displayName(pickCell(row, ["sender", "from", "fromaddress"]));
+}
+
+function isPendingFolder(folder: string): boolean {
+  return /pending/i.test(folder);
+}
+
+function isLeftStatus(status: string): boolean {
+  return /LEFT_IN|KEEP|NO_RULE|NO RULE/i.test(status.trim());
+}
+
+function isErrorStatus(status: string): boolean {
+  return /ERROR|FAIL/i.test(status.trim());
+}
+
+function parsePassTime(value: string): Date | null {
+  const raw = value.trim();
+  if (!raw) return null;
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (!match) return null;
+  const date = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6] ?? "0"),
+  );
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function formatPassTime(items: FiledItem[]): string {
+  const times = items
+    .map((item) => parsePassTime(item.time ?? ""))
+    .filter((value): value is Date => Boolean(value))
+    .sort((a, b) => a.getTime() - b.getTime());
+  if (!times.length) return "";
+  const date = times[0];
+  let hours = date.getHours();
+  const minutes = date.getMinutes();
+  const suffix = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  const minute = minutes.toString().padStart(2, "0");
+  return `${hours}:${minute} ${suffix} ET`;
+}
+
+function quotedSubject(subject: string): string {
+  const trimmed = subject.replace(/^["']|["']$/g, "").trim();
+  if (!trimmed) return "";
+  return `"${trimmed}"`;
+}
+
+function itemHeadline(item: FiledItem): string {
+  const subject = quotedSubject(item.subject);
+  if (item.sender && subject) return `${item.sender}, ${subject}`;
+  if (item.sender) return item.sender;
+  if (subject) return subject;
+  return "an email";
+}
+
+function shortWhy(why: string): string {
+  return why
+    .replace(/^LEFT_IN_INBOX\(?/i, "")
+    .replace(/\)$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function displayFolder(folder: string): string {
   const trimmed = folder.replace(/\\/g, "/").replace(/^["']|["']$/g, "").trim();
   const parts = trimmed.split("/").map((part) => part.trim()).filter(Boolean);
@@ -369,76 +444,139 @@ function isMovedStatus(status: string): boolean {
   return /MOVED|FILED|LIVE/.test(text);
 }
 
-function englishList(items: string[]): string {
-  if (items.length === 1) return items[0];
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+function folderGroupLine(folder: string, group: FiledItem[]): string {
+  const noun = group.length === 1 ? "email" : "emails";
+  const details = group.slice(0, 5).map((item) => {
+    const subject = quotedSubject(item.subject);
+    if (item.sender && subject) return `${subject} from ${item.sender}`;
+    if (item.sender) return item.sender;
+    if (subject) return subject;
+    return "an email";
+  });
+  const extra = group.length > 5 ? `, and ${group.length - 5} more` : "";
+  const listed = details.length ? `: ${details.join("; ")}${extra}` : "";
+  return `${folder} (${group.length} ${noun})${listed}`;
 }
 
-function uniqueLabels(items: FiledItem[], limit = 5): string[] {
-  const labels: string[] = [];
-  const seen = new Set<string>();
-  for (const item of items) {
-    const label = item.sender || item.subject;
-    if (!label) continue;
-    const key = label.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    labels.push(label);
-    if (labels.length >= limit) break;
+export function formatPassRecap(items: FiledItem[], fileName = ""): string | null {
+  const moved = items.filter((item) => (item.kind ?? "moved") === "moved" && item.folder);
+  const pending = moved.filter((item) => isPendingFolder(item.folder));
+  const other = moved.filter((item) => !isPendingFolder(item.folder));
+  const left = items.filter((item) => item.kind === "left");
+  const errors = items.filter((item) => item.kind === "error");
+  if (!moved.length && !left.length && !errors.length) return null;
+
+  const when = formatPassTime(items);
+  const at = when ? ` at ${when}` : "";
+  const emailWord = moved.length === 1 ? "email" : "emails";
+  const lines: string[] = [];
+  if (!moved.length) {
+    const leftWord = left.length === 1 ? "message was" : "messages were";
+    if (left.length) {
+      lines.push(`No mail was filed${at}, but ${left.length} ${leftWord} left in your inbox.`);
+    } else {
+      lines.push(`No mail was filed${at}.`);
+    }
+  } else if (pending.length) {
+    const need = pending.length === 1 ? "1 needs your eyes" : `${pending.length} need your eyes`;
+    lines.push(`Moved ${moved.length} ${emailWord}${at}, and ${need}.`);
+  } else {
+    lines.push(`Moved ${moved.length} ${emailWord}${at}, and nothing new needs your eyes.`);
   }
-  return labels;
-}
 
-function itemLabel(item: FiledItem): string {
-  if (item.sender && item.subject) return `${item.subject} from ${item.sender}`;
-  if (item.sender) return `an email from ${item.sender}`;
-  if (item.subject) return item.subject;
-  return "an email";
+  if (pending.length) {
+    const folder = pending[0]?.folder || "Pending";
+    lines.push("");
+    lines.push(`Needs your attention (${folder}):`);
+    for (const item of pending) {
+      const unread = item.unread ? " (left unread)" : "";
+      lines.push(`- ${itemHeadline(item)}${unread}`);
+    }
+  }
+
+  if (other.length) {
+    const byFolder = new Map<string, FiledItem[]>();
+    for (const item of other) {
+      const list = byFolder.get(item.folder) ?? [];
+      list.push(item);
+      byFolder.set(item.folder, list);
+    }
+    lines.push("");
+    lines.push(pending.length ? "Also filed:" : "Filed:");
+    for (const [folder, group] of byFolder) {
+      lines.push(`- ${folderGroupLine(folder, group)}`);
+    }
+  }
+
+  if (left.length) {
+    lines.push("");
+    lines.push("Left in your inbox (no matching rule):");
+    const seen = new Set<string>();
+    for (const item of left) {
+      const key = `${item.sender}|${item.subject}`.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const why = shortWhy(item.why ?? "");
+      const suffix = why ? ` — ${why}` : "";
+      lines.push(`- ${itemHeadline(item)}${suffix}`);
+    }
+  }
+
+  if (errors.length) {
+    lines.push("");
+    lines.push(errors.length === 1 ? "Error:" : "Errors:");
+    for (const item of errors) {
+      const why = shortWhy(item.why ?? item.folder ?? "filing error");
+      lines.push(`- ${itemHeadline(item)} — ${why}`);
+    }
+  } else if (moved.length) {
+    lines.push("");
+    lines.push("No filing errors.");
+  }
+
+  const run = /^(run-\d{8}-\d{6}\.csv)$/i.exec(path.basename(fileName));
+  if (run) {
+    lines.push(`Undo file: ${run[1]}.`);
+  }
+
+  return lines.join("\n").trim();
 }
 
 export function formatFiledRecap(items: FiledItem[]): string | null {
-  const moved = items.filter((item) => item.folder);
-  if (!moved.length) return null;
-  const byFolder = new Map<string, FiledItem[]>();
-  for (const item of moved) {
-    const folder = item.folder;
-    const list = byFolder.get(folder) ?? [];
-    list.push(item);
-    byFolder.set(folder, list);
-  }
-  if (moved.length === 1) {
-    const item = moved[0];
-    return `Moved ${itemLabel(item)} to ${item.folder}.`;
-  }
-  const parts: string[] = [];
-  for (const [folder, group] of byFolder) {
-    const noun = group.length === 1 ? "email" : "emails";
-    const names = uniqueLabels(group);
-    const from = names.length ? ` from ${englishList(names)}` : "";
-    parts.push(`${group.length} ${noun} to ${folder}${from}`);
-  }
-  if (parts.length === 1) return `Moved ${parts[0]}.`;
-  return `Moved ${parts.join("; ")}.`;
+  return formatPassRecap(items);
 }
 
 function rowsToItems(rows: Record<string, string>[]): FiledItem[] {
   const items: FiledItem[] = [];
   for (const row of rows) {
     const status = pickCell(row, ["status", "result", "action", "state"]);
-    if (!isMovedStatus(status)) continue;
     const folder = displayFolder(pickCell(row, ["tofolder", "destination", "dest", "folder", "movedto"]));
-    if (!folder) continue;
-    items.push({
-      sender: displayName(pickCell(row, ["sender", "from", "fromname", "fromaddress"])),
+    const mark = pickCell(row, ["markread", "mark-read", "read"]).toLowerCase();
+    const unread = !mark || /keep-unread|false|no|unread/.test(mark);
+    const base = {
+      sender: preferredSender(row),
       subject: pickCell(row, ["subject", "title"]),
       folder,
-    });
+      why: pickCell(row, ["rule", "why", "reason", "status"]),
+      time: pickCell(row, ["timestamp", "time", "date"]),
+      unread,
+    };
+    if (isErrorStatus(status)) {
+      items.push({ ...base, kind: "error", folder: folder || "error" });
+      continue;
+    }
+    if (isLeftStatus(status) || folder.replace(/\\/g, "/").toLowerCase() === "(leave in inbox)") {
+      items.push({ ...base, kind: "left", folder: "inbox" });
+      continue;
+    }
+    if (!isMovedStatus(status)) continue;
+    if (!folder) continue;
+    items.push({ ...base, kind: "moved" });
   }
   return items;
 }
 
-export function summarizeFilingCsv(text: string): string | null {
+export function summarizeFilingCsv(text: string, fileName = ""): string | null {
   const table = parseCsvRows(text);
   if (table.length < 2) return null;
   const headers = table[0].map(headerKey);
@@ -453,7 +591,7 @@ export function summarizeFilingCsv(text: string): string | null {
     });
     rows.push(row);
   }
-  return formatFiledRecap(rowsToItems(rows));
+  return formatPassRecap(rowsToItems(rows), fileName);
 }
 
 function extractArrowMoves(body: string): FiledItem[] {
@@ -481,7 +619,7 @@ export function plainMailRecap(text: string, fileName = ""): string | null {
   if (isSilentRecap(text, fileName)) return null;
   if (looksLikeSkillDump(text, fileName)) return null;
   const ext = path.extname(fileName).toLowerCase();
-  if (ext === ".csv") return summarizeFilingCsv(text);
+  if (ext === ".csv") return summarizeFilingCsv(text, fileName);
   const body = recapBody(text);
   if (!body) return null;
   const fromCsv = summarizeFilingCsv(body);
