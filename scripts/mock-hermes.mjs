@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
 const args = process.argv.slice(2);
 const text = args.join(" ");
 
@@ -27,6 +30,20 @@ if (text.includes("cron") && text.includes("list")) {
 }
 if (text.includes("cron") && text.includes("runs")) {
   process.stdout.write(`${JSON.stringify({ runs: [] })}\n`);
+  process.exit(0);
+}
+if (args[0] === "profile" && args[1] === "create" && process.env.HERMES_HOME) {
+  // Like `hermes profile create`: a new folder with the stock persona. Never touches an existing one.
+  const slug = args[2];
+  const dir = path.join(process.env.HERMES_HOME, "profiles", slug);
+  if (existsSync(dir)) {
+    process.stderr.write(`Profile ${slug} already exists.\n`);
+    process.exit(1);
+  }
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "SOUL.md"), "You are Hermes Agent, built by Nous Research.\n");
+  writeFileSync(path.join(dir, "config.yaml"), "model:\n  provider: nous\n  default: nous-primary\n");
+  process.stdout.write(`Created profile ${slug}.\n`);
   process.exit(0);
 }
 if (args[0] === "usage") {

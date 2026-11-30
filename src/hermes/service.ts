@@ -112,6 +112,9 @@ import { redact, redactLog } from "./redact";
 import { toolActivity } from "./activity";
 import { createProcessRunner, type Runner } from "./runner";
 import { loadSettings, patchSettings, saveSettings } from "./settings";
+import { applyBotDefaults, botPersona } from "./bot-defaults";
+import { holdsSecret, nextFreeSlug, parseBotRequest, type BotRequest } from "../shared/bot-request";
+import { validateSkillMarkdown } from "./frontmatter";
 import {
   createHelperFile,
   createSkill,
@@ -994,12 +997,13 @@ export function createDesk(options: {
         };
       })];
     },
-    async createBot(input: NewBotInput) {
+    async createBot(input: NewBotInput, extra: { rules?: string[]; fromChat?: boolean } = {}) {
       const slug = input.slug.trim().toLowerCase();
       if (!/^[a-z][a-z0-9_-]{0,31}$/.test(slug)) {
         throw new Error("Use a short lowercase name, such as front-desk.");
       }
       assertWritableProfile(slug);
+      if (slug === ORCHESTRATOR_ID) throw new Error("my-bot is My Bot itself. Choose another name.");
       if (profileDirectory(settings.hermesHome, slug)) {
         throw new Error("That profile already exists. My Bot will not overwrite it.");
       }
@@ -1015,26 +1019,74 @@ export function createDesk(options: {
       const soulFile = path.join(directory, "SOUL.md");
       const existing = existsSync(soulFile) ? readFileSync(soulFile, "utf8") : "";
       if (!existing.trim() || existing.startsWith(DEFAULT_SOUL)) {
-        const title = input.title.trim() || input.displayName.trim();
-        const persona = [
-          `You are ${input.displayName.trim()}, ${title}.`,
-          "",
-          description || "Help Christopher with this job.",
-          "",
-          "You are a Hermes profile opened from My Bot.",
-          "Speak plainly. Do not invent mail, money, or meetings.",
-          "",
-        ].join("\n");
+        const persona = botPersona({
+          displayName: input.displayName,
+          title: input.title,
+          description,
+          rules: extra.rules,
+          fillDescription: !extra.fromChat,
+        });
         saveProfileFile(directory, slug, "SOUL.md", persona, "persona");
       }
-      persist(patchSettings(settings, {
-        bots: {
-          ...settings.bots,
-          [slug]: { displayName: input.displayName.trim(), title: input.title.trim(), avatar: input.avatar && avatarAllowed(input.avatar) ? input.avatar : input.displayName.trim().slice(0, 1).toUpperCase() },
-        },
-        lastProfile: slug,
-      }));
+      // The same defaults for the form and the chat: rail entry, notifications, Private, model, unread.
+      persist(applyBotDefaults(settings, slug, { displayName: input.displayName, title: input.title, avatar: input.avatar }));
+      // Startup writes the brain fallback chain into every profile; a new one gets it now, not at the next restart.
+      void syncFallbackConfig();
       return slug;
+    },
+    /** "Create a new bot named …" from the My Bot chat. Creates it right away; never overwrites. */
+    async createBotFromRequest(request: BotRequest): Promise<{ slug: string; displayName: string; text: string }> {
+      const everything = [request.displayName, request.title, request.description, ...request.rules, ...request.skills.flatMap((skill) => [skill.name, skill.instructions])].join("\n");
+      if (holdsSecret(everything)) {
+        throw new Error("That request has something that looks like a key, token, or password. Nothing was created. Save secrets in the vault, then ask again without them.");
+      }
+      const sameName = profileDirectory(settings.hermesHome, request.slug) ? null : this.listBots().find((bot) => bot.displayName.trim().toLowerCase() === request.displayName.trim().toLowerCase());
+      if (sameName) {
+        throw new Error(`I did not create it: you already have a bot named ${sameName.displayName} (profile id ${sameName.slug}). Nothing was changed. Try again with the name ${request.displayName} 2.`);
+      }
+      const taken = (candidate: string) => candidate === ORCHESTRATOR_ID || isProtectedProfile(candidate) || Boolean(profileDirectory(settings.hermesHome, candidate));
+      if (taken(request.slug)) {
+        const free = nextFreeSlug(request.slug, taken);
+        const why = isProtectedProfile(request.slug)
+          ? "mail is the read-only mail profile, and My Bot never changes it"
+          : request.slug === ORCHESTRATOR_ID
+            ? "my-bot is My Bot itself"
+            : `a bot with the profile id ${request.slug} already exists`;
+        const hint = free ? ` Try again with the name ${request.displayName} ${free.slice(request.slug.length + 1) || "2"} (profile id ${free}).` : " Choose a different name.";
+        throw new Error(`I did not create it: ${why}. Nothing was changed.${hint}`);
+      }
+      const slug = await this.createBot(
+        { slug: request.slug, displayName: request.displayName, title: request.title, description: request.description, avatar: "" },
+        { rules: request.rules, fromChat: true },
+      );
+      const directory = requireProfile(slug);
+      const made: Array<{ name: string; folder: string; steps: boolean }> = [];
+      const failed: string[] = [];
+      for (const skill of request.skills) {
+        let folder = skill.folder;
+        for (let n = 2; existsSync(path.join(directory, "skills", folder)) && n < 20; n += 1) folder = `${skill.folder}-${n}`;
+        const description = (skill.instructions.split(/\n/)[0] || skill.name).trim().slice(0, 1000);
+        const content = `---\nname: ${JSON.stringify(folder)}\ndescription: ${JSON.stringify(description)}\n---\n\n# ${skill.name}\n\n${skill.instructions ? `${skill.instructions.trim()}\n` : ""}`;
+        try {
+          if (!validateSkillMarkdown(content).ok) throw new Error("invalid");
+          if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(folder)) throw new Error("folder");
+          // A brand-new file: no stub first, so the Skills tab shows no empty "previous version".
+          mkdirSync(path.join(directory, "skills", folder), { recursive: true });
+          saveProfileFile(directory, slug, path.join("skills", folder, "SKILL.md"), content, "skill");
+          made.push({ name: skill.name, folder, steps: Boolean(skill.instructions) });
+        } catch {
+          failed.push(skill.name);
+        }
+      }
+      const lines = [`Created ${request.displayName}${request.title ? `, ${request.title}` : ""} (profile id ${slug}). It is on the side rail with your other bots.`];
+      if (request.description) lines.push("", `Job: ${request.description}`);
+      lines.push("", request.rules.length ? `Rules (${request.rules.length}), written into its persona:` : "Rules: none given. It has the standard My Bot persona lines only.");
+      for (const rule of request.rules) lines.push(`- ${rule}`);
+      lines.push("", made.length ? `Skills (${made.length}):` : "Skills: none given.");
+      for (const skill of made) lines.push(`- ${skill.name} (skills/${skill.folder})${skill.steps ? "" : ". No steps were given, so it holds only the name."}`);
+      if (failed.length) lines.push("", `Not created: ${failed.join(", ")}. Add ${failed.length === 1 ? "it" : "them"} from the bot's Skills tab.`);
+      lines.push("", "Settings match your other bots: notifications on, Private off, Speak replies follows Settings, model follows Settings, Models, Default, and the brain fallback order from Settings, Tools.");
+      return { slug, displayName: request.displayName, text: lines.join("\n") };
     },
     groups() {
       return listGroups(options.dataDir);
@@ -1889,6 +1941,38 @@ export function createDesk(options: {
               reactions: [],
             });
             push({ type: "error", text: message });
+          }
+          finishQueue();
+          return;
+        }
+        const botAsk = slug === ORCHESTRATOR_ID && !vault ? parseBotRequest(body) : null;
+        if (botAsk) {
+          // Christopher asked for no confirmation step: the bot is created right away.
+          let textOut: string;
+          let made: { slug: string; displayName: string } | null = null;
+          if (!botAsk.ok) textOut = botAsk.error;
+          else {
+            activities.get(slug)?.(`Creating the bot ${botAsk.request.displayName}…`);
+            try {
+              const result = await this.createBotFromRequest(botAsk.request);
+              textOut = result.text;
+              made = { slug: result.slug, displayName: result.displayName };
+            } catch (error) {
+              textOut = error instanceof Error ? readableHermesError(redact(error.message)) : "The bot could not be created. Nothing was changed.";
+            }
+          }
+          if (live()) {
+            remember({
+              id: assistantId,
+              role: "assistant",
+              text: textOut,
+              createdAt: new Date().toISOString(),
+              parentId: userMessage.id,
+              attachments: [],
+              reactions: [],
+              ...(made ? { bot: made } : {}),
+            });
+            push({ type: "done", text: textOut, ...(made ? { bot: made } : {}) });
           }
           finishQueue();
           return;

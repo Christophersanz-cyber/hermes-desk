@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
                     onSendDraft = { id, recipients, subject, body, from -> model.sendDraft(id, recipients, subject, body, from) },
                     onDiscardDraft = { id -> model.discardDraft(id) },
                     onOpenPage = { id -> model.openPage(id) },
+                    onOpenBot = { slug -> model.openCreatedBot(slug) },
                     onClosePage = { model.closePage() },
                     onTalk = { requestTalk() },
                     onVoiceSpeed = { model.setVoiceSpeed(it) },

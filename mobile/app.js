@@ -318,6 +318,7 @@ function draw() {
     });
     document.querySelectorAll("[data-draft-discard]").forEach((button) => { button.onclick = () => void discardDraft(button.dataset.draftDiscard); });
     document.querySelectorAll("[data-page]").forEach((button) => { button.onclick = () => void openPage(button.dataset.page); });
+    document.querySelectorAll("[data-open-bot]").forEach((button) => { button.onclick = () => void openNewBot(button.dataset.openBot); });
     return;
   }
   state.renderedSlug = "";
@@ -534,6 +535,21 @@ async function pairWithCode(raw) {
   }
 }
 
+/** A bot My Bot just created from chat: reload the list so it shows, then open it. */
+async function refreshBotList() {
+  try {
+    const bots = await api("/api/bots");
+    if (bots.ok) state.bots = (await bots.json()).bots || state.bots;
+  } catch {
+    /* The list catches up on the next load. */
+  }
+}
+
+async function openNewBot(slug) {
+  await refreshBotList();
+  if (state.bots.some((bot) => bot.slug === slug)) await openBot(slug);
+}
+
 async function openBot(slug) {
   state.slug = slug;
   state.title = state.bots.find((bot) => bot.slug === slug)?.displayName || slug;
@@ -688,7 +704,8 @@ async function sendChat() {
         if (event.type === "start" && event.startedAt) state.workStart = event.startedAt;
         if (event.type === "done") {
           const reply = event.text || state.streaming;
-          state.messages.push({ id: `done-${Date.now()}`, role: "assistant", text: reply, approvalState: null, ...(event.worked ? { worked: event.worked } : {}), ...(event.page ? { page: event.page } : {}) });
+          state.messages.push({ id: `done-${Date.now()}`, role: "assistant", text: reply, approvalState: null, ...(event.worked ? { worked: event.worked } : {}), ...(event.page ? { page: event.page } : {}), ...(event.bot ? { bot: event.bot } : {}) });
+          if (event.bot) void refreshBotList();
           state.streaming = "";
           notifyReply(slug, reply);
         }
@@ -894,6 +911,9 @@ function cardHtml(message) {
   const parts = [];
   if (message.page) {
     parts.push(`<div class="page-card"><strong>Page</strong><p>${esc(message.page.title)}</p><button class="text-btn primary" data-page="${esc(message.page.id)}">Open</button></div>`);
+  }
+  if (message.bot) {
+    parts.push(`<div class="page-card"><strong>New bot</strong><p>${esc(message.bot.displayName)}</p><button class="text-btn primary" data-open-bot="${esc(message.bot.slug)}">Open bot</button></div>`);
   }
   const clarify = message.clarify;
   if (clarify && clarify.state === "pending") {

@@ -1836,6 +1836,72 @@ async function captureShots(contents: WebContents): Promise<void> {
     app.quit();
     return;
   }
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "create-bot") {
+    // Drives the real chat on this test VM: types the request, sends it, and My Bot creates the bot.
+    saveMessages(dataDir, "my-bot", []);
+    desk.updateSettings({ lastProfile: "my-bot" });
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => { writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG()); };
+    const click = (selector: string, text = "") => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = ${JSON.stringify(text)} ? nodes.find((item) => (item.textContent || "").trim().includes(${JSON.stringify(text)})) : nodes[0];
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    const request = process.env.HERMES_DESK_CREATE_TEXT
+      || "Create a new bot named Scout. Title: Research helper. Rules: cite every source; keep answers under 200 words. Skills: web-research: search the web and summarize the top 3 results; daily-brief: list what changed since yesterday";
+    await click(".bot-row", "My Bot");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const box = document.querySelector("textarea[aria-label='Message']");
+      if (!box) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(box, ${JSON.stringify(request)});
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await click("button[aria-label='Send']");
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector(".bot-card")?.scrollIntoView({ block: "end" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save("chat.png");
+    await click(".bot-card button");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await save("new-bot-chat.png");
+    await click(".info button", "Skills");
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await save("new-bot-skills.png");
+    const settingsShot = async (name: string) => {
+      await click("button[aria-label='Bot settings']");
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await save(`${name}-settings.png`);
+      await contents.executeJavaScript(`(() => {
+        const dialog = document.querySelector("[aria-label='Edit bot']");
+        for (const node of [dialog, ...(dialog ? dialog.querySelectorAll("*") : [])]) {
+          if (node && node.scrollHeight > node.clientHeight + 4) node.scrollTop = node.scrollHeight;
+        }
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save(`${name}-settings-end.png`);
+      await click("[aria-label='Edit bot'] button[aria-label='Close']");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    };
+    await settingsShot("new-bot");
+    await click(".bot-row", "Front desk");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await settingsShot("existing-bot");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "usage-meter") {
     // Sample numbers on this test VM; no model is called.
     const now = Date.now();
