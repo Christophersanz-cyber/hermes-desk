@@ -23,7 +23,7 @@ function defaultNote(brain: BrainId): MeterSnapshot {
     return unknownMeter("grok", "Grok Build does not share plan usage with other apps. See grok.com, Settings, Usage.", "Grok Build");
   }
   if (brain === "claude") return unknownMeter("claude", "Shows after Claude's next reply.", "Claude Code");
-  if (brain === "chatgpt") return unknownMeter("chatgpt", "Shows after ChatGPT's next reply.", "Codex");
+  if (brain === "chatgpt") return unknownMeter("chatgpt", "Codex has not reported plan usage yet. It shows after ChatGPT's next reply.", "Codex");
   if (brain === "nous") return unknownMeter("nous", "Shows after Nous's next reply.", "Hermes");
   return { brain: "ollama", state: "local", windows: [], source: "Ollama", fetchedAt: 0, note: "Runs on this computer." };
 }

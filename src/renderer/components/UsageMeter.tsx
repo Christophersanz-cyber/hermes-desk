@@ -32,26 +32,39 @@ export function UsageRing({ snapshot, size = 18 }: { snapshot: MeterSnapshot | n
 }
 
 export function meterLabel(snapshot: MeterSnapshot | null, timezone?: string, now = Date.now()): string[] {
-  if (!snapshot) return ["Usage unknown"];
+  if (!snapshot) return ["No usage data"];
   return meterLines(snapshot, now, timezone && timezone !== "system" ? timezone : undefined);
 }
 
-/** Chat-bar usage ring with a hover/focus tooltip. The laptop does the reading; this only shows it. */
-export function UsageMeter({ slug, timezone, refreshKey = 0 }: { slug: string; timezone?: string; refreshKey?: number }) {
-  const [snapshot, setSnapshot] = useState<MeterSnapshot | null>(null);
+/**
+ * Chat-bar usage ring with a hover/focus tooltip. The laptop does the reading; this only shows it.
+ * `brainKey` is the chat's model choice: when it changes (Claude → ChatGPT → Grok Build), the ring
+ * drops the old brain's numbers at once and asks for the new brain's reading.
+ */
+export function UsageMeter({ slug, timezone, refreshKey = 0, brainKey = "" }: { slug: string; timezone?: string; refreshKey?: number; brainKey?: string }) {
+  const [view, setView] = useState<{ brain: string; snapshot: MeterSnapshot } | null>(null);
   const [open, setOpen] = useState(false);
   const tipId = useId();
+
+  // A new chat or a new brain: never keep showing the previous brain's numbers.
+  useEffect(() => { setView(null); }, [slug, brainKey]);
 
   useEffect(() => {
     let live = true;
     const api = window.hermesDesk;
     if (typeof api.usageMeter !== "function") return;
-    void api.usageMeter(slug, refreshKey > 0).then((view) => { if (live) setSnapshot(view.snapshot); }).catch(() => undefined);
+    void api.usageMeter(slug, refreshKey > 0).then((next) => {
+      if (!live) return;
+      // Only show a reading that belongs to the brain the laptop says this chat follows.
+      setView(next.snapshot.brain === next.brain ? { brain: next.brain, snapshot: next.snapshot } : null);
+    }).catch(() => undefined);
     const off = typeof api.onUsageMeter === "function"
-      ? api.onUsageMeter((next) => { setSnapshot((current) => (current && current.brain === next.brain ? next : current)); })
+      ? api.onUsageMeter((next) => { setView((current) => (current && current.brain === next.brain ? { brain: current.brain, snapshot: next } : current)); })
       : () => undefined;
     return () => { live = false; off(); };
-  }, [slug, refreshKey]);
+  }, [slug, refreshKey, brainKey]);
+
+  const snapshot = view?.snapshot ?? null;
 
   const lines = meterLabel(snapshot, timezone);
   return (

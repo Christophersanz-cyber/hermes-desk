@@ -33,7 +33,7 @@ describe("settings that apply", () => {
   it("uses one version and the Gradle artifact name", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe("0.10.2");
+    expect(APP_VERSION).toBe("0.10.3");
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
     expect(settings).toContain("My Bot {version}");
     expect(settings).toContain("boot?.version ?? APP_VERSION");

@@ -496,7 +496,7 @@ function meterRing() {
   const meter = state.meter;
   const stateName = meter && meter.snapshot ? meter.snapshot.state : "unknown";
   const percent = meter && typeof meter.percent === "number" ? Math.max(0, Math.min(100, meter.percent)) : null;
-  const lines = meter && Array.isArray(meter.lines) && meter.lines.length ? meter.lines : ["Usage unknown"];
+  const lines = meter && Array.isArray(meter.lines) && meter.lines.length ? meter.lines : ["No usage data"];
   const circumference = 2 * Math.PI * 7;
   const fill = stateName === "local"
     ? `<circle class="ring-dot" cx="9" cy="9" r="3"/>`
