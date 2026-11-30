@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { DeskGroup, DeskMessage } from "../../shared/types";
+import type { DeskGroup, DeskMessage, DeskPage } from "../../shared/types";
 import { MarkdownView } from "./MarkdownView";
+import { PageCard, PageView } from "./PageView";
 import { QuestionCard } from "./QuestionCard";
 import { SendIcon } from "../icons";
 import { LiveStatus, WorkedStamp } from "./LiveStatus";
@@ -13,6 +14,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
   const [notice, setNotice] = useState("");
   const [live, setLive] = useState("");
   const [workStart, setWorkStart] = useState<string | null>(null);
+  const [openPage, setOpenPage] = useState<DeskPage | null>(null);
   const requestRef = useRef("");
   const scroller = useRef<HTMLDivElement | null>(null);
 
@@ -69,7 +71,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
 
   const count = group.members.length === 1 ? "1 bot" : `${group.members.length} bots`;
   return (
-    <>
+    <div className="group-thread">
       <header className="group-head">
         <strong>{group.name}</strong>
         <span>{count}. Each member answers in this chat.</span>
@@ -77,6 +79,9 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
           void window.hermesDesk.deleteGroup(group.id).then(() => onDeleted?.());
         }}>Delete group</button>
       </header>
+      <div className={openPage ? "page-split" : "chat-flow"}>
+      {openPage && <PageView page={openPage} onClose={() => setOpenPage(null)} />}
+      <div className={openPage ? "page-chat" : "chat-flow"}>
       <div className="messages" ref={scroller}>
         {!messages.length && <div className="empty">Messages in this group stay on this computer.</div>}
         {messages.map((message) => (
@@ -101,6 +106,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
                   <div className="bubble">{message.role === "assistant" ? <MarkdownView text={message.text} /> : <p>{message.text}</p>}</div>
                 )}
                 {message.role === "assistant" && <WorkedStamp worked={message.worked} />}
+                {message.page && <PageCard title={message.page.title} onOpen={() => { void window.hermesDesk.page(message.page!.id).then(setOpenPage); }} />}
                 {(message.question || message.clarify) && <QuestionCard slug={slug} message={message} />}
               </>
             )}
@@ -120,6 +126,8 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
           <button className="send-btn" aria-label="Send" disabled={!draft.trim() || working} onClick={() => void send()}><SendIcon /></button>
         </div>
       </div>
-    </>
+      </div>
+      </div>
+    </div>
   );
 }

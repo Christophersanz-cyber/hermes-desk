@@ -141,6 +141,16 @@ export function PanelIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function PageIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <path d="M7 4.5h7.5L19 9v10.5H7V4.5Z" />
+      <path d="M14.5 4.5V9H19" />
+      <path d="M10 13h6M10 16.5h4" />
+    </svg>
+  );
+}
+
 export function HomeIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>

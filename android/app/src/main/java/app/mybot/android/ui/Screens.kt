@@ -125,6 +125,8 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.IntOffset
 import app.mybot.android.data.UsageMeter
 import app.mybot.android.DeskUiState
+import org.json.JSONArray
+import org.json.JSONObject
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.LinkStatus
@@ -145,6 +147,12 @@ fun DeskRoot(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onApproval: (String, String) -> Unit,
+    onQuestion: (String, String) -> Unit = { _, _ -> },
+    onClarify: (String, Map<String, String>) -> Unit = { _, _ -> },
+    onSendDraft: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onDiscardDraft: (String) -> Unit = {},
+    onOpenPage: (String) -> Unit = {},
+    onClosePage: () -> Unit = {},
     onTalk: () -> Unit,
     onVoiceSpeed: (Float) -> Unit,
     onSpeakReplies: (Boolean) -> Unit,
@@ -213,7 +221,7 @@ fun DeskRoot(
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
-                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } })
+                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage)
                     }
                     else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale)
                 }
@@ -574,11 +582,17 @@ fun ChatScreen(
     onOpenModels: (Boolean) -> Unit = {},
     onPickModel: (String, String, String) -> Unit = { _, _, _ -> },
     onOpenDrawer: (() -> Unit)? = null,
+    onQuestion: (String, String) -> Unit = { _, _ -> },
+    onClarify: (String, Map<String, String>) -> Unit = { _, _ -> },
+    onSendDraft: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onDiscardDraft: (String) -> Unit = {},
+    onOpenPage: (String) -> Unit = {},
+    onClosePage: () -> Unit = {},
 ) {
     val bot = state.selected ?: return
     // A new list state per bot. Reusing one across bots carried the old scroll position over.
     key(bot.slug) {
-        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer)
+        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage)
     }
 }
 
@@ -595,6 +609,12 @@ private fun ChatBody(
     onOpenModels: (Boolean) -> Unit,
     onPickModel: (String, String, String) -> Unit,
     onOpenDrawer: (() -> Unit)?,
+    onQuestion: (String, String) -> Unit,
+    onClarify: (String, Map<String, String>) -> Unit,
+    onSendDraft: (String, String, String, String, String) -> Unit,
+    onDiscardDraft: (String) -> Unit,
+    onOpenPage: (String) -> Unit,
+    onClosePage: () -> Unit,
 ) {
     val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote, state.workStart) {
         chatRows(
@@ -619,10 +639,13 @@ private fun ChatBody(
     LaunchedEffect(newestKey, rows.size) {
         if (stick && rows.isNotEmpty()) listState.scrollToItem(0)
     }
+    if (state.openPage != null) BackHandler { onClosePage() }
     Column(Modifier.fillMaxSize()) {
         ChatTopBar(bot, state, onSelect, onOpenModels, onOpenDrawer)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (rows.isEmpty()) {
+            if (state.openPage != null) {
+                PageViewer(state.openPage, onClosePage)
+            } else if (rows.isEmpty()) {
                 EmptyChat(bot)
             } else {
                 LazyColumn(
@@ -635,7 +658,7 @@ private fun ChatBody(
                     items(rows, key = { it.key }, contentType = { it::class }) { row ->
                         Box(Modifier.animateItem(fadeInSpec = tween(220), fadeOutSpec = null)) {
                             when (row) {
-                                is ChatRow.Message -> MessageRow(row.message, onApproval)
+                                is ChatRow.Message -> MessageRow(row.message, onApproval, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage)
                                 is ChatRow.Streaming -> AssistantText(row.text, showActions = false)
                                 is ChatRow.Live -> ShimmerStatus(row.text, startedAt = row.startedAt)
                             }
@@ -643,7 +666,7 @@ private fun ChatBody(
                     }
                 }
             }
-            val showJump = !stick && rows.isNotEmpty()
+            val showJump = state.openPage == null && !stick && rows.isNotEmpty()
             androidx.compose.animation.AnimatedVisibility(
                 visible = showJump,
                 enter = fadeIn() + scaleIn(),
@@ -676,7 +699,9 @@ private fun ChatBody(
             else -> Unit
         }
         state.notice?.let { Banner(it, tone = Danger) }
-        Composer(bot, state, onDraft, onSend, onStop, onTalk)
+        if (state.openPage == null) {
+            Composer(bot, state, onDraft, onSend, onStop, onTalk)
+        }
     }
     if (state.showModelPicker) ModelSheet(state, onPickModel, onDismiss = { onOpenModels(false) })
 }
@@ -735,7 +760,15 @@ private fun EmptyChat(bot: Bot) {
 }
 
 @Composable
-private fun MessageRow(message: ChatMessage, onApproval: (String, String) -> Unit) {
+private fun MessageRow(
+    message: ChatMessage,
+    onApproval: (String, String) -> Unit,
+    onQuestion: (String, String) -> Unit = { _, _ -> },
+    onClarify: (String, Map<String, String>) -> Unit = { _, _ -> },
+    onSendDraft: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onDiscardDraft: (String) -> Unit = {},
+    onOpenPage: (String) -> Unit = {},
+) {
     when (message.role) {
         "user" -> UserBubble(message.text)
         "approval" -> ApprovalCard(
@@ -748,7 +781,11 @@ private fun MessageRow(message: ChatMessage, onApproval: (String, String) -> Uni
         "status" -> if (message.fallback) FallbackNote(message.text)
             else Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
         else -> Column(Modifier.fillMaxWidth()) {
-            AssistantText(message.text)
+            if (message.clarify?.state != "pending") AssistantText(message.text)
+            message.page?.let { PageCard(it.title) { onOpenPage(it.id) } }
+            message.clarify?.let { if (it.state == "pending") ClarifyCard(message.id, it, onClarify) }
+            message.question?.let { if (message.clarify == null && it.options.isNotEmpty()) QuestionOptions(message.id, it, onQuestion) }
+            message.draft?.let { DraftCard(message.id, it, onSendDraft, onDiscardDraft) }
             WorkedStamp(message.worked)
         }
     }
@@ -900,6 +937,170 @@ private fun ShimmerText(text: String, modifier: Modifier = Modifier) {
 fun shimmerAnimates(context: android.content.Context): Boolean = runCatching {
     android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 }.getOrDefault(true)
+
+@Composable
+private fun PageCard(title: String, onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(18.dp)).padding(14.dp).testTag("page-card"),
+    ) {
+        Text("Page", color = FgSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(title, color = Fg, fontSize = 15.sp)
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = onOpen, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Fg, contentColor = Ink)) { Text("Open", fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun QuestionOptions(id: String, question: app.mybot.android.data.QuestionPrompt, onPick: (String, String) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(18.dp)).padding(14.dp).testTag("question-card"),
+    ) {
+        Text(question.prompt, color = Fg, fontSize = 15.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            question.options.forEach { option ->
+                val picked = question.picked == option
+                Button(
+                    onClick = { if (question.picked.isBlank()) onPick(id, option) },
+                    enabled = question.picked.isBlank(),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = if (picked) Fg else Raised, contentColor = if (picked) Ink else Fg),
+                ) { Text(option, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClarifyCard(id: String, clarify: app.mybot.android.data.ClarifyState, onSend: (String, Map<String, String>) -> Unit) {
+    val drafts = remember(id) { mutableStateOf(clarify.questions.associate { it.qid to "" }.toMutableMap()) }
+    val questions = clarify.questions.ifEmpty { listOf(app.mybot.android.data.ClarifyQuestion("q0", "Hermes has a question.")) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(18.dp)).padding(14.dp).testTag("clarify-card"),
+    ) {
+        questions.forEach { item ->
+            Text(item.question, color = Fg, fontSize = 15.sp)
+            if (item.choices.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item.choices.forEach { choice ->
+                        OutlinedButton(onClick = { drafts.value = drafts.value.toMutableMap().also { it[item.qid] = choice } }, shape = CircleShape) { Text(choice) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            BasicTextField(
+                value = drafts.value[item.qid].orEmpty(),
+                onValueChange = { next -> drafts.value = drafts.value.toMutableMap().also { it[item.qid] = next } },
+                textStyle = TextStyle(color = Fg, fontSize = 16.sp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, Line, RoundedCornerShape(12.dp)).padding(10.dp).semantics { contentDescription = "Answer: ${item.question}" },
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        Button(
+            onClick = { onSend(id, drafts.value.filterValues { it.isNotBlank() }) },
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = Fg, contentColor = Ink),
+        ) { Text("Send answer", fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun DraftCard(
+    id: String,
+    draft: app.mybot.android.data.OutgoingDraft,
+    onSend: (String, String, String, String, String) -> Unit,
+    onDiscard: (String) -> Unit,
+) {
+    if (draft.state != "pending") {
+        Text(if (draft.state == "sent") "Sent" else "Discarded", color = FgSoft, fontSize = 13.sp)
+        return
+    }
+    var recipients by remember(id) { mutableStateOf(draft.recipients) }
+    var subject by remember(id) { mutableStateOf(draft.subject) }
+    var body by remember(id) { mutableStateOf(draft.body) }
+    var from by remember(id) { mutableStateOf(draft.from) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(18.dp)).padding(14.dp).testTag("draft-card"),
+    ) {
+        Text("Draft", color = FgSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        if (draft.channel == "resend" || from.isNotBlank()) {
+            Text("From", color = FgSoft, fontSize = 12.sp)
+            BasicTextField(value = from, onValueChange = { from = it }, textStyle = TextStyle(color = Fg, fontSize = 15.sp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { contentDescription = "Draft from" })
+        }
+        Text("To", color = FgSoft, fontSize = 12.sp)
+        BasicTextField(value = recipients, onValueChange = { recipients = it }, textStyle = TextStyle(color = Fg, fontSize = 15.sp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { contentDescription = "Draft recipients" })
+        Text("Subject", color = FgSoft, fontSize = 12.sp)
+        BasicTextField(value = subject, onValueChange = { subject = it }, textStyle = TextStyle(color = Fg, fontSize = 15.sp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).semantics { contentDescription = "Draft subject" })
+        Text("Message", color = FgSoft, fontSize = 12.sp)
+        BasicTextField(value = body, onValueChange = { body = it }, textStyle = TextStyle(color = Fg, fontSize = 15.sp), modifier = Modifier.fillMaxWidth().height(96.dp).semantics { contentDescription = "Draft message" })
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onSend(id, recipients, subject, body, from) }, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Fg, contentColor = Ink)) { Text("Send", fontWeight = FontWeight.SemiBold) }
+            OutlinedButton(onClick = { onDiscard(id) }, shape = CircleShape) { Text("Discard") }
+        }
+    }
+}
+
+@Composable
+private fun PageViewer(page: app.mybot.android.data.PageView, onClose: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Sidebar).padding(horizontal = 20.dp, vertical = 8.dp).verticalScroll(rememberScrollState()).testTag("page-view"),
+    ) {
+        TextButton(onClick = onClose) { Text("Back to chat") }
+        Text("PAGE", color = FgSoft, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(page.title, color = Fg, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(16.dp))
+        if (page.sections.isEmpty()) {
+            AssistantText(page.body, showActions = false)
+        } else {
+            page.sections.forEach { section ->
+                when (section.optString("type")) {
+                    "table" -> {
+                        val columns = section.optJSONArray("columns")
+                        val rows = section.optJSONArray("rows")
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(16.dp)) {
+                            Text(section.optString("caption").ifBlank { "Table" }, color = FgSoft, fontSize = 13.sp)
+                            if (columns != null) {
+                                Row { (0 until columns.length()).forEach { Text(columns.optString(it), color = Fg, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(4.dp)) } }
+                            }
+                            if (rows != null) {
+                                (0 until rows.length()).forEach { r ->
+                                    val row = rows.optJSONArray(r)
+                                    Row { (0 until (row?.length() ?: 0)).forEach { c -> Text(row!!.optString(c), color = Fg, modifier = Modifier.padding(4.dp)) } }
+                                }
+                            }
+                        }
+                    }
+                    "chart" -> Text(section.optString("title").ifBlank { "Chart" } + ": " + (section.optJSONArray("labels")?.let { (0 until it.length()).joinToString { i -> it.optString(i) } } ?: ""), color = Fg)
+                    "checklist" -> {
+                        val items = section.optJSONArray("items")
+                        if (items != null) (0 until items.length()).forEach { i ->
+                            val item = items.optJSONObject(i)
+                            Text((if (item?.optBoolean("done") == true) "☑ " else "☐ ") + item?.optString("text").orEmpty(), color = Fg)
+                        }
+                    }
+                    "callout" -> Text(
+                        section.optString("body"),
+                        color = Fg,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(16.dp),
+                    )
+                    "stat" -> {
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(16.dp)) {
+                            Text(section.optString("value"), color = Fg, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                            Text(section.optString("label"), color = FgSoft, fontSize = 13.sp)
+                        }
+                    }
+                    else -> AssistantText(section.optString("body"), showActions = false)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
 
 @Composable
 private fun ApprovalCard(text: String, approvalState: String, onOnce: () -> Unit, onDeny: () -> Unit, modifier: Modifier = Modifier) {

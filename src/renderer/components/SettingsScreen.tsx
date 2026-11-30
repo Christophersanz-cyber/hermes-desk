@@ -4,6 +4,7 @@ import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api"
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
+import { BRAIN_ACCESS_LEVELS, brainAccessLabel, DEFAULT_BRAIN_ACCESS } from "../../shared/brain-access";
 import { APP_VERSION, ACCENT_PRESETS, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport, type UsageRow, type VaultStatus } from "../../shared/types";
 import { accentAllowed } from "../../shared/accent";
 import { plainError } from "../../shared/errors";
@@ -494,6 +495,34 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
           )}
           {page === "Permissions" && (
             <>
+              <Group label="Brain access">
+                <div className="set-card">
+                  <p className="meta">How far every brain may go on this computer without waiting. Dangerous commands stay blocked.</p>
+                  {BRAIN_ACCESS_LEVELS.map((level) => {
+                    const current = settings.brainAccess ?? DEFAULT_BRAIN_ACCESS;
+                    const detail = level === "readonly"
+                      ? "Read and search any file. No commands."
+                      : level === "full"
+                        ? "Everything except the blocklist (rm -rf, format, force-push, shutdown, and the keys file)."
+                        : "Read anywhere, plus safe commands (npx, node, npm, git without force-push, python, dir/ls) without a prompt.";
+                    return (
+                      <div key={level} className="set-row">
+                        <div className="grow">
+                          <strong>{brainAccessLabel(level)}</strong>
+                          <p>{detail}</p>
+                        </div>
+                        <button
+                          className={current === level ? "toggle on" : "toggle"}
+                          type="button"
+                          aria-label={`Brain access ${brainAccessLabel(level)}`}
+                          aria-pressed={current === level}
+                          onClick={() => void save({ brainAccess: level })}
+                        ><i /></button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Group>
               <Group label="Approvals">
                 <div className="set-card">
                   <Row title="Approvals" sub="Allow rules skip the prompt only when the whole command matches. Ask rules always stop. Anything else risky still waits for Once or Deny. This is not a switch — add ask or allow rules below.">

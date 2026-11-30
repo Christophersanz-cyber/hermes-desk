@@ -23,6 +23,34 @@ data class ChatMessage(
     val fallback: Boolean = false,
     /** Real start and end of the work behind a reply, saved on the laptop. */
     val worked: WorkedSpan? = null,
+    val question: QuestionPrompt? = null,
+    val draft: OutgoingDraft? = null,
+    val clarify: ClarifyState? = null,
+    val page: PageRef? = null,
+)
+
+data class QuestionPrompt(val prompt: String, val options: List<String> = emptyList(), val picked: String = "")
+
+data class OutgoingDraft(
+    val channel: String = "",
+    val from: String = "",
+    val recipients: String = "",
+    val subject: String = "",
+    val body: String = "",
+    val state: String = "pending",
+)
+
+data class ClarifyQuestion(val qid: String, val question: String, val choices: List<String> = emptyList())
+
+data class ClarifyState(val state: String = "pending", val answer: String = "", val questions: List<ClarifyQuestion> = emptyList())
+
+data class PageRef(val id: String, val title: String)
+
+data class PageView(
+    val id: String,
+    val title: String,
+    val body: String,
+    val sections: List<JSONObject> = emptyList(),
 )
 
 /** ISO timestamps from the laptop; "Worked for 34s" is finishedAt minus startedAt. */
@@ -209,3 +237,76 @@ fun parseLiveActivity(json: org.json.JSONObject): LiveActivity {
     val started = if (busy && !json.isNull("startedAt")) json.optString("startedAt").ifBlank { null } else null
     return LiveActivity(busy = busy, text = if (busy) json.optString("text").take(120) else "", startedAt = started)
 }
+
+fun parseQuestion(json: JSONObject?): QuestionPrompt? {
+    if (json == null) return null
+    val options = json.optJSONArray("options") ?: JSONArray()
+    return QuestionPrompt(
+        prompt = json.optString("prompt"),
+        options = (0 until options.length()).map { options.optString(it) }.filter { it.isNotBlank() },
+        picked = json.optString("picked"),
+    )
+}
+
+fun parseDraft(json: JSONObject?): OutgoingDraft? {
+    if (json == null) return null
+    return OutgoingDraft(
+        channel = json.optString("channel"),
+        from = json.optString("from"),
+        recipients = json.optString("recipients"),
+        subject = json.optString("subject"),
+        body = json.optString("body"),
+        state = json.optString("state").ifBlank { "pending" },
+    )
+}
+
+fun parseClarify(json: JSONObject?): ClarifyState? {
+    if (json == null) return null
+    val questions = json.optJSONArray("questions") ?: JSONArray()
+    return ClarifyState(
+        state = json.optString("state").ifBlank { "pending" },
+        answer = json.optString("answer"),
+        questions = (0 until questions.length()).mapNotNull { i ->
+            val row = questions.optJSONObject(i) ?: return@mapNotNull null
+            val choices = row.optJSONArray("choices") ?: JSONArray()
+            ClarifyQuestion(
+                qid = row.optString("qid").ifBlank { "q$i" },
+                question = row.optString("question"),
+                choices = (0 until choices.length()).map { choices.optString(it) }.filter { it.isNotBlank() },
+            )
+        },
+    )
+}
+
+fun parsePageRef(json: JSONObject?): PageRef? {
+    if (json == null) return null
+    val id = json.optString("id")
+    val title = json.optString("title")
+    return if (id.isBlank()) null else PageRef(id, title)
+}
+
+fun parsePageView(json: JSONObject): PageView {
+    val page = json.optJSONObject("page") ?: json
+    val document = page.optJSONObject("document")
+    val sections = document?.optJSONArray("sections") ?: JSONArray()
+    return PageView(
+        id = page.optString("id"),
+        title = page.optString("title"),
+        body = page.optString("body"),
+        sections = (0 until sections.length()).mapNotNull { sections.optJSONObject(it) },
+    )
+}
+
+fun parseChatMessage(item: JSONObject): ChatMessage = ChatMessage(
+    id = item.optString("id"),
+    role = item.optString("role"),
+    text = item.optString("text"),
+    createdAt = item.optString("createdAt"),
+    approvalState = item.optString("approvalState").ifBlank { null },
+    fallback = item.optBoolean("fallback"),
+    worked = parseWorked(item.optJSONObject("worked")),
+    question = parseQuestion(item.optJSONObject("question")),
+    draft = parseDraft(item.optJSONObject("draft")),
+    clarify = parseClarify(item.optJSONObject("clarify")),
+    page = parsePageRef(item.optJSONObject("page")),
+)

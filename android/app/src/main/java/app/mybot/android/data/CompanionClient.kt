@@ -80,17 +80,7 @@ class CompanionClient(
         buildList {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
-                add(
-                    ChatMessage(
-                        id = item.optString("id"),
-                        role = item.optString("role"),
-                        text = item.optString("text"),
-                        createdAt = item.optString("createdAt"),
-                        approvalState = item.optString("approvalState").ifBlank { null },
-                        fallback = item.optBoolean("fallback"),
-                        worked = parseWorked(item.optJSONObject("worked")),
-                    )
-                )
+                add(parseChatMessage(item))
             }
         }
     }
@@ -144,6 +134,33 @@ class CompanionClient(
     suspend fun approval(baseUrl: String, token: String, id: String, choice: String) {
         val decision = if (choice == "once") "once" else "deny"
         authedPost(baseUrl, token, "/api/approval", JSONObject().put("id", id).put("choice", decision))
+    }
+
+    suspend fun pickQuestion(baseUrl: String, token: String, slug: String, id: String, option: String) {
+        authedPost(baseUrl, token, "/api/question", JSONObject().put("slug", slug).put("id", id).put("option", option))
+    }
+
+    suspend fun clarify(baseUrl: String, token: String, id: String, answers: Map<String, String>) {
+        val payload = JSONObject()
+        answers.forEach { (qid, value) -> payload.put(qid, value) }
+        authedPost(baseUrl, token, "/api/clarify", JSONObject().put("id", id).put("answers", payload))
+    }
+
+    suspend fun sendOutgoing(baseUrl: String, token: String, slug: String, id: String, recipients: String, subject: String, body: String, from: String) {
+        authedPost(
+            baseUrl,
+            token,
+            "/api/outgoing",
+            JSONObject().put("slug", slug).put("id", id).put("action", "send").put("recipients", recipients).put("subject", subject).put("body", body).put("from", from),
+        )
+    }
+
+    suspend fun discardOutgoing(baseUrl: String, token: String, slug: String, id: String) {
+        authedPost(baseUrl, token, "/api/outgoing", JSONObject().put("slug", slug).put("id", id).put("action", "discard"))
+    }
+
+    suspend fun page(baseUrl: String, token: String, id: String): PageView = withContext(Dispatchers.IO) {
+        parsePageView(authed(baseUrl, token, "/api/page?id=${java.net.URLEncoder.encode(id, "UTF-8")}"))
     }
 
     suspend fun usageMeter(baseUrl: String, token: String, slug: String, refresh: Boolean = false): UsageMeter = withContext(Dispatchers.IO) {

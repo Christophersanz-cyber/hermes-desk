@@ -62,7 +62,7 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.6",
+    val version: String = "1.0.7",
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",
@@ -77,6 +77,7 @@ data class DeskUiState(
     val workStart: String = "",
     /** A chat started on the laptop that is still working, with its latest real step. */
     val remote: LiveActivity = LiveActivity(),
+    val openPage: app.mybot.android.data.PageView? = null,
 )
 
 class DeskViewModel(application: Application) : AndroidViewModel(application) {
@@ -395,6 +396,66 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun pickQuestion(id: String, option: String) {
+        val bot = _state.value.selected ?: return
+        viewModelScope.launch {
+            val base = store.baseUrl
+            val token = store.token
+            if (base != null && token != null) runCatching { client.pickQuestion(base, token, bot.slug, id, option) }
+            _state.update { state ->
+                state.copy(messages = state.messages.map { message ->
+                    if (message.id == id && message.question != null) message.copy(question = message.question.copy(picked = option)) else message
+                })
+            }
+            send(option)
+        }
+    }
+
+    fun answerClarify(id: String, answers: Map<String, String>) {
+        viewModelScope.launch {
+            val base = store.baseUrl
+            val token = store.token
+            if (base != null && token != null) runCatching { client.clarify(base, token, id, answers) }
+            val answer = answers.values.joinToString("\n")
+            _state.update { state ->
+                state.copy(messages = state.messages.map { message ->
+                    if (message.id == id && message.clarify != null) message.copy(clarify = message.clarify.copy(state = "answered", answer = answer)) else message
+                })
+            }
+        }
+    }
+
+    fun sendDraft(id: String, recipients: String, subject: String, body: String, from: String) {
+        val bot = _state.value.selected ?: return
+        viewModelScope.launch {
+            val base = store.baseUrl ?: return@launch
+            val token = store.token ?: return@launch
+            runCatching { client.sendOutgoing(base, token, bot.slug, id, recipients, subject, body, from) }
+            runCatching { refreshMessages(bot.slug) }
+        }
+    }
+
+    fun discardDraft(id: String) {
+        val bot = _state.value.selected ?: return
+        viewModelScope.launch {
+            val base = store.baseUrl ?: return@launch
+            val token = store.token ?: return@launch
+            runCatching { client.discardOutgoing(base, token, bot.slug, id) }
+            runCatching { refreshMessages(bot.slug) }
+        }
+    }
+
+    fun openPage(id: String) {
+        viewModelScope.launch {
+            val base = store.baseUrl ?: return@launch
+            val token = store.token ?: return@launch
+            val page = runCatching { client.page(base, token, id) }.getOrNull() ?: return@launch
+            _state.update { it.copy(openPage = page) }
+        }
+    }
+
+    fun closePage() { _state.update { it.copy(openPage = null) } }
+
     fun answerApproval(id: String, choice: String) {
         val clean = id.trim()
         if (clean.isEmpty()) return
@@ -493,6 +554,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                     notice = payload.optBoolean("notice"),
                     fallback = payload.optBoolean("fallback"),
                     worked = parseWorked(payload.optJSONObject("worked")),
+                    payload = payload,
                 )
                 state.copy(
                     messages = reduced.messages,

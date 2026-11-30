@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { BotSummary, DeskMessage, HeaderIconChoice } from "../../shared/types";
-import { HeaderButtonIcon, HomeIcon, PanelIcon, SearchIcon } from "../icons";
+import { HeaderButtonIcon, HomeIcon, PageIcon, PanelIcon, SearchIcon } from "../icons";
 
 export function ChatHeader({
   title,
@@ -16,6 +16,8 @@ export function ChatHeader({
   onOpenMessage,
   onOpenSettings,
   onShare,
+  onOpenPages,
+  pagesOpen,
 }: {
   title: string;
   bots: BotSummary[];
@@ -30,6 +32,8 @@ export function ChatHeader({
   onOpenMessage: (id: string) => void;
   onOpenSettings: () => void;
   onShare: () => void;
+  onOpenPages?: () => void;
+  pagesOpen?: boolean;
 }) {
   const [panel, setPanel] = useState<null | "notifications" | "search">(null);
   const [query, setQuery] = useState("");
@@ -93,6 +97,7 @@ export function ChatHeader({
     <div className="chat-top space-bar">
       <div className="space-side">
         <button className="icon-btn" type="button" aria-label="Home" onClick={() => { setPanel(null); onHome(); }}><HomeIcon /></button>
+        {onOpenPages && <button className="icon-btn" type="button" aria-label="Pages" aria-pressed={pagesOpen === true} onClick={() => { setPanel(null); onOpenPages(); }}><PageIcon /></button>}
       </div>
       <h1 className="space-title">{title}</h1>
       <div className="space-side right header-menu">

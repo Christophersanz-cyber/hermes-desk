@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { DeskPage, LibraryEntry } from "../shared/types";
+import type { DeskPage, LibraryEntry, PageDocument } from "../shared/types";
+import { documentFromLegacy, pageToMarkdown } from "../shared/page";
 import { atomicWrite } from "./atomic";
 
 export type { DeskPage, LibraryEntry };
@@ -67,11 +68,19 @@ export function readPage(dataDir: string, id: string): DeskPage | null {
   return pages(dataDir).find((page) => page.id === id) ?? null;
 }
 
-export function writePage(dataDir: string, slug: string, title: string, body: string): DeskPage {
+export function writePage(dataDir: string, slug: string, title: string, body: string, document?: PageDocument): DeskPage {
   const name = safeLibraryName(title);
   const text = cleanBody(body);
   const now = new Date().toISOString();
-  const page: DeskPage = { id: randomUUID(), slug, title: name, body: text, createdAt: now, updatedAt: now };
+  const page: DeskPage = {
+    id: randomUUID(),
+    slug,
+    title: name,
+    body: text,
+    createdAt: now,
+    updatedAt: now,
+    document: document ?? documentFromLegacy(name, text),
+  };
   writeJson(pagePath(dataDir), { pages: [page, ...pages(dataDir)].slice(0, 200) });
   const entry: LibraryEntry = {
     id: randomUUID(),
@@ -84,6 +93,38 @@ export function writePage(dataDir: string, slug: string, title: string, body: st
   };
   writeJson(libraryPath(dataDir), { entries: [entry, ...entries(dataDir)].slice(0, 400) });
   return page;
+}
+
+export function updatePage(dataDir: string, id: string, document: PageDocument): DeskPage {
+  const current = pages(dataDir);
+  const index = current.findIndex((page) => page.id === id);
+  if (index < 0) throw new Error("That page is not on this computer.");
+  const now = new Date().toISOString();
+  const name = safeLibraryName(document.title);
+  const next: DeskPage = {
+    ...current[index],
+    title: name,
+    body: pageToMarkdown(document),
+    document,
+    updatedAt: now,
+  };
+  const listed = current.slice();
+  listed[index] = next;
+  writeJson(pagePath(dataDir), { pages: listed });
+  const library = entries(dataDir).map((entry) => (
+    entry.pageId === id ? { ...entry, name } : entry
+  ));
+  writeJson(libraryPath(dataDir), { entries: library });
+  return next;
+}
+
+export function upsertPage(dataDir: string, slug: string, document: PageDocument, pageId?: string): DeskPage {
+  const listed = pages(dataDir);
+  const existing = pageId
+    ? listed.find((page) => page.id === pageId && page.slug === slug)
+    : listed.find((page) => page.slug === slug && page.title === safeLibraryName(document.title));
+  if (existing) return updatePage(dataDir, existing.id, document);
+  return writePage(dataDir, slug, document.title, pageToMarkdown(document), document);
 }
 
 export function saveLibraryText(dataDir: string, slug: string, name: string, body: string): LibraryEntry {
