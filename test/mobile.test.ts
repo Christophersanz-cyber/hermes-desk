@@ -232,7 +232,7 @@ describe("tailnet fallback addresses", () => {
     const companion = new Companion({
       dataDir: dir,
       staticDir: path.resolve("mobile"),
-      version: "0.12.2",
+      version: "0.12.3",
       accountName: () => "Christopher",
       tools: () => [],
       desk: stubDesk({
