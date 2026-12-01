@@ -838,18 +838,6 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   color: var(--accent);
 }
 .brain-spark svg { display: block; width: 14px; height: 14px; }
-.brain-spark .star-sm {
-  transform-origin: center;
-  transform-box: fill-box;
-  animation: spark-twinkle 1.8s ease-in-out infinite;
-}
-@keyframes spark-twinkle {
-  0%, 100% { opacity: 0.35; transform: scale(0.75); }
-  50% { opacity: 1; transform: scale(1.15); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .brain-spark .star-sm { animation: none; opacity: 1; transform: none; }
-}
 .model-menu {
   position: absolute;
   right: 0;

@@ -68,8 +68,7 @@ describe("theme colors", () => {
     expect(css).toMatch(/\.dashboard-pin\[aria-pressed="true"\] \{[^}]*background: var\(--selected\)/);
     expect(css).toMatch(/\.send-btn \{[^}]*background: var\(--accent\)/);
     expect(css).not.toMatch(/background: var\(--text\); color: var\(--bg\)/);
-    expect(css).toContain("spark-twinkle");
-    expect(css).toContain("prefers-reduced-motion");
+    expect(css).not.toContain("spark-twinkle");
     expect(picker).toContain("brain-spark");
     expect(picker).toContain("star-sm");
     expect(settings).toContain("Theme colors");
