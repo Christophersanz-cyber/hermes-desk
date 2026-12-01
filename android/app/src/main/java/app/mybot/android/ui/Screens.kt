@@ -138,9 +138,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
+import app.mybot.android.data.LinkBannerKind
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.formatAttachmentSize
 import app.mybot.android.data.label
+import app.mybot.android.data.linkBannerKind
 import kotlinx.coroutines.launch
 
 private enum class Screen { Pair, Settings, Chat, Home }
@@ -178,6 +180,7 @@ fun DeskRoot(
     onApplyUpdate: () -> Unit = {},
     onDismissUnknownApps: () -> Unit = {},
     onOpenUnknownApps: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings -> Screen.Pair
@@ -239,9 +242,9 @@ fun DeskRoot(
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
-                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment, onApplyUpdate = onApplyUpdate)
+                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment, onApplyUpdate = onApplyUpdate, onRetry = onRetry)
                     }
-                    else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale, onApplyUpdate)
+                    else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale, onApplyUpdate, onRetry)
                 }
             }
         }
@@ -399,6 +402,17 @@ private fun Banner(text: String, tone: Color? = null, action: (@Composable () ->
 }
 
 @Composable
+private fun RetryAction(onRetry: () -> Unit) {
+    TextButton(
+        onClick = onRetry,
+        modifier = Modifier.semantics { contentDescription = "Retry" },
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+    ) {
+        Text("Retry", color = Fg, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 private fun UpdateBanner(state: DeskUiState, onApply: () -> Unit) {
     val text = updateBannerText(state.updatePhase, state.updatePercent) ?: return
     Banner(text, tone = Accent) {
@@ -512,6 +526,7 @@ fun BotListScreen(
     onOpenSettings: (Boolean) -> Unit,
     onOpenTailscale: () -> Unit,
     onApplyUpdate: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val pinned = state.bots.filter { it.pinned }
@@ -535,13 +550,24 @@ fun BotListScreen(
             }
         }
         item(key = "update") { UpdateBanner(state, onApplyUpdate) }
-        if (state.status == LinkStatus.TailscaleOff) item(key = "ts") {
-            Banner("Tailscale is off. Turn it on so this phone can reach your laptop.", tone = Danger) {
-                TextButton(onClick = onOpenTailscale) { Text("Open", color = Accent, fontWeight = FontWeight.SemiBold) }
+        when (linkBannerKind(state.status)) {
+            LinkBannerKind.TailscaleOff -> item(key = "ts") {
+                Banner("Tailscale is off. Turn it on so this phone can reach your laptop.", tone = Danger) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RetryAction(onRetry)
+                        TextButton(onClick = onOpenTailscale) { Text("Open", color = Accent, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
             }
-        }
-        if (state.status == LinkStatus.LaptopOffline || state.status == LinkStatus.Reconnecting) item(key = "off") {
-            Banner("Your laptop isn't reachable right now. Messages you send will wait and go out when it's back.")
+            LinkBannerKind.LaptopOffline -> item(key = "off") {
+                Banner("Your laptop isn't reachable right now. Messages you send will wait and go out when it's back.") {
+                    RetryAction(onRetry)
+                }
+            }
+            LinkBannerKind.Reconnecting -> item(key = "off") {
+                Banner("Reconnecting…") { RetryAction(onRetry) }
+            }
+            null -> Unit
         }
         state.notice?.let { notice -> item(key = "notice") { Banner(notice, tone = Danger) } }
         if (pinned.isNotEmpty()) {
@@ -645,11 +671,12 @@ fun ChatScreen(
     onTakePhoto: () -> Unit = {},
     onRemoveAttachment: (String) -> Unit = {},
     onApplyUpdate: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val bot = state.selected ?: return
     // A new list state per bot. Reusing one across bots carried the old scroll position over.
-    key(bot.slug) {
-        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment, onApplyUpdate)
+        key(bot.slug) {
+        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment, onApplyUpdate, onRetry)
     }
 }
 
@@ -677,6 +704,7 @@ private fun ChatBody(
     onTakePhoto: () -> Unit = {},
     onRemoveAttachment: (String) -> Unit = {},
     onApplyUpdate: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote, state.workStart) {
         chatRows(
@@ -756,10 +784,15 @@ private fun ChatBody(
         if (state.approvalId.isNotBlank() && state.messages.none { it.id == state.approvalId && it.approvalState == "pending" }) {
             ApprovalCard(state.approvalText, "pending", { onApproval(state.approvalId, "once") }, { onApproval(state.approvalId, "deny") }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
-        when (state.status) {
-            LinkStatus.TailscaleOff -> Banner("Tailscale is off. Messages will wait and send when the laptop is reachable.", tone = Danger)
-            LinkStatus.LaptopOffline, LinkStatus.Reconnecting -> Banner("Laptop offline. Messages will wait and send when it's back.")
-            else -> Unit
+        when (linkBannerKind(state.status)) {
+            LinkBannerKind.TailscaleOff -> Banner("Tailscale is off. Messages will wait and send when the laptop is reachable.", tone = Danger) {
+                RetryAction(onRetry)
+            }
+            LinkBannerKind.LaptopOffline -> Banner("Laptop offline. Messages will wait and send when it's back.") {
+                RetryAction(onRetry)
+            }
+            LinkBannerKind.Reconnecting -> Banner("Reconnecting…") { RetryAction(onRetry) }
+            null -> Unit
         }
         state.notice?.let { Banner(it, tone = Danger) }
         if (state.openPage == null) {

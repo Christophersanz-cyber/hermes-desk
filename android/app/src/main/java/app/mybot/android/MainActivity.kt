@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                     onCheckUpdates = { model.checkForUpdates() },
                     onApplyUpdate = { model.applyUpdate() },
                     onDismissUnknownApps = { model.dismissUnknownApps() },
+                    onRetry = { model.retryLink() },
                     onOpenUnknownApps = {
                         model.awaitUnknownAppsReturn()
                         startActivity(unknownAppsIntent(this@MainActivity))

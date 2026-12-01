@@ -15,6 +15,8 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="application/vnd.android.package-archive" />
         </intent>
+        <!-- Android 11+ hides other apps unless they are named. Settings uses this to open Tailscale. -->
+        <package android:name="com.tailscale.ipn" />
     </queries>
     <application
         android:name=".MyBotApp"

@@ -1,7 +1,12 @@
 package app.mybot.android.data
 
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -40,6 +45,14 @@ class CompanionClient(
         .dns(TailnetDns())
         .build(),
 ) {
+    /** Session checks must finish. A stalled socket after an app switch cannot pin the reconnect loop. */
+    private val probeHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .callTimeout(6, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
     suspend fun health(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url(baseUrl, "/api/health")).get().build()
         http.newCall(request).execute().use { it.isSuccessful }
@@ -59,6 +72,33 @@ class CompanionClient(
     }
 
     suspend fun session(baseUrl: String, token: String): JSONObject = authed(baseUrl, token, "/api/session")
+
+    /** Bounded session probe. Cancelling the coroutine cancels the socket. */
+    suspend fun probeSession(baseUrl: String, token: String): JSONObject {
+        val request = Request.Builder()
+            .url(url(baseUrl, "/api/session"))
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        return suspendCancellableCoroutine { cont ->
+            val call = probeHttp.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val json = response.use { it.requireJson(token) }
+                        if (cont.isActive) cont.resume(json)
+                    } catch (error: Throwable) {
+                        if (cont.isActive) cont.resumeWithException(error)
+                    }
+                }
+            })
+        }
+    }
 
     suspend fun bots(baseUrl: String, token: String): List<Bot> = withContext(Dispatchers.IO) {
         val json = authed(baseUrl, token, "/api/bots")

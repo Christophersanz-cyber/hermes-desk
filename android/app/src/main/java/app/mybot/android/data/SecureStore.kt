@@ -63,6 +63,12 @@ class SecureStore(context: Context) {
 
     fun isPaired(): Boolean = !token.isNullOrBlank() && !baseUrl.isNullOrBlank()
 
+    /**
+     * Other computers this phone is already paired with, if any were stored.
+     * The laptop in [baseUrl] stays primary. An empty list means there is no fallback.
+     */
+    fun extraPairings(): List<PairedHost> = parseExtraPairings(prefs.getString(EXTRA_PAIRINGS, null))
+
     fun clearPairing() {
         prefs.edit().remove("token").remove("baseUrl").apply()
     }
@@ -95,5 +101,6 @@ class SecureStore(context: Context) {
 
     companion object {
         private const val STORE_NAME = "mybot.secure"
+        private const val EXTRA_PAIRINGS = "extraPairings"
     }
 }
