@@ -78,7 +78,7 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.11",
+    val version: String = "1.0.12",
     /** idle, checking, current, available, downloading, ready, error */
     val updatePhase: String = "idle",
     val updateDetail: String = "",
@@ -826,7 +826,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
 private fun packageVersion(application: Application): String {
     val raw = runCatching { application.packageManager.getPackageInfo(application.packageName, 0).versionName }.getOrNull().orEmpty()
-    return raw.substringBefore("-").trim().ifBlank { "1.0.11" }
+    return raw.substringBefore("-").trim().ifBlank { "1.0.12" }
 }
 
 private fun packageVersionCode(application: Application): Int {

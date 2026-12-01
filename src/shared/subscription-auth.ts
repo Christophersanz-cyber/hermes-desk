@@ -26,6 +26,21 @@ export function readAuthState(text: string, code: number | null, missing: boolea
   return code === 0 ? "signed-in" : "signed-out";
 }
 
+/**
+ * What `claude auth status` / `codex login status` actually said.
+ * A non-zero exit, a 401/403, or the substring "sign" is not a sign-out.
+ */
+export function authFromProbe(text: string, code: number | null, missing: boolean): AuthView | "unknown" {
+  if (missing || programMissing(text, code)) return "missing";
+  const body = text.toLowerCase();
+  if (/"loggedin"\s*:\s*false/.test(body) || /"logged_in"\s*:\s*false/.test(body)) return "signed-out";
+  if (/"loggedin"\s*:\s*true/.test(body) || /"logged_in"\s*:\s*true/.test(body)) return "signed-in";
+  if (/not logged in|not signed in|logged out/.test(body)) return "signed-out";
+  if (/\blogged in\b|\bsigned in\b/.test(body)) return "signed-in";
+  if (code === 0) return "signed-in";
+  return "unknown";
+}
+
 export function authStatusLabel(state: AuthView): string {
   if (state === "signed-in") return "Signed in";
   if (state === "missing") return "Not installed";

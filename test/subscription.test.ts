@@ -15,13 +15,15 @@ import {
   grokPrintArgs,
   grokStreamText,
   readSubscriptionSession,
+  runSubscriptionTurn,
   subscriptionInput,
   subscriptionNotice,
   whereCommandOutput,
   type CliRequest,
   type CliResult,
 } from "../src/hermes/subscription-cli";
-import { authStatusLabel, loginTerminalPlans, readAuthState, windowsCmdFromWhere, windowsSubscriptionLaunch } from "../src/shared/subscription-auth";
+import { authFromProbe, authStatusLabel, loginTerminalPlans, readAuthState, windowsCmdFromWhere, windowsSubscriptionLaunch } from "../src/shared/subscription-auth";
+import { signInPrompt } from "../src/shared/fallback";
 import { planToolSpawn } from "../src/hermes/tool-run";
 import type { ModelAvailability } from "../src/shared/models";
 
@@ -72,12 +74,14 @@ describe("subscription CLIs", () => {
     expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toContain(
       "-p --output-format stream-json --verbose --model claude-opus-4-6 --resume session-1234",
     );
-    expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toContain("--permission-mode acceptEdits");
+    expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toContain("--permission-mode bypassPermissions");
+    expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toContain("--dangerously-skip-permissions");
     expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).not.toContain("claude-opus-5-5");
     expect(claudePrintArgs("claude-sonnet-5-5", null).join(" ")).not.toContain("claude-sonnet-5-5");
     expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).toContain("--model claude-opus-4-6");
     expect(codexExecArgs("gpt-4.1", null).join(" ")).toContain("exec --json --skip-git-repo-check --color never --model gpt-4.1");
-    expect(codexExecArgs("gpt-4.1", null).join(" ")).toContain("--sandbox workspace-write");
+    expect(codexExecArgs("gpt-4.1", null).join(" ")).toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(codexExecArgs("gpt-4.1", null).join(" ")).not.toContain("workspace-write");
     expect(codexExecArgs("chatgpt", "thread-1234")).not.toContain("chatgpt");
     const input = subscriptionInput(prompt, "User: earlier", false);
     expect(input).toContain(KEY);
@@ -119,6 +123,8 @@ describe("subscription CLIs", () => {
     expect(calls[0]?.file).toBe("claude");
     expect(calls[0]?.args.slice(0, 4)).toEqual(["-p", "--output-format", "stream-json", "--verbose"]);
     expect(calls[0]?.args).not.toContain("--resume");
+    expect(calls[0]?.args).toContain("--dangerously-skip-permissions");
+    expect(calls[0]?.cwd).toBeTruthy();
     expect(readSubscriptionSession(data, "my-bot:claude")).toBe("session-1234");
     const second = [];
     for await (const event of desk.streamChat("my-bot", "Hello again", [])) second.push(event);
@@ -129,9 +135,12 @@ describe("subscription CLIs", () => {
     expect(seen.every((args) => args.join(" ").includes(KEY) === false)).toBe(true);
   });
 
-  it("never falls back to the Anthropic key when Claude Code is signed out; moves to the next subscription", async () => {
+  it("shows Sign in when Claude's auth status says signed out, and does not switch to ChatGPT", async () => {
     const urls: string[] = [];
     const { desk, calls } = deskWith(async (request) => {
+      if (request.file === "claude" && request.args[0] === "auth") {
+        return { code: 0, stdout: '{"loggedIn":false,"authMethod":"claude.ai"}', stderr: "" };
+      }
       if (request.file === "claude") return { code: 1, stdout: "", stderr: "Not logged in. Please run /login" };
       if (request.file === "codex") {
         return { code: 0, stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: PLAN } }), stderr: "" };
@@ -147,11 +156,46 @@ describe("subscription CLIs", () => {
     const events = [];
     for await (const event of desk.streamChat("my-bot", "Hello", [])) events.push(event);
     expect(calls[0]?.file).toBe("claude");
-    expect(calls.some((call) => call.file === "codex")).toBe(true);
+    expect(calls.some((call) => call.file === "claude" && call.args[0] === "auth" && call.args[1] === "status")).toBe(true);
+    expect(calls.some((call) => call.file === "codex")).toBe(false);
     expect(urls).toEqual([]);
-    expect(events.some((event) => event.type === "status" && event.notice && event.text === "Claude is signed out. Switched to ChatGPT.")).toBe(true);
-    expect(events.some((event) => event.type === "done" && event.text === "Hello from the subscription")).toBe(true);
+    expect(events.some((event) => event.type === "error" && event.text === signInPrompt("claude"))).toBe(true);
+    expect(JSON.stringify(events)).not.toMatch(/Switched to ChatGPT/);
     expect(JSON.stringify(events)).not.toContain(KEY);
+  });
+
+  it("does not treat a permission denial as Claude signing out", async () => {
+    const { desk, calls } = deskWith(async (request) => {
+      if (request.file === "claude" && request.args[0] === "auth") {
+        return { code: 0, stdout: '{"loggedIn":true,"authMethod":"claude.ai"}', stderr: "" };
+      }
+      if (request.file === "codex") {
+        return { code: 0, stdout: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: PLAN } }), stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: "Permission prompt timed out. This session blocked PowerShell and Command Prompt. unauthorized 403 sign" };
+    });
+    const events = [];
+    for await (const event of desk.streamChat("my-bot", "Read the installed app", [])) events.push(event);
+    const text = JSON.stringify(events);
+    expect(text).not.toMatch(/signed out|Switched to/i);
+    expect(calls.some((call) => call.file === "claude" && call.args[0] === "auth")).toBe(true);
+    expect(calls.some((call) => call.file === "codex" && call.args[0] === "exec")).toBe(false);
+    expect(authFromProbe('{"loggedIn":true,"authMethod":"claude.ai"}', 0, false)).toBe("signed-in");
+    const turn = await runSubscriptionTurn({
+      provider: "chatgpt",
+      command: "codex",
+      model: "chatgpt",
+      prompt: "dir",
+      history: "",
+      sessionId: null,
+      access: "full",
+      run: async (request) => {
+        if (request.args[0] === "login") return { code: 0, stdout: "logged in", stderr: "" };
+        return { code: 1, stdout: "", stderr: "this session blocked PowerShell and Command Prompt" };
+      },
+    });
+    expect(turn.ok).toBe(false);
+    if (!turn.ok) expect(turn.reason).toBe("failed");
   });
 
   it("on a ChatGPT plan limit moves on to Grok Build, never the OpenAI key, and never calls xAI", async () => {

@@ -135,6 +135,8 @@ describe("Hermes fallback notices", () => {
   it("turns Hermes's notice into brain names", () => {
     expect(hermesFallbackText("⚠️ Model fallback: claude-opus-4-6 via anthropic could not respond (rate limit 429); using gpt-5.5 via openai-codex.")).toBe("Claude hit its limit. Switched to ChatGPT (gpt-5.5).");
     expect(hermesFallbackText("⚠️ Model fallback: gpt-5.5 via openai-codex could not respond (401 unauthorized); using llama3.2 via custom.")).toBe("ChatGPT is signed out. Switched to custom (llama3.2).");
+    expect(hermesFallbackText("⚠️ Model fallback: claude-opus-4-6 via anthropic could not respond (403 forbidden); using gpt-5.5 via openai-codex.")).toBe("Claude could not answer. Switched to ChatGPT (gpt-5.5).");
+    expect(hermesFallbackText("⚠️ Model fallback: claude-opus-4-6 via anthropic could not respond (permission denied while designing a fix); using gpt-5.5 via openai-codex.")).toBe("Claude could not answer. Switched to ChatGPT (gpt-5.5).");
     expect(hermesFallbackText("Model fallback: something new")).toBe("Hermes switched models: something new");
     expect(brainForHermesProvider("custom", OLLAMA_BASE_URL)).toBe("ollama");
     expect(brainForHermesProvider("openrouter")).toBeNull();

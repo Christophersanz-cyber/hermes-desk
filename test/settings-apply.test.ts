@@ -33,22 +33,25 @@ describe("settings that apply", () => {
   it("uses one version and the Gradle artifact name", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe("0.11.4");
+    expect(APP_VERSION).toBe("0.11.5");
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
     expect(settings).toContain("My Bot {version}");
     expect(settings).toContain("Brain access");
+    expect(settings).toContain("Full access (no prompts)");
+    expect(settings).toContain("Sending, deploying, and deleting still need your OK in My Bot.");
     expect(settings).toContain("boot?.version ?? APP_VERSION");
     expect(settings).not.toContain("update?.current ?? APP_VERSION");
     expect(settings).toContain("boot?.execPath");
     expect(displayVersion("0.9.8", APP_VERSION)).toBe("0.9.8");
-    expect(defaultSettings().brainAccess).toBe("standard");
+    expect(defaultSettings().brainAccess).toBe("full");
     expect(patchSettings(defaultSettings(), { brainAccess: "readonly" }).brainAccess).toBe("readonly");
     expect(readFileSync(path.join(root, "src/main/index.ts"), "utf8")).toContain("runningVersion()");
     expect(readFileSync(path.join(root, "src/main/index.ts"), "utf8")).toContain("app.getVersion()");
     const gradle = readFileSync(path.join(root, "android/app/build.gradle.kts"), "utf8");
     const version = gradle.match(/versionName = "([^"]+)"/)?.[1];
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
-    expect(version).toBe("1.0.11");
+    expect(version).toBe("1.0.12");
+    expect(gradle).toContain("versionCode = 13");
     // The phone reads version.json (versionName + versionCode). The APK file name is not the version.
     expect(workflow).toContain("version.json");
     expect(workflow).toContain("versionCode");

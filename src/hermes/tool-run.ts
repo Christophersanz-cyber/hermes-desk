@@ -7,7 +7,7 @@ import { canonicalClaudeModel } from "../shared/brain";
 import { endpointAllowed } from "../shared/registry";
 import { claudeMcpConfig, codexMcpLaunch, usableMcpServers, type SessionMcpServer } from "../shared/session-mcp";
 import { isWindowsCli, programBase, programMissing, windowsSubscriptionLaunch } from "../shared/subscription-auth";
-import { whereCommandOutput } from "./subscription-cli";
+import { brainWorkdir, whereCommandOutput } from "./subscription-cli";
 import { redact } from "./redact";
 
 export function planToolSpawn(command: string, args: string[], whereOutput: string, platform = process.platform): { file: string; args: string[]; verbatim: boolean } {
@@ -47,12 +47,14 @@ export async function runCommand(command: string, model: string, text: string, s
   const whereOutput = process.platform === "win32" && isWindowsCli(base) ? await whereCommandOutput(base) : "";
   const launch = planToolSpawn(command, call.args, whereOutput, process.platform);
   return new Promise((resolve, reject) => {
+    const cwd = brainWorkdir();
     const child = spawn(launch.file, launch.args, {
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments: launch.verbatim,
       stdio: ["pipe", "pipe", "pipe"],
       env: { ...process.env, ...codex.env },
+      ...(cwd ? { cwd } : {}),
     });
     let stdout = "";
     let stderr = "";

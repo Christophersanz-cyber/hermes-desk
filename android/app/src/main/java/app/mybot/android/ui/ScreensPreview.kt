@@ -146,8 +146,8 @@ fun PreviewBotsDesktop() = Frame(true, ThemeColors.Desktop) {
 
 private fun updateSettings(phase: String, detail: String, latest: String = "", percent: Int? = null) = DeskUiState(
     status = LinkStatus.Connected,
-    version = "1.0.11",
-    desktopVersion = "0.11.4",
+    version = "1.0.12",
+    desktopVersion = "0.11.5",
     voiceSpeed = 1.0f,
     speakReplies = true,
     accountName = "Christopher Sanz",

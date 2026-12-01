@@ -532,13 +532,32 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             <>
               <Group label="Brain access">
                 <div className="set-card">
-                  <p className="meta">How far every brain may go on this computer without waiting. Dangerous commands stay blocked.</p>
+                  <p className="meta">Dangerous commands stay blocked. Sending, deploying, and deleting still need your OK in My Bot.</p>
+                  {(() => {
+                    const current = settings.brainAccess ?? DEFAULT_BRAIN_ACCESS;
+                    const full = current === "full";
+                    return (
+                      <div className="set-row">
+                        <div className="grow">
+                          <strong>Full access (no prompts)</strong>
+                          <p>Claude and Codex work on this computer without permission prompts. Dangerous commands stay blocked. Sending, deploying, and deleting still need your OK in My Bot.</p>
+                        </div>
+                        <button
+                          className={full ? "toggle on" : "toggle"}
+                          type="button"
+                          aria-label="Full access (no prompts)"
+                          aria-pressed={full}
+                          onClick={() => void save({ brainAccess: full ? "standard" : "full" })}
+                        ><i /></button>
+                      </div>
+                    );
+                  })()}
                   {BRAIN_ACCESS_LEVELS.map((level) => {
                     const current = settings.brainAccess ?? DEFAULT_BRAIN_ACCESS;
                     const detail = level === "readonly"
                       ? "Read and search any file. No commands."
                       : level === "full"
-                        ? "Everything except the blocklist (rm -rf, format, force-push, shutdown, and the keys file)."
+                        ? "No permission prompts. Dangerous commands stay blocked. Sending, deploying, and deleting still need your OK in My Bot."
                         : "Read anywhere, plus safe commands (npx, node, npm, git without force-push, python, dir/ls) without a prompt.";
                     return (
                       <div key={level} className="set-row">
