@@ -90,19 +90,29 @@ class CompanionClient(
         token: String,
         slug: String,
         text: String,
+        attachments: List<PendingAttachment> = emptyList(),
         onEvent: (type: String, payload: JSONObject) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("slug", slug).put("text", text).toString()
+        val payload = JSONObject().put("slug", slug).put("text", text)
+        if (attachments.isNotEmpty()) {
+            val files = JSONArray()
+            for (file in attachments) {
+                files.put(JSONObject().put("name", file.name).put("base64", file.base64))
+            }
+            payload.put("attachments", files)
+        }
+        val body = payload.toString()
+        val caller = if (attachments.isEmpty()) http else http.newBuilder().writeTimeout(90, TimeUnit.SECONDS).build()
         val request = Request.Builder()
             .url(url(baseUrl, "/api/chat"))
             .header("Authorization", "Bearer $token")
             .post(body.toRequestBody(JSON))
             .build()
-        http.newCall(request).execute().use { response ->
+        caller.newCall(request).execute().use { response ->
             if (response.code == 401) throw CompanionException("This phone is not paired.", 401)
             if (!response.isSuccessful) {
                 val error = runCatching { response.body?.string().orEmpty() }.getOrDefault("")
-                throw CompanionException(error.ifBlank { "My Bot could not send that." }, response.code)
+                throw CompanionException(errorMessage(error, "My Bot could not send that."), response.code)
             }
             val source = response.body?.source() ?: return@use
             val event = StringBuilder()
@@ -230,6 +240,15 @@ class CompanionClient(
     private fun Response.json(): JSONObject {
         val raw = body?.string().orEmpty()
         return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+    }
+
+    private fun errorMessage(raw: String, fallback: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{")) {
+            val message = runCatching { JSONObject(trimmed).optString("error") }.getOrNull()?.trim().orEmpty()
+            if (message.isNotBlank()) return message.take(240)
+        }
+        return trimmed.take(240).ifBlank { fallback }
     }
 
     private fun url(baseUrl: String, path: String): String {

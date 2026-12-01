@@ -2,7 +2,7 @@ import { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativ
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
@@ -10,6 +10,7 @@ import { handoverDecision, incomingVersion, retryLock, runningWindowActions, sec
 import { displayVersion } from "../shared/version";
 import { resolveChromeTheme, titleBarColors } from "../shared/chrome";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
+import { ATTACHMENT_EMPTY, attachmentTooLarge, localFileDecision } from "../hermes/attachments";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
 import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
 import { createUpdateController } from "./update-controller";
@@ -990,12 +991,33 @@ function wireIpc(): void {
     const picked = parent
       ? await dialog.showOpenDialog(parent, { properties: ["openFile", "multiSelections"] })
       : await dialog.showOpenDialog({ properties: ["openFile", "multiSelections"] });
-    return picked.filePaths
-      .filter((file) => path.basename(file) !== ".env" && !file.endsWith(".env"))
-      .map((file) => {
-        rememberPreview(file);
-        return { name: path.basename(file), path: file };
-      });
+    const files: { name: string; path: string; bytes: number }[] = [];
+    let error = "";
+    for (const file of picked.filePaths) {
+      const name = path.basename(file);
+      if (name === ".env" || file.endsWith(".env")) continue;
+      let size: number;
+      try {
+        const info = statSync(file);
+        if (!info.isFile()) continue;
+        size = info.size;
+      } catch {
+        continue;
+      }
+      const decision = localFileDecision(name, size);
+      if (decision === "skip") continue;
+      if (decision === "large") {
+        if (!error) error = attachmentTooLarge(name);
+        continue;
+      }
+      if (decision === "empty") {
+        if (!error) error = ATTACHMENT_EMPTY;
+        continue;
+      }
+      rememberPreview(file);
+      files.push({ name, path: file, bytes: size });
+    }
+    return { files, error };
   });
   ipcMain.handle("mobile:status", () => companion?.status() ?? idleMobile());
   ipcMain.handle("mobile:set", async (_event, enabled: boolean) => companion ? companion.setEnabled(Boolean(enabled)) : idleMobile());

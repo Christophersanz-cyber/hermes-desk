@@ -1219,15 +1219,17 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 </div>
               )}
               <div className="composer">
-                <button className="icon-btn" aria-label="Attach a file" onClick={() => void window.hermesDesk.pickFiles().then(async (files) => {
-                  setAttachments((current) => [...current, ...files]);
+                <button className="icon-btn" aria-label="Attach a file" onClick={() => void window.hermesDesk.pickFiles().then(async (picked) => {
+                  if (picked.error) setLoadError(picked.error);
+                  const files = picked.files ?? [];
+                  setAttachments((current) => [...current, ...files.map(({ name, path }) => ({ name, path }))]);
                   const next = { ...previews };
                   for (const file of files) {
                     const preview = await window.hermesDesk.previewFile(file.path);
                     if (preview) next[file.path] = preview;
                   }
                   setPreviews(next);
-                })}><PlusIcon /></button>
+                }).catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "That file could not be attached."))}><PlusIcon /></button>
                 <textarea
                   aria-label="Message"
                   placeholder={pagesOpen && openPage ? `Message about ${openPage.title}` : `Message ${bot.displayName}`}

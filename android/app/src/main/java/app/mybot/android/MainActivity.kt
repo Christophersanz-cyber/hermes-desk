@@ -3,6 +3,7 @@ package app.mybot.android
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -13,6 +14,8 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import app.mybot.android.data.ATTACHMENT_MIME
+import app.mybot.android.data.newCameraUri
 import app.mybot.android.ui.DeskRoot
 import app.mybot.android.ui.MyBotTheme
 import app.mybot.android.ui.ThemeColors
@@ -32,6 +35,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* replies still catch up on return */ }
+    private var cameraUri: Uri? = null
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (!uris.isNullOrEmpty()) model.addAttachments(uris)
+    }
+    private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val uri = cameraUri
+        cameraUri = null
+        if (saved && uri != null) model.addAttachments(listOf(uri))
+    }
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCamera()
+        else model.showNotice("The camera is off for My Bot. You can still choose a photo from files.")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -68,6 +84,9 @@ class MainActivity : ComponentActivity() {
                     onForget = { model.forget() },
                     onOpenModels = { model.openModelPicker(it) },
                     onPickModel = { mode, provider, id -> model.pickModel(mode, provider, id) },
+                    onAttachFiles = { pickFiles.launch(ATTACHMENT_MIME) },
+                    onTakePhoto = { requestPhoto() },
+                    onRemoveAttachment = { model.removeAttachment(it) },
                 )
             }
         }
@@ -101,6 +120,23 @@ class MainActivity : ComponentActivity() {
         if (prefs.getBoolean("asked-notifications", false)) return
         prefs.edit().putBoolean("asked-notifications", true).apply()
         askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun requestPhoto() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCamera()
+        } else {
+            askCamera.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun launchCamera() {
+        val uri = runCatching { newCameraUri(this) }.getOrNull() ?: run {
+            model.showNotice("The camera could not be opened. You can still choose a photo from files.")
+            return
+        }
+        cameraUri = uri
+        takePhoto.launch(uri)
     }
 
     private fun requestTalk() {

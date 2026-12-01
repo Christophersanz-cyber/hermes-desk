@@ -33,7 +33,7 @@ describe("settings that apply", () => {
   it("uses one version and the Gradle artifact name", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe("0.11.2");
+    expect(APP_VERSION).toBe("0.11.3");
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
     expect(settings).toContain("My Bot {version}");
     expect(settings).toContain("Brain access");
@@ -48,8 +48,8 @@ describe("settings that apply", () => {
     const gradle = readFileSync(path.join(root, "android/app/build.gradle.kts"), "utf8");
     const version = gradle.match(/versionName = "([^"]+)"/)?.[1];
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
-    expect(version).toBe("1.0.9");
-    // CI still hardcodes MyBot-1.0.7.apk; the release upload renames it to MyBot-1.0.9.apk.
+    expect(version).toBe("1.0.10");
+    // CI still hardcodes an older MyBot-1.0.x.apk name; the release upload renames it to MyBot-1.0.10.apk.
     // Updating .github/workflows/ci.yml needs the GitHub `workflow` scope, which this repo token does not have.
     expect(workflow).toMatch(/MyBot-1\.0\.\d+\.apk/);
     expect(workflow).not.toContain("MyBot-1.0.0.apk");

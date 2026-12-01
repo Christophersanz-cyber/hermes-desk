@@ -29,6 +29,7 @@ data class ChatMessage(
     val page: PageRef? = null,
     /** A bot My Bot created from this chat, with an Open bot button. */
     val bot: BotRef? = null,
+    val attachments: List<ChatAttachment> = emptyList(),
 )
 
 data class QuestionPrompt(val prompt: String, val options: List<String> = emptyList(), val picked: String = "")
@@ -321,4 +322,5 @@ fun parseChatMessage(item: JSONObject): ChatMessage = ChatMessage(
     clarify = parseClarify(item.optJSONObject("clarify")),
     page = parsePageRef(item.optJSONObject("page")),
     bot = parseBotRef(item.optJSONObject("bot")),
+    attachments = parseAttachments(item.optJSONArray("attachments")),
 )

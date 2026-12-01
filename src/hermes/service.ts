@@ -39,6 +39,7 @@ import { wantsCursorCloud } from "../shared/cursor";
 import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyLive, emptyProbe, type HostProbe, type LiveLinks, type RegistryTool } from "../shared/registry";
 import { programBase } from "../shared/subscription-auth";
+import { attachmentNote, prepareAttachments } from "./attachments";
 import { claudeWithFallbackModel } from "./claude";
 import { ollamaChat, ollamaModels } from "./ollama";
 import { openaiChat } from "./openai";
@@ -1725,7 +1726,7 @@ export function createDesk(options: {
     async *streamChat(
       slug: string,
       text: string,
-      attachments: { name: string; path: string }[],
+      attachments: { name: string; path: string; bytes?: number }[],
       parentId: string | null = null,
       requestId: string = randomUUID(),
     ): AsyncGenerator<ChatEvent> {
@@ -1737,7 +1738,9 @@ export function createDesk(options: {
       const vault = vaultRequest(body);
       const prior = parentId ? loadMessages(options.dataDir, slug).find((message) => message.id === parentId) : null;
       const quoted = prior ? `Replying to:\n${prior.text.slice(0, 1200)}\n\n` : "";
-      const note = `${quoted}${body}${attachments.length ? `\n\nAttached on this computer:\n${attachments.map((file) => `- ${file.path}`).join("\n")}` : ""}`;
+      const prepared = prepareAttachments(attachments);
+      const attached = attachmentNote(prepared);
+      const note = `${quoted}${body}${attached ? `\n\n${attached}` : ""}`;
       const messages = loadMessages(options.dataDir, slug);
       const userMessage: DeskMessage = {
         id: randomUUID(),
@@ -1745,7 +1748,7 @@ export function createDesk(options: {
         text: vault ? `Save a vault entry named ${vault.name}.` : (body || "(attachment)"),
         createdAt: new Date().toISOString(),
         parentId,
-        attachments,
+        attachments: prepared,
         reactions: [],
       };
       messages.push(userMessage);

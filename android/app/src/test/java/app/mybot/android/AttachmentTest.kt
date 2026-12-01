@@ -1,0 +1,43 @@
+package app.mybot.android
+
+import app.mybot.android.data.ATTACHMENT_LIMIT_TEXT
+import app.mybot.android.data.ATTACHMENT_OFFLINE
+import app.mybot.android.data.ATTACHMENT_TYPE
+import app.mybot.android.data.ChatAttachment
+import app.mybot.android.data.attachmentFileName
+import app.mybot.android.data.attachmentTooLarge
+import app.mybot.android.data.formatAttachmentSize
+import app.mybot.android.data.parseAttachments
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AttachmentTest {
+    @Test
+    fun namesAndSizesMatchTheDesktopLimit() {
+        assertEquals("FAKE-invoice.pdf", attachmentFileName("FAKE-invoice.pdf", "application/pdf"))
+        assertEquals("FAKE-referral.docx", attachmentFileName("Download/FAKE-referral.docx", null))
+        assertEquals("photo.jpg", attachmentFileName(null, "image/jpeg"))
+        assertEquals("sheet.xlsx", attachmentFileName("sheet", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+        assertEquals("", attachmentFileName("notes.exe", "application/octet-stream"))
+        assertEquals("", attachmentFileName(".env", "text/plain"))
+        assertEquals("18 KB", formatAttachmentSize(18432))
+        assertEquals("3.8 MB", formatAttachmentSize(4_000_000))
+        assertEquals("FAKE-invoice.pdf is too large. $ATTACHMENT_LIMIT_TEXT", attachmentTooLarge("FAKE-invoice.pdf"))
+        assertTrue(attachmentTooLarge("../secret").startsWith("That file is too large."))
+        assertTrue(ATTACHMENT_OFFLINE.contains("offline"))
+        assertTrue(ATTACHMENT_TYPE.contains("PDF"))
+    }
+
+    @Test
+    fun messagesKeepTheNameAndSizeAndDropAnyPath() {
+        val array = JSONArray()
+            .put(JSONObject().put("name", "FAKE-invoice.pdf").put("bytes", 18432).put("path", "/secret/FAKE-invoice.pdf"))
+            .put(JSONObject().put("name", "  "))
+        val files = parseAttachments(array)
+        assertEquals(listOf(ChatAttachment("FAKE-invoice.pdf", 18432)), files)
+        assertTrue(files.none { it.name.contains("/") })
+    }
+}
