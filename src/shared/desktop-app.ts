@@ -27,12 +27,22 @@ const APPS: Record<string, { name: string; parts: string[][] }> = {
     name: "ChatGPT",
     parts: [["Programs", "ChatGPT", "ChatGPT.exe"]],
   },
+  t3: {
+    name: "T3 Code",
+    parts: [["Programs", "t3code", "T3 Code (Beta).exe"], ["Programs", "t3code", "T3 Code.exe"]],
+  },
 };
 
-const DESKTOP_TILES = new Set<string>();
+const DESKTOP_TILES: Record<string, string> = {
+  t3code: "t3",
+};
 
 export function tileOpensDesktop(id: string): boolean {
-  return DESKTOP_TILES.has(id);
+  return Object.prototype.hasOwnProperty.call(DESKTOP_TILES, id);
+}
+
+export function desktopAppForTile(id: string): string {
+  return DESKTOP_TILES[id] ?? "";
 }
 
 export function desktopAppCandidates(id: string, env: AppEnv = {}): string[] {

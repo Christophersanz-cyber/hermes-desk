@@ -43,6 +43,7 @@ export async function probeToolLinks(input: {
   tokens: { github: string; vercel: string; supabase: string; resend: string };
   imaginationUrl: string;
   cursorConnected: boolean;
+  t3Connected?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<LiveLinks> {
   const fetchImpl = input.fetchImpl ?? fetch;
@@ -61,5 +62,6 @@ export async function probeToolLinks(input: {
     resend,
     imagination,
     cursor: input.cursorConnected === true,
+    t3: input.t3Connected === true,
   };
 }

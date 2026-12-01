@@ -218,7 +218,7 @@ describe("phone relay upload", () => {
     const companion = new Companion({
       dataDir: data,
       staticDir: path.resolve("mobile"),
-      version: "0.11.4",
+      version: "0.12.0",
       accountName: () => "Christopher",
       tools: () => [],
       desk,

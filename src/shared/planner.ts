@@ -1,6 +1,7 @@
 import { redact } from "../hermes/redact";
 import { connectorById } from "./connectors";
 import type { RegistryTool, Risk } from "./registry";
+import { namedCoder, t3FollowUp, t3ThreadOpen, wantsT3 } from "./t3";
 
 export type PlanStep = {
   id: string;
@@ -152,9 +153,11 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
     steps.push(stepFor(tool, action, input, steps.length));
   };
   if (wants(text, /\b(search|look up|web)\b/i)) add(find("search"), "search", text);
-  if (wants(text, /\b(claude|edit the repo|edit a repo|change the code)\b/i)) add(find("claude"), "edit", text);
-  if (wants(text, /\bcursor\b/i)) add(find("cursor"), "edit", text);
-  if (wants(text, /\bcodex\b/i)) add(find("codex"), "edit", text);
+  const handoff = Boolean(find("t3") && !namedCoder(text) && (wantsT3(text) || (t3ThreadOpen() && t3FollowUp(text))));
+  if (handoff) add(find("t3"), "edit", text);
+  if (!handoff && wants(text, /\b(claude|edit the repo|edit a repo|change the code)\b/i)) add(find("claude"), "edit", text);
+  if (!handoff && wants(text, /\bcursor\b/i)) add(find("cursor"), "edit", text);
+  if (!handoff && wants(text, /\bcodex\b/i)) add(find("codex"), "edit", text);
   if (wants(text, /\bchatgpt\b/i)) add(find("chatgpt"), "ask", text);
   if (find("gmail") && wants(text, /\b(gmail|google mail)\b/i)) add(find("gmail"), mailAction(text), text);
   else if (find("gmail") && wants(text, /\b(inbox|e-?mails?)\b/i) && !wants(text, /\boutlook\b/i)) add(find("gmail"), mailAction(text), text);
