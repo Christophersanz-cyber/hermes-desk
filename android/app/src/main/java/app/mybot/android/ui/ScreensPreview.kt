@@ -11,7 +11,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.mybot.android.DeskUiState
 import app.mybot.android.data.Bot
+import app.mybot.android.data.ChatAttachment
 import app.mybot.android.data.ChatMessage
+import app.mybot.android.data.PendingAttachment
 import app.mybot.android.data.ChatModelChoice
 import app.mybot.android.data.ChatModelGroup
 import app.mybot.android.data.ChatModelOption
@@ -266,3 +268,40 @@ fun PreviewChatTimerDesktop() = Chat(true, sampleTimer, colors = ThemeColors.Des
 @Preview(name = "Worked for stamp", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewChatWorked() = Chat(true, sampleTimer.copy(sending = false, activity = "", workStart = "", messages = sampleTimer.messages.dropLast(1)))
+
+private val fakePending = listOf(
+    PendingAttachment("a", "FAKE-invoice.pdf", 18432, ""),
+    PendingAttachment("b", "FAKE-referral.docx", 22016, ""),
+)
+
+internal val sampleAttachComposer = sampleChat.copy(
+    messages = emptyList(),
+    draft = "Please review these FAKE documents.",
+    pending = fakePending,
+)
+
+internal val sampleAttachSent = sampleChat.copy(
+    draft = "",
+    pending = emptyList(),
+    messages = listOf(
+        ChatMessage(
+            "1",
+            "user",
+            "Please review the attached FAKE invoice.",
+            attachments = listOf(ChatAttachment("FAKE-invoice.pdf", 18432), ChatAttachment("FAKE-referral.docx", 22016)),
+        ),
+        ChatMessage(
+            "2",
+            "assistant",
+            "The FAKE invoice for Northwind Clinic shows a total due of 42 dollars. Dr. Patel's FAKE referral says to follow up in two weeks. Neither document is a real bill or chart.",
+        ),
+    ),
+)
+
+@Preview(name = "Attach composer", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewAttachComposer() = Chat(true, sampleAttachComposer)
+
+@Preview(name = "Attach sent", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewAttachSent() = Chat(true, sampleAttachSent)

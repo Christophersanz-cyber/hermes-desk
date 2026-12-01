@@ -8,7 +8,11 @@ import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
+import app.mybot.android.data.ATTACHMENT_MAX_BYTES
+import app.mybot.android.data.ATTACHMENT_OFFLINE
 import app.mybot.android.data.Bot
+import app.mybot.android.data.ChatAttachment
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.ChatModelCatalog
 import app.mybot.android.data.ChatModelChoice
@@ -18,6 +22,7 @@ import app.mybot.android.data.CompanionException
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.AppVisibility
 import app.mybot.android.data.LiveActivity
+import app.mybot.android.data.PendingAttachment
 import app.mybot.android.data.PendingWatch
 import app.mybot.android.data.ResumeAction
 import app.mybot.android.data.parseWorked
@@ -31,15 +36,19 @@ import app.mybot.android.data.applyFlushedMessages
 import app.mybot.android.data.httpCodeOf
 import app.mybot.android.data.normalizePairingCode
 import app.mybot.android.data.parsePairingInput
+import app.mybot.android.data.attachmentTooLarge
 import app.mybot.android.data.queueAfterSendFailure
+import app.mybot.android.data.readPickedAttachments
 import app.mybot.android.data.reconnectDelayMs
 import app.mybot.android.data.reduceStream
 import app.mybot.android.data.sameOpenChat
 import app.mybot.android.voice.ReplySpeech
 import app.mybot.android.voice.TalkInput
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -62,7 +71,9 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.9",
+    val version: String = "1.0.10",
+    /** Files chosen in the composer, not sent yet. */
+    val pending: List<PendingAttachment> = emptyList(),
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",
@@ -86,7 +97,13 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private val talk = TalkInput(application)
     private val speech = ReplySpeech(application)
     private val _state = MutableStateFlow(
-        DeskUiState(voiceSpeed = store.voiceSpeed, speakReplies = store.speakReplies, themeColors = store.themeColors, queued = store.loadQueue().size)
+        DeskUiState(
+            voiceSpeed = store.voiceSpeed,
+            speakReplies = store.speakReplies,
+            themeColors = store.themeColors,
+            queued = store.loadQueue().size,
+            version = packageVersion(application),
+        )
     )
     val state: StateFlow<DeskUiState> = _state
     private var reconnectJob: Job? = null
@@ -323,6 +340,26 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDraft(value: String) { _state.update { it.copy(draft = value) } }
 
+    fun showNotice(message: String) { _state.update { it.copy(notice = message) } }
+
+    fun addAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val already = _state.value.pending.size
+        viewModelScope.launch(Dispatchers.IO) {
+            val picked = readPickedAttachments(getApplication<Application>().contentResolver, uris, already)
+            withContext(Dispatchers.Main) {
+                _state.update { state ->
+                    val room = (8 - state.pending.size).coerceAtLeast(0)
+                    state.copy(pending = state.pending + picked.files.take(room), notice = picked.error ?: state.notice)
+                }
+            }
+        }
+    }
+
+    fun removeAttachment(id: String) {
+        _state.update { it.copy(pending = it.pending.filterNot { file -> file.id == id }) }
+    }
+
     fun setVoiceSpeed(value: Float) {
         store.voiceSpeed = value
         speech.speed = value
@@ -343,19 +380,37 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun send(text: String = _state.value.draft) {
         val clean = text.trim()
+        val files = _state.value.pending
         val bot = _state.value.selected ?: return
-        if (clean.isEmpty()) return
-        _state.update { it.copy(draft = "", sending = true, notice = null, activity = "", workStart = "", remote = LiveActivity()) }
+        if (clean.isEmpty() && files.isEmpty()) return
+        val tooBig = files.firstOrNull { it.bytes > ATTACHMENT_MAX_BYTES }
+        if (tooBig != null) {
+            _state.update { it.copy(notice = attachmentTooLarge(tooBig.name)) }
+            return
+        }
+        if (files.isNotEmpty() && _state.value.status != LinkStatus.Connected) {
+            _state.update { it.copy(notice = ATTACHMENT_OFFLINE) }
+            return
+        }
+        val localId = "local-${UUID.randomUUID()}"
+        _state.update { it.copy(draft = "", pending = emptyList(), sending = true, notice = null, activity = "", workStart = "", remote = LiveActivity()) }
         sendJob = viewModelScope.launch {
-            if (_state.value.status != LinkStatus.Connected) {
-                enqueue(bot.slug, clean)
-                _state.update { it.copy(sending = false, notice = "Saved. I'll send this when the laptop is back.") }
-                return@launch
-            }
             try {
-                dispatch(bot.slug, clean)
+                if (_state.value.status != LinkStatus.Connected) {
+                    if (files.isNotEmpty()) restoreSend(clean, files, ATTACHMENT_OFFLINE, localId)
+                    else {
+                        enqueue(bot.slug, clean)
+                        _state.update { it.copy(notice = "Saved. I'll send this when the laptop is back.") }
+                    }
+                    return@launch
+                }
+                dispatch(bot.slug, clean, files, localId)
             } catch (error: Exception) {
-                if (queueAfterSendFailure(httpCodeOf(error))) {
+                if (files.isNotEmpty()) {
+                    val detail = if (queueAfterSendFailure(httpCodeOf(error))) ATTACHMENT_OFFLINE
+                        else error.message?.takeIf { it.isNotBlank() } ?: "My Bot could not send that."
+                    restoreSend(clean, files, detail, localId)
+                } else if (queueAfterSendFailure(httpCodeOf(error))) {
                     enqueue(bot.slug, clean)
                     _state.update { it.copy(notice = "Saved. I'll send this when the laptop is back.") }
                 } else {
@@ -365,6 +420,17 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _state.update { it.copy(sending = false, streaming = "", activity = "", workStart = "") }
             }
+        }
+    }
+
+    private fun restoreSend(text: String, files: List<PendingAttachment>, notice: String, localId: String) {
+        _state.update { state ->
+            state.copy(
+                draft = text,
+                pending = files,
+                notice = notice,
+                messages = state.messages.filterNot { it.id == localId },
+            )
         }
     }
 
@@ -534,10 +600,21 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun dispatch(slug: String, text: String) {
+    private suspend fun dispatch(
+        slug: String,
+        text: String,
+        attachments: List<PendingAttachment> = emptyList(),
+        localId: String = "local-${UUID.randomUUID()}",
+    ) {
         val base = store.baseUrl ?: return
         val token = store.token ?: return
-        val local = ChatMessage(id = "local-${UUID.randomUUID()}", role = "user", text = text)
+        val shown = text.ifBlank { "(attachment)" }
+        val local = ChatMessage(
+            id = localId,
+            role = "user",
+            text = shown,
+            attachments = attachments.map { ChatAttachment(it.name, it.bytes) },
+        )
         _state.update { state ->
             val messages = applyFlushedMessages(state.selected?.slug, slug, state.messages, state.messages + local)
             if (!sameOpenChat(state.selected?.slug, slug)) state
@@ -545,7 +622,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
         val turn = ++sendTurn
         var createdBot = false
-        client.sendChat(base, token, slug, text) { type, payload ->
+        client.sendChat(base, token, slug, text, attachments) { type, payload ->
             if (type == "done" && payload.optJSONObject("bot") != null) createdBot = true
             // A stream the phone already gave up on (resume found the laptop done) is ignored.
             if (turn != sendTurn) return@sendChat
@@ -635,4 +712,9 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         speech.shutdown()
         reconnectJob?.cancel()
     }
+}
+
+private fun packageVersion(application: Application): String {
+    val raw = runCatching { application.packageManager.getPackageInfo(application.packageName, 0).versionName }.getOrNull().orEmpty()
+    return raw.substringBefore("-").trim().ifBlank { "1.0.10" }
 }

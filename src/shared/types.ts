@@ -7,7 +7,7 @@ import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.11.2";
+export const APP_VERSION = "0.11.3";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -116,6 +116,8 @@ export type BotSummary = {
 export type AttachmentRef = {
   name: string;
   path: string;
+  /** Size on this computer, when it was known. */
+  bytes?: number;
 };
 
 export type DeskDraft = {

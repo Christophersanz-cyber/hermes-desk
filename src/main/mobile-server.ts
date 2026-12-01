@@ -11,13 +11,14 @@ import type { ChatEvent, DeskMessage, DeskPage, LibraryEntry, SaveResult, SkillS
 import { meterLines, meterPercent, type MeterSnapshot } from "../shared/usage-meter";
 import type { FallbackSettings } from "../shared/fallback";
 import { readAvatarDataUrl } from "../hermes/avatars";
+import { attachmentTooLarge, savePhoneAttachments } from "../hermes/attachments";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
 export type CompanionDesk = {
   listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number }[];
   messages(slug: string): DeskMessage[];
   markRead(slug: string): void;
-  streamChat(slug: string, text: string, attachments: { name: string; path: string }[], parentId: string | null, requestId: string): AsyncGenerator<ChatEvent>;
+  streamChat(slug: string, text: string, attachments: { name: string; path: string; bytes?: number }[], parentId: string | null, requestId: string): AsyncGenerator<ChatEvent>;
   stop(slug: string): void;
   /** Live status line for a chat running on this computer (busy + latest real step). */
   liveActivity?(slug: string): { busy: boolean; text: string; startedAt?: string | null };
@@ -196,7 +197,10 @@ function phoneMessage(message: DeskMessage): Record<string, unknown> {
     text: message.text,
     createdAt: message.createdAt,
     approvalState: message.approvalState ?? null,
-    attachments: message.attachments.map((file) => ({ name: file.name })),
+    attachments: message.attachments.map((file) => ({
+      name: file.name,
+      bytes: typeof file.bytes === "number" && Number.isFinite(file.bytes) ? Math.max(0, Math.round(file.bytes)) : 0,
+    })),
     fallback: message.fallback === true,
     ...(message.worked ? { worked: { startedAt: message.worked.startedAt, finishedAt: message.worked.finishedAt } } : {}),
     ...(message.question ? { question: message.question } : {}),
@@ -756,14 +760,21 @@ export class Companion {
   }
 
   private async chat(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    const body = await this.jsonBody(req, res);
+    const body = await this.jsonBody(req, res, 48 * 1024 * 1024, attachmentTooLarge());
     if (!body) return;
     const slug = String(body.slug ?? "");
     const text = String(body.text ?? "").slice(0, 20_000);
     const bot = this.visibleBot(slug);
     if (!bot) { send(res, 400, { error: "That bot was not found." }); return; }
     if (bot.protected) { send(res, 403, { error: "The mail profile is read-only." }); return; }
-    if (!text.trim()) { send(res, 400, { error: "Write a message before sending." }); return; }
+    let stored: { name: string; path: string; bytes: number }[];
+    try {
+      stored = savePhoneAttachments(this.options.dataDir, slug, body.attachments);
+    } catch (error) {
+      send(res, 400, { error: publicMessage(error) });
+      return;
+    }
+    if (!text.trim() && stored.length === 0) { send(res, 400, { error: "Write a message before sending." }); return; }
     res.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-store",
@@ -780,7 +791,7 @@ export class Companion {
     };
     req.socket.on("close", onClose);
     try {
-      for await (const event of this.options.desk.streamChat(slug, text, [], null, randomUUID())) {
+      for await (const event of this.options.desk.streamChat(slug, text, stored, null, randomUUID())) {
         // Keep draining so the turn finishes and saves; just stop writing to a gone phone.
         if (closed || res.writableEnded || res.destroyed) continue;
         res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
@@ -859,7 +870,7 @@ export class Companion {
     }
   }
 
-  private async jsonBody(req: http.IncomingMessage, res: http.ServerResponse, limit = 40_000): Promise<Record<string, unknown> | null> {
+  private async jsonBody(req: http.IncomingMessage, res: http.ServerResponse, limit = 40_000, tooLarge = "My Bot could not read that."): Promise<Record<string, unknown> | null> {
     try {
       const raw = await readBody(req, limit);
       const parsed = raw ? JSON.parse(raw) as unknown : {};
@@ -868,8 +879,9 @@ export class Companion {
         return null;
       }
       return parsed as Record<string, unknown>;
-    } catch {
-      if (!res.headersSent) send(res, 400, { error: "My Bot could not read that." });
+    } catch (error) {
+      const oversized = error instanceof Error && error.message === "too large";
+      if (!res.headersSent) send(res, 400, { error: oversized ? tooLarge : "My Bot could not read that." });
       return null;
     }
   }

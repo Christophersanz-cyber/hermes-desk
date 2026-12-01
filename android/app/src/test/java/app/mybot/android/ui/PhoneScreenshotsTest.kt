@@ -63,4 +63,6 @@ class PhoneScreenshotsTest {
     @Test fun timerLight() = shoot("timer/android-timer-light") { PreviewChatTimerLight() }
     @Test fun timerDesktop() = shoot("timer/android-timer-desktop") { PreviewChatTimerDesktop() }
     @Test fun worked() = shoot("timer/android-worked") { PreviewChatWorked() }
+    @Test fun attachComposer() = shoot("attachments/composer-chips") { PreviewAttachComposer() }
+    @Test fun attachSent() = shoot("attachments/sent-bubble") { PreviewAttachSent() }
 }

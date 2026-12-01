@@ -48,9 +48,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Home
@@ -62,6 +64,8 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -130,6 +134,7 @@ import org.json.JSONObject
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.LinkStatus
+import app.mybot.android.data.formatAttachmentSize
 import app.mybot.android.data.label
 import kotlinx.coroutines.launch
 
@@ -161,6 +166,9 @@ fun DeskRoot(
     onOpenModels: (Boolean) -> Unit = {},
     onPickModel: (String, String, String) -> Unit = { _, _, _ -> },
     onThemeColors: (String) -> Unit = {},
+    onAttachFiles: () -> Unit = {},
+    onTakePhoto: () -> Unit = {},
+    onRemoveAttachment: (String) -> Unit = {},
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings -> Screen.Pair
@@ -222,7 +230,7 @@ fun DeskRoot(
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
-                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot)
+                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment)
                     }
                     else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale)
                 }
@@ -590,11 +598,14 @@ fun ChatScreen(
     onOpenPage: (String) -> Unit = {},
     onClosePage: () -> Unit = {},
     onOpenBot: (String) -> Unit = {},
+    onAttachFiles: () -> Unit = {},
+    onTakePhoto: () -> Unit = {},
+    onRemoveAttachment: (String) -> Unit = {},
 ) {
     val bot = state.selected ?: return
     // A new list state per bot. Reusing one across bots carried the old scroll position over.
     key(bot.slug) {
-        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot)
+        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment)
     }
 }
 
@@ -618,6 +629,9 @@ private fun ChatBody(
     onOpenPage: (String) -> Unit,
     onClosePage: () -> Unit,
     onOpenBot: (String) -> Unit = {},
+    onAttachFiles: () -> Unit = {},
+    onTakePhoto: () -> Unit = {},
+    onRemoveAttachment: (String) -> Unit = {},
 ) {
     val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote, state.workStart) {
         chatRows(
@@ -703,7 +717,7 @@ private fun ChatBody(
         }
         state.notice?.let { Banner(it, tone = Danger) }
         if (state.openPage == null) {
-            Composer(bot, state, onDraft, onSend, onStop, onTalk)
+            Composer(bot, state, onDraft, onSend, onStop, onTalk, onAttachFiles, onTakePhoto, onRemoveAttachment)
         }
     }
     if (state.showModelPicker) ModelSheet(state, onPickModel, onDismiss = { onOpenModels(false) })
@@ -774,7 +788,7 @@ private fun MessageRow(
     onOpenBot: (String) -> Unit = {},
 ) {
     when (message.role) {
-        "user" -> UserBubble(message.text)
+        "user" -> UserBubble(message)
         "approval" -> ApprovalCard(
             message.text,
             message.approvalState ?: "pending",
@@ -828,19 +842,48 @@ fun ElapsedTimer(startedAt: String?, nowMs: Long? = null) {
 }
 
 @Composable
-private fun UserBubble(text: String) {
+private fun UserBubble(message: ChatMessage) {
+    val showText = message.text.isNotBlank() && !(message.text == "(attachment)" && message.attachments.isNotEmpty())
+    if (!showText && message.attachments.isEmpty()) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Text(
-            text,
-            color = Fg,
-            fontSize = 16.sp,
-            lineHeight = 23.sp,
-            modifier = Modifier
+        Column(
+            Modifier
                 .widthIn(max = 300.dp)
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp))
                 .background(UserBubble)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-        )
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showText) {
+                Text(message.text, color = Fg, fontSize = 16.sp, lineHeight = 23.sp)
+            }
+            message.attachments.forEach { file -> AttachmentChip(file.name, file.bytes) }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentChip(name: String, bytes: Long, onRemove: (() -> Unit)? = null) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Elevated)
+            .border(1.dp, Line, RoundedCornerShape(14.dp))
+            .padding(start = 12.dp, end = if (onRemove == null) 12.dp else 4.dp, top = 6.dp, bottom = 6.dp)
+            .testTag("attachment-chip")
+            .semantics { contentDescription = "$name, ${formatAttachmentSize(bytes)}" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatAttachmentSize(bytes), color = FgSoft, fontSize = 12.sp)
+        }
+        if (onRemove != null) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Remove $name", tint = Fg, modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }
 
@@ -1155,8 +1198,19 @@ private fun ApprovalCard(text: String, approvalState: String, onOnce: () -> Unit
 }
 
 @Composable
-private fun Composer(bot: Bot, state: DeskUiState, onDraft: (String) -> Unit, onSend: () -> Unit, onStop: () -> Unit, onTalk: () -> Unit) {
-    val canSend = state.draft.isNotBlank()
+private fun Composer(
+    bot: Bot,
+    state: DeskUiState,
+    onDraft: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onTalk: () -> Unit,
+    onAttachFiles: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+) {
+    val canSend = state.draft.isNotBlank() || state.pending.isNotEmpty()
+    var attachMenu by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -1166,6 +1220,13 @@ private fun Composer(bot: Bot, state: DeskUiState, onDraft: (String) -> Unit, on
             .border(1.dp, Line, RoundedCornerShape(28.dp))
             .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
     ) {
+        if (state.pending.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.pending.forEach { file ->
+                    AttachmentChip(file.name, file.bytes) { onRemoveAttachment(file.id) }
+                }
+            }
+        }
         BasicTextField(
             value = state.draft,
             onValueChange = onDraft,
@@ -1183,6 +1244,26 @@ private fun Composer(bot: Bot, state: DeskUiState, onDraft: (String) -> Unit, on
             },
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (!bot.protected) {
+                Box {
+                    IconButton(
+                        onClick = { attachMenu = true },
+                        modifier = Modifier.size(40.dp).testTag("attach-file"),
+                    ) {
+                        Icon(Icons.Filled.AttachFile, contentDescription = "Attach a file", tint = FgSoft, modifier = Modifier.size(22.dp))
+                    }
+                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }, containerColor = Elevated) {
+                        DropdownMenuItem(
+                            text = { Text("Choose files", color = Fg) },
+                            onClick = { attachMenu = false; onAttachFiles() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Take a photo", color = Fg) },
+                            onClick = { attachMenu = false; onTakePhoto() },
+                        )
+                    }
+                }
+            }
             UsageMeterButton(state.meter)
             if (state.queued > 0) Text("${state.queued} waiting to send", color = FgFaint, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
