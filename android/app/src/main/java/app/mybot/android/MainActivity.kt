@@ -11,8 +11,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import app.mybot.android.data.ATTACHMENT_MIME
 import app.mybot.android.data.newCameraUri
@@ -56,6 +60,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.state.collectAsState()
             MyBotTheme(colors = ThemeColors.from(state.themeColors)) {
+                var handledInstall by remember { mutableIntStateOf(0) }
+                LaunchedEffect(state.updateInstallRequest) {
+                    val request = state.updateInstallRequest
+                    if (request == 0 || request == handledInstall) return@LaunchedEffect
+                    handledInstall = request
+                    val file = model.updateApk() ?: return@LaunchedEffect
+                    if (!canInstallPackages(this@MainActivity)) {
+                        model.showUnknownApps()
+                    } else {
+                        startActivity(installPackageIntent(this@MainActivity, file))
+                    }
+                }
                 DeskRoot(
                     state = state,
                     onPair = { scanned, host, code -> model.pair(scanned, host, code) },
@@ -87,6 +103,13 @@ class MainActivity : ComponentActivity() {
                     onAttachFiles = { pickFiles.launch(ATTACHMENT_MIME) },
                     onTakePhoto = { requestPhoto() },
                     onRemoveAttachment = { model.removeAttachment(it) },
+                    onCheckUpdates = { model.checkForUpdates() },
+                    onApplyUpdate = { model.applyUpdate() },
+                    onDismissUnknownApps = { model.dismissUnknownApps() },
+                    onOpenUnknownApps = {
+                        model.awaitUnknownAppsReturn()
+                        startActivity(unknownAppsIntent(this@MainActivity))
+                    },
                 )
             }
         }
@@ -103,6 +126,9 @@ class MainActivity : ComponentActivity() {
         // Back on screen: stop the background watcher and catch up from the laptop.
         ReplyWatchWorker.cancel(this)
         model.onForeground()
+        if (model.takeUnknownAppsReturn() && canInstallPackages(this)) {
+            model.updateApk()?.let { startActivity(installPackageIntent(this, it)) }
+        }
     }
 
     override fun onStop() {

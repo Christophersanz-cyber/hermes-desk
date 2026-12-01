@@ -62,8 +62,10 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerValue
@@ -127,7 +129,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.IntOffset
+import app.mybot.android.data.UNKNOWN_APPS_DETAIL
+import app.mybot.android.data.UNKNOWN_APPS_TITLE
 import app.mybot.android.data.UsageMeter
+import app.mybot.android.data.updateBannerText
 import app.mybot.android.DeskUiState
 import org.json.JSONArray
 import org.json.JSONObject
@@ -169,6 +174,10 @@ fun DeskRoot(
     onAttachFiles: () -> Unit = {},
     onTakePhoto: () -> Unit = {},
     onRemoveAttachment: (String) -> Unit = {},
+    onCheckUpdates: () -> Unit = {},
+    onApplyUpdate: () -> Unit = {},
+    onDismissUnknownApps: () -> Unit = {},
+    onOpenUnknownApps: () -> Unit = {},
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings -> Screen.Pair
@@ -187,7 +196,7 @@ fun DeskRoot(
             .imePadding(),
     ) {
         if (screen == Screen.Pair) {
-            PairScreen(state, onPair, onScan)
+            PairScreen(state, onPair, onScan, onApplyUpdate)
             return@Box
         }
         ModalNavigationDrawer(
@@ -226,15 +235,29 @@ fun DeskRoot(
                 when (target) {
                     Screen.Settings -> {
                         BackHandler { onOpenSettings(false) }
-                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors)
+                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors, onCheckUpdates, onApplyUpdate)
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
-                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment)
+                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment, onApplyUpdate = onApplyUpdate)
                     }
-                    else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale)
+                    else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale, onApplyUpdate)
                 }
             }
+        }
+        if (state.showUnknownApps) {
+            AlertDialog(
+                onDismissRequest = onDismissUnknownApps,
+                title = { Text(UNKNOWN_APPS_TITLE, color = Fg, fontWeight = FontWeight.SemiBold) },
+                text = { Text(UNKNOWN_APPS_DETAIL, color = Fg, fontSize = 15.sp, lineHeight = 22.sp) },
+                confirmButton = {
+                    TextButton(onClick = onOpenUnknownApps) { Text("Open settings", color = Fg, fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissUnknownApps) { Text("Not now", color = FgSoft, fontWeight = FontWeight.SemiBold) }
+                },
+                containerColor = Raised,
+            )
         }
     }
 }
@@ -376,12 +399,28 @@ private fun Banner(text: String, tone: Color? = null, action: (@Composable () ->
 }
 
 @Composable
-private fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, primary: Boolean = true) {
+private fun UpdateBanner(state: DeskUiState, onApply: () -> Unit) {
+    val text = updateBannerText(state.updatePhase, state.updatePercent) ?: return
+    Banner(text, tone = Accent) {
+        if (state.updatePhase != "downloading") {
+            TextButton(
+                onClick = onApply,
+                modifier = Modifier.semantics { contentDescription = if (state.updatePhase == "ready") "Install update" else "Update available" },
+            ) {
+                Text(if (state.updatePhase == "ready") "Install" else "Update", color = Fg, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, primary: Boolean = true, enabled: Boolean = true) {
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier.height(52.dp),
         shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = if (primary) Fg else Elevated, contentColor = if (primary) Ink else Fg),
+        colors = ButtonDefaults.buttonColors(containerColor = if (primary) Fg else Elevated, contentColor = if (primary) Ink else Fg, disabledContainerColor = Hover, disabledContentColor = FgSoft),
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -398,6 +437,7 @@ fun PairScreen(
     state: DeskUiState,
     onPair: (String, String, String) -> Unit,
     onScan: () -> Unit,
+    onApplyUpdate: () -> Unit = {},
 ) {
     var host by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -405,6 +445,7 @@ fun PairScreen(
         Modifier.fillMaxSize().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        UpdateBanner(state, onApplyUpdate)
         Spacer(Modifier.height(56.dp))
         AppMark(72.dp)
         Spacer(Modifier.height(20.dp))
@@ -470,6 +511,7 @@ fun BotListScreen(
     onSelect: (Bot) -> Unit,
     onOpenSettings: (Boolean) -> Unit,
     onOpenTailscale: () -> Unit,
+    onApplyUpdate: () -> Unit = {},
 ) {
     val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val pinned = state.bots.filter { it.pinned }
@@ -492,6 +534,7 @@ fun BotListScreen(
                 Text("Which bot do you want to talk to?", color = FgSoft, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
+        item(key = "update") { UpdateBanner(state, onApplyUpdate) }
         if (state.status == LinkStatus.TailscaleOff) item(key = "ts") {
             Banner("Tailscale is off. Turn it on so this phone can reach your laptop.", tone = Danger) {
                 TextButton(onClick = onOpenTailscale) { Text("Open", color = Accent, fontWeight = FontWeight.SemiBold) }
@@ -601,11 +644,12 @@ fun ChatScreen(
     onAttachFiles: () -> Unit = {},
     onTakePhoto: () -> Unit = {},
     onRemoveAttachment: (String) -> Unit = {},
+    onApplyUpdate: () -> Unit = {},
 ) {
     val bot = state.selected ?: return
     // A new list state per bot. Reusing one across bots carried the old scroll position over.
     key(bot.slug) {
-        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment)
+        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment, onApplyUpdate)
     }
 }
 
@@ -632,6 +676,7 @@ private fun ChatBody(
     onAttachFiles: () -> Unit = {},
     onTakePhoto: () -> Unit = {},
     onRemoveAttachment: (String) -> Unit = {},
+    onApplyUpdate: () -> Unit = {},
 ) {
     val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote, state.workStart) {
         chatRows(
@@ -659,6 +704,7 @@ private fun ChatBody(
     if (state.openPage != null) BackHandler { onClosePage() }
     Column(Modifier.fillMaxSize()) {
         ChatTopBar(bot, state, onSelect, onOpenModels, onOpenDrawer)
+        UpdateBanner(state, onApplyUpdate)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.openPage != null) {
                 PageViewer(state.openPage, onClosePage)
@@ -1463,11 +1509,59 @@ fun SettingsScreen(
     onForget: () -> Unit,
     onOpenTailscale: () -> Unit,
     onThemeColors: (String) -> Unit = {},
+    onCheckUpdates: () -> Unit = {},
+    onApplyUpdate: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onOpenSettings(false) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Fg, modifier = Modifier.size(24.dp)) }
             Text("Settings", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+        SettingsCard("Updates") {
+            Text("Version ${state.version}", color = Fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            val detail = when {
+                state.updateDetail.isNotBlank() -> state.updateDetail
+                state.updatePhase == "idle" -> "Check for updates looks for a GitHub Release. The version is read from the release, not the file name."
+                else -> ""
+            }
+            if (detail.isNotBlank()) Text(detail, color = FgSoft, fontSize = 14.sp, lineHeight = 20.sp)
+            if (state.updateLatest.isNotBlank() && state.updatePhase != "current" && state.updatePhase != "idle") {
+                Spacer(Modifier.height(6.dp))
+                Text("Latest ${state.updateLatest}", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+            if (state.updateNotes.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text("What's new: ${state.updateNotes}", color = Fg, fontSize = 14.sp, lineHeight = 20.sp)
+            }
+            if (state.updatePhase == "downloading") {
+                Spacer(Modifier.height(12.dp))
+                LinearProgressIndicator(
+                    progress = { (state.updatePercent ?: 0).coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).semantics { contentDescription = "Downloading" },
+                    color = Accent,
+                    trackColor = Hover,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            PillButton(
+                text = if (state.updatePhase == "checking") "Checking…" else "Check for updates",
+                onClick = onCheckUpdates,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Check for updates" },
+                primary = false,
+                enabled = state.updatePhase != "checking" && state.updatePhase != "downloading",
+            )
+            if (state.updatePhase == "available" || state.updatePhase == "ready") {
+                Spacer(Modifier.height(10.dp))
+                PillButton(
+                    text = if (state.updatePhase == "ready") "Install" else "Download",
+                    onClick = onApplyUpdate,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = if (state.updatePhase == "ready") "Install update" else "Download update" },
+                )
+            }
         }
         SettingsCard("Connection") {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -120,10 +120,17 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon test assembleRelease
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/MyBot-1.0.7.apk
-          test -s out/MyBot-1.0.7.apk
-          wc -c out/MyBot-1.0.7.apk
-          sha256sum out/MyBot-1.0.7.apk
+          # The phone compares versionCode/versionName from version.json, not this file name.
+          name=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          code=$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
+          desktop=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' ../package.json | head -1)
+          test -n "$name" && test -n "$code" && test -n "$desktop"
+          cp app/build/outputs/apk/release/app-release.apk "out/MyBot-${name}.apk"
+          printf '{"versionName":"%s","versionCode":%s,"desktop":"%s"}\n' "$name" "$code" "$desktop" > out/version.json
+          test -s "out/MyBot-${name}.apk"
+          test -s out/version.json
+          wc -c "out/MyBot-${name}.apk" out/version.json
+          sha256sum "out/MyBot-${name}.apk" out/version.json
       - name: Remove signing files
         if: always()
         run: rm -f upload.jks keystore.properties
@@ -134,12 +141,14 @@ jobs:
         with:
           name: MyBot-android
           retention-days: 1
-          path: android/out/MyBot-1.0.7.apk
+          path: |
+            android/out/*.apk
+            android/out/version.json
           if-no-files-found: error
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    needs: package-win
+    needs: [package-win, package-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -149,14 +158,27 @@ jobs:
         with:
           name: MyBot-windows
           path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: MyBot-android
+          path: android-out
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./package.json').version")
           tag="v$version"
+          name=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts | head -1)
+          code=$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' android/app/build.gradle.kts | head -1)
+          test -n "$name" && test -n "$code"
+          apk=$(find android-out -name '*.apk' -print -quit)
+          test -n "$apk"
+          cp "$apk" "release/MyBot-${name}.apk"
+          printf '{"versionName":"%s","versionCode":%s,"desktop":"%s"}\n' "$name" "$code" "$version" > release/version.json
+          notes=$(printf 'My Bot %s\n\nAndroid %s (%s)\n' "$version" "$name" "$code")
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release/* --clobber
+            gh release edit "$tag" --notes "$notes"
           else
-            gh release create "$tag" release/* --title "My Bot $version" --notes "My Bot $version"
+            gh release create "$tag" release/* --title "My Bot $version" --notes "$notes"
           fi
