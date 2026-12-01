@@ -25,7 +25,7 @@ import type {
 import { accessDecision, cleanBrainAccess, extraReadRoots, hermesAccessHint, looksLikeShell } from "../shared/brain-access";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel, type BrainId } from "../shared/brain";
 import { extractPageFence, pageFollowUp, pageIntent, pagePromptHint } from "../shared/page";
-import { cleanFallback, Cooldowns, fallbackChain, fallbackNote, parseResetHint, runWithFallback, shouldAdvance, skippedNote, type BrainFailure, type FailReason } from "../shared/fallback";
+import { cleanFallback, Cooldowns, fallbackChain, fallbackNote, parseResetHint, runWithFallback, shouldAdvance, signInPrompt, skippedNote, type BrainFailure, type FailReason } from "../shared/fallback";
 import { limitedWindow, parseClaudeRateLimit, unknownMeter, parseHermesPlanGauge, type MeterSnapshot } from "../shared/usage-meter";
 import { UsageMeterService } from "./usage-meter";
 import { brainForHermesProvider, syncHermesFallback, type FallbackSyncRow } from "./fallback-config";
@@ -405,24 +405,6 @@ export function createDesk(options: {
   };
 
   const waitApproval = (gate: ApprovalGate, card: { id: string; text: string }): Promise<"once" | "deny"> => {
-    const review = reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text });
-    const verdict = accessDecision(accessLevel(), card.text, review);
-    if (verdict === "once") return Promise.resolve("once");
-    if (verdict === "deny") {
-      const key = `${gate.slug}:${gate.requestId}:${card.id}`;
-      gate.remember({
-        id: key,
-        role: "approval",
-        text: card.text,
-        createdAt: new Date().toISOString(),
-        parentId: gate.parentId,
-        attachments: [],
-        reactions: [],
-        approvalState: "deny",
-      });
-      gate.push({ type: "status", text: "Denied. That command is blocked by Brain access." });
-      return Promise.resolve("deny");
-    }
     const key = `${gate.slug}:${gate.requestId}:${card.id}`;
     if (gate.slug === "mail") {
       gate.remember({
@@ -436,6 +418,23 @@ export function createDesk(options: {
         approvalState: "deny",
       });
       gate.push({ type: "status", text: "Denied. The mail profile cannot approve an action." });
+      return Promise.resolve("deny");
+    }
+    const review = reviewDecision(settings.autoReview, { name: card.text, action: "", input: card.text });
+    const verdict = accessDecision(accessLevel(), card.text, review);
+    if (verdict === "once") return Promise.resolve("once");
+    if (verdict === "deny") {
+      gate.remember({
+        id: key,
+        role: "approval",
+        text: card.text,
+        createdAt: new Date().toISOString(),
+        parentId: gate.parentId,
+        attachments: [],
+        reactions: [],
+        approvalState: "deny",
+      });
+      gate.push({ type: "status", text: "Denied. That command is blocked by Brain access." });
       return Promise.resolve("deny");
     }
     gate.remember({
@@ -681,6 +680,7 @@ export function createDesk(options: {
 
   const subscriptionFailure = (brain: "claude" | "chatgpt" | "grok", ran: { reason: string; raw: string }, error: string): BrainAnswer => {
     const reason: FailReason = ran.reason === "signed-out" ? "signed_out" : ran.reason === "limit" || ran.reason === "missing" || ran.reason === "offline" ? ran.reason : "failed";
+    if (reason === "signed_out") return fail(brain, "signed_out", signInPrompt(brain), { signIn: true });
     if (reason !== "limit") return fail(brain, reason, error);
     const now = Date.now();
     let window: string | null = null;
@@ -699,7 +699,8 @@ export function createDesk(options: {
     if (/usage limit|rate.?limit|quota|too many requests|\b429\b|plan limit|credits? (are )?(exhausted|used up)|insufficient credits/i.test(error)) {
       return fail(brain, "limit", error, { resetsAt: parseResetHint(error) });
     }
-    if (/not (logged|signed) in|unauthori[sz]ed|\b401\b|sign in/i.test(error)) return fail(brain, "signed_out", error);
+    const permissionDenial = /permission denied|not permitted|sandbox|blocked by|prompt timed out|approval required|workspace-write/i.test(error);
+    if (!permissionDenial && /not (logged|signed) in|please (log|sign) in|authentication required|\b401\b|unauthori[sz]ed/i.test(error)) return fail(brain, "signed_out", error);
     if (/gateway is not running|not running on this computer|ECONNREFUSED|ENOTFOUND|offline|could not reach|timed? out/i.test(error)) return fail(brain, "offline", error);
     return fail(brain, "failed", error);
   };
@@ -906,6 +907,7 @@ export function createDesk(options: {
       return { ...result.value, brain: result.brain };
     }
     const last = result.failures.at(-1);
+    if (last?.signIn) return { ok: false, error: signInPrompt(last.brain), failures: result.failures };
     if (last && shouldAdvance(last.reason) && fallback.enabled) {
       notices.get(slug)?.(fallbackNote(last, null, Date.now(), zone), { fallback: true });
     }
@@ -2268,11 +2270,12 @@ export function createDesk(options: {
                   lastBrain.set(slug, brain);
                   return reply;
                 }
-                if (shouldAdvance(reply.failure.reason)) {
-                  if (reply.failure.reason === "limit" || reply.failure.reason === "offline") cooldowns.note(reply.failure);
-                  const next = orchestratorChain[orchestratorChain.indexOf(brain) + 1] ?? null;
-                  notices.get(slug)?.(fallbackNote(reply.failure, next, Date.now(), settings.timezone), { fallback: true });
+                if (reply.failure.signIn || !shouldAdvance(reply.failure.reason)) {
+                  return { ok: false, error: reply.failure.signIn ? signInPrompt(reply.failure.brain) : reply.error, stop: true };
                 }
+                if (reply.failure.reason === "limit" || reply.failure.reason === "offline") cooldowns.note(reply.failure);
+                const next = orchestratorChain[orchestratorChain.indexOf(brain) + 1] ?? null;
+                notices.get(slug)?.(fallbackNote(reply.failure, next, Date.now(), settings.timezone), { fallback: true });
                 return reply;
               },
               requiresAsk: (step) => reviewDecision(settings.autoReview, step) === "ask",

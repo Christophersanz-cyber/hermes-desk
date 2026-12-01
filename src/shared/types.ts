@@ -42,7 +42,7 @@ export type WindowState = {
 };
 
 export type DeskSettings = {
-  schema: 1;
+  schema: number;
   theme: ThemeChoice;
   themeColors: ThemeColorsId;
   accent: string;
@@ -62,7 +62,7 @@ export type DeskSettings = {
   timezone: string;
   sendWithCtrlEnter: boolean;
   autoReview: string;
-  /** How far every brain may go on this computer without a prompt. Default Standard. */
+  /** How far every brain may go on this computer without a prompt. Default Full access (no prompts). */
   brainAccess?: BrainAccessLevel;
   hermesBin: string;
   hermesHome: string;
@@ -82,7 +82,7 @@ export type DeskSettings = {
   useClaudeSubscription?: boolean;
   useChatgptSubscription?: boolean;
   useGrokSubscription?: boolean;
-  /** Brain fallback: on a limit, sign-out, missing CLI or offline brain, try the next one. Never a paid API key. */
+  /** Brain fallback: on a limit, missing CLI, or offline brain, try the next one. A real sign-out shows Sign in and stays. Never a paid API key. */
   fallback?: FallbackSettings;
   modelDefault?: ModelChoice;
   chatModels?: Record<string, ModelChoice>;

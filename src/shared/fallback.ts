@@ -11,6 +11,8 @@ export type BrainFailure = {
   /** Window that ran out, e.g. "5-hour" or "Weekly". */
   window?: string | null;
   detail?: string;
+  /** The CLI's own auth status said signed out. Show Sign in and do not switch brains. */
+  signIn?: boolean;
 };
 
 export type FallbackSettings = {
@@ -145,7 +147,7 @@ export async function runWithFallback<T>(options: {
     const failure = { ...result.failure, brain };
     failures.push(failure);
     if (options.signal?.aborted || failure.reason === "stopped") return { ok: false, failures };
-    if (!shouldAdvance(failure.reason)) return { ok: false, failures };
+    if (failure.signIn || !shouldAdvance(failure.reason)) return { ok: false, failures };
     if (failure.reason === "limit" || failure.reason === "offline") options.cooldowns.note(failure);
     const next = options.chain[index + 1];
     if (next) options.onSwitch?.(failure, next);
@@ -187,6 +189,19 @@ function why(failure: BrainFailure, now: number, timeZone?: string): string {
   if (failure.reason === "missing") return `${name} is not installed.`;
   if (failure.reason === "offline") return `${name} is offline.`;
   return `${name} could not answer.`;
+}
+
+/** "Claude signed out — Sign in". Only after an auth-status probe says so. */
+export function signInPrompt(brain: BrainId): string {
+  return `${brainName(brain)} signed out — Sign in`;
+}
+
+export function signInProvider(text: string): "claude" | "chatgpt" | "grok" | null {
+  const trimmed = text.trim();
+  if (trimmed === signInPrompt("claude")) return "claude";
+  if (trimmed === signInPrompt("chatgpt")) return "chatgpt";
+  if (trimmed === signInPrompt("grok")) return "grok";
+  return null;
 }
 
 /** "Claude hit its 5-hour limit, resets 3:40 PM. Switched to ChatGPT." */

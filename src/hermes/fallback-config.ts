@@ -53,7 +53,11 @@ export function hermesFallbackText(text: string): string {
   const to = brainForHermesProvider(toProvider);
   const fromName = from ? ({ claude: "Claude", chatgpt: "ChatGPT", grok: "Grok", nous: "Nous", ollama: "Ollama" } as const)[from] : fromProvider;
   const toName = to ? ({ claude: "Claude", chatgpt: "ChatGPT", grok: "Grok", nous: "Nous", ollama: "Ollama" } as const)[to] : toProvider;
-  const reason = /rate limit|429|quota|limit/i.test(why) ? "hit its limit" : /auth|401|403|sign/i.test(why) ? "is signed out" : "could not answer";
+  const reason = /rate limit|429|quota|limit/i.test(why)
+    ? "hit its limit"
+    : /not logged in|not signed in|logged out|signed out|please (?:log|sign) in|\b401\b|unauthorized/i.test(why)
+      ? "is signed out"
+      : "could not answer";
   return `${fromName} ${reason}. Switched to ${toName} (${toModel}).`;
 }
 

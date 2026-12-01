@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { cleanBrainAccess, DEFAULT_BRAIN_ACCESS } from "../shared/brain-access";
+import { cleanBrainAccess, DEFAULT_BRAIN_ACCESS, type BrainAccessLevel } from "../shared/brain-access";
 import { brainAllowed, canonicalClaudeModel, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
 import { timezoneAllowed } from "../shared/time";
 import { cleanFallback, DEFAULT_FALLBACK } from "../shared/fallback";
@@ -19,9 +19,24 @@ import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
 
+/** Bumped to 2 when Full access became the default. Schema 1's saved "standard" was the old factory default. */
+export const SETTINGS_SCHEMA = 2;
+
+/**
+ * One-time upgrade: a settings file from before schema 2 stored "standard" because that was the
+ * factory default, not because someone picked it. After this, Standard and Read-only stay as saved.
+ */
+export function migrateBrainAccess(schema: number, value: unknown): BrainAccessLevel {
+  if (!Number.isFinite(schema) || schema < SETTINGS_SCHEMA) {
+    if (value === "readonly" || value === "full") return value;
+    return "full";
+  }
+  return cleanBrainAccess(value);
+}
+
 export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSettings {
   return {
-    schema: 1,
+    schema: SETTINGS_SCHEMA,
     theme: "dark",
     themeColors: "mybot",
     accent: "#116dd2",
@@ -109,10 +124,11 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
   if (!existsSync(file)) return base;
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<DeskSettings>;
-    return {
+    const storedSchema = typeof parsed.schema === "number" && Number.isFinite(parsed.schema) ? parsed.schema : 0;
+    const next: DeskSettings = {
       ...base,
       ...parsed,
-      schema: 1,
+      schema: SETTINGS_SCHEMA,
       language: "en",
       updateChannel: "stable",
       bots: { ...base.bots, ...(parsed.bots ?? {}) },
@@ -138,7 +154,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       speechVoice: typeof parsed.speechVoice === "string" && voiceNameAllowed(parsed.speechVoice) ? parsed.speechVoice : "",
       speechRate: typeof parsed.speechRate === "number" && speechRateAllowed(parsed.speechRate) ? parsed.speechRate : 1,
       whisperDevice: parsed.whisperDevice === "gpu" ? "gpu" : "cpu",
-      brainAccess: cleanBrainAccess(parsed.brainAccess),
+      brainAccess: migrateBrainAccess(storedSchema, parsed.brainAccess),
       brain: brainAllowed(String(parsed.brain ?? "")) ? parsed.brain : "claude",
       claudeModel: canonicalClaudeModel(typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL) || DEFAULT_CLAUDE_MODEL,
       useClaudeSubscription: parsed.useClaudeSubscription !== false,
@@ -156,6 +172,14 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
       themeColors: cleanThemeColors(parsed.themeColors),
     };
+    if (storedSchema < SETTINGS_SCHEMA) {
+      try {
+        return saveSettings(dataDir, next);
+      } catch {
+        return next;
+      }
+    }
+    return next;
   } catch {
     return base;
   }
@@ -163,7 +187,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
 
 export function saveSettings(dataDir: string, settings: DeskSettings): DeskSettings {
   mkdirSync(dataDir, { recursive: true });
-  const next: DeskSettings = { ...settings, schema: 1, language: "en", updateChannel: "stable" };
+  const next: DeskSettings = { ...settings, schema: SETTINGS_SCHEMA, language: "en", updateChannel: "stable" };
   atomicWrite(settingsPath(dataDir), `${JSON.stringify(next, null, 2)}\n`);
   return next;
 }
@@ -218,7 +242,7 @@ export function patchSettings(
   patch: Partial<DeskSettings>,
   options: { allowPaths?: boolean } = {},
 ): DeskSettings {
-  const next: DeskSettings = { ...current, schema: 1, language: "en", updateChannel: "stable" };
+  const next: DeskSettings = { ...current, schema: SETTINGS_SCHEMA, language: "en", updateChannel: "stable" };
   if (patch.theme === "light" || patch.theme === "dark" || patch.theme === "system") next.theme = patch.theme;
   if (patch.themeColors === "mybot" || patch.themeColors === "desktop") next.themeColors = patch.themeColors;
   if (typeof patch.accent === "string") next.accent = patch.accent;

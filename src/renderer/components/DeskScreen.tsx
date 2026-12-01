@@ -27,6 +27,8 @@ import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { UsageMeter } from "./UsageMeter";
 import { LiveStatus, WorkedStamp } from "./LiveStatus";
+import { SignInNotice } from "./SignInNotice";
+import { signInProvider } from "../../shared/fallback";
 import { useVoice } from "../use-voice";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
@@ -1107,7 +1109,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                       )}
                     </div>
                   )}
-                  {(message.role === "error" || ((message.role === "assistant" || message.role === "status") && isParameterError(message.text) && !message.text.includes(" "))) && (
+                  {message.role === "error" && signInProvider(message.text) ? (
+                    <SignInNotice text={message.text} />
+                  ) : (message.role === "error" || ((message.role === "assistant" || message.role === "status") && isParameterError(message.text) && !message.text.includes(" "))) && (
                     <div className="error-card" role="alert">
                       <strong>Hermes could not answer</strong>
                       <p>{isParameterError(message.text) && !message.text.includes(" ") ? "The model rejected a parameter in the request." : message.text}</p>

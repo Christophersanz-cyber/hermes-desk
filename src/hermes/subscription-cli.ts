@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { canonicalClaudeModel } from "../shared/brain";
 import {
@@ -12,7 +13,7 @@ import {
   type BrainAccessLevel,
 } from "../shared/brain-access";
 import { cliActivityStream } from "./activity";
-import { isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
+import { authFromProbe, isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
 
 export { authStatusLabel, loginTerminalPlans, readAuthState, type AuthView } from "../shared/subscription-auth";
 
@@ -24,6 +25,8 @@ export type CliRequest = {
   timeoutMs?: number;
   verbatim?: boolean;
   env?: NodeJS.ProcessEnv;
+  /** Working directory for the CLI. User profile when that folder exists. */
+  cwd?: string;
   /** Raw stdout as it arrives, for the live status line. Never changes the result. */
   onStdout?: (chunk: string) => void;
 };
@@ -115,9 +118,67 @@ export function failureKind(result: CliResult): SubscriptionReason | null {
   if (result.missing || programMissing(`${result.stderr}\n${result.stdout}`, result.code)) return "missing";
   const text = `${result.stderr}\n${result.stdout}`;
   if (/usage limit|rate limit|hit your|plan limit|quota|too many requests|\b429\b|extra usage/i.test(text)) return "limit";
-  if (/not logged in|not signed in|\/login|please log in|sign in to|authentication required|unauthorized|\b401\b/i.test(text)) return "signed-out";
+  // Signed-out is not inferred from turn text. A permission denial, a 401/403, or the word "sign"
+  // used to match here and My Bot switched brains. Only an auth-status probe may say signed-out.
   if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network (is )?unreachable|could not resolve host|getaddrinfo|no internet|you are offline|connection (refused|reset|timed out)|failed to connect/i.test(text)) return "offline";
   return null;
+}
+
+/** User profile, then home, when that directory exists. Otherwise the CLI keeps its own cwd. */
+export function brainWorkdir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const candidates = [
+    env.USERPROFILE,
+    env.HOME,
+    env.HOMEDRIVE && env.HOMEPATH ? `${env.HOMEDRIVE}${env.HOMEPATH}` : "",
+  ];
+  try {
+    candidates.push(os.homedir());
+  } catch {
+    /* No home directory in this environment. */
+  }
+  const seen = new Set<string>();
+  for (const raw of candidates) {
+    const dir = raw?.trim() ?? "";
+    if (!dir || dir.includes("\0") || seen.has(dir)) continue;
+    seen.add(dir);
+    try {
+      if (existsSync(dir) && statSync(dir).isDirectory()) return dir;
+    } catch {
+      /* Skip a path we cannot stat. */
+    }
+  }
+  return undefined;
+}
+
+export function authProbeLaunch(provider: "claude" | "chatgpt" | "grok"): { file: string; args: string[] } {
+  if (provider === "claude") return { file: "claude", args: ["auth", "status"] };
+  if (provider === "chatgpt") return { file: "codex", args: ["login", "status"] };
+  return { file: "grok", args: ["models"] };
+}
+
+async function probeSubscriptionAuth(
+  provider: "claude" | "chatgpt" | "grok",
+  run: CliRun,
+  signal?: AbortSignal,
+  env?: NodeJS.ProcessEnv,
+  cwd?: string,
+): Promise<ReturnType<typeof authFromProbe>> {
+  if (signal?.aborted) return "unknown";
+  const launch = authProbeLaunch(provider);
+  try {
+    const result = await run({
+      file: launch.file,
+      args: launch.args,
+      input: "",
+      timeoutMs: 8000,
+      signal,
+      ...(env ? { env } : {}),
+      ...(cwd ? { cwd } : {}),
+    });
+    return authFromProbe(`${result.stdout}\n${result.stderr}`, result.code, result.missing === true);
+  } catch {
+    return "unknown";
+  }
 }
 
 function cleanSession(value: unknown): string | null {
@@ -271,6 +332,7 @@ export async function runSubscriptionTurn(options: {
   const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
   const access = cleanBrainAccess(options.access);
   const dirs = options.extraDirs ?? extraReadRoots(process.env);
+  const cwd = brainWorkdir(options.env ?? process.env);
   const once = async (sessionId: string | null) => {
     const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId));
     const args = options.provider === "claude"
@@ -284,6 +346,7 @@ export async function runSubscriptionTurn(options: {
       input: options.provider === "grok" ? "" : input,
       signal: options.signal,
       ...(options.env ? { env: options.env } : {}),
+      ...(cwd ? { cwd } : {}),
       ...(options.onActivity ? { onStdout: cliActivityStream(options.provider, options.onActivity) } : {}),
     });
     return { result, parsed: parse(result.stdout) };
@@ -300,6 +363,11 @@ export async function runSubscriptionTurn(options: {
     ({ result, parsed } = await once(null));
     if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed", raw: rawOf() };
     kind = classify();
+  }
+  if (!kind && !(result.code === 0 && parsed.text) && !result.aborted && !options.signal?.aborted) {
+    const auth = await probeSubscriptionAuth(options.provider, options.run, options.signal, options.env, brainWorkdir(options.env ?? process.env));
+    if (auth === "signed-out") kind = "signed-out";
+    else if (auth === "missing") kind = "missing";
   }
   if (kind === "missing" || kind === "signed-out" || kind === "limit" || kind === "offline") return { ok: false, reason: kind, raw: rawOf() };
   if (!parsed.text) return { ok: false, reason: "failed", raw: rawOf() };
@@ -375,11 +443,13 @@ function spawnDirect(request: CliRequest): Promise<CliResult> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
     try {
+      const cwd = request.cwd ?? brainWorkdir(request.env ?? process.env);
       child = spawn(request.file, request.args, {
         shell: false,
         windowsHide: true,
         windowsVerbatimArguments: request.verbatim === true,
         stdio: ["pipe", "pipe", "pipe"],
+        ...(cwd ? { cwd } : {}),
         ...(request.env ? { env: request.env } : {}),
       });
     } catch {
@@ -431,10 +501,13 @@ export async function readSubscriptionAuth(run: CliRun): Promise<{ claude: AuthV
     const result = await run({ file, args, input: "", timeoutMs: 8000 });
     return readAuthState(`${result.stdout}\n${result.stderr}`, result.code, result.missing === true);
   };
+  const claudeProbe = authProbeLaunch("claude");
+  const chatgptProbe = authProbeLaunch("chatgpt");
+  const grokProbe = authProbeLaunch("grok");
   const [claude, chatgpt, grok] = await Promise.all([
-    probe("claude", ["auth", "status"]),
-    probe("codex", ["login", "status"]),
-    probe("grok", ["models"]),
+    probe(claudeProbe.file, claudeProbe.args),
+    probe(chatgptProbe.file, chatgptProbe.args),
+    probe(grokProbe.file, grokProbe.args),
   ]);
   return { claude, chatgpt, grok };
 }
