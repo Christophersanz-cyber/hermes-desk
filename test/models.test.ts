@@ -77,8 +77,8 @@ describe("model routing", () => {
     const coding = chooseModel("compile the tests", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, connected);
     expect(coding.provider).toBe("claude");
     expect(coding.model).toBe(DEFAULT_CLAUDE_MODEL);
-    expect(coding.model).not.toBe("claude-opus-5-5");
-    expect(coding.label).toBe("Claude Opus 4.6");
+    expect(coding.model).toBe("claude-opus-5-5");
+    expect(coding.label).toBe("Claude Opus 5.5");
     expect(coding.reason).toBe("This looks like coding.");
     expect(coding.order[0]).toBe("claude");
   });
@@ -159,7 +159,7 @@ describe("shared connectors", () => {
     expect(launch.args).toContain("--mcp-config");
     expect(launch.args.join(" ")).not.toContain("secret-token");
     expect(launch.args.join(" ")).not.toContain("claude-opus-5-5");
-    expect(launch.args).toContain(DEFAULT_CLAUDE_MODEL);
+    expect(launch.args).toContain("claude-opus-4-6");
     expect(cliInvocation("cursor-agent", "", "tidy the readme", "/tmp/mcp.json").args[0]).toBe("--mcp-config");
     expect(cliInvocation("grok", "grok", "tidy the readme").args).toEqual([
       "--no-auto-update",

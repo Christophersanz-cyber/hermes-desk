@@ -80,6 +80,12 @@ export type DeskSettings = {
   lastProfile: string | null;
   brain?: BrainId;
   claudeModel?: string;
+  /** Plain My Bot messages skip the planner. Default on. Off restores the always-plan path. */
+  fastMyBot?: boolean;
+  /** Send every shared fact and the full other-chat digest. Default off. */
+  sendAllMemory?: boolean;
+  /** Keep one Claude process warm between turns. Experimental. Default off. */
+  keepClaudeWarm?: boolean;
   useClaudeSubscription?: boolean;
   useChatgptSubscription?: boolean;
   useGrokSubscription?: boolean;

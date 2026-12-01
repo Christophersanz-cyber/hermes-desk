@@ -4,6 +4,7 @@
  * Run on the Windows machine (Elevation). Never prints prompts, replies, or keys.
  *
  *   node scripts/bench-turn.mjs
+ *   node scripts/bench-turn.mjs --warm
  */
 import { spawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
@@ -104,15 +105,75 @@ async function main() {
   if (process.platform !== "win32") console.log("credential reads: not measured (not Windows)");
 
   const claude = claudeCommand();
-  if (!(await commandExists(claude))) {
+  const present = await commandExists(claude);
+  if (!present) {
     report("claude cold", []);
     report("claude partial", []);
+    if (process.argv.includes("--warm")) console.log("claude warm: not measured");
     return;
   }
   const plain = (await timed(RUNS, () => claudeOnce(false))).filter((sample) => sample != null);
   const partial = (await timed(RUNS, () => claudeOnce(true))).filter((sample) => sample != null);
   report("claude cold", plain);
   report("claude partial", partial);
+  if (process.argv.includes("--warm")) {
+    const warm = await warmTurns(claude);
+    if (!warm) console.log("claude warm: not measured");
+    else report("claude warm", warm);
+  }
+}
+
+async function warmTurns(command) {
+  const child = spawn(command, [
+    "-p",
+    "--input-format", "stream-json",
+    "--output-format", "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+  ], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  let buf = "";
+  let waiting = null;
+  child.stdout.on("data", (chunk) => {
+    buf += chunk.toString("utf8");
+    const lines = buf.split("\n");
+    buf = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim().startsWith("{") || !waiting) continue;
+      try {
+        const row = JSON.parse(line);
+        if (row.type === "result") {
+          const done = waiting;
+          waiting = null;
+          done(true);
+        }
+      } catch {
+        /* A partial line is held until the next chunk. */
+      }
+    }
+  });
+  const turn = () => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 20_000);
+    waiting = (ok) => {
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const line = `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: "ok" }] } })}\n`;
+    child.stdin.write(line);
+  });
+  const samples = [];
+  try {
+    for (let i = 0; i < RUNS; i += 1) {
+      const started = performance.now();
+      const ok = await turn();
+      if (!ok) return null;
+      samples.push(performance.now() - started);
+    }
+    return samples;
+  } catch {
+    return null;
+  } finally {
+    child.kill();
+  }
 }
 
 await main();

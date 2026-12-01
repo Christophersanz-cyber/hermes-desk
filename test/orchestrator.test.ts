@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ANTHROPIC_VERSION, claudeMessages } from "../src/hermes/claude";
 import { BRAIN_ORDER, DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, fallbackOrder, pickClaudeModel } from "../src/shared/brain";
-import { mayRun, parsePlan, routeRequest, summarizeInput, wantsConnector } from "../src/shared/planner";
+import { mayRun, needsPlanner, parsePlan, routeRequest, summarizeInput, wantsConnector } from "../src/shared/planner";
 import { BUILTIN_CAPABILITIES, assembleRegistry, connectionFor, customCapability, emptyProbe } from "../src/shared/registry";
 import { connectorById, connectorCapability } from "../src/shared/connectors";
 import { orchestrate } from "../src/hermes/orchestrator";
@@ -46,17 +46,15 @@ describe("tool registry", () => {
 });
 
 describe("orchestrator brain", () => {
-  it("defaults to Claude Opus 4.6 and falls through Nous, ChatGPT, Grok, then Ollama", () => {
+  it("defaults to Claude Opus 5.5 on the subscription CLI and falls through Nous, ChatGPT, Grok, then Ollama", () => {
     expect(fallbackOrder("claude")).toEqual(["claude", "nous", "chatgpt", "grok", "ollama"]);
     expect(fallbackOrder("nous")).toEqual(["nous", "chatgpt", "grok", "ollama"]);
     expect(fallbackOrder("grok")).toEqual(["grok", "ollama"]);
-    expect(DEFAULT_CLAUDE_MODEL).toBe("claude-opus-4-6");
-    expect(DEFAULT_CLAUDE_MODEL).not.toBe("claude-opus-5-5");
-    expect(DEFAULT_SONNET_MODEL).toBe("claude-sonnet-4-6");
-    expect(DEFAULT_SONNET_MODEL).not.toBe("claude-sonnet-5-5");
+    expect(DEFAULT_CLAUDE_MODEL).toBe("claude-opus-5-5");
+    expect(DEFAULT_SONNET_MODEL).toBe("claude-sonnet-5-5");
     expect(ANTHROPIC_VERSION).toBe("2023-06-01");
     expect(ANTHROPIC_VERSION).not.toBe("2026-10-21");
-    expect(pickClaudeModel(DEFAULT_CLAUDE_MODEL, [])).toMatchObject({ id: "claude-opus-4-6", substituted: false });
+    expect(pickClaudeModel(DEFAULT_CLAUDE_MODEL, [])).toMatchObject({ id: "claude-opus-5-5", substituted: false });
     expect(pickClaudeModel("claude-opus-4-6", ["claude-opus-4-5", "claude-sonnet-4-6"])).toMatchObject({
       id: "claude-opus-4-5",
       substituted: true,
@@ -156,6 +154,69 @@ describe("planner routing", () => {
       onBackground: () => undefined,
     });
     expect(called).toEqual([]);
+  });
+
+  it("returns planner prose in one call when nothing can be parsed and no tool matches", async () => {
+    const prompts: string[] = [];
+    const result = await orchestrate({
+      text: "what time is it",
+      memory: "",
+      tools,
+      order: ["claude"],
+      ask: async (_brain, prompt) => {
+        prompts.push(prompt);
+        return { ok: true, text: "It is noon.", model: "claude-opus-5-5" };
+      },
+      invoke: async () => "ran",
+      approve: async () => false,
+      onStep: () => undefined,
+      onBackground: () => undefined,
+    });
+    expect(prompts).toHaveLength(1);
+    expect(result.text).toBe("It is noon.");
+    expect(result.model).toBe("claude-opus-5-5");
+  });
+
+  it("still runs a JSON plan and a direct answer the way it did", async () => {
+    let calls = 0;
+    const ran: string[] = [];
+    const result = await orchestrate({
+      text: "search the web for the notes",
+      memory: "",
+      tools,
+      order: ["claude"],
+      ask: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { ok: true, text: JSON.stringify({ steps: [{ tool: "search", action: "search", input: "notes" }], direct: "" }), model: "claude" };
+        }
+        return { ok: true, text: "Found the notes.", model: "claude" };
+      },
+      invoke: async (step) => {
+        ran.push(step.toolId);
+        return "two pages";
+      },
+      approve: async () => false,
+      onStep: () => undefined,
+      onBackground: () => undefined,
+    });
+    expect(ran).toEqual(["search"]);
+    expect(calls).toBe(2);
+    expect(result.text).toBe("Found the notes.");
+  });
+
+  it("plans a custom tool, a routine phrase, and a skill, and skips a plain question", () => {
+    const taken = new Set(tools.map((tool) => tool.id));
+    const notes = customCapability({ name: "Notesbot", kind: "task", invoke: "cli", target: "notesbot" }, taken);
+    const catalog = notes ? [...tools, notes] : tools;
+    expect(needsPlanner("what time is it", catalog)).toBe(false);
+    expect(needsPlanner("list files", catalog)).toBe(true);
+    expect(needsPlanner("please list files", catalog)).toBe(true);
+    expect(needsPlanner("use notesbot", catalog)).toBe(true);
+    expect(needsPlanner("create a bot named Scout", catalog)).toBe(true);
+    expect(needsPlanner("run the skill", catalog)).toBe(true);
+    expect(needsPlanner("morning lamp", catalog, ["morning lamp"])).toBe(true);
+    expect(needsPlanner("search the web for the notes", catalog)).toBe(true);
   });
 
   it("keeps secrets out of the timeline summary", () => {

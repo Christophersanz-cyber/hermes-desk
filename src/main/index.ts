@@ -887,7 +887,7 @@ function wireIpc(): void {
       const opened = await new Promise<boolean>((resolve) => {
         const child = spawn(plan.file, plan.args, { shell: false, detached: true, stdio: "ignore", windowsHide: false });
         child.once("error", () => resolve(false));
-        child.once("exit", () => forgetModels());
+        child.once("exit", () => { forgetModels(); desk.releaseWarm(); });
         child.once("spawn", () => { child.unref(); resolve(true); });
       });
       if (opened) return true;
@@ -1406,6 +1406,7 @@ app.whenReady().then(async () => {
   const sessionFile = path.join(dataDir, "mcp-session.json");
   writeFileSync(sessionFile, JSON.stringify({ port: mcpHost.port, token: sessionToken }), { mode: 0o600 });
   app.once("before-quit", () => {
+    desk.releaseWarm();
     desk.stopMailRecaps();
     imagination.closeOutputs();
     void mcpHost.close();
@@ -1521,7 +1522,7 @@ app.whenReady().then(async () => {
   if (capture && appContents) void captureShots(appContents);
 });
 
-app.on("before-quit", () => { quitting = true; void companion?.shutdown(); });
+app.on("before-quit", () => { quitting = true; desk.releaseWarm(); void companion?.shutdown(); });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });

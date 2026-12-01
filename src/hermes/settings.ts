@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { cleanBrainAccess, DEFAULT_BRAIN_ACCESS, type BrainAccessLevel } from "../shared/brain-access";
-import { brainAllowed, canonicalClaudeModel, claudeModelAllowed, DEFAULT_CLAUDE_MODEL } from "../shared/brain";
+import { brainAllowed, claudeModelAllowed, DEFAULT_CLAUDE_MODEL, LEGACY_DEFAULT_CLAUDE_MODEL } from "../shared/brain";
 import { timezoneAllowed } from "../shared/time";
 import { cleanFallback, DEFAULT_FALLBACK } from "../shared/fallback";
 import { accentAllowed, contrast } from "../shared/accent";
@@ -20,15 +20,33 @@ import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
 
-/** Bumped to 2 when Full access became the default. Schema 1's saved "standard" was the old factory default. */
-export const SETTINGS_SCHEMA = 2;
+/**
+ * Bumped to 2 when Full access became the default. Schema 1's saved "standard" was the old factory default.
+ * Bumped to 3 when the subscription default moved to Claude Opus 5.5. A stored claude-opus-4-6 from before
+ * that was the old factory default, not a deliberate pick.
+ */
+export const SETTINGS_SCHEMA = 3;
 
 /**
  * One-time upgrade: a settings file from before schema 2 stored "standard" because that was the
  * factory default, not because someone picked it. After this, Standard and Read-only stay as saved.
  */
+/**
+ * A stored model equal to the old default follows whatever the CLI accepts now.
+ * An explicit different value is kept. After schema 3, claude-opus-4-6 is a deliberate choice.
+ */
+export function migrateClaudeModel(schema: number, value: unknown): string {
+  const id = typeof value === "string" && claudeModelAllowed(value) ? value.trim() : "";
+  if (!Number.isFinite(schema) || schema < 3) {
+    if (!id || id === LEGACY_DEFAULT_CLAUDE_MODEL) return "";
+    return id;
+  }
+  return id;
+}
+
 export function migrateBrainAccess(schema: number, value: unknown): BrainAccessLevel {
-  if (!Number.isFinite(schema) || schema < SETTINGS_SCHEMA) {
+  // Schema 2 is the one-time full-access upgrade. Later schemas must not run it again.
+  if (!Number.isFinite(schema) || schema < 2) {
     if (value === "readonly" || value === "full") return value;
     return "full";
   }
@@ -84,6 +102,9 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     customCapabilities: [],
     imagination: { ...DEFAULT_IMAGINATION },
     t3: { ...DEFAULT_T3 },
+    fastMyBot: true,
+    sendAllMemory: false,
+    keepClaudeWarm: false,
   };
 }
 
@@ -158,7 +179,10 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       whisperDevice: parsed.whisperDevice === "gpu" ? "gpu" : "cpu",
       brainAccess: migrateBrainAccess(storedSchema, parsed.brainAccess),
       brain: brainAllowed(String(parsed.brain ?? "")) ? parsed.brain : "claude",
-      claudeModel: canonicalClaudeModel(typeof parsed.claudeModel === "string" && claudeModelAllowed(parsed.claudeModel) ? parsed.claudeModel.trim() : DEFAULT_CLAUDE_MODEL) || DEFAULT_CLAUDE_MODEL,
+      claudeModel: migrateClaudeModel(storedSchema, parsed.claudeModel),
+      fastMyBot: parsed.fastMyBot !== false,
+      sendAllMemory: parsed.sendAllMemory === true,
+      keepClaudeWarm: parsed.keepClaudeWarm === true,
       useClaudeSubscription: parsed.useClaudeSubscription !== false,
       useChatgptSubscription: parsed.useChatgptSubscription !== false,
       useGrokSubscription: parsed.useGrokSubscription !== false,
@@ -292,7 +316,10 @@ export function patchSettings(
     };
   }
   if (typeof patch.brain === "string" && brainAllowed(patch.brain)) next.brain = patch.brain;
-  if (typeof patch.claudeModel === "string" && claudeModelAllowed(patch.claudeModel)) next.claudeModel = canonicalClaudeModel(patch.claudeModel) || DEFAULT_CLAUDE_MODEL;
+  if (typeof patch.claudeModel === "string" && (patch.claudeModel === "" || claudeModelAllowed(patch.claudeModel))) next.claudeModel = patch.claudeModel.trim();
+  if (typeof patch.fastMyBot === "boolean") next.fastMyBot = patch.fastMyBot;
+  if (typeof patch.sendAllMemory === "boolean") next.sendAllMemory = patch.sendAllMemory;
+  if (typeof patch.keepClaudeWarm === "boolean") next.keepClaudeWarm = patch.keepClaudeWarm;
   if (typeof patch.useClaudeSubscription === "boolean") next.useClaudeSubscription = patch.useClaudeSubscription;
   if (typeof patch.useChatgptSubscription === "boolean") next.useChatgptSubscription = patch.useChatgptSubscription;
   if (typeof patch.useGrokSubscription === "boolean") next.useGrokSubscription = patch.useGrokSubscription;

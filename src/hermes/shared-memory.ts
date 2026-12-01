@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { SharedFact } from "../shared/types";
 import { atomicWrite } from "./atomic";
+import { MEMORY_CAP, trimMemoryLines } from "./memory-trim";
 
 export type { SharedFact };
 
@@ -69,7 +70,11 @@ export function removeSharedFact(dataDir: string, id: string): void {
   writeFile(dataDir, next);
 }
 
-export function sharedMemoryBlock(facts: SharedFact[]): string {
+export function sharedMemoryBlock(facts: SharedFact[], options: { query?: string; all?: boolean; cap?: number } = {}): string {
   if (!facts.length) return "";
-  return `Shared memory, the same for every bot:\n${facts.map((fact) => `- ${fact.text}`).join("\n")}`;
+  const full = `Shared memory, the same for every bot:\n${facts.map((fact) => `- ${fact.text}`).join("\n")}`;
+  if (options.all || full.length <= (options.cap ?? MEMORY_CAP)) return full;
+  const lines = facts.map((fact) => `- ${fact.text}`);
+  const trimmed = trimMemoryLines(lines, options.query ?? "", Math.max(0, (options.cap ?? MEMORY_CAP) - "Shared memory, the same for every bot:\n".length));
+  return `Shared memory, the same for every bot:\n${trimmed}`;
 }

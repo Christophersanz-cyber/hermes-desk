@@ -2,7 +2,16 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { canonicalClaudeModel } from "../shared/brain";
+import {
+  claudeFallbackModel,
+  claudeHelpSupportsPartial,
+  claudeModelRejected,
+  claudeRejectedPartialFlag,
+  noteClaudeModel,
+  readPartialSupport,
+  writePartialSupport,
+} from "./claude-model";
+import { ClaudeStreamParser, CodexStreamParser } from "./stream-parse";
 import {
   claudeAccessArgs,
   cleanBrainAccess,
@@ -59,11 +68,21 @@ export function subscriptionOnlyEnv(env: NodeJS.ProcessEnv = process.env): NodeJ
 
 const SESSION_ID = /^[A-Za-z0-9_-]{8,80}$/;
 
-export function claudePrintArgs(model: string, sessionId: string | null, access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS, extraDirs: string[] = extraReadRoots(process.env)): string[] {
+export function claudePrintArgs(
+  model: string,
+  sessionId: string | null,
+  access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS,
+  extraDirs: string[] = extraReadRoots(process.env),
+  options: { partial?: boolean; persist?: boolean } = {},
+): string[] {
   const args = ["-p", "--output-format", "stream-json", "--verbose"];
-  const name = canonicalClaudeModel(model);
+  // The subscription CLI uses the chosen id. canonicalClaudeModel stays on the API-key route.
+  const name = model.trim();
   if (name) args.push("--model", name);
-  if (sessionId) args.push("--resume", sessionId);
+  const persist = options.persist !== false;
+  if (sessionId && persist) args.push("--resume", sessionId);
+  if (options.partial !== false) args.push("--include-partial-messages");
+  if (!persist) args.push("--no-session-persistence");
   args.push(...claudeAccessArgs(cleanBrainAccess(access), extraDirs));
   return args;
 }
@@ -328,18 +347,49 @@ export async function runSubscriptionTurn(options: {
   extraDirs?: string[];
   /** Called with each real step the CLI reports (tool calls, commands, file reads). */
   onActivity?: (text: string) => void;
+  /** Cumulative reply text as it arrives. Omitted for planner calls. */
+  onText?: (cumulative: string) => void;
+  /** When set, a rejected Claude 5.5 id is recorded here and retried once as 4.6. */
+  dataDir?: string;
+  /** Include Claude partial messages. A cached `claude --help` result can turn this off. */
+  partial?: boolean;
+  /** Planner and summary calls do not resume or persist the user's session. */
+  persist?: boolean;
 }): Promise<SubscriptionTurn> {
   const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
   const access = cleanBrainAccess(options.access);
   const dirs = options.extraDirs ?? extraReadRoots(process.env);
   const cwd = brainWorkdir(options.env ?? process.env);
-  const once = async (sessionId: string | null) => {
-    const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId));
+  const persist = options.persist !== false;
+  let partial = options.provider !== "claude"
+    ? false
+    : options.partial ?? (options.dataDir ? readPartialSupport(options.dataDir) ?? true : true);
+  if (options.provider === "claude" && options.dataDir && options.run === spawnCli && readPartialSupport(options.dataDir) === null) {
+    try {
+      const help = await options.run({ file: options.command, args: ["--help"], input: "", timeoutMs: 8000, signal: options.signal });
+      const supported = claudeHelpSupportsPartial(`${help.stdout}\n${help.stderr}`);
+      writePartialSupport(options.dataDir, supported);
+      partial = supported;
+    } catch {
+      partial = true;
+    }
+  }
+  const once = async (sessionId: string | null, modelName: string, partialFlag: boolean) => {
+    const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId && persist));
     const args = options.provider === "claude"
-      ? claudePrintArgs(options.model, sessionId, access, dirs)
+      ? claudePrintArgs(modelName, sessionId, access, dirs, { partial: partialFlag, persist })
       : options.provider === "grok"
-        ? grokPrintArgs(options.model, sessionId, input, access)
-        : codexExecArgs(options.model, sessionId, access, dirs);
+        ? grokPrintArgs(modelName, persist ? sessionId : null, input, access)
+        : codexExecArgs(modelName, persist ? sessionId : null, access, dirs);
+    const parser = options.onText
+      ? options.provider === "claude"
+        ? new ClaudeStreamParser()
+        : options.provider === "chatgpt"
+          ? new CodexStreamParser()
+          : null
+      : null;
+    const activity = options.onActivity ? cliActivityStream(options.provider, options.onActivity) : null;
+    const watch = Boolean(parser || activity);
     const result = await options.run({
       file: options.command,
       args,
@@ -347,20 +397,45 @@ export async function runSubscriptionTurn(options: {
       signal: options.signal,
       ...(options.env ? { env: options.env } : {}),
       ...(cwd ? { cwd } : {}),
-      ...(options.onActivity ? { onStdout: cliActivityStream(options.provider, options.onActivity) } : {}),
+      ...(watch ? {
+        onStdout: (chunk: string) => {
+          activity?.(chunk);
+          if (!parser || !options.onText) return;
+          const next = parser.feed(chunk);
+          if (next !== null) options.onText(next);
+        },
+      } : {}),
     });
-    return { result, parsed: parse(result.stdout) };
+    const parsed = parse(result.stdout);
+    if (options.onText && parsed.text && parsed.text !== parser?.cumulative()) options.onText(parsed.text);
+    return { result, parsed, modelName };
   };
-  let { result, parsed } = await once(options.sessionId);
+  const attempt = async (sessionId: string | null) => {
+    let outcome = await once(sessionId, options.model, partial);
+    if (options.provider === "claude" && partial && claudeRejectedPartialFlag(`${outcome.result.stderr}\n${outcome.result.stdout}`)) {
+      partial = false;
+      if (options.dataDir) writePartialSupport(options.dataDir, false);
+      outcome = await once(sessionId, outcome.modelName, false);
+    }
+    const fallback = options.provider === "claude" ? claudeFallbackModel(outcome.modelName) : null;
+    if (fallback && claudeModelRejected(`${outcome.result.stderr}\n${outcome.result.stdout}`)) {
+      if (options.dataDir) noteClaudeModel(options.dataDir, options.model, fallback);
+      outcome = await once(sessionId, fallback, partial);
+    } else if (outcome.parsed.text && options.dataDir && options.provider === "claude") {
+      noteClaudeModel(options.dataDir, options.model, outcome.modelName);
+    }
+    return outcome;
+  };
+  let { result, parsed } = await attempt(persist ? options.sessionId : null);
   const rawOf = () => `${result.stdout}\n${result.stderr}`;
   if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed", raw: rawOf() };
   // A clean exit with an answer is an answer, even when the answer talks about rate limits.
   const classify = () => (result.code === 0 && parsed.text ? null : failureKind(result));
   let kind = classify();
   const unusable = Boolean(kind) || !parsed.text;
-  if (options.sessionId && unusable && kind !== "missing" && kind !== "signed-out" && kind !== "limit" && kind !== "offline") {
+  if (options.sessionId && persist && unusable && kind !== "missing" && kind !== "signed-out" && kind !== "limit" && kind !== "offline") {
     options.forgetSession?.();
-    ({ result, parsed } = await once(null));
+    ({ result, parsed } = await attempt(null));
     if (result.aborted || options.signal?.aborted) return { ok: false, reason: "failed", raw: rawOf() };
     kind = classify();
   }

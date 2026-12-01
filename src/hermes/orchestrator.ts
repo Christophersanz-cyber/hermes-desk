@@ -17,7 +17,7 @@ export async function orchestrate(options: {
   memory: string;
   tools: RegistryTool[];
   order: BrainId[];
-  ask: (brain: BrainId, prompt: string) => Promise<BrainReply>;
+  ask: (brain: BrainId, prompt: string, purpose?: "plan" | "summary") => Promise<BrainReply>;
   invoke: (step: PlanStep) => Promise<string>;
   approve: (step: PlanStep) => Promise<boolean>;
   requiresAsk?: (step: PlanStep) => boolean;
@@ -39,7 +39,7 @@ export async function orchestrate(options: {
   let planText = "";
   let model = "";
   for (const brain of options.order) {
-    const reply = await options.ask(brain, plannerPrompt);
+    const reply = await options.ask(brain, plannerPrompt, "plan");
     if (!reply.ok && reply.stop) throw new Error(reply.error);
     if (reply.ok && reply.text.trim()) {
       planText = reply.text;
@@ -47,7 +47,12 @@ export async function orchestrate(options: {
       break;
     }
   }
-  const plan = (planText && parsePlan(planText, catalog)) || routeRequest(options.text, catalog);
+  const parsed = planText ? parsePlan(planText, catalog) : null;
+  const routed = routeRequest(options.text, catalog);
+  if (!parsed && !routed.steps.length && planText.trim()) {
+    return { text: redact(planText), model };
+  }
+  const plan = parsed || routed;
   if (!plan.steps.length && plan.direct) {
     return { text: redact(plan.direct), model };
   }
@@ -82,7 +87,7 @@ export async function orchestrate(options: {
     notes.join("\n") || "No steps ran.",
   ].join("\n");
   for (const brain of options.order) {
-    const reply = await options.ask(brain, summaryPrompt);
+    const reply = await options.ask(brain, summaryPrompt, "summary");
     if (!reply.ok && reply.stop) throw new Error(reply.error);
     if (reply.ok && reply.text.trim()) return { text: redact(reply.text), model: reply.model };
   }
