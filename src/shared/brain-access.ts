@@ -1,6 +1,7 @@
 export const BRAIN_ACCESS_LEVELS = ["readonly", "standard", "full"] as const;
 export type BrainAccessLevel = (typeof BRAIN_ACCESS_LEVELS)[number];
-export const DEFAULT_BRAIN_ACCESS: BrainAccessLevel = "standard";
+/** Full access (no prompts). Standard and Read-only stay available in Settings. */
+export const DEFAULT_BRAIN_ACCESS: BrainAccessLevel = "full";
 
 const KEYS_DOC = "api keys for my bot.docx";
 
@@ -20,7 +21,7 @@ export function cleanBrainAccess(value: unknown): BrainAccessLevel {
 
 export function brainAccessLabel(level: BrainAccessLevel): string {
   if (level === "readonly") return "Read-only";
-  if (level === "full") return "Full";
+  if (level === "full") return "Full access (no prompts)";
   return "Standard";
 }
 
@@ -100,20 +101,23 @@ export function claudeAccessArgs(level: BrainAccessLevel, extraDirs: string[] = 
     return ["--permission-mode", "plan", ...flagList("--allowedTools", READ_TOOLS), ...blocked, ...add];
   }
   if (level === "full") {
-    return ["--permission-mode", "bypassPermissions", ...blocked, ...add];
+    // bypassPermissions alone can be refused in headless `claude -p` unless the skip flag is present.
+    return ["--permission-mode", "bypassPermissions", "--dangerously-skip-permissions", ...blocked, ...add];
   }
   const allowed = [...READ_TOOLS, "Edit", "Write", ...STANDARD_BASH.map((name) => `Bash(${name}:*)`)];
   return ["--permission-mode", "acceptEdits", ...flagList("--allowedTools", allowed), ...blocked, ...add];
 }
 
 export function codexAccessArgs(level: BrainAccessLevel, extraDirs: string[] = []): string[] {
-  const sandbox = level === "readonly" ? "read-only" : level === "full" ? "danger-full-access" : "workspace-write";
+  const dirs = extraDirs.filter((dir) => dir && !dir.includes("\0")).slice(0, 8);
+  if (level === "full") {
+    // Documented no-prompt path: no sandbox and no approval. PowerShell and Command Prompt stay available.
+    return ["--dangerously-bypass-approvals-and-sandbox", "-c", "approval_policy=never", ...flagList("--add-dir", dirs)];
+  }
+  const sandbox = level === "readonly" ? "read-only" : "workspace-write";
   const args = ["--sandbox", sandbox, "-c", "approval_policy=never"];
-  if (level === "standard") {
-    const roots = extraDirs.filter((dir) => dir && !dir.includes("\0")).slice(0, 8);
-    if (roots.length) {
-      args.push("-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(roots)}`);
-    }
+  if (level === "standard" && dirs.length) {
+    args.push("-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(dirs)}`);
   }
   return args;
 }
@@ -128,9 +132,14 @@ export function hermesAccessHint(level: BrainAccessLevel): string {
     return "My Bot Brain access is Read-only: you may read and search files on this computer. Do not run commands.";
   }
   if (level === "full") {
-    return "My Bot Brain access is Full. Do not run rm -rf, del /s, format, diskpart, registry edits, git push --force, shutdown, or touch api keys for my bot.docx.";
+    return "My Bot Brain access is Full access (no prompts). You may read files and run commands on this computer without waiting. Do not run rm -rf, del /s, format, diskpart, registry edits, git push --force, shutdown, or touch api keys for my bot.docx. Sending, deploying, and deleting still need the user's OK in My Bot.";
   }
   return "My Bot Brain access is Standard: you may read files and run safe commands (npx, node, npm, pnpm, git without force-push, python, pip, dir/ls, type/cat, where) without waiting. Other commands wait for the user. Never run rm -rf, del /s, format, diskpart, registry edits, git push --force, shutdown, or touch api keys for my bot.docx.";
+}
+
+/** Sending, deploying, and deleting still stop for My Bot's own OK, even at full access. */
+export function needsInAppOk(command: string): boolean {
+  return /\b(send|deploy|delete|spend)\b/i.test(commandText(command));
 }
 
 export function accessDecision(level: BrainAccessLevel, command: string, review: "allow" | "ask" | "default"): "once" | "deny" | "ask" {
@@ -139,6 +148,6 @@ export function accessDecision(level: BrainAccessLevel, command: string, review:
   if (level === "readonly" && looksLikeShell(command)) return "deny";
   if (level === "standard" && commandAllowedAtStandard(command)) return "once";
   if (review === "allow") return "once";
-  if (level === "full") return "once";
+  if (level === "full" && !needsInAppOk(command)) return "once";
   return "ask";
 }

@@ -339,6 +339,7 @@ describe("Hermes chat memory", () => {
         stderr: "",
       }),
     });
+    desk.updateSettings({ brainAccess: "standard" });
     const toolEvents = await collect(desk.streamChat("my-bot", "list files", [], null, "req-tool"), (event) => {
       if (event.type === "approval") desk.answerApproval(event.id, "once");
     });
@@ -350,7 +351,7 @@ describe("Hermes chat memory", () => {
       dataDir: data,
       modelAvailability: async () => ({ ...claudeOnly, nous: true }),
     });
-    nous.updateSettings({ chatModels: { "front-desk": { mode: "manual", provider: "nous", model: "nous" } } });
+    nous.updateSettings({ brainAccess: "standard", chatModels: { "front-desk": { mode: "manual", provider: "nous", model: "nous" } } });
     const nousEvents = await collect(nous.streamChat("front-desk", "Check the folder", [], null, "req-nous"), (event) => {
       if (event.type === "approval") nous.answerApproval(event.id, "once");
     });
@@ -358,6 +359,7 @@ describe("Hermes chat memory", () => {
     expect(choices.at(-1)).toBe("once");
 
     const groupDesk = deskOn(home, data, gateway.port);
+    groupDesk.updateSettings({ brainAccess: "standard" });
     const group = groupDesk.addGroup("Morning", ["front-desk"]);
     const groupEvents = await collect(groupDesk.streamChat(`group-${group.id}`, "Who is in?", [], null, "req-group"), (event) => {
       if (event.type === "approval") groupDesk.answerApproval(event.id, "once");

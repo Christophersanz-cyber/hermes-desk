@@ -3,7 +3,7 @@ import { parsePlan, routeRequest, mayRun, summarizeInput, type PlanStep } from "
 import type { RegistryTool } from "../shared/registry";
 import { redact } from "./redact";
 
-export type BrainReply = { ok: true; text: string; model: string } | { ok: false; error: string };
+export type BrainReply = { ok: true; text: string; model: string } | { ok: false; error: string; stop?: boolean };
 
 export type StepView = {
   tool: string;
@@ -39,6 +39,7 @@ export async function orchestrate(options: {
   let model = "";
   for (const brain of options.order) {
     const reply = await options.ask(brain, plannerPrompt);
+    if (!reply.ok && reply.stop) throw new Error(reply.error);
     if (reply.ok && reply.text.trim()) {
       planText = reply.text;
       model = reply.model;
@@ -81,6 +82,7 @@ export async function orchestrate(options: {
   ].join("\n");
   for (const brain of options.order) {
     const reply = await options.ask(brain, summaryPrompt);
+    if (!reply.ok && reply.stop) throw new Error(reply.error);
     if (reply.ok && reply.text.trim()) return { text: redact(reply.text), model: reply.model };
   }
   return { text: redact(notes.join("\n") || plan.direct || "No tool returned a result."), model };

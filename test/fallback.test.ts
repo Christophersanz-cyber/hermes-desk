@@ -10,12 +10,15 @@ import {
   parseResetHint,
   runWithFallback,
   shouldAdvance,
+  signInPrompt,
+  signInProvider,
   skippedNote,
   type Attempt,
   type BrainFailure,
 } from "../src/shared/fallback";
 import type { BrainId } from "../src/shared/brain";
 import { failureKind, PAID_KEY_ENV, subscriptionNotice, subscriptionOnlyEnv } from "../src/hermes/subscription-cli";
+import { authFromProbe } from "../src/shared/subscription-auth";
 
 const NOW = Date.parse("2026-11-29T15:00:00.000Z");
 const ZONE = "America/New_York";
@@ -24,9 +27,17 @@ describe("error classification", () => {
   it("sorts CLI failures into limit, signed out, missing, offline", () => {
     expect(failureKind({ code: 1, stdout: "", stderr: "You've hit your usage limit. Try again in 2 hours." })).toBe("limit");
     expect(failureKind({ code: 1, stdout: "", stderr: "Claude AI usage limit reached|1764432000" })).toBe("limit");
-    expect(failureKind({ code: 1, stdout: "", stderr: "Not logged in. Please run /login" })).toBe("signed-out");
+    expect(failureKind({ code: 1, stdout: "", stderr: "Not logged in. Please run /login" })).toBeNull();
+    expect(failureKind({ code: 1, stdout: "", stderr: "Permission prompt timed out. This session blocked PowerShell. unauthorized 403 sign" })).toBeNull();
     expect(failureKind({ code: 9009, stdout: "", stderr: "'codex' is not recognized as an internal or external command" })).toBe("missing");
     expect(failureKind({ code: 1, stdout: "", stderr: "getaddrinfo ENOTFOUND api.anthropic.com" })).toBe("offline");
+    expect(authFromProbe('{"loggedIn":false}', 1, false)).toBe("signed-out");
+    expect(authFromProbe('{"loggedIn":true,"authMethod":"claude.ai"}', 0, false)).toBe("signed-in");
+    expect(authFromProbe("Not logged in. Please run /login", 1, false)).toBe("signed-out");
+    expect(authFromProbe("Permission prompt timed out. unauthorized 403 sign", 1, false)).toBe("unknown");
+    expect(signInPrompt("claude")).toBe("Claude signed out — Sign in");
+    expect(signInProvider("Claude signed out — Sign in")).toBe("claude");
+    expect(signInProvider("Permission denied")).toBeNull();
   });
 
   it("only advances on reasons another brain can fix, never on a stop", () => {
@@ -165,6 +176,24 @@ describe("runWithFallback", () => {
     });
     expect(stopped.ok).toBe(false);
     expect(tried).toEqual(["claude", "claude"]);
+  });
+
+  it("does not switch brains when the auth probe says signed out", async () => {
+    const switches: string[] = [];
+    const tried: string[] = [];
+    const result = await runWithFallback({
+      chain: ["claude", "chatgpt"],
+      cooldowns: new Cooldowns(() => NOW),
+      attempt: async (brain) => {
+        tried.push(brain);
+        return bad(brain, "signed_out", { signIn: true });
+      },
+      onSwitch: (failure, next) => switches.push(fallbackNote(failure, next, NOW, ZONE)),
+    });
+    expect(result.ok).toBe(false);
+    expect(tried).toEqual(["claude"]);
+    expect(switches).toEqual([]);
+    expect(signInPrompt("claude")).toBe("Claude signed out — Sign in");
   });
 
   it("stops on an ordinary failure and clears a cooldown after success", async () => {

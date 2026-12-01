@@ -40,7 +40,7 @@ export function FallbackSettings({ settings, save }: { settings: DeskSettings; s
         <div className="set-row">
           <div className="grow">
             <strong>Switch brains when one runs out</strong>
-            <p>When a brain hits its plan limit, is signed out, or is offline, the next one in this list answers. Only your subscriptions and free local brains are used. Paid API keys are never used as a fallback.</p>
+            <p>When a brain hits its plan limit, is not installed, or is offline, the next one in this list answers. A signed-out Claude, ChatGPT, or Grok shows Sign in and stays on that brain. Only your subscriptions and free local brains are used. Paid API keys are never used as a fallback.</p>
           </div>
           <button type="button" className={fallback.enabled ? "toggle on" : "toggle"} aria-label="Switch brains when one runs out" aria-pressed={fallback.enabled} onClick={() => set({ enabled: !fallback.enabled })}><i /></button>
         </div>
