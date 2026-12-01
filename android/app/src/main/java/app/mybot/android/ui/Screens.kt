@@ -1522,7 +1522,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(6.dp))
             val detail = when {
                 state.updateDetail.isNotBlank() -> state.updateDetail
-                state.updatePhase == "idle" -> "Check for updates looks for a GitHub Release. The version is read from the release, not the file name."
+                state.updatePhase == "idle" -> "Tap to check for a newer version."
                 else -> ""
             }
             if (detail.isNotBlank()) Text(detail, color = FgSoft, fontSize = 14.sp, lineHeight = 20.sp)
