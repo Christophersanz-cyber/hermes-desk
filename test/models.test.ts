@@ -83,6 +83,37 @@ describe("model routing", () => {
     expect(coding.order[0]).toBe("claude");
   });
 
+  it("classifies the user's words, not a shared fact that says private or search", () => {
+    expect(classifyRequest("fix the typescript bug").tag).toBe("coding");
+    expect(classifyRequest("why does this design trade off").tag).toBe("reasoning");
+    expect(classifyRequest("what time is it").tag).toBe("quick");
+    expect(classifyRequest("search the web for the docs").tag).toBe("search");
+    expect(classifyRequest("keep this local please").tag).toBe("private");
+    expect(classifyRequest("look up the release").tag).toBe("search");
+    expect(classifyRequest("write a function to add two numbers").tag).toBe("coding");
+    expect(classifyRequest("fix the bug in the parser").tag).toBe("coding");
+    expect(classifyRequest("search").tag).not.toBe("search");
+    expect(classifyRequest("web").tag).not.toBe("search");
+    expect(classifyRequest("bug").tag).not.toBe("coding");
+    expect(classifyRequest("private").tag).not.toBe("private");
+    const fact = `private search ${"x".repeat(5000)}`;
+    const combined = `${fact}\n\nwhat time is it`;
+    expect(combined.length).toBeGreaterThan(4000);
+    expect(classifyRequest(combined).tag).not.toBe(classifyRequest("what time is it").tag);
+    expect(classifyRequest("what time is it").tag).toBe("quick");
+    const timed = chooseModel("what time is it", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, connected);
+    expect(timed.provider).toBe("claude");
+    expect(timed.reason).toBe("This looks like a quick question.");
+    const repo = chooseModel("my private repo needs a README", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, connected);
+    expect(repo.provider).not.toBe("ollama");
+    expect(repo.reason).not.toBe("This stays on this computer.");
+    expect(classifyRequest("my private repo needs a README").tag).not.toBe("private");
+    expect(classifyRequest("keep this private").tag).toBe("private");
+    expect(classifyRequest("do not send this").tag).toBe("private");
+    expect(classifyRequest("stay on this computer").tag).toBe("private");
+    expect(classifyRequest("offline").tag).toBe("private");
+  });
+
   it("remembers a chat model without touching private routing", () => {
     const next = patchSettings(defaultSettings(), {
       chatModels: { "front-desk": { mode: "manual", provider: "ollama", model: "llama3" } },

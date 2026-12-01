@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -16,6 +16,8 @@ import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from
 
 export type CompanionDesk = {
   listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number }[];
+  /** Cheap visibility check. When present, slug routes use this instead of listBots(). */
+  botVisible?(slug: string): { slug: string; protected: boolean } | null;
   messages(slug: string): DeskMessage[];
   markRead(slug: string): void;
   streamChat(slug: string, text: string, attachments: { name: string; path: string; bytes?: number }[], parentId: string | null, requestId: string): AsyncGenerator<ChatEvent>;
@@ -175,10 +177,27 @@ function routeOf(url: string): { path: string; query: URLSearchParams } {
   return { path: pathname || "/", query: parsed.searchParams };
 }
 
+const avatarCache = new Map<string, { mtimeMs: number; size: number; url: string }>();
+
 export async function companionAvatar(dataDir: string, avatar: string): Promise<string> {
   if (!avatar.startsWith("avatars/")) return avatar;
+  const full = path.resolve(dataDir, avatar);
+  let info;
   try {
-    return await readAvatarDataUrl(dataDir, avatar);
+    info = statSync(full);
+  } catch {
+    return "";
+  }
+  const hit = avatarCache.get(full);
+  if (hit && hit.mtimeMs === info.mtimeMs && hit.size === info.size) return hit.url;
+  try {
+    const url = await readAvatarDataUrl(dataDir, avatar);
+    avatarCache.set(full, { mtimeMs: info.mtimeMs, size: info.size, url });
+    if (avatarCache.size > 64) {
+      const oldest = avatarCache.keys().next().value;
+      if (oldest && oldest !== full) avatarCache.delete(oldest);
+    }
+    return url;
   } catch {
     return "";
   }
@@ -530,7 +549,13 @@ export class Companion {
       const slug = query.get("slug") ?? "";
       if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
       try {
-        const messages = this.options.desk.messages(slug).map((message) => phoneMessage(message));
+        const since = (query.get("since") ?? "").trim().slice(0, 200);
+        let rows = this.options.desk.messages(slug);
+        if (since) {
+          const index = rows.findIndex((message) => message.id === since);
+          if (index >= 0) rows = rows.slice(index + 1);
+        }
+        const messages = rows.map((message) => phoneMessage(message));
         this.options.desk.markRead(slug);
         send(res, 200, { messages });
       } catch (error) {
@@ -826,9 +851,11 @@ export class Companion {
     }
   }
 
-  private visibleBot(slug: string): ReturnType<CompanionDesk["listBots"]>[number] | null {
+  private visibleBot(slug: string): { slug: string; protected: boolean } | null {
     if (!SLUG.test(slug)) return null;
-    return this.options.desk.listBots().find((bot) => bot.slug === slug && !bot.hidden) ?? null;
+    if (this.options.desk.botVisible) return this.options.desk.botVisible(slug);
+    const bot = this.options.desk.listBots().find((item) => item.slug === slug && !item.hidden);
+    return bot ? { slug: bot.slug, protected: bot.protected } : null;
   }
 
   private async modelPayload(slug: string): Promise<{ slug: string; choice: ModelChoice; label: string; groups: ModelGroupView[] }> {

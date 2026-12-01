@@ -11,6 +11,10 @@ export type UsageEntry = {
   requests: 1;
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Wall time of the turn, when the caller measured it. Null until then. */
+  durationMs?: number | null;
+  /** Time to the first reply token, when a stream reported one. Null until then. */
+  firstTokenMs?: number | null;
 };
 
 type UsageFile = { entries: UsageEntry[] };
@@ -21,6 +25,12 @@ function fileFor(dataDir: string): string {
 
 function finite(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function elapsed(value: unknown): number | null {
+  const n = finite(value);
+  if (n === null || n < 0) return null;
+  return n;
 }
 
 function readEntries(dataDir: string): UsageEntry[] {
@@ -39,6 +49,8 @@ function readEntries(dataDir: string): UsageEntry[] {
         requests: 1 as const,
         inputTokens: finite(entry.inputTokens),
         outputTokens: finite(entry.outputTokens),
+        durationMs: elapsed(entry.durationMs),
+        firstTokenMs: elapsed(entry.firstTokenMs),
       }];
     }).slice(-2000);
   } catch {
@@ -52,6 +64,8 @@ export function recordUsage(dataDir: string, entry: UsageEntry): void {
     requests: 1 as const,
     inputTokens: finite(entry.inputTokens),
     outputTokens: finite(entry.outputTokens),
+    durationMs: elapsed(entry.durationMs),
+    firstTokenMs: elapsed(entry.firstTokenMs),
   }].slice(-2000);
   mkdirSync(dataDir, { recursive: true });
   atomicWrite(fileFor(dataDir), `${JSON.stringify({ entries }, null, 2)}\n`);

@@ -39,6 +39,7 @@ import app.mybot.android.data.SecureStore
 import app.mybot.android.data.StreamState
 import app.mybot.android.data.UsageMeter
 import app.mybot.android.data.applyFlushedMessages
+import app.mybot.android.data.mergeSinceMessages
 import app.mybot.android.data.httpCodeOf
 import app.mybot.android.data.normalizePairingCode
 import app.mybot.android.data.parsePairingInput
@@ -78,7 +79,7 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.12",
+    val version: String = "1.0.14",
     /** idle, checking, current, available, downloading, ready, error */
     val updatePhase: String = "idle",
     val updateDetail: String = "",
@@ -674,9 +675,13 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun refreshMessages(slug: String) {
         val base = store.baseUrl ?: return
         val token = store.token ?: return
-        val messages = client.messages(base, token, slug)
+        val snapshot = _state.value
+        val open = sameOpenChat(snapshot.selected?.slug, slug)
+        val since = if (open) snapshot.messages.lastOrNull { !it.id.startsWith("local-") }?.id else null
+        val incoming = client.messages(base, token, slug, since)
+        val merged = if (open) mergeSinceMessages(snapshot.messages, incoming, since) else incoming
         _state.update { state ->
-            state.copy(messages = applyFlushedMessages(state.selected?.slug, slug, state.messages, messages))
+            state.copy(messages = applyFlushedMessages(state.selected?.slug, slug, state.messages, merged))
         }
     }
 
@@ -826,7 +831,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
 private fun packageVersion(application: Application): String {
     val raw = runCatching { application.packageManager.getPackageInfo(application.packageName, 0).versionName }.getOrNull().orEmpty()
-    return raw.substringBefore("-").trim().ifBlank { "1.0.12" }
+    return raw.substringBefore("-").trim().ifBlank { "1.0.14" }
 }
 
 private fun packageVersionCode(application: Application): Int {

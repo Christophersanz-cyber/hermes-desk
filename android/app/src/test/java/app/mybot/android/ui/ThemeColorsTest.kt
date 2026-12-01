@@ -55,7 +55,7 @@ class ThemeColorsTest {
                 )
             }
         }
-        compose.onNodeWithText("Version 1.0.12").assertIsDisplayed()
+        compose.onNodeWithText("Version 1.0.14").assertIsDisplayed()
         compose.onNodeWithText("Check for updates").assertIsDisplayed()
         compose.onNodeWithContentDescription("Theme colors Match desktop").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Theme colors My Bot").performScrollTo().performClick()

@@ -7,6 +7,8 @@ import app.mybot.android.data.parseChatModelCatalog
 import app.mybot.android.data.selectionLabel
 import app.mybot.android.data.StreamBuffer
 import app.mybot.android.data.applyFlushedMessages
+import app.mybot.android.data.mergeSinceMessages
+import app.mybot.android.data.messagesQuery
 import app.mybot.android.data.approvalPrompt
 import app.mybot.android.data.cgnatFromAlias
 import app.mybot.android.data.cleartextHostAllowed
@@ -56,6 +58,27 @@ class CompanionFixesTest {
         assertEquals(0, httpCodeOf(java.io.IOException("connection dropped")))
         assertFalse(queueAfterSendFailure(httpCodeOf(CompanionException("The mail profile is read-only.", 403))))
         assertTrue(queueAfterSendFailure(httpCodeOf(java.io.IOException("offline"))))
+    }
+
+    @Test
+    fun sinceMergesNewMessagesAndKeepsADifferentChat() {
+        val known = listOf(
+            ChatMessage("a", "user", "hi"),
+            ChatMessage("b", "assistant", "yo"),
+            ChatMessage("local-1", "user", "sending"),
+        )
+        val incoming = listOf(ChatMessage("c", "assistant", "more"))
+        val merged = mergeSinceMessages(known, incoming, "b")
+        assertEquals(listOf("a", "b", "c"), merged.map { it.id })
+        assertEquals(known, applyFlushedMessages("front-desk", "mail", known, merged))
+        assertEquals(merged, applyFlushedMessages("front-desk", "front-desk", known, merged))
+        assertEquals(known, mergeSinceMessages(known, emptyList(), "b"))
+        assertEquals(incoming, mergeSinceMessages(known, incoming, "missing"))
+        val full = listOf(ChatMessage("a", "user", "hi"), ChatMessage("b", "assistant", "yo"), ChatMessage("c", "assistant", "more"))
+        assertEquals(full, mergeSinceMessages(known, full, "b"))
+        assertEquals("/api/messages?slug=front-desk", messagesQuery("front-desk", null))
+        assertEquals("/api/messages?slug=front-desk", messagesQuery("front-desk", "local-1"))
+        assertEquals("/api/messages?slug=front-desk&since=b", messagesQuery("front-desk", "b"))
     }
 
     @Test

@@ -115,18 +115,30 @@ export function cleanRouteTable(value: unknown): RouteTable {
   return next;
 }
 
+const PRIVATE_INTENT = /\b(?:keep\s+(?:this\s+|it\s+)?(?:local|private)|do\s+not\s+send|don't\s+send|don’t\s+send|stay\s+on\s+this\s+computer|offline|on\s+this\s+computer)\b/i;
+const SEARCH_INTENT = /\b(?:search\s+(?:the\s+)?(?:web|for|online)|look\s+up|web\s+search)\b/i;
+
+function codingIntent(value: string): boolean {
+  if (/\b(?:implement|refactor|coding)\b/i.test(value)) return true;
+  if (/\bfix(?:ing)?\b/i.test(value) && /\bbugs?\b/i.test(value)) return true;
+  if (/\bwrite\b/i.test(value) && /\bfunctions?\b/i.test(value)) return true;
+  if (/\bcompil(?:e|ing)\b/i.test(value) && /\btests?\b/i.test(value)) return true;
+  if (/\b(?:typescript|python)\b/i.test(value) && /\b(?:fix|write|bugs?|functions?|code|implement|refactor|compil(?:e|ing))\b/i.test(value)) return true;
+  return false;
+}
+
 export function classifyRequest(text: string): { tag: RouteTag; reason: string } {
   const value = text.trim();
-  if (/\b(offline|on this computer|do not send|don't send|keep (this |it )?local|private)\b/i.test(value)) {
+  if (PRIVATE_INTENT.test(value)) {
     return { tag: "private", reason: "This stays on this computer." };
   }
-  if (/\b(search|look up|web)\b/i.test(value)) {
+  if (SEARCH_INTENT.test(value)) {
     return { tag: "search", reason: "This looks like a web search." };
   }
   if (value.length > 4000 || /\b(long document|this paper|this transcript|this document)\b/i.test(value)) {
     return { tag: "long", reason: "This is a long document." };
   }
-  if (/\b(code|coding|function|bug|repo|implement|refactor|typescript|python|compile|tests?)\b/i.test(value)) {
+  if (codingIntent(value)) {
     return { tag: "coding", reason: "This looks like coding." };
   }
   if (/\b(why|prove|design|compare|analyze|reason|trade-?off)\b/i.test(value) || value.length > 280) {
