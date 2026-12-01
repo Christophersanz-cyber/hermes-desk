@@ -4,6 +4,7 @@ import type { FallbackSettings } from "./fallback";
 import type { ImaginationSettings } from "./imagination";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
+import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
 export const APP_VERSION = "0.11.2";
@@ -11,6 +12,7 @@ export const APP_VERSION = "0.11.2";
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
 export type ThemeChoice = "light" | "dark" | "system";
+export type { ThemeColorsId } from "./theme-colors";
 
 export type BotAppearance = {
   displayName?: string;
@@ -42,6 +44,7 @@ export type WindowState = {
 export type DeskSettings = {
   schema: 1;
   theme: ThemeChoice;
+  themeColors: ThemeColorsId;
   accent: string;
   language: "en";
   notifications: boolean;

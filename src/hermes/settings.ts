@@ -10,6 +10,7 @@ export { accentAllowed, contrast };
 import { cleanChatModels, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE } from "../shared/models";
 import type { RegistryTool } from "../shared/registry";
 import { commandAllowed, endpointAllowed } from "../shared/registry";
+import { cleanThemeColors } from "../shared/theme-colors";
 import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
@@ -22,6 +23,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
   return {
     schema: 1,
     theme: "dark",
+    themeColors: "mybot",
     accent: "#116dd2",
     language: "en",
     notifications: true,
@@ -152,6 +154,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       googleClientId: typeof parsed.googleClientId === "string" ? cleanClientId(parsed.googleClientId) : base.googleClientId,
       googleClientSecret: typeof parsed.googleClientSecret === "string" ? cleanClientSecret(parsed.googleClientSecret) : "",
       microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
+      themeColors: cleanThemeColors(parsed.themeColors),
     };
   } catch {
     return base;
@@ -217,6 +220,7 @@ export function patchSettings(
 ): DeskSettings {
   const next: DeskSettings = { ...current, schema: 1, language: "en", updateChannel: "stable" };
   if (patch.theme === "light" || patch.theme === "dark" || patch.theme === "system") next.theme = patch.theme;
+  if (patch.themeColors === "mybot" || patch.themeColors === "desktop") next.themeColors = patch.themeColors;
   if (typeof patch.accent === "string") next.accent = patch.accent;
   if (typeof patch.notifications === "boolean") next.notifications = patch.notifications;
   if (patch.headerIcon === "logo" || patch.headerIcon === "bell" || patch.headerIcon === "mic") next.headerIcon = patch.headerIcon;

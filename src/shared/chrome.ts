@@ -1,19 +1,22 @@
 import type { ThemeChoice } from "./types";
+import { cleanThemeColors, paletteFor, resolveTheme, type ThemeColorsId } from "./theme-colors";
 
 export type ChromeTheme = "dark" | "light";
 
-/** Window chrome colors, the same hexes as --chat and --text in theme.css. */
+/** Window chrome colors, the same hexes as --chat and --text for the active colour set. */
 export const CHROME = {
-  dark: { color: "#121212", symbolColor: "#f5f5f5", height: 40 },
-  light: { color: "#f7f7f7", symbolColor: "#161616", height: 40 },
+  dark: { color: paletteFor("desktop", "dark").chat, symbolColor: paletteFor("desktop", "dark").text, height: 40 },
+  light: { color: paletteFor("desktop", "light").chat, symbolColor: paletteFor("desktop", "light").text, height: 40 },
 } as const;
 
 export function resolveChromeTheme(theme: ThemeChoice, systemDark: boolean): ChromeTheme {
-  if (theme === "light") return "light";
-  if (theme === "dark") return "dark";
-  return systemDark ? "dark" : "light";
+  return resolveTheme(theme, systemDark);
 }
 
-export function titleBarColors(theme: ChromeTheme): { color: string; symbolColor: string; height: number } {
-  return { ...CHROME[theme] };
+export function titleBarColors(
+  theme: ChromeTheme,
+  colors: ThemeColorsId | unknown = "desktop",
+): { color: string; symbolColor: string; height: number } {
+  const palette = paletteFor(cleanThemeColors(colors), theme);
+  return { color: palette.chat, symbolColor: palette.text, height: 40 };
 }

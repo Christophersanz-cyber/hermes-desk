@@ -276,7 +276,8 @@ function seedPreviews(): void {
 }
 
 function chromeColors() {
-  return titleBarColors(resolveChromeTheme(desk.getSettings().theme, nativeTheme.shouldUseDarkColors));
+  const settings = desk.getSettings();
+  return titleBarColors(resolveChromeTheme(settings.theme, nativeTheme.shouldUseDarkColors), settings.themeColors);
 }
 
 function paintChrome(): void {
@@ -1832,6 +1833,52 @@ async function captureShots(contents: WebContents): Promise<void> {
     })()`);
     await new Promise((resolve) => setTimeout(resolve, 300));
     await save("settings-signin.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "theme") {
+    desk.updateSettings({ lastProfile: "my-bot", theme: "dark", themeColors: "mybot" });
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => { writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG()); };
+    const click = (selector: string, text = "") => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = ${JSON.stringify(text)} ? nodes.find((item) => (item.textContent || "").trim().includes(${JSON.stringify(text)})) : nodes[0];
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await click(".orch-row, .bot-row", "My Bot");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await save("chat-mybot.png");
+    await click("button[aria-label='Model']");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await save("brain-picker-mybot.png");
+    await click("button[aria-label='Model']");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Theme colors']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await save("settings-appearance-mybot.png");
+    await click("button[aria-label='Theme colors Laptop']");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await contents.executeJavaScript("location.hash = ''");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await save("chat-laptop.png");
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Theme colors']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await save("settings-appearance-laptop.png");
     quitting = true;
     app.quit();
     return;

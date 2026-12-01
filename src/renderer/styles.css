@@ -805,16 +805,50 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .send-btn:disabled { background: var(--hover); color: var(--text-faint); }
 .model-picker { position: relative; flex: none; }
 .model-btn {
-  max-width: 148px;
+  max-width: 180px;
   min-height: 28px;
-  padding: 0 10px;
+  padding: 0 6px 0 8px;
   border-radius: 999px;
-  border: 1px solid var(--text);
-  background: var(--bg);
+  border: 1px solid var(--line);
+  background: var(--elevated);
   color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.model-btn .model-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+}
+.model-btn .brain-caret {
+  flex: none;
+  color: var(--text-soft);
+  font-size: 11px;
+  line-height: 1;
+}
+.brain-spark {
+  position: relative;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+.brain-spark svg { display: block; width: 14px; height: 14px; }
+.brain-spark .star-sm {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: spark-twinkle 1.8s ease-in-out infinite;
+}
+@keyframes spark-twinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.75); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brain-spark .star-sm { animation: none; opacity: 1; transform: none; }
 }
 .model-menu {
   position: absolute;
@@ -864,7 +898,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   padding: 0 10px;
   color: var(--text);
 }
-.model-menu button.on { background: var(--text); color: var(--bg); }
+.model-menu button.on { background: var(--selected); color: var(--text); }
 .model-group .meta, .model-menu .meta { color: var(--text); margin: 0 8px 8px; }
 .model-stamp { margin: 4px 0 0; color: var(--text); font-size: 12px; }
 .thread-chip, .file-chip, .banner, .lock, .error-list {
@@ -893,13 +927,14 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   width: calc(100% - 16px);
   margin: 8px;
   padding: 8px 10px;
-  border: 2px solid var(--text);
+  border: 1px solid transparent;
   border-radius: 14px;
-  background: var(--bg);
+  background: transparent;
   color: var(--text);
   text-align: left;
 }
-.orch-row.on { background: var(--text); color: var(--bg); }
+.orch-row:hover { background: var(--hover); }
+.orch-row.on { background: var(--selected); color: var(--text); border-color: var(--line); }
 .connector-label { margin: 14px 8px 4px; color: var(--text); font-size: 12px; }
 .connector-status { color: var(--text); }
 .connector-pane { padding: 28px 24px; color: var(--text); display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
@@ -1510,3 +1545,37 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .fallback-order li .fallback-rank { width: 18px; color: var(--text-soft); }
 .fallback-order li .fallback-name { flex: 1; }
 .fallback-order li .fallback-cool { color: var(--text-soft); font-size: var(--fs-meta); }
+
+.theme-options { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; }
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  text-align: left;
+  background: var(--elevated);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--text);
+}
+.theme-option[aria-checked="true"] { border-color: var(--accent); }
+.theme-option .swatch {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  width: 56px;
+  height: 36px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.theme-option .swatch i { display: block; height: 8px; border-radius: 4px; }
+.theme-option .swatch i:first-child { flex: 1; }
+.theme-option .swatch i:last-child { width: 8px; }
+.theme-option .grow strong { display: block; font-size: 15px; font-weight: 500; }
+.theme-option .grow .hint { display: block; color: var(--text-soft); font-size: 13px; margin-top: 2px; }
+.theme-option .tick { color: var(--accent); font-weight: 700; visibility: hidden; flex: none; }
+.theme-option[aria-checked="true"] .tick { visibility: visible; }
+.theme-option[aria-checked="true"] strong { font-weight: 600; }
