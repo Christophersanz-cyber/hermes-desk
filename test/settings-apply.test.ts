@@ -33,7 +33,7 @@ describe("settings that apply", () => {
   it("uses one version and the Gradle artifact name", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe("0.11.5");
+    expect(APP_VERSION).toBe("0.12.0");
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
     expect(settings).toContain("My Bot {version}");
     expect(settings).toContain("Brain access");
@@ -50,8 +50,8 @@ describe("settings that apply", () => {
     const gradle = readFileSync(path.join(root, "android/app/build.gradle.kts"), "utf8");
     const version = gradle.match(/versionName = "([^"]+)"/)?.[1];
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
-    expect(version).toBe("1.0.12");
-    expect(gradle).toContain("versionCode = 13");
+    expect(version).toBe("1.0.13");
+    expect(gradle).toContain("versionCode = 14");
     // The phone reads version.json (versionName + versionCode). The APK file name is not the version.
     expect(workflow).toContain("version.json");
     expect(workflow).toContain("versionCode");

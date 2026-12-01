@@ -40,6 +40,7 @@ import type { Connection, RegistryTool, Risk, ToolKind } from "./registry";
 import type { MicPrivacy } from "./voice";
 import type { ImaginationStatus } from "./imagination";
 import type { DesktopLaunch } from "./desktop-app";
+import type { T3Status } from "./t3";
 import type { WslMemoryReport } from "./wsl-memory";
 
 export type BootInfo = {
@@ -279,6 +280,10 @@ export type DeskApi = {
   wslMemory: () => Promise<WslMemoryReport>;
   fixWslMemory: () => Promise<{ report: WslMemoryReport; backup: string; detail: string }>;
   openDesktopApp: (id: string) => Promise<DesktopLaunch>;
+  t3Status: () => Promise<T3Status>;
+  t3Connect: () => Promise<T3Status>;
+  t3Disconnect: () => Promise<T3Status>;
+  t3Open: () => Promise<DesktopLaunch>;
   subscriptionStatus: () => Promise<{ claude: "signed-in" | "signed-out" | "missing"; chatgpt: "signed-in" | "signed-out" | "missing"; grok: "signed-in" | "signed-out" | "missing" }>;
   subscriptionLogin: (provider: "claude" | "chatgpt" | "grok") => Promise<boolean>;
   showTool: (id: string, bounds: { x: number; y: number; width: number; height: number }) => Promise<boolean>;

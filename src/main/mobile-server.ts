@@ -41,7 +41,7 @@ export type CompanionDesk = {
   getSettings?(): { timezone?: string };
 };
 
-export type CompanionTool = { id: string; name: string; url: string; icon: string; iconData: string | null };
+export type CompanionTool = { id: string; name: string; url: string; icon: string; iconData: string | null; desktopOnly?: boolean };
 
 const FILES: Record<string, { name: string; type: string }> = {
   "/": { name: "index.html", type: "text/html; charset=utf-8" },
@@ -516,7 +516,7 @@ export class Companion {
     }
     if (req.method === "GET" && pathname === "/api/tools") {
       send(res, 200, {
-        tools: this.options.tools().filter((tool) => tool.url.startsWith("https:")).map((tool) => ({
+        tools: this.options.tools().filter((tool) => tool.url.startsWith("https:") && tool.desktopOnly !== true).map((tool) => ({
           id: tool.id,
           name: tool.name,
           url: tool.url,

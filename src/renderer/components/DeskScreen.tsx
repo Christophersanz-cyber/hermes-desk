@@ -9,6 +9,7 @@ import { AVATAR_CHOICES } from "../../shared/types";
 import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
 import { layoutNarrow, NARROW_LAYOUT_PX, sidebarCompact } from "../../shared/layout";
 import { isDashboardTool, onSideRail, type ToolSpec } from "../../shared/tools";
+import { desktopAppForTile, tileOpensDesktop } from "../../shared/desktop-app";
 import { toolOverlayHidden } from "../../shared/tool-overlay";
 import { clampToolBounds } from "../../shared/tool-bounds";
 import { conversationText } from "../../shared/share";
@@ -701,6 +702,15 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }
 
   function openToolTile(tool: ToolSpec) {
+    if (tileOpensDesktop(tool.id)) {
+      const app = desktopAppForTile(tool.id);
+      void window.hermesDesk.openDesktopApp(app).then((result) => {
+        noticeToast(result.detail);
+      }).catch(() => {
+        noticeToast(`${tool.name} could not be opened.`);
+      });
+      return;
+    }
     setCursorCloud(false);
     setMode("tool");
     setToolId(tool.id);

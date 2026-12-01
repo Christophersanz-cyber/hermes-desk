@@ -59,6 +59,7 @@ import { otherChatDigest } from "./chat-digest";
 import { callConnector } from "./connector-api";
 import { callRemoteMcp, callX } from "./mcp-client";
 import { cleanImagination } from "../shared/imagination";
+import { cleanT3Settings, T3_ONLY_ON_ELEVATION, T3Fallback, unsupportedT3Status, type T3Job, type T3Status } from "../shared/t3";
 import { isDashboardTool } from "../shared/tools";
 import { runImagination } from "./imagination-client";
 import { postTool, runCommand } from "./tool-run";
@@ -226,6 +227,7 @@ export function createDesk(options: {
   modelAvailability?: () => Promise<ModelAvailability>;
   mcpServers?: () => Promise<SessionMcpServer[]>;
   usageMeter?: UsageMeterService;
+  t3?: { status: () => Promise<T3Status>; run: (job: T3Job) => Promise<string> };
 }) {
   const env = options.env ?? process.env;
   let settings = loadSettings(options.dataDir, env);
@@ -308,6 +310,27 @@ export function createDesk(options: {
     return slug.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
   };
 
+  let t3Snap: T3Status = options.t3
+    ? { ...unsupportedT3Status(), reason: "not-running", detail: "Checking T3 Code." }
+    : unsupportedT3Status();
+  const pullT3 = () => {
+    if (!options.t3) return Promise.resolve(t3Snap);
+    return options.t3.status().then((status) => {
+      t3Snap = status;
+      return status;
+    }).catch(() => {
+      t3Snap = { ...unsupportedT3Status(), reason: "error", detail: "T3 Code could not be checked." };
+      return t3Snap;
+    });
+  };
+  void pullT3();
+
+  const t3Offered = () => {
+    if (!options.t3 || cleanT3Settings(settings.t3).autoHandoff === false) return false;
+    const reason = t3Snap.reason;
+    return reason === "ok" || reason === "not-running" || reason === "no-token";
+  };
+
   const capabilityList = () => {
     const base = assembleRegistry({
       disabled: settings.disabledTools,
@@ -319,7 +342,9 @@ export function createDesk(options: {
     });
     const extras = (options.listConnectors?.() ?? []).filter((tool) => tool.runnable && tool.enabled);
     const override = new Set(extras.map((tool) => tool.id));
-    return [...base.filter((tool) => !override.has(tool.id)), ...extras];
+    return [...base.filter((tool) => !override.has(tool.id)), ...extras].map((tool) => (
+      tool.id === "t3" && !t3Offered() ? { ...tool, enabled: false } : tool
+    ));
   };
 
   const orchestratorSummary = (): BotSummary => {
@@ -540,7 +565,22 @@ export function createDesk(options: {
     });
   };
 
+  const linkAbort = (outer: AbortSignal, inner?: AbortSignal): AbortSignal => {
+    if (!inner || inner === outer) return outer;
+    if (outer.aborted || inner.aborted) {
+      const stopped = new AbortController();
+      stopped.abort();
+      return stopped.signal;
+    }
+    const both = new AbortController();
+    const stop = () => both.abort();
+    outer.addEventListener("abort", stop);
+    inner.addEventListener("abort", stop);
+    return both.signal;
+  };
+
   const runTool = async (step: PlanStep, signal: AbortSignal, gate?: ApprovalGate): Promise<string> => {
+    if (step.toolId === "t3" && !options.t3) return T3_ONLY_ON_ELEVATION;
     const tool = capabilityList().find((item) => item.id === step.toolId);
     if (!tool || !tool.enabled || !tool.runnable) return "That tool is turned off.";
     if (tool.invoke === "webview") {
@@ -571,6 +611,51 @@ export function createDesk(options: {
         gate,
       });
       return result.text;
+    }
+    if (tool.invoke === "t3") {
+      const say = (text: string) => {
+        const clean = redact(text).trim();
+        if (!clean || !gate) return;
+        gate.remember({
+          id: randomUUID(),
+          role: "status",
+          text: clean,
+          createdAt: new Date().toISOString(),
+          parentId: gate.parentId,
+          attachments: [],
+          reactions: [],
+          notice: true,
+        });
+        gate.push({ type: "status", text: clean, notice: true });
+      };
+      try {
+        return await options.t3!.run({
+          request: step.input,
+          task: step.input,
+          access: accessLevel(),
+          settings: cleanT3Settings(settings.t3),
+          signal: linkAbort(signal, gate?.signal),
+          requestId: gate?.requestId ?? step.id,
+          stepId: step.id,
+          chatId: gate?.slug ?? ORCHESTRATOR_ID,
+          onProgress: say,
+          onNote: say,
+        });
+      } catch (error) {
+        if (!(error instanceof T3Fallback)) throw error;
+        const line = redact(error.message);
+        const next = capabilityList().find((item) => item.id === "claude" && item.enabled)
+          ?? capabilityList().find((item) => item.id === "codex" && item.enabled);
+        if (!next) return line;
+        say(line);
+        try {
+          const rest = await runTool({ ...step, id: `${step.id}-fallback`, toolId: next.id, name: next.name }, signal, gate);
+          return `${line}\n${rest}`;
+        } catch (fallbackError) {
+          const detail = fallbackError instanceof Error ? fallbackError.message : "That program is not installed.";
+          return `${line}\n${detail}`;
+        }
+      }
     }
     if (tool.invoke === "cli") {
       const base = programBase(tool.command);
@@ -2637,6 +2722,7 @@ export function createDesk(options: {
       saveMessages(options.dataDir, ORCHESTRATOR_ID, stored);
     },
     async externalCall(toolId: string, task: string): Promise<string> {
+      if (toolId === "t3" && !options.t3) return T3_ONLY_ON_ELEVATION;
       const tool = capabilityList().find((item) => item.id === toolId && item.enabled && item.runnable);
       if (!tool) return "That tool is not connected.";
       const input = task.trim().slice(0, 2000);

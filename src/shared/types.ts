@@ -2,12 +2,13 @@ import type { BrainAccessLevel } from "./brain-access";
 import type { BrainId } from "./brain";
 import type { FallbackSettings } from "./fallback";
 import type { ImaginationSettings } from "./imagination";
+import type { T3Settings } from "./t3";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.11.5";
+export const APP_VERSION = "0.12.0";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -90,6 +91,7 @@ export type DeskSettings = {
   disabledTools?: string[];
   customCapabilities?: RegistryTool[];
   imagination?: ImaginationSettings;
+  t3?: T3Settings;
   googleClientId?: string;
   googleClientSecret?: string;
   microsoftClientId?: string;
