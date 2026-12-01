@@ -16,6 +16,14 @@ import java.util.concurrent.TimeUnit
 
 class CompanionException(message: String, val code: Int = 0) : IOException(message)
 
+/** Messages URL. `since` is omitted for a full list and for a local optimistic id. */
+fun messagesQuery(slug: String, since: String? = null): String {
+    val path = "/api/messages?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}"
+    val id = since?.trim().orEmpty()
+    if (id.isEmpty() || id.startsWith("local-")) return path
+    return "$path&since=${java.net.URLEncoder.encode(id, "UTF-8")}"
+}
+
 class TailnetDns : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
         val ip = cgnatFromAlias(hostname)
@@ -74,8 +82,8 @@ class CompanionClient(
         }
     }
 
-    suspend fun messages(baseUrl: String, token: String, slug: String): List<ChatMessage> = withContext(Dispatchers.IO) {
-        val json = authed(baseUrl, token, "/api/messages?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}")
+    suspend fun messages(baseUrl: String, token: String, slug: String, since: String? = null): List<ChatMessage> = withContext(Dispatchers.IO) {
+        val json = authed(baseUrl, token, messagesQuery(slug, since))
         val array = json.optJSONArray("messages") ?: JSONArray()
         buildList {
             for (i in 0 until array.length()) {

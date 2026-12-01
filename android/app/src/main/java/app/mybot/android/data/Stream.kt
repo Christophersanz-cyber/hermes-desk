@@ -34,6 +34,24 @@ fun sameOpenChat(openSlug: String?, eventSlug: String): Boolean =
 fun <T> applyFlushedMessages(openSlug: String?, flushedSlug: String, open: List<T>, flushed: List<T>): List<T> =
     if (sameOpenChat(openSlug, flushedSlug)) flushed else open
 
+/**
+ * `since` returns only messages after that id. Merge them onto the ones the phone
+ * already has. A full list (the id is missing, or it comes back inside the payload)
+ * replaces. An empty delta keeps the open chat, including a send that has not landed yet.
+ */
+fun mergeSinceMessages(known: List<ChatMessage>, incoming: List<ChatMessage>, sinceId: String?): List<ChatMessage> {
+    if (sinceId.isNullOrBlank()) return incoming
+    if (incoming.any { it.id == sinceId }) return incoming
+    val anchor = known.indexOfFirst { it.id == sinceId }
+    if (anchor < 0) return incoming
+    val before = known.take(anchor).map { it.id }.toSet()
+    if (incoming.any { it.id in before }) return incoming
+    if (incoming.isEmpty()) return known
+    val prefix = known.take(anchor + 1).filter { !it.id.startsWith("local-") }
+    val seen = prefix.map { it.id }.toSet()
+    return prefix + incoming.filter { it.id !in seen }
+}
+
 data class StreamState(
     val messages: List<ChatMessage> = emptyList(),
     val streaming: String = "",

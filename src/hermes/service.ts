@@ -90,8 +90,9 @@ import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, shar
 import { fileRequest, libraryFilePath, listLibrary, pageRequest, readPage, saveLibraryText, upsertPage, writePage } from "./library";
 import { createGroup, groupIdFromSlug, listGroups, removeGroup } from "./groups";
 import { parseTemplate, templateDocument } from "./templates";
+import { createTtlCache, MODEL_CACHE_TTL_MS } from "./model-cache";
 import { recordUsage, usageBreakdown } from "./usage-log";
-import { loadMessages, lastPreview, saveMessages } from "./messages";
+import { loadMessages, lastPreview, messagesRevision, saveMessages } from "./messages";
 import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
 import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
 import { listProfileLocations, profileDirectory } from "./paths";
@@ -229,6 +230,8 @@ export function createDesk(options: {
 }) {
   const env = options.env ?? process.env;
   let settings = loadSettings(options.dataDir, env);
+  const modelCache = createTtlCache<ModelAvailability>(MODEL_CACHE_TTL_MS);
+  let botListCache: { at: number; revision: number; settings: DeskSettings; profiles: string; bots: BotSummary[] } | null = null;
   const approvals = new Map<string, (choice: "once" | "deny") => void>();
   const clarifies = new Map<string, (answers: Record<string, string>) => void>();
   const notices = new Map<string, (text: string, extra?: { fallback?: boolean }) => void>();
@@ -272,7 +275,19 @@ export function createDesk(options: {
 
   const persist = (next: DeskSettings) => {
     settings = saveSettings(options.dataDir, next);
+    botListCache = null;
+    modelCache.invalidate();
     return settings;
+  };
+
+  const profilesStamp = (): string => {
+    const dir = path.join(settings.hermesHome, "profiles");
+    try {
+      const info = statSync(dir);
+      return `${info.mtimeMs}:${info.size}`;
+    } catch {
+      return "missing";
+    }
   };
 
   const requireProfile = (slug: string) => {
@@ -640,7 +655,7 @@ export function createDesk(options: {
   const chatChoice = (slug: string): ModelChoice =>
     cleanModelChoice(settings.chatModels?.[slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
 
-  const availability = async (): Promise<ModelAvailability> => {
+  const availability = (force = false): Promise<ModelAvailability> => modelCache.get(async () => {
     if (options.modelAvailability) return options.modelAvailability();
     const listed = await ollamaModels();
     return {
@@ -654,7 +669,7 @@ export function createDesk(options: {
       ollama: listed.installed,
       ollamaModels: listed.models.map((item) => item.name),
     };
-  };
+  }, force);
 
   type BrainAnswer = { ok: true; text: string; model: string } | { ok: false; error: string; failure: BrainFailure };
 
@@ -930,6 +945,38 @@ export function createDesk(options: {
     return fallbackSync;
   };
 
+  const collectBots = (): BotSummary[] => {
+    const home = settings.hermesHome;
+    const profiles = existsSync(home) ? listProfileLocations(home) : [];
+    const mine = orchestratorSummary();
+    return [mine, ...profiles.map((profile) => {
+      const meta = readProfileMeta(profile.directory);
+      const model = readModelConfig(profile.directory);
+      const messages = loadMessages(options.dataDir, profile.slug);
+      const preview = lastPreview(messages);
+      const cursor = settings.readAt[profile.slug] ?? "";
+      const unread = messages.filter((message) => message.role === "assistant" && message.createdAt > cursor).length;
+      const section = settings.sections.find((item) => item.profiles.includes(profile.slug));
+      return {
+        slug: profile.slug,
+        displayName: displayName(profile.slug),
+        title: settings.bots[profile.slug]?.title || meta.title || "",
+        description: meta.description,
+        avatar: settings.bots[profile.slug]?.avatar || profile.slug.slice(0, 1).toUpperCase(),
+        protected: isProtectedProfile(profile.slug),
+        pinned: settings.pinned.includes(profile.slug),
+        hidden: settings.hidden.includes(profile.slug),
+        sectionId: section?.id ?? null,
+        preview: preview.text,
+        previewAt: preview.at,
+        unread,
+        model: model.model,
+        provider: model.provider,
+        directory: profile.directory,
+      };
+    })];
+  };
+
   return {
     getSettings: () => settings,
     updateSettings(patch: Partial<DeskSettings>, options: { allowPaths?: boolean } = {}) {
@@ -967,36 +1014,33 @@ export function createDesk(options: {
     async modelCatalog(): Promise<ModelGroupView[]> {
       return modelGroups(await availability());
     },
+    invalidateModelCache() {
+      modelCache.invalidate();
+    },
+    /** Slug check, profile on disk, not hidden. Does not read chat files. */
+    botVisible(slug: string): { slug: string; protected: boolean } | null {
+      if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(slug)) return null;
+      if (slug === ORCHESTRATOR_ID) return { slug, protected: false };
+      if (settings.hidden.includes(slug)) return null;
+      if (!profileDirectory(settings.hermesHome, slug)) return null;
+      return { slug, protected: isProtectedProfile(slug) };
+    },
     listBots(): BotSummary[] {
-      const home = settings.hermesHome;
-      const profiles = existsSync(home) ? listProfileLocations(home) : [];
-      const mine = orchestratorSummary();
-      return [mine, ...profiles.map((profile) => {
-        const meta = readProfileMeta(profile.directory);
-        const model = readModelConfig(profile.directory);
-        const messages = loadMessages(options.dataDir, profile.slug);
-        const preview = lastPreview(messages);
-        const cursor = settings.readAt[profile.slug] ?? "";
-        const unread = messages.filter((message) => message.role === "assistant" && message.createdAt > cursor).length;
-        const section = settings.sections.find((item) => item.profiles.includes(profile.slug));
-        return {
-          slug: profile.slug,
-          displayName: displayName(profile.slug),
-          title: settings.bots[profile.slug]?.title || meta.title || "",
-          description: meta.description,
-          avatar: settings.bots[profile.slug]?.avatar || profile.slug.slice(0, 1).toUpperCase(),
-          protected: isProtectedProfile(profile.slug),
-          pinned: settings.pinned.includes(profile.slug),
-          hidden: settings.hidden.includes(profile.slug),
-          sectionId: section?.id ?? null,
-          preview: preview.text,
-          previewAt: preview.at,
-          unread,
-          model: model.model,
-          provider: model.provider,
-          directory: profile.directory,
-        };
-      })];
+      const revision = messagesRevision();
+      const profiles = profilesStamp();
+      const now = Date.now();
+      if (
+        botListCache
+        && now - botListCache.at < 2_000
+        && botListCache.revision === revision
+        && botListCache.settings === settings
+        && botListCache.profiles === profiles
+      ) {
+        return botListCache.bots.map((bot) => ({ ...bot }));
+      }
+      const bots = collectBots();
+      botListCache = { at: now, revision, settings, profiles, bots };
+      return bots.map((bot) => ({ ...bot }));
     },
     async createBot(input: NewBotInput, extra: { rules?: string[]; fromChat?: boolean } = {}) {
       const slug = input.slug.trim().toLowerCase();
@@ -1869,7 +1913,7 @@ export function createDesk(options: {
           try {
             if (member === ORCHESTRATOR_ID) {
               const selection = chatChoice(member);
-              const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
+              const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
               if (!decision.provider) throw new Error(decision.reason || "No connected model can answer that.");
               const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, member, gate);
               if (!reply.ok) throw new Error(reply.error);
@@ -2141,7 +2185,7 @@ export function createDesk(options: {
         const useOrchestrator = slug === ORCHESTRATOR_ID || wantsConnector(body, catalog);
         if (!useOrchestrator && slug !== "mail" && selection.mode === "manual") {
           try {
-            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain, cleanFallback(settings.fallback).order);
+            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain, cleanFallback(settings.fallback).order);
             if (!decision.provider) throw new Error(decision.reason);
             const reply = await askWithFallback(decision.provider, decision.model, modelNote, controller.signal, slug, gate);
             if (!reply.ok) throw new Error(reply.error);
@@ -2179,7 +2223,7 @@ export function createDesk(options: {
         if (useOrchestrator) {
           try {
             const known = await availability();
-            const decision = chooseModel(modelNote, selection, cleanRouteTable(settings.routeTable), known, settings.brain, cleanFallback(settings.fallback).order);
+            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), known, settings.brain, cleanFallback(settings.fallback).order);
             if (!decision.provider || !decision.order.length) {
               const offline = decision.reason.includes("computer");
               const textOut = offline

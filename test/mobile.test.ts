@@ -6,6 +6,7 @@ import { saveAvatarFile } from "../src/hermes/avatars";
 import { MobileStore, newSecret } from "../src/hermes/mobile-store";
 import { Companion, type CompanionDesk } from "../src/main/mobile-server";
 import { DEFAULT_MODEL_CHOICE, type ModelChoice, type ModelGroupView } from "../src/shared/models";
+import type { DeskMessage } from "../src/shared/types";
 import { DEFAULT_MOBILE_PORT, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../src/shared/mobile";
 
 const connectedGroups: ModelGroupView[] = [
@@ -212,6 +213,65 @@ describe("tailnet fallback addresses", () => {
     expect(photo.startsWith("data:image/png;base64,")).toBe(true);
     expect(photo).not.toBe("");
     expect(photo).not.toBe(relative);
+    await companion.shutdown();
+  });
+
+  it("returns the same message keys, and since only the messages after that id", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-mobile-since-"));
+    const row = (id: string, text: string): DeskMessage => ({
+      id,
+      role: "assistant",
+      text,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      parentId: null,
+      attachments: [],
+      reactions: [],
+    });
+    const stored = [row("a", "one"), row("b", "two"), row("c", "three")];
+    let listed = 0;
+    const companion = new Companion({
+      dataDir: dir,
+      staticDir: path.resolve("mobile"),
+      version: "0.12.1",
+      accountName: () => "Christopher",
+      tools: () => [],
+      desk: stubDesk({
+        listBots: () => {
+          listed += 1;
+          return [
+            { slug: "front-desk", displayName: "Front desk", title: "", avatar: "F", pinned: true, hidden: false, preview: "Hello", protected: false, unread: 0 },
+          ];
+        },
+        botVisible: (slug) => (slug === "front-desk" ? { slug, protected: false } : null),
+        messages: () => stored,
+      }),
+    });
+    await companion.setEnabled(true);
+    const port = companion.status().port;
+    await companion.openPairing(`http://127.0.0.1:${port}/`);
+    const code = new URL(companion.status().pairingUrl ?? "").searchParams.get("pair") ?? "";
+    const pair = await fetch(`http://127.0.0.1:${port}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    const token = String((await pair.json() as { token?: string }).token ?? "");
+    const headers = { authorization: `Bearer ${token}` };
+    const full = await (await fetch(`http://127.0.0.1:${port}/api/messages?slug=front-desk`, { headers })).json() as { messages: Record<string, unknown>[] };
+    const after = await (await fetch(`http://127.0.0.1:${port}/api/messages?slug=front-desk&since=b`, { headers })).json() as { messages: Record<string, unknown>[] };
+    const missing = await (await fetch(`http://127.0.0.1:${port}/api/messages?slug=front-desk&since=nope`, { headers })).json() as { messages: Record<string, unknown>[] };
+    expect(full.messages.map((message) => message.id)).toEqual(["a", "b", "c"]);
+    expect(after.messages.map((message) => message.id)).toEqual(["c"]);
+    expect(missing.messages.map((message) => message.id)).toEqual(["a", "b", "c"]);
+    expect(Object.keys(full.messages[2] ?? {}).sort()).toEqual(Object.keys(after.messages[0] ?? {}).sort());
+    expect(Object.keys(full).sort()).toEqual(["messages"]);
+    expect(Object.keys(after).sort()).toEqual(["messages"]);
+    const activity = await fetch(`http://127.0.0.1:${port}/api/activity?slug=front-desk`, { headers });
+    expect(activity.status).toBe(200);
+    expect(listed).toBe(0);
+    const bots = await fetch(`http://127.0.0.1:${port}/api/bots`, { headers });
+    expect(bots.status).toBe(200);
+    expect(listed).toBe(1);
     await companion.shutdown();
   });
 

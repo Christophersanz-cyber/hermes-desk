@@ -1,5 +1,48 @@
 import { spawn } from "node:child_process";
+import { invalidateHostModels } from "../hermes/model-cache";
 import { CREDENTIAL_TARGET } from "../shared/updates";
+
+const PRESENCE_TTL_MS = 30_000;
+
+type Presence = { at: number; present: boolean };
+const presenceCache = new Map<string, Presence>();
+const presenceFlight = new Map<string, Promise<{ present: boolean; key: string }>>();
+
+export function invalidateKeyPresence(): void {
+  presenceCache.clear();
+  presenceFlight.clear();
+}
+
+/**
+ * Read-through cache of whether a Credential Manager target has a secret.
+ * The secret itself is returned only to the caller that just read it, and is not stored.
+ */
+export async function cachedKeyPresence(
+  target: string,
+  read: () => Promise<string | null>,
+  now: () => number = Date.now,
+): Promise<{ present: boolean; key: string }> {
+  const hit = presenceCache.get(target);
+  if (hit && now() - hit.at < PRESENCE_TTL_MS) return { present: hit.present, key: "" };
+  const pending = presenceFlight.get(target);
+  if (pending) return pending;
+  const run = (async () => {
+    const key = (await read())?.trim() || "";
+    presenceCache.set(target, { at: now(), present: key.length > 0 });
+    return { present: key.length > 0, key };
+  })();
+  presenceFlight.set(target, run);
+  try {
+    return await run;
+  } finally {
+    if (presenceFlight.get(target) === run) presenceFlight.delete(target);
+  }
+}
+
+function wroteKey(): void {
+  invalidateKeyPresence();
+  invalidateHostModels();
+}
 
 const SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
@@ -139,11 +182,13 @@ export async function readAnthropicKey(): Promise<string | null> {
 export async function writeAnthropicKey(secret: string): Promise<void> {
   if (process.platform !== "win32") throw new Error("The Anthropic key is stored in Windows Credential Manager.");
   await exchangeCredential("write", ANTHROPIC_TARGET, secret, launchPowerShell);
+  wroteKey();
 }
 
 export async function clearAnthropicKey(): Promise<void> {
   if (process.platform !== "win32") return;
   await exchangeCredential("delete", ANTHROPIC_TARGET, "", launchPowerShell);
+  wroteKey();
 }
 
 export const CURSOR_TARGET = "My Bot Cursor";
@@ -181,9 +226,11 @@ export async function readOpenAIKey(): Promise<string | null> {
 export async function writeOpenAIKey(secret: string): Promise<void> {
   if (process.platform !== "win32") throw new Error("The OpenAI key is stored in Windows Credential Manager.");
   await exchangeCredential("write", OPENAI_TARGET, secret, launchPowerShell);
+  wroteKey();
 }
 
 export async function clearOpenAIKey(): Promise<void> {
   if (process.platform !== "win32") return;
   await exchangeCredential("delete", OPENAI_TARGET, "", launchPowerShell);
+  wroteKey();
 }

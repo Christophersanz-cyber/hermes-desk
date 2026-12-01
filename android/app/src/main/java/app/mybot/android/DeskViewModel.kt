@@ -39,6 +39,7 @@ import app.mybot.android.data.SecureStore
 import app.mybot.android.data.StreamState
 import app.mybot.android.data.UsageMeter
 import app.mybot.android.data.applyFlushedMessages
+import app.mybot.android.data.mergeSinceMessages
 import app.mybot.android.data.httpCodeOf
 import app.mybot.android.data.normalizePairingCode
 import app.mybot.android.data.parsePairingInput
@@ -674,9 +675,13 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun refreshMessages(slug: String) {
         val base = store.baseUrl ?: return
         val token = store.token ?: return
-        val messages = client.messages(base, token, slug)
+        val snapshot = _state.value
+        val open = sameOpenChat(snapshot.selected?.slug, slug)
+        val since = if (open) snapshot.messages.lastOrNull { !it.id.startsWith("local-") }?.id else null
+        val incoming = client.messages(base, token, slug, since)
+        val merged = if (open) mergeSinceMessages(snapshot.messages, incoming, since) else incoming
         _state.update { state ->
-            state.copy(messages = applyFlushedMessages(state.selected?.slug, slug, state.messages, messages))
+            state.copy(messages = applyFlushedMessages(state.selected?.slug, slug, state.messages, merged))
         }
     }
 

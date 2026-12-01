@@ -12,7 +12,7 @@ import { resolveChromeTheme, titleBarColors } from "../shared/chrome";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { ATTACHMENT_EMPTY, attachmentTooLarge, localFileDecision } from "../hermes/attachments";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
-import { clearAnthropicKey, clearCursorKey, clearOpenAIKey, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
+import { ANTHROPIC_TARGET, OPENAI_TARGET, cachedKeyPresence, clearAnthropicKey, clearCursorKey, clearOpenAIKey, invalidateKeyPresence, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
 import { applyImaginationTool, cleanImagination, imaginationOrigin } from "../shared/imagination";
@@ -34,6 +34,7 @@ import { openScreenBridge, screenClientOrigin } from "./screen-bridge";
 import { readSubscriptionAuth, spawnCli, whereCommandOutput } from "../hermes/subscription-cli";
 import { loginTerminalPlans } from "../shared/subscription-auth";
 import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
+import { hostModelCache, invalidateHostModels } from "../hermes/model-cache";
 import { probeHost } from "../hermes/probe";
 import { ToolCatalog } from "../hermes/tool-store";
 import { Companion } from "./mobile-server";
@@ -367,10 +368,18 @@ function createMainWindow(): BaseWindow {
   return win;
 }
 
+function forgetModels(): void {
+  invalidateHostModels();
+  invalidateKeyPresence();
+  desk?.invalidateModelCache();
+}
+
 function showSettings(): void {
   mainWindow?.show();
   mainWindow?.focus();
   void appContents?.executeJavaScript("location.hash = '#/settings'");
+  forgetModels();
+  void currentModels(true);
 }
 
 let quitting = false;
@@ -431,6 +440,7 @@ function wireIpc(): void {
     delete nextPatch.tools;
     delete nextPatch.pinnedTools;
     const next = desk.updateSettings(nextPatch, { allowPaths: settingsOpen(event.sender.getURL()) });
+    forgetModels();
     session.defaultSession.setSpellCheckerEnabled(next.spellCheck);
     if (process.platform === "win32") app.setLoginItemSettings({ openAtLogin: next.openAtLogin });
     broadcastSettings();
@@ -482,10 +492,12 @@ function wireIpc(): void {
     const value = typeof secret === "string" ? secret.trim() : "";
     if (!value) throw new Error("Paste the OpenAI key first.");
     await writeOpenAIKey(value);
+    desk.invalidateModelCache();
     return true;
   }));
   ipcMain.handle("orchestrator:openai-key-clear", wrap(async () => {
     await clearOpenAIKey();
+    desk.invalidateModelCache();
     return true;
   }));
   ipcMain.handle("models:catalog", wrap(async () => modelGroups(await currentModels())));
@@ -493,10 +505,12 @@ function wireIpc(): void {
     const value = typeof secret === "string" ? secret.trim() : "";
     if (!value) throw new Error("Paste the Anthropic key first.");
     await writeAnthropicKey(value);
+    desk.invalidateModelCache();
     return true;
   }));
   ipcMain.handle("orchestrator:key-clear", wrap(async () => {
     await clearAnthropicKey();
+    desk.invalidateModelCache();
     return true;
   }));
   ipcMain.handle("cursor:status", wrap(async () => {
@@ -859,7 +873,10 @@ function wireIpc(): void {
   }));
   ipcMain.handle("imagination:wsl", () => inspectWsl());
   ipcMain.handle("imagination:wsl-fix", wrap(() => fixWsl()));
-  ipcMain.handle("subscription:status", wrap(() => readSubscriptionAuth(spawnCli)));
+  ipcMain.handle("subscription:status", wrap(async () => {
+    forgetModels();
+    return readSubscriptionAuth(spawnCli);
+  }));
   ipcMain.handle("subscription:login", wrap(async (provider: unknown) => {
     const command = provider === "chatgpt" ? "codex" : provider === "grok" ? "grok" : "claude";
     const whereOutput = process.platform === "win32" ? await whereCommandOutput(command) : "";
@@ -867,6 +884,7 @@ function wireIpc(): void {
       const opened = await new Promise<boolean>((resolve) => {
         const child = spawn(plan.file, plan.args, { shell: false, detached: true, stdio: "ignore", windowsHide: false });
         child.once("error", () => resolve(false));
+        child.once("exit", () => forgetModels());
         child.once("spawn", () => { child.unref(); resolve(true); });
       });
       if (opened) return true;
@@ -1195,14 +1213,16 @@ function allowedConnectorIds(): Set<string> {
   return new Set(connected.filter((account) => allow.has(account.id)).map((account) => account.id));
 }
 
-async function currentModels(): Promise<ModelAvailability> {
+async function loadCurrentModels(): Promise<ModelAvailability> {
   const settings = desk.getSettings();
-  const [probe, key, openai, local] = await Promise.all([
+  const [probe, anthropic, openaiPresence, local] = await Promise.all([
     probeHost(spawnCommand, existsSync(settings.hermesBin)),
-    readAnthropicKey().then((value) => value?.trim() || ""),
-    readOpenAIKey().then((value) => value?.trim() || ""),
+    cachedKeyPresence(ANTHROPIC_TARGET, () => readAnthropicKey()),
+    cachedKeyPresence(OPENAI_TARGET, () => readOpenAIKey()),
     ollamaModels().catch(() => ({ installed: false, models: [] as { name: string }[] })),
   ]);
+  const key = anthropic.key || (anthropic.present ? ((await readAnthropicKey())?.trim() || "") : "");
+  const openai = openaiPresence.key || (openaiPresence.present ? ((await readOpenAIKey())?.trim() || "") : "");
   const [claudeListed, openaiListed] = await Promise.all([
     key ? listClaudeModels(key).then((list) => list.filter(modelAllowed)).catch(() => [] as string[]) : Promise.resolve([] as string[]),
     openai ? listOpenAIModels(openai).then((list) => list.filter(modelAllowed)).catch(() => [] as string[]) : Promise.resolve([] as string[]),
@@ -1226,6 +1246,10 @@ async function currentModels(): Promise<ModelAvailability> {
     claudeCli: probe.claudeCli,
     codexCli: probe.codexCli,
   };
+}
+
+function currentModels(force = false): Promise<ModelAvailability> {
+  return hostModelCache.get(() => loadCurrentModels(), force);
 }
 
 async function sessionMcpServers(): Promise<SessionMcpServer[]> {
