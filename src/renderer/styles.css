@@ -575,14 +575,14 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   min-height: 36px;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid var(--text);
-  background: var(--bg);
+  border: 1px solid var(--line);
+  background: transparent;
   color: var(--text);
   font-weight: 600;
 }
 .icon-choice.on {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--selected);
+  color: var(--text);
 }
 .header-dismiss {
   position: fixed;
@@ -758,15 +758,15 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .voice-live .meter > i { display: block; height: 100%; background: var(--accent); }
 .voice-live button {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
   border: 0;
   border-radius: 999px;
   min-height: 32px;
   padding: 0 12px;
   font-weight: 700;
 }
-.composer .icon-btn[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.composer .icon-btn[aria-pressed="true"] { background: var(--selected); color: var(--text); }
 .composer-wrap { padding: 0 15px 16px; }
 .composer {
   display: flex;
@@ -798,8 +798,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   place-items: center;
   border-radius: 999px;
   border: 0;
-  background: var(--text);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
   flex: none;
 }
 .send-btn:disabled { background: var(--hover); color: var(--text-faint); }
@@ -971,8 +971,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   font-size: 12px;
   line-height: 1.4;
 }
-.dashboard-pin[aria-pressed="true"] { background: var(--text); color: var(--bg); }
-.connector-card .text-btn.primary, .consent-sheet .text-btn.primary { background: var(--text); color: var(--bg); }
+.dashboard-pin[aria-pressed="true"] { background: var(--selected); color: var(--text); }
 .consent-sheet .text-btn:disabled, .connector-card .text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .consent-sheet .consent-error, .connector-card .consent-error { color: var(--danger); }
 .connector-account { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
@@ -1005,7 +1004,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .draft-card, .question-card { color: var(--text); background: var(--bg); border: 1px solid var(--text); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .draft-card strong, .draft-card p, .question-card p, .draft-card label span, .question-card label span, .question-card .field > span { color: var(--text); }
 .draft-card input, .draft-card textarea, .question-card button, .question-card input, .question-card textarea { color: var(--text); background: var(--bg); border: 1px solid var(--text); }
-.draft-card .text-btn.primary, .question-card .text-btn.primary { background: var(--text); color: var(--bg); }
+
 .lock { color: var(--text); }
 .empty { color: var(--text-soft); padding: var(--space-4); }
 .attach { max-width: 240px; border-radius: 8px; display: block; margin-top: 6px; }
@@ -1176,8 +1175,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .drag-strip { position: absolute; top: 0; left: 0; right: var(--caption-width); height: 8px; -webkit-app-region: drag; z-index: 25; }
 .tabs button {
   flex: 0 0 auto;
-  border: 1px solid var(--text);
-  background: var(--bg);
+  border: 1px solid var(--line);
+  background: transparent;
   color: var(--text);
   border-radius: 999px;
   padding: 6px 12px;
@@ -1187,7 +1186,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .tabs button:hover { background: var(--hover); color: var(--text); }
 .tabs button.on,
-.tabs button.on:hover { background: var(--text); color: var(--bg); box-shadow: none; }
+.tabs button.on:hover { background: var(--selected); color: var(--text); border-color: var(--line); box-shadow: none; }
 .filter-pills button.on { background: var(--line); color: var(--text); }
 .pill {
   height: 30px;
@@ -1200,7 +1199,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   flex: none;
 }
 .pill:disabled { opacity: 0.45; }
-.pill.on { background: var(--text); color: var(--bg); }
+.pill.on { background: var(--selected); color: var(--text); }
 .info-scroll {
   flex: 1 1 auto;
   min-height: 0;

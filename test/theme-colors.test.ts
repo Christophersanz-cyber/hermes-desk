@@ -62,6 +62,12 @@ describe("theme colors", () => {
     const settings = readFileSync("src/renderer/components/SettingsScreen.tsx", "utf8");
     expect(css).toMatch(/\.orch-row\.on \{[^}]*background: var\(--selected\)/);
     expect(css).not.toMatch(/\.orch-row\.on \{[^}]*background: var\(--text\)/);
+    expect(css).toMatch(/\.tabs button\.on,\s*\.tabs button\.on:hover \{[^}]*background: var\(--selected\)/);
+    expect(css).toMatch(/\.pill\.on \{[^}]*background: var\(--selected\)/);
+    expect(css).toMatch(/\.icon-choice\.on \{[^}]*background: var\(--selected\)/);
+    expect(css).toMatch(/\.dashboard-pin\[aria-pressed="true"\] \{[^}]*background: var\(--selected\)/);
+    expect(css).toMatch(/\.send-btn \{[^}]*background: var\(--accent\)/);
+    expect(css).not.toMatch(/background: var\(--text\); color: var\(--bg\)/);
     expect(css).toContain("spark-twinkle");
     expect(css).toContain("prefers-reduced-motion");
     expect(picker).toContain("brain-spark");

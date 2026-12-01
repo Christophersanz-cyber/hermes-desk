@@ -1854,7 +1854,16 @@ async function captureShots(contents: WebContents): Promise<void> {
     })()`);
     await click(".orch-row, .bot-row", "My Bot");
     await new Promise((resolve) => setTimeout(resolve, 600));
-    await save("chat-mybot.png");
+    await save("chat-mybot-dark.png");
+    desk.updateSettings({ theme: "light", themeColors: "mybot" });
+    broadcastSettings();
+    paintChrome();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await save("chat-mybot-light.png");
+    desk.updateSettings({ theme: "dark", themeColors: "mybot" });
+    broadcastSettings();
+    paintChrome();
+    await new Promise((resolve) => setTimeout(resolve, 500));
     await click("button[aria-label='Model']");
     await new Promise((resolve) => setTimeout(resolve, 500));
     await save("brain-picker-mybot.png");
@@ -1872,13 +1881,6 @@ async function captureShots(contents: WebContents): Promise<void> {
     await contents.executeJavaScript("location.hash = ''");
     await new Promise((resolve) => setTimeout(resolve, 800));
     await save("chat-laptop.png");
-    await contents.executeJavaScript("location.hash = '#/settings'");
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    await contents.executeJavaScript(`(() => {
-      document.querySelector("[aria-label='Theme colors']")?.scrollIntoView({ block: "center" });
-    })()`);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    await save("settings-appearance-laptop.png");
     quitting = true;
     app.quit();
     return;
