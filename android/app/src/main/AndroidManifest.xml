@@ -6,8 +6,16 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Android 13+: "<Bot> replied" when a reply finishes while the app is in the background. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Lets Settings open the package installer for a downloaded My Bot APK. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
     <application
         android:name=".MyBotApp"
         android:allowBackup="false"

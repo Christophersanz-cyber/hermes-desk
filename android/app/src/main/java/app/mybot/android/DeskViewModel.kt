@@ -10,6 +10,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import app.mybot.android.data.ATTACHMENT_MAX_BYTES
+import app.mybot.android.data.CHECKING_DETAIL
+import app.mybot.android.data.NETWORK_DETAIL
+import app.mybot.android.data.PhoneUpdateClient
+import app.mybot.android.data.READY_DETAIL
+import app.mybot.android.data.UpdateCheckException
+import app.mybot.android.data.shouldAutoCheck
 import app.mybot.android.data.ATTACHMENT_OFFLINE
 import app.mybot.android.data.Bot
 import app.mybot.android.data.ChatAttachment
@@ -44,6 +50,7 @@ import app.mybot.android.data.reduceStream
 import app.mybot.android.data.sameOpenChat
 import app.mybot.android.voice.ReplySpeech
 import app.mybot.android.voice.TalkInput
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,7 +78,15 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.10",
+    val version: String = "1.0.11",
+    /** idle, checking, current, available, downloading, ready, error */
+    val updatePhase: String = "idle",
+    val updateDetail: String = "",
+    val updateLatest: String = "",
+    val updatePercent: Int? = null,
+    val updateNotes: String = "",
+    val updateInstallRequest: Int = 0,
+    val showUnknownApps: Boolean = false,
     /** Files chosen in the composer, not sent yet. */
     val pending: List<PendingAttachment> = emptyList(),
     val desktopVersion: String = "",
@@ -94,6 +109,11 @@ data class DeskUiState(
 class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private val store = SecureStore(application)
     private val client = CompanionClient()
+    private val updates = PhoneUpdateClient()
+    private val currentCode = packageVersionCode(application)
+    private var pendingApkUrl: String? = null
+    private var downloadedApk: File? = null
+    private var waitingForUnknownApps = false
     private val talk = TalkInput(application)
     private val speech = ReplySpeech(application)
     private val _state = MutableStateFlow(
@@ -115,6 +135,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     init {
         speech.speed = store.voiceSpeed
         if (store.isPaired()) startLink() else _state.update { it.copy(status = LinkStatus.Unpaired) }
+        if (shouldAutoCheck(store.lastUpdateCheckMs, System.currentTimeMillis())) checkForUpdates()
         activityJob = viewModelScope.launch {
             while (true) {
                 delay(2_000)
@@ -337,6 +358,95 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openSettings(open: Boolean) { _state.update { it.copy(showSettings = open) } }
+
+    fun checkForUpdates() {
+        if (_state.value.updatePhase == "checking" || _state.value.updatePhase == "downloading") return
+        store.lastUpdateCheckMs = System.currentTimeMillis()
+        _state.update { it.copy(updatePhase = "checking", updateDetail = CHECKING_DETAIL, updatePercent = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { updates.check(_state.value.version, currentCode) }
+            }
+            result.fold(
+                onSuccess = { evaluation ->
+                    pendingApkUrl = evaluation.apkUrl.ifBlank { null }
+                    if (evaluation.phase != "available") downloadedApk = null
+                    _state.update {
+                        it.copy(
+                            updatePhase = evaluation.phase,
+                            updateDetail = evaluation.detail,
+                            updateLatest = evaluation.latestName,
+                            updateNotes = evaluation.notes,
+                            updatePercent = null,
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    val detail = (error as? UpdateCheckException)?.message?.ifBlank { null } ?: NETWORK_DETAIL
+                    _state.update { it.copy(updatePhase = "error", updateDetail = detail, updatePercent = null) }
+                },
+            )
+        }
+    }
+
+    /** Download the release APK, then ask the activity to open the package installer. */
+    fun applyUpdate() {
+        val phase = _state.value.updatePhase
+        if (phase == "ready" && downloadedApk?.isFile == true) {
+            requestInstall()
+            return
+        }
+        if (phase == "downloading" || phase == "checking") return
+        val url = pendingApkUrl ?: return
+        val dest = File(getApplication<Application>().cacheDir, "updates/MyBot-update.apk")
+        _state.update { it.copy(updatePhase = "downloading", updateDetail = "Downloading 0%.", updatePercent = 0) }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    updates.download(url, dest) { percent ->
+                        _state.update { it.copy(updatePhase = "downloading", updateDetail = "Downloading $percent%.", updatePercent = percent) }
+                    }
+                    dest
+                }
+            }
+            saved.fold(
+                onSuccess = { file ->
+                    downloadedApk = file
+                    _state.update { it.copy(updatePhase = "ready", updateDetail = READY_DETAIL, updatePercent = 100) }
+                    requestInstall()
+                },
+                onFailure = { error ->
+                    val detail = (error as? UpdateCheckException)?.message?.ifBlank { null } ?: "The update did not download."
+                    _state.update { it.copy(updatePhase = "available", updateDetail = detail, updatePercent = null) }
+                },
+            )
+        }
+    }
+
+    fun updateApk(): File? = downloadedApk?.takeIf { it.isFile }
+
+    fun showUnknownApps() { _state.update { it.copy(showUnknownApps = true) } }
+
+    fun dismissUnknownApps() {
+        waitingForUnknownApps = false
+        _state.update { it.copy(showUnknownApps = false) }
+    }
+
+    /** The activity is about to open the system "install unknown apps" screen. */
+    fun awaitUnknownAppsReturn() {
+        waitingForUnknownApps = true
+        _state.update { it.copy(showUnknownApps = false) }
+    }
+
+    fun takeUnknownAppsReturn(): Boolean {
+        if (!waitingForUnknownApps) return false
+        waitingForUnknownApps = false
+        return true
+    }
+
+    private fun requestInstall() {
+        _state.update { it.copy(updateInstallRequest = it.updateInstallRequest + 1) }
+    }
 
     fun setDraft(value: String) { _state.update { it.copy(draft = value) } }
 
@@ -716,5 +826,11 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
 private fun packageVersion(application: Application): String {
     val raw = runCatching { application.packageManager.getPackageInfo(application.packageName, 0).versionName }.getOrNull().orEmpty()
-    return raw.substringBefore("-").trim().ifBlank { "1.0.10" }
+    return raw.substringBefore("-").trim().ifBlank { "1.0.11" }
+}
+
+private fun packageVersionCode(application: Application): Int {
+    val info = runCatching { application.packageManager.getPackageInfo(application.packageName, 0) }.getOrNull() ?: return 0
+    val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+    return code.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 }

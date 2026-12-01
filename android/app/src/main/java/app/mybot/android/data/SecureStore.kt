@@ -56,6 +56,11 @@ class SecureStore(context: Context) {
         get() = prefs.getBoolean("speakReplies", true)
         set(value) { prefs.edit().putBoolean("speakReplies", value).apply() }
 
+    /** Wall clock of the last automatic or manual update check. 0 means never. */
+    var lastUpdateCheckMs: Long
+        get() = prefs.getLong("lastUpdateCheckMs", 0L)
+        set(value) { prefs.edit().putLong("lastUpdateCheckMs", value).apply() }
+
     fun isPaired(): Boolean = !token.isNullOrBlank() && !baseUrl.isNullOrBlank()
 
     fun clearPairing() {

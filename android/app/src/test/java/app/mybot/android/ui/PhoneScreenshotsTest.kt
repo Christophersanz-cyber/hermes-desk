@@ -39,6 +39,10 @@ class PhoneScreenshotsTest {
     @Test fun bots() = shoot("bots") { PreviewBots() }
     @Test fun chat() = shoot("chat") { PreviewChat() }
     @Test fun settings() = shoot("settings") { PreviewSettings() }
+    @Test fun settingsVersion() = shoot("settings-update-version") { PreviewSettingsVersion() }
+    @Test fun settingsUpToDate() = shoot("settings-update-current") { PreviewSettingsCurrent() }
+    @Test fun settingsUpdateAvailable() = shoot("settings-update-available") { PreviewSettingsAvailable() }
+    @Test fun settingsDownloading() = shoot("settings-update-downloading") { PreviewSettingsDownloading() }
     @Test fun botsLight() = shoot("bots-light") { PreviewBotsLight() }
     @Test fun chatLight() = shoot("chat-light") { PreviewChatLight() }
     @Test fun chatApproval() = shoot("chat-approval") { PreviewChatApproval() }

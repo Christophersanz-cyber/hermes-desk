@@ -144,6 +144,44 @@ fun PreviewBotsDesktop() = Frame(true, ThemeColors.Desktop) {
     BotListScreen(DeskUiState(status = LinkStatus.Connected, bots = sampleBots, accountName = "Christopher Sanz"), onSelect = {}, onOpenSettings = {}, onOpenTailscale = {})
 }
 
+private fun updateSettings(phase: String, detail: String, latest: String = "", percent: Int? = null) = DeskUiState(
+    status = LinkStatus.Connected,
+    version = "1.0.11",
+    desktopVersion = "0.11.4",
+    voiceSpeed = 1.0f,
+    speakReplies = true,
+    accountName = "Christopher Sanz",
+    updatePhase = phase,
+    updateDetail = detail,
+    updateLatest = latest,
+    updatePercent = percent,
+    updateNotes = if (phase == "available" || phase == "downloading") "Installs the newest phone release." else "",
+)
+
+@Preview(name = "Settings version", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewSettingsVersion() = Frame {
+    SettingsScreen(updateSettings("idle", ""), onOpenSettings = {}, onVoiceSpeed = {}, onSpeakReplies = {}, onForget = {}, onOpenTailscale = {})
+}
+
+@Preview(name = "Settings up to date", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewSettingsCurrent() = Frame {
+    SettingsScreen(updateSettings("current", "You're up to date."), onOpenSettings = {}, onVoiceSpeed = {}, onSpeakReplies = {}, onForget = {}, onOpenTailscale = {})
+}
+
+@Preview(name = "Settings update available", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewSettingsAvailable() = Frame {
+    SettingsScreen(updateSettings("available", "Update available.", latest = "1.0.12"), onOpenSettings = {}, onVoiceSpeed = {}, onSpeakReplies = {}, onForget = {}, onOpenTailscale = {})
+}
+
+@Preview(name = "Settings downloading", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewSettingsDownloading() = Frame {
+    SettingsScreen(updateSettings("downloading", "Downloading 42%.", latest = "1.0.12", percent = 42), onOpenSettings = {}, onVoiceSpeed = {}, onSpeakReplies = {}, onForget = {}, onOpenTailscale = {})
+}
+
 @Preview(name = "Settings, match desktop", showBackground = true, widthDp = 360, heightDp = 900, backgroundColor = 0xFF121212)
 @Composable
 fun PreviewSettingsDesktop() = Frame(true, ThemeColors.Desktop) {
