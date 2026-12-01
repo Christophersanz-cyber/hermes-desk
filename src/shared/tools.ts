@@ -11,6 +11,8 @@ export type ToolSpec = {
   hidden: boolean;
   pinned: boolean;
   openAllHttps: boolean;
+  /** Opens a desktop app. It is not a page and it is not sent to the phone. */
+  desktopOnly?: boolean;
 };
 
 export type ToolDraft = {
@@ -55,7 +57,7 @@ const TOOL_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const ICON_DATA = /^data:image\/(png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/]+={0,2}$/i;
 const ORIGINAL_IDS = new Set(["cursor", "claude", "chatgpt", "grok"]);
 
-export const RAIL_TOOL_IDS = ["cursor", "claude", "chatgpt", "grok", "your-imagination"] as const;
+export const RAIL_TOOL_IDS = ["cursor", "claude", "chatgpt", "grok", "your-imagination", "t3code"] as const;
 export const DASHBOARD_TOOL_IDS = ["supabase", "vercel", "resend", "tailscale", "nous"] as const;
 
 export function isDashboardTool(id: string): boolean {
@@ -87,9 +89,10 @@ export const BUILTIN_TOOLS: ToolSpec[] = [
   spec("nous", "Nous", "https://portal.nousresearch.com", "N", ["nousresearch.com"]),
   spec("ollama", "Ollama", "https://ollama.com/download", "O", ["ollama.com"]),
   spec("your-imagination", "Your Imagination", "http://127.0.0.1:7860", "Y", ["127.0.0.1:7860"]),
+  spec("t3code", "T3 Code", "http://127.0.0.1", "T3", [], true),
 ];
 
-function spec(id: string, name: string, url: string, icon: string, hosts: string[]): ToolSpec {
+function spec(id: string, name: string, url: string, icon: string, hosts: string[], desktopOnly = false): ToolSpec {
   return {
     id,
     name,
@@ -101,6 +104,7 @@ function spec(id: string, name: string, url: string, icon: string, hosts: string
     hidden: false,
     pinned: (RAIL_TOOL_IDS as readonly string[]).includes(id),
     openAllHttps: false,
+    ...(desktopOnly ? { desktopOnly: true } : {}),
   };
 }
 
@@ -354,6 +358,7 @@ function resolveBuiltin(base: ToolSpec, override: ToolOverride | undefined): Too
     hidden: override?.hidden === true,
     pinned: override?.pinned ?? base.pinned,
     openAllHttps: override?.openAllHttps === true,
+    ...(base.desktopOnly ? { desktopOnly: true } : {}),
   };
 }
 

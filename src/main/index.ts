@@ -63,6 +63,7 @@ import { agentIdOk, asksToMerge, githubPull, progressNote, repoUrlAllowed, safeH
 import { electronCipher } from "../hermes/secret-box";
 import { signInConnector } from "./oauth-session";
 import { describeDesktopLaunch, findDesktopApp } from "../shared/desktop-app";
+import { createT3Host } from "./t3-host";
 import { fixWsl, inspectWsl } from "./wsl-config";
 import { resolveTrayIconPath, TRAY_FALLBACK_DATA_URL } from "./tray-icon";
 
@@ -76,6 +77,7 @@ const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
+let t3Host: ReturnType<typeof createT3Host> | null = null;
 const screenBridges = new Map<string, { close: () => void }>();
 let imagination: ReturnType<typeof createImaginationHost>;
 let beginCursorWatch: (id: string) => void = () => undefined;
@@ -482,6 +484,7 @@ function wireIpc(): void {
       },
       imaginationUrl: imaginationOrigin(cleanImagination(settings.imagination)),
       cursorConnected: account.connected,
+      t3Connected: t3Host ? (await t3Host.status()).state === "connected" : false,
     });
     const availability = await currentModels();
     const view = await desk.registry({ ...probe, anthropicKey: Boolean(key), cursorKey: false }, live, availability);
@@ -891,6 +894,10 @@ function wireIpc(): void {
     }
     throw new Error("A terminal could not be opened.");
   }));
+  ipcMain.handle("t3:status", wrap(() => t3Host?.status() ?? Promise.reject(new Error("T3 Code is only on Elevation."))));
+  ipcMain.handle("t3:connect", wrap(() => t3Host?.connect() ?? Promise.reject(new Error("T3 Code is only on Elevation."))));
+  ipcMain.handle("t3:disconnect", wrap(() => t3Host?.disconnect() ?? Promise.reject(new Error("T3 Code is only on Elevation."))));
+  ipcMain.handle("t3:open", wrap(() => t3Host?.open() ?? Promise.reject(new Error("T3 Code is only on Elevation."))));
   ipcMain.handle("desktop:open", wrap((id: unknown) => {
     const key = String(id ?? "");
     const file = findDesktopApp(key, existsSync, process.env);
@@ -1320,6 +1327,7 @@ app.whenReady().then(async () => {
   });
   usageMeter.onChange((snapshot) => { appContents?.send("usage:meter-changed", snapshot); });
   const meterService = usageMeter;
+  t3Host = createT3Host({ dataDir });
   desk = createDesk({
     dataDir,
     env: process.env,
@@ -1373,6 +1381,7 @@ app.whenReady().then(async () => {
       });
       note.show();
     },
+    t3: t3Host,
     ensureImagination: () => imagination.start().then(() => undefined),
     prepareImagination: (names) => imagination.stageInputs(names),
     settleImagination: () => imagination.settle(),
@@ -1386,7 +1395,7 @@ app.whenReady().then(async () => {
   const mcpHost = await startMcpHttp({
     token: sessionToken,
     handle: (message) => handleMcp(message, {
-      tools: () => desk.capabilities().filter((tool) => tool.enabled && tool.runnable).map((tool) => ({
+      tools: () => desk.capabilities().filter((tool) => tool.enabled && tool.runnable && tool.id !== "t3").map((tool) => ({
         name: mcpToolName(tool.id),
         description: `${tool.name}. ${tool.kind}.`,
         toolId: tool.id,
@@ -1460,6 +1469,7 @@ app.whenReady().then(async () => {
       url: tool.url,
       icon: tool.icon,
       iconData: tool.iconData,
+      desktopOnly: tool.desktopOnly === true,
     })),
   });
   seedPreviews();

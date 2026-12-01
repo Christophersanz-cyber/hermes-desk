@@ -14,6 +14,7 @@ import { timezoneAllowed } from "../../shared/time";
 import { EDGE_VOICES } from "../../shared/voice";
 import { AvatarFace, ColorChoices, resizedAvatar } from "./AvatarFace";
 import { ConnectorsPage } from "./ConnectorPane";
+import { T3Panel } from "./T3Panel";
 import { OrchestratorSettings } from "./OrchestratorSettings";
 import { FallbackSettings } from "./FallbackSettings";
 import { ChartIcon, CloseIcon, GearIcon, HeaderButtonIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon, VaultIcon } from "../icons";
@@ -632,6 +633,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             </>
           )}
           {page === "Vault" && <VaultPage />}
+          {page === "Connectors" && <T3Panel settings={settings} save={save} />}
           {page === "Connectors" && <ConnectorsPage settings={settings} save={save} />}
           {page === "Imagination" && <ImaginationSettings settings={settings} save={save} />}
           {page === "Tools" && (

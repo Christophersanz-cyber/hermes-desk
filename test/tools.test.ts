@@ -38,6 +38,7 @@ describe("tool navigation", () => {
       ["nous", "https://portal.nousresearch.com"],
       ["ollama", "https://ollama.com/download"],
       ["your-imagination", "http://127.0.0.1:7860"],
+      ["t3code", "http://127.0.0.1"],
     ]);
   });
 

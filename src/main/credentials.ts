@@ -212,6 +212,27 @@ export async function clearCursorKey(): Promise<void> {
   await exchangeCredential("delete", CURSOR_TARGET, "", launchPowerShell);
 }
 
+export const T3_TARGET = "My Bot T3 Code";
+
+export async function readT3Token(): Promise<string | null> {
+  if (process.platform !== "win32") return null;
+  try {
+    return await exchangeCredential("read", T3_TARGET, "", launchPowerShell);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeT3Token(secret: string): Promise<void> {
+  if (process.platform !== "win32") throw new Error("The T3 token is stored in Windows Credential Manager.");
+  await exchangeCredential("write", T3_TARGET, secret, launchPowerShell);
+}
+
+export async function clearT3Token(): Promise<void> {
+  if (process.platform !== "win32") return;
+  await exchangeCredential("delete", T3_TARGET, "", launchPowerShell);
+}
+
 export const OPENAI_TARGET = "My Bot OpenAI";
 
 export async function readOpenAIKey(): Promise<string | null> {

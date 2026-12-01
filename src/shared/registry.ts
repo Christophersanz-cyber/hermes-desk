@@ -3,7 +3,7 @@ export const ORCHESTRATOR_ID = "my-bot";
 export const TOOL_KINDS = ["chat", "task", "code", "search", "deploy", "mail", "local-model"] as const;
 export type ToolKind = (typeof TOOL_KINDS)[number];
 
-export const INVOKE_KINDS = ["hermes", "cli", "http", "mcp", "ollama", "webview"] as const;
+export const INVOKE_KINDS = ["hermes", "cli", "http", "mcp", "ollama", "webview", "t3"] as const;
 export type InvokeKind = (typeof INVOKE_KINDS)[number];
 
 export const RISKS = ["spend", "send", "delete", "deploy", "push"] as const;
@@ -81,6 +81,7 @@ export const BUILTIN_CAPABILITIES: RegistryTool[] = [
   tool({ id: "ollama", name: "Ollama", kind: "local-model", invoke: "ollama", endpoint: "http://127.0.0.1:11434", risks: [], runnable: true }),
   tool({ id: "imagine", name: "Your Imagination", kind: "task", invoke: "http", endpoint: "http://127.0.0.1:7860", risks: ["delete"], runnable: true }),
   tool({ id: "docker", name: "Docker", kind: "task", invoke: "cli", command: "docker", risks: ["delete"], runnable: false }),
+  tool({ id: "t3", name: "T3 Code", kind: "code", invoke: "t3", risks: ["push"], runnable: true }),
 ];
 
 export function emptyProbe(): HostProbe {
@@ -105,10 +106,11 @@ export type LiveLinks = {
   resend: boolean;
   imagination: boolean;
   cursor: boolean;
+  t3: boolean;
 };
 
 export function emptyLive(): LiveLinks {
-  return { github: false, vercel: false, supabase: false, resend: false, imagination: false, cursor: false };
+  return { github: false, vercel: false, supabase: false, resend: false, imagination: false, cursor: false, t3: false };
 }
 
 const LIVE_TOOL: Record<string, keyof LiveLinks> = {
@@ -119,6 +121,7 @@ const LIVE_TOOL: Record<string, keyof LiveLinks> = {
   imagine: "imagination",
   "your-imagination": "imagination",
   cursor: "cursor",
+  t3: "t3",
 };
 
 export function connectionFor(entry: RegistryTool, probe: HostProbe, live: LiveLinks = emptyLive()): Connection {

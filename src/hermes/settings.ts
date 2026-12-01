@@ -14,6 +14,7 @@ import { cleanThemeColors } from "../shared/theme-colors";
 import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
+import { cleanT3Settings, DEFAULT_T3 } from "../shared/t3";
 import { RAIL_TOOL_IDS, normalizeToolList } from "../shared/tools";
 import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors";
 import { atomicWrite } from "./atomic";
@@ -82,6 +83,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     disabledTools: [],
     customCapabilities: [],
     imagination: { ...DEFAULT_IMAGINATION },
+    t3: { ...DEFAULT_T3 },
   };
 }
 
@@ -167,6 +169,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       disabledTools: Array.isArray(parsed.disabledTools) ? parsed.disabledTools.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) : [],
       customCapabilities: cleanCapabilities(parsed.customCapabilities),
       imagination: cleanImagination(parsed.imagination),
+      t3: cleanT3Settings(parsed.t3),
       googleClientId: typeof parsed.googleClientId === "string" ? cleanClientId(parsed.googleClientId) : base.googleClientId,
       googleClientSecret: typeof parsed.googleClientSecret === "string" ? cleanClientSecret(parsed.googleClientSecret) : "",
       microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
@@ -306,6 +309,9 @@ export function patchSettings(
   if (Array.isArray(patch.customCapabilities)) next.customCapabilities = cleanCapabilities(patch.customCapabilities);
   if (patch.imagination && typeof patch.imagination === "object") {
     next.imagination = cleanImagination({ ...current.imagination, ...patch.imagination });
+  }
+  if (patch.t3 && typeof patch.t3 === "object") {
+    next.t3 = cleanT3Settings({ ...cleanT3Settings(current.t3), ...patch.t3 });
   }
   if (typeof patch.googleClientId === "string") next.googleClientId = cleanClientId(patch.googleClientId);
   if (typeof patch.googleClientSecret === "string") next.googleClientSecret = cleanClientSecret(patch.googleClientSecret);
