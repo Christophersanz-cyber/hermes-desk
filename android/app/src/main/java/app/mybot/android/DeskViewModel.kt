@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
@@ -46,16 +47,29 @@ import app.mybot.android.data.parsePairingInput
 import app.mybot.android.data.attachmentTooLarge
 import app.mybot.android.data.queueAfterSendFailure
 import app.mybot.android.data.readPickedAttachments
-import app.mybot.android.data.reconnectDelayMs
+import app.mybot.android.data.LinkCycle
+import app.mybot.android.data.PairedHost
+import app.mybot.android.data.applyBannerTick
+import app.mybot.android.data.failureStatus
+import app.mybot.android.data.failureWait
+import app.mybot.android.data.fallbackHost
+import app.mybot.android.data.immediateProbe
+import app.mybot.android.data.onProbeResult
+import app.mybot.android.data.rememberVpn
+import app.mybot.android.data.shouldReconnectForNetwork
+import app.mybot.android.data.vpnCountsAsOn
 import app.mybot.android.data.reduceStream
 import app.mybot.android.data.sameOpenChat
 import app.mybot.android.voice.ReplySpeech
 import app.mybot.android.voice.TalkInput
 import java.io.File
 import java.util.UUID
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -128,14 +142,29 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     )
     val state: StateFlow<DeskUiState> = _state
     private var reconnectJob: Job? = null
-    private var attempts = 0
+    private var linkGeneration = 0
+    private var cycle = LinkCycle()
+    private var activeHost: PairedHost? = null
+    private var vpnSeenAt: Long? = null
+    private var lastNetworkAt = 0L
+    private var networkRegistered = false
     private var lastFlush = 0L
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            scheduleNetworkReconnect()
+        }
+
+        override fun onLost(network: Network) {
+            scheduleNetworkReconnect()
+        }
+    }
 
     private var activityJob: Job? = null
 
     init {
         speech.speed = store.voiceSpeed
         if (store.isPaired()) startLink() else _state.update { it.copy(status = LinkStatus.Unpaired) }
+        registerNetwork()
         if (shouldAutoCheck(store.lastUpdateCheckMs, System.currentTimeMillis())) checkForUpdates()
         activityJob = viewModelScope.launch {
             while (true) {
@@ -167,12 +196,43 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Back on screen (onStart): reconnect and pull the latest messages and live line, so a reply
-     * that finished while away appears and a running one keeps its true timer.
+     * Back on screen (onStart): drop a backoff that started in the background, probe now,
+     * and pull the latest messages. A successful probe sends anything still waiting.
      */
     fun onForeground() {
         AppVisibility.foreground = true
+        reconnectNow()
         viewModelScope.launch { runCatching { catchUp() } }
+    }
+
+    /** Banner Retry: probe now and, when the session answers, send the waiting queue. */
+    fun retryLink() {
+        reconnectNow()
+    }
+
+    private fun reconnectNow() {
+        if (!store.isPaired()) return
+        cycle = immediateProbe(cycle, paired = true)
+        _state.update { state -> if (state.status == cycle.shown) state else state.copy(status = cycle.shown) }
+        startLink()
+    }
+
+    private fun scheduleNetworkReconnect() {
+        viewModelScope.launch {
+            val now = SystemClock.elapsedRealtime()
+            if (!shouldReconnectForNetwork(lastNetworkAt, now)) return@launch
+            lastNetworkAt = now
+            reconnectNow()
+        }
+    }
+
+    private fun registerNetwork() {
+        lastNetworkAt = SystemClock.elapsedRealtime()
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        networkRegistered = runCatching {
+            cm.registerDefaultNetworkCallback(networkCallback)
+            true
+        }.getOrDefault(false)
     }
 
     fun onBackground() {
@@ -181,8 +241,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun catchUp() {
         val slug = _state.value.selected?.slug ?: return
-        val base = store.baseUrl ?: return
-        val token = store.token ?: return
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
         val live = client.activity(base, token, slug)
         when (resumeAction(_state.value.sending, live)) {
             ResumeAction.KeepStreaming -> Unit
@@ -207,8 +267,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         if (current.sending || current.status != LinkStatus.Connected || current.showSettings) return
         // Off screen, the background watcher (ReplyWatchWorker) does the polling instead.
         if (!AppVisibility.foreground) return
-        val base = store.baseUrl ?: return
-        val token = store.token ?: return
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
         val next = client.activity(base, token, slug)
         val before = _state.value
         if (before.selected?.slug != slug || before.sending) return
@@ -217,65 +277,133 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startLink() {
+        if (!store.isPaired()) {
+            _state.update { it.copy(status = LinkStatus.Unpaired, bots = emptyList(), messages = emptyList()) }
+            return
+        }
+        linkGeneration += 1
+        val generation = linkGeneration
         reconnectJob?.cancel()
-        reconnectJob = viewModelScope.launch { loop() }
+        reconnectJob = viewModelScope.launch { loop(generation) }
     }
 
-    private suspend fun loop() {
-        while (store.isPaired()) {
-            val status = probe()
-            _state.update { it.copy(status = status) }
-            if (status == LinkStatus.Connected) {
-                attempts = 0
+    private suspend fun loop(generation: Int) {
+        while (store.isPaired() && generation == linkGeneration) {
+            val probed = probe()
+            if (generation != linkGeneration) return
+            coroutineContext.ensureActive()
+            val now = SystemClock.elapsedRealtime()
+            val queued = store.loadQueue().size
+            val refreshChat = cycle.refreshChat
+            val next = onProbeResult(cycle, probed, now, queued)
+            if (generation != linkGeneration) return
+            cycle = next
+            _state.update { it.copy(status = cycle.shown) }
+            if (probed == LinkStatus.Connected) {
                 runCatching { refreshBots() }
-                flushQueue()
-                delay(8_000)
+                if (refreshChat) {
+                    val slug = _state.value.selected?.slug
+                    if (slug != null) runCatching { refreshMessages(slug) }
+                }
+                if (cycle.flush) flushQueue(force = true)
+                if (generation != linkGeneration) return
+                cycle = cycle.copy(flush = false, refreshChat = false)
+                delay(cycle.waitMs)
+            } else if (probed == LinkStatus.Unpaired || !store.isPaired()) {
+                break
             } else {
-                _state.update { it.copy(status = if (status == LinkStatus.TailscaleOff) status else LinkStatus.Reconnecting) }
-                delay(reconnectDelayMs(attempts))
-                attempts += 1
-                if (status == LinkStatus.TailscaleOff) {
-                    _state.update { it.copy(status = LinkStatus.TailscaleOff) }
+                val split = failureWait(cycle, now)
+                if (split.beforeBannerMs > 0L) delay(split.beforeBannerMs)
+                if (generation != linkGeneration) return
+                if (split.afterBannerMs > 0L) {
+                    cycle = applyBannerTick(cycle, SystemClock.elapsedRealtime())
+                    _state.update { it.copy(status = cycle.shown) }
+                    delay(split.afterBannerMs)
                 }
             }
         }
-        _state.update { it.copy(status = LinkStatus.Unpaired, bots = emptyList(), messages = emptyList()) }
+        if (generation == linkGeneration && !store.isPaired()) {
+            activeHost = null
+            cycle = LinkCycle(shown = LinkStatus.Unpaired)
+            _state.update { it.copy(status = LinkStatus.Unpaired, bots = emptyList(), messages = emptyList()) }
+        }
     }
 
     private suspend fun probe(): LinkStatus {
-        val base = store.baseUrl ?: return LinkStatus.Unpaired
-        val token = store.token ?: return LinkStatus.Unpaired
+        val primary = primaryHost() ?: return LinkStatus.Unpaired
+        val primaryStatus = probeHost(primary, clearPairingOn401 = true)
+        if (primaryStatus == LinkStatus.Connected) {
+            activeHost = null
+            return LinkStatus.Connected
+        }
+        if (primaryStatus == LinkStatus.Unpaired || !store.isPaired()) {
+            activeHost = null
+            return LinkStatus.Unpaired
+        }
+        val fallback = fallbackHost(primary, store.extraPairings())
+        if (fallback != null) {
+            val fallbackStatus = probeHost(fallback, clearPairingOn401 = false)
+            if (fallbackStatus == LinkStatus.Connected) {
+                activeHost = fallback
+                return LinkStatus.Connected
+            }
+        }
+        // No stored pairing for another computer: keep the queue for the laptop.
+        activeHost = null
+        return primaryStatus
+    }
+
+    private suspend fun probeHost(host: PairedHost, clearPairingOn401: Boolean): LinkStatus {
         return try {
-            val session = client.session(base, token)
+            val session = client.probeSession(host.baseUrl, host.token)
             _state.update {
                 it.copy(
-                    desktopVersion = session.optString("version"),
-                    accountName = session.optString("accountName"),
+                    desktopVersion = session.optString("version").ifBlank { it.desktopVersion },
+                    accountName = session.optString("accountName").ifBlank { it.accountName },
                     notice = null,
                 )
             }
             LinkStatus.Connected
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: CompanionException) {
-            if (error.code == 401) {
+            if (error.code == 401 && clearPairingOn401) {
+                activeHost = null
                 store.clearPairing()
                 LinkStatus.Unpaired
-            } else if (!tailscaleOn()) LinkStatus.TailscaleOff else LinkStatus.LaptopOffline
-        } catch (_: Exception) {
-            if (!tailscaleOn()) LinkStatus.TailscaleOff else LinkStatus.LaptopOffline
+            } else {
+                currentFailureStatus()
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            currentFailureStatus()
         }
     }
 
-    private fun tailscaleOn(): Boolean {
-        val context = getApplication<Application>()
-        val installed = runCatching {
-            context.packageManager.getPackageInfo("com.tailscale.ipn", 0)
-            true
-        }.getOrDefault(false)
-        if (!installed) return false
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private fun primaryHost(): PairedHost? {
+        val base = store.baseUrl?.trim().orEmpty()
+        val token = store.token?.trim().orEmpty()
+        if (base.isEmpty() || token.isEmpty()) return null
+        return PairedHost(base, token)
+    }
+
+    private fun baseUrl(): String? = (activeHost ?: primaryHost())?.baseUrl
+
+    private fun authToken(): String? = (activeHost ?: primaryHost())?.token
+
+    /** VPN transport, with a short memory so a Samsung app-switch blip is not "Tailscale is off". */
+    private fun currentFailureStatus(): LinkStatus {
+        val now = SystemClock.elapsedRealtime()
+        val up = runCatching { vpnTransportUp() }.getOrDefault(false)
+        vpnSeenAt = rememberVpn(vpnSeenAt, up, now)
+        return failureStatus(vpnCountsAsOn(vpnSeenAt, up, now))
+    }
+
+    @Suppress("DEPRECATION") // A snapshot of every network is still the way to see a VPN transport.
+    private fun vpnTransportUp(): Boolean {
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         return cm.allNetworks.any { network ->
-            val caps = cm.getNetworkCapabilities(network) ?: return@any false
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         }
     }
 
@@ -298,6 +426,9 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             }
             try {
                 val token = client.pair(base, pairCode)
+                activeHost = null
+                vpnSeenAt = null
+                cycle = LinkCycle(shown = LinkStatus.Connected)
                 store.baseUrl = base
                 store.token = token
                 _state.update { it.copy(notice = null, status = LinkStatus.Connected) }
@@ -310,6 +441,11 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun forget() {
+        linkGeneration += 1
+        reconnectJob?.cancel()
+        activeHost = null
+        vpnSeenAt = null
+        cycle = LinkCycle(shown = LinkStatus.Unpaired)
         store.clearPairing()
         store.saveQueue(emptyList())
         _state.update { DeskUiState(voiceSpeed = store.voiceSpeed, speakReplies = store.speakReplies, themeColors = store.themeColors) }
@@ -347,8 +483,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     fun pickModel(mode: String, provider: String, model: String) {
         val bot = _state.value.selected ?: return
         viewModelScope.launch {
-            val base = store.baseUrl ?: return@launch
-            val token = store.token ?: return@launch
+            val base = baseUrl() ?: return@launch
+            val token = authToken() ?: return@launch
             try {
                 applyCatalog(client.setModel(base, token, bot.slug, mode, provider, model))
                 refreshMeter(bot.slug)
@@ -566,8 +702,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         val bot = _state.value.selected ?: return
         speech.stop()
         viewModelScope.launch {
-            val base = store.baseUrl
-            val token = store.token
+            val base = baseUrl()
+            val token = authToken()
             if (base != null && token != null) runCatching { client.stop(base, token, bot.slug) }
             _state.update { it.copy(sending = false, streaming = "") }
         }
@@ -576,8 +712,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     fun pickQuestion(id: String, option: String) {
         val bot = _state.value.selected ?: return
         viewModelScope.launch {
-            val base = store.baseUrl
-            val token = store.token
+            val base = baseUrl()
+            val token = authToken()
             if (base != null && token != null) runCatching { client.pickQuestion(base, token, bot.slug, id, option) }
             _state.update { state ->
                 state.copy(messages = state.messages.map { message ->
@@ -590,8 +726,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun answerClarify(id: String, answers: Map<String, String>) {
         viewModelScope.launch {
-            val base = store.baseUrl
-            val token = store.token
+            val base = baseUrl()
+            val token = authToken()
             if (base != null && token != null) runCatching { client.clarify(base, token, id, answers) }
             val answer = answers.values.joinToString("\n")
             _state.update { state ->
@@ -605,8 +741,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     fun sendDraft(id: String, recipients: String, subject: String, body: String, from: String) {
         val bot = _state.value.selected ?: return
         viewModelScope.launch {
-            val base = store.baseUrl ?: return@launch
-            val token = store.token ?: return@launch
+            val base = baseUrl() ?: return@launch
+            val token = authToken() ?: return@launch
             runCatching { client.sendOutgoing(base, token, bot.slug, id, recipients, subject, body, from) }
             runCatching { refreshMessages(bot.slug) }
         }
@@ -615,8 +751,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     fun discardDraft(id: String) {
         val bot = _state.value.selected ?: return
         viewModelScope.launch {
-            val base = store.baseUrl ?: return@launch
-            val token = store.token ?: return@launch
+            val base = baseUrl() ?: return@launch
+            val token = authToken() ?: return@launch
             runCatching { client.discardOutgoing(base, token, bot.slug, id) }
             runCatching { refreshMessages(bot.slug) }
         }
@@ -624,8 +760,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openPage(id: String) {
         viewModelScope.launch {
-            val base = store.baseUrl ?: return@launch
-            val token = store.token ?: return@launch
+            val base = baseUrl() ?: return@launch
+            val token = authToken() ?: return@launch
             val page = runCatching { client.page(base, token, id) }.getOrNull() ?: return@launch
             _state.update { it.copy(openPage = page) }
         }
@@ -646,8 +782,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         if (clean.isEmpty()) return
         val decision = if (choice == "once") "once" else "deny"
         viewModelScope.launch {
-            val base = store.baseUrl
-            val token = store.token
+            val base = baseUrl()
+            val token = authToken()
             if (base != null && token != null) runCatching { client.approval(base, token, clean, decision) }
             _state.update { state ->
                 state.copy(
@@ -662,8 +798,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshBots() {
-        val base = store.baseUrl ?: return
-        val token = store.token ?: return
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
         val bots = client.bots(base, token).sortedWith(compareByDescending<Bot> { it.pinned }.thenBy { it.displayName.lowercase() })
         _state.update { state ->
             val selected = state.selected?.let { current -> bots.find { it.slug == current.slug } }
@@ -673,8 +809,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshMessages(slug: String) {
-        val base = store.baseUrl ?: return
-        val token = store.token ?: return
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
         val snapshot = _state.value
         val open = sameOpenChat(snapshot.selected?.slug, slug)
         val since = if (open) snapshot.messages.lastOrNull { !it.id.startsWith("local-") }?.id else null
@@ -686,8 +822,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshModels(slug: String) {
-        val base = store.baseUrl ?: return
-        val token = store.token ?: return
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
         runCatching { applyCatalog(client.models(base, token, slug)) }
     }
 
@@ -697,8 +833,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshMeter(slug: String, refresh: Boolean = false) {
-        val base = store.baseUrl ?: return
-        val token = store.token ?: return
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
         val meter = runCatching { client.usageMeter(base, token, slug, refresh) }.getOrNull() ?: return
         _state.update { state -> if (state.selected?.slug == slug) state.copy(meter = meter) else state }
     }
@@ -721,8 +857,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         attachments: List<PendingAttachment> = emptyList(),
         localId: String = "local-${UUID.randomUUID()}",
     ) {
-        val base = store.baseUrl ?: return
-        val token = store.token ?: return
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
         val shown = text.ifBlank { "(attachment)" }
         val local = ChatMessage(
             id = localId,
@@ -800,31 +936,44 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(messages = it.messages + pending, queued = items.size) }
     }
 
-    private suspend fun flushQueue() {
-        if (SystemClock.elapsedRealtime() - lastFlush < 2_000) return
+    private suspend fun flushQueue(force: Boolean = false) {
+        if (!force && SystemClock.elapsedRealtime() - lastFlush < 2_000) return
         lastFlush = SystemClock.elapsedRealtime()
-        val items = store.loadQueue()
-        if (items.isEmpty()) return
-        val left = mutableListOf<QueuedMessage>()
-        for (item in items) {
+        val pending = store.loadQueue().toMutableList()
+        if (pending.isEmpty()) return
+        while (pending.isNotEmpty()) {
+            val item = pending.removeAt(0)
+            // Drop it before the send so a second probe cannot deliver the same text.
+            store.saveQueue(pending)
             try {
                 dispatch(item.slug, item.text)
+            } catch (error: CancellationException) {
+                pending.add(0, item)
+                store.saveQueue(pending)
+                _state.update { it.copy(queued = pending.size) }
+                throw error
             } catch (error: Exception) {
                 if (queueAfterSendFailure(httpCodeOf(error))) {
-                    left += item
+                    pending.add(0, item)
+                    store.saveQueue(pending)
+                    break
                 } else if (sameOpenChat(_state.value.selected?.slug, item.slug)) {
                     val detail = error.message?.takeIf { it.isNotBlank() } ?: "My Bot could not send that."
                     _state.update { it.copy(notice = detail) }
                 }
             }
         }
-        store.saveQueue(left)
-        _state.update { it.copy(queued = left.size) }
+        _state.update { it.copy(queued = store.loadQueue().size) }
     }
 
     override fun onCleared() {
         talk.stop()
         speech.shutdown()
+        if (networkRegistered) {
+            val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            runCatching { cm.unregisterNetworkCallback(networkCallback) }
+            networkRegistered = false
+        }
         reconnectJob?.cancel()
     }
 }

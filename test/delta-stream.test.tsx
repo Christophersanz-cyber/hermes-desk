@@ -59,7 +59,7 @@ describe("desktop delta stream", () => {
         nousAuth: "not-reported",
         chatgptAuth: "not-reported",
       }),
-      boot: async () => ({ version: "0.12.2", platform: "linux", hardwareAcceleration: true, capture: false, accountName: "Christopher", hostname: "desk" }),
+      boot: async () => ({ version: "0.12.3", platform: "linux", hardwareAcceleration: true, capture: false, accountName: "Christopher", hostname: "desk" }),
       getAccount: async () => ({ schema: 1, displayName: "Christopher", avatar: "" }),
       onAccount: () => () => undefined,
       onApproval: () => () => undefined,
