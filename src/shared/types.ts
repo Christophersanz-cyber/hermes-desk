@@ -4,13 +4,15 @@ import type { FallbackSettings } from "./fallback";
 import type { ImaginationSettings } from "./imagination";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
+import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.11.1";
+export const APP_VERSION = "0.11.2";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
 export type ThemeChoice = "light" | "dark" | "system";
+export type { ThemeColorsId } from "./theme-colors";
 
 export type BotAppearance = {
   displayName?: string;
@@ -42,6 +44,7 @@ export type WindowState = {
 export type DeskSettings = {
   schema: 1;
   theme: ThemeChoice;
+  themeColors: ThemeColorsId;
   accent: string;
   language: "en";
   notifications: boolean;
@@ -162,6 +165,8 @@ export type DeskMessage = {
   question?: DeskQuestion;
   clarify?: DeskClarify;
   page?: { id: string; title: string };
+  /** A bot that My Bot created from this chat, with an Open button. */
+  bot?: { slug: string; displayName: string };
   secretForm?: { name: string; state: "open" | "saved" };
   /** Real start (the user's message) and end (the reply) of the work behind this reply. */
   worked?: WorkedSpan;
@@ -385,7 +390,7 @@ export type ChatEvent =
   | { type: "step"; tool: string; input: string; result: string; state: "running" | "done" | "denied" }
   /** Sent first on every turn: when the work really started (the user's message time). */
   | { type: "start"; startedAt: string }
-  | { type: "done"; text: string; worked?: WorkedSpan; page?: { id: string; title: string } }
+  | { type: "done"; text: string; worked?: WorkedSpan; page?: { id: string; title: string }; bot?: { slug: string; displayName: string } }
   | { type: "error"; text: string };
 
 export type NewBotInput = {

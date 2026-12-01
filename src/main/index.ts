@@ -276,7 +276,8 @@ function seedPreviews(): void {
 }
 
 function chromeColors() {
-  return titleBarColors(resolveChromeTheme(desk.getSettings().theme, nativeTheme.shouldUseDarkColors));
+  const settings = desk.getSettings();
+  return titleBarColors(resolveChromeTheme(settings.theme, nativeTheme.shouldUseDarkColors), settings.themeColors);
 }
 
 function paintChrome(): void {
@@ -1832,6 +1833,120 @@ async function captureShots(contents: WebContents): Promise<void> {
     })()`);
     await new Promise((resolve) => setTimeout(resolve, 300));
     await save("settings-signin.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "theme") {
+    desk.updateSettings({ lastProfile: "my-bot", theme: "dark", themeColors: "mybot" });
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => { writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG()); };
+    const click = (selector: string, text = "") => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = ${JSON.stringify(text)} ? nodes.find((item) => (item.textContent || "").trim().includes(${JSON.stringify(text)})) : nodes[0];
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await click(".orch-row, .bot-row", "My Bot");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await save("chat-mybot-dark.png");
+    desk.updateSettings({ theme: "light", themeColors: "mybot" });
+    broadcastSettings();
+    paintChrome();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await save("chat-mybot-light.png");
+    desk.updateSettings({ theme: "dark", themeColors: "mybot" });
+    broadcastSettings();
+    paintChrome();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await click("button[aria-label='Model']");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await save("brain-picker-mybot.png");
+    await click("button[aria-label='Model']");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Theme colors']")?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await save("settings-appearance-mybot.png");
+    await click("button[aria-label='Theme colors Laptop']");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await contents.executeJavaScript("location.hash = ''");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await save("chat-laptop.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "create-bot") {
+    // Drives the real chat on this test VM: types the request, sends it, and My Bot creates the bot.
+    saveMessages(dataDir, "my-bot", []);
+    desk.updateSettings({ lastProfile: "my-bot" });
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => { writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG()); };
+    const click = (selector: string, text = "") => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = ${JSON.stringify(text)} ? nodes.find((item) => (item.textContent || "").trim().includes(${JSON.stringify(text)})) : nodes[0];
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    const request = process.env.HERMES_DESK_CREATE_TEXT
+      || "Create a new bot named Scout. Title: Research helper. Rules: cite every source; keep answers under 200 words. Skills: web-research: search the web and summarize the top 3 results; daily-brief: list what changed since yesterday";
+    await click(".bot-row", "My Bot");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const box = document.querySelector("textarea[aria-label='Message']");
+      if (!box) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(box, ${JSON.stringify(request)});
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await click("button[aria-label='Send']");
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    await contents.executeJavaScript(`(() => {
+      document.querySelector(".bot-card")?.scrollIntoView({ block: "end" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save("chat.png");
+    await click(".bot-card button");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await save("new-bot-chat.png");
+    await click(".info button", "Skills");
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await save("new-bot-skills.png");
+    const settingsShot = async (name: string) => {
+      await click("button[aria-label='Bot settings']");
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await save(`${name}-settings.png`);
+      await contents.executeJavaScript(`(() => {
+        const dialog = document.querySelector("[aria-label='Edit bot']");
+        for (const node of [dialog, ...(dialog ? dialog.querySelectorAll("*") : [])]) {
+          if (node && node.scrollHeight > node.clientHeight + 4) node.scrollTop = node.scrollHeight;
+        }
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save(`${name}-settings-end.png`);
+      await click("[aria-label='Edit bot'] button[aria-label='Close']");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    };
+    await settingsShot("new-bot");
+    await click(".bot-row", "Front desk");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await settingsShot("existing-bot");
     quitting = true;
     app.quit();
     return;

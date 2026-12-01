@@ -1145,6 +1145,20 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                       }}
                     />
                   )}
+                  {message.bot && (
+                    <div className="page-card bot-card" role="group" aria-label={`New bot ${message.bot.displayName}`}>
+                      <span className="page-kicker">New bot</span>
+                      <strong>{message.bot.displayName}</strong>
+                      <button
+                        className="text-btn primary"
+                        type="button"
+                        onClick={() => {
+                          const target = message.bot!.slug;
+                          void refreshBots().then(() => { setMode("hermes"); setSelected(target); });
+                        }}
+                      >Open bot</button>
+                    </div>
+                  )}
                   {message.draft && <DraftCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
                   {message.secretForm?.state === "open" && <SecretCard slug={bot.slug} message={message} onDone={() => { void window.hermesDesk.messages(bot.slug).then(setMessages); }} />}
                   {(message.question || message.clarify) && <QuestionCard slug={bot.slug} message={message} onPick={(option) => { void send(option); }} />}

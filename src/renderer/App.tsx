@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { cleanThemeColors, paletteFor, resolveTheme } from "../shared/theme-colors";
 import type { DeskSettings } from "../shared/types";
 import { DeskScreen } from "./components/DeskScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -11,13 +12,21 @@ function luminance(hex: string): number {
   return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
 }
 
-export function applyTheme(settings: Pick<DeskSettings, "theme" | "accent">) {
+export function applyTheme(settings: Pick<DeskSettings, "theme" | "accent" | "themeColors">) {
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const theme = settings.theme === "system" ? (systemDark ? "dark" : "light") : settings.theme;
+  const theme = resolveTheme(settings.theme, systemDark);
+  const colors = cleanThemeColors(settings.themeColors);
   document.documentElement.dataset.theme = theme;
-  document.documentElement.style.setProperty("--accent", settings.accent);
-  const ink = luminance(settings.accent) > 0.45 ? "#10131a" : "#f7f8fb";
-  document.documentElement.style.setProperty("--accent-ink", ink);
+  document.documentElement.dataset.colors = colors;
+  if (colors === "mybot") {
+    const palette = paletteFor("mybot", theme);
+    document.documentElement.style.setProperty("--accent", palette.accent);
+    document.documentElement.style.setProperty("--accent-ink", palette.accentInk);
+  } else {
+    document.documentElement.style.setProperty("--accent", settings.accent);
+    const ink = luminance(settings.accent) > 0.45 ? "#10131a" : "#f7f8fb";
+    document.documentElement.style.setProperty("--accent-ink", ink);
+  }
 }
 
 export function App() {

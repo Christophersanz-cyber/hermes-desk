@@ -43,7 +43,14 @@ export function ModelPicker({
   return (
     <div className="model-picker">
       <button type="button" className="model-btn" aria-label="Model" aria-expanded={open} onClick={() => onOpenChange(!open)}>
-        {selectionLabel(choice)}
+        <span className="brain-spark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path className="star-lg" d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
+            <path className="star-sm" d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+          </svg>
+        </span>
+        <span className="model-label">{selectionLabel(choice)}</span>
+        <span className="brain-caret">▾</span>
       </button>
       {open && (
         <div className="model-menu" role="menu">

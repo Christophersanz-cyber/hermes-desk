@@ -153,6 +153,7 @@ fun DeskRoot(
     onDiscardDraft: (String) -> Unit = {},
     onOpenPage: (String) -> Unit = {},
     onClosePage: () -> Unit = {},
+    onOpenBot: (String) -> Unit = {},
     onTalk: () -> Unit,
     onVoiceSpeed: (Float) -> Unit,
     onSpeakReplies: (Boolean) -> Unit,
@@ -221,7 +222,7 @@ fun DeskRoot(
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
-                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage)
+                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot)
                     }
                     else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale)
                 }
@@ -588,11 +589,12 @@ fun ChatScreen(
     onDiscardDraft: (String) -> Unit = {},
     onOpenPage: (String) -> Unit = {},
     onClosePage: () -> Unit = {},
+    onOpenBot: (String) -> Unit = {},
 ) {
     val bot = state.selected ?: return
     // A new list state per bot. Reusing one across bots carried the old scroll position over.
     key(bot.slug) {
-        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage)
+        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot)
     }
 }
 
@@ -615,6 +617,7 @@ private fun ChatBody(
     onDiscardDraft: (String) -> Unit,
     onOpenPage: (String) -> Unit,
     onClosePage: () -> Unit,
+    onOpenBot: (String) -> Unit = {},
 ) {
     val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote, state.workStart) {
         chatRows(
@@ -658,7 +661,7 @@ private fun ChatBody(
                     items(rows, key = { it.key }, contentType = { it::class }) { row ->
                         Box(Modifier.animateItem(fadeInSpec = tween(220), fadeOutSpec = null)) {
                             when (row) {
-                                is ChatRow.Message -> MessageRow(row.message, onApproval, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage)
+                                is ChatRow.Message -> MessageRow(row.message, onApproval, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onOpenBot)
                                 is ChatRow.Streaming -> AssistantText(row.text, showActions = false)
                                 is ChatRow.Live -> ShimmerStatus(row.text, startedAt = row.startedAt)
                             }
@@ -768,6 +771,7 @@ private fun MessageRow(
     onSendDraft: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
     onDiscardDraft: (String) -> Unit = {},
     onOpenPage: (String) -> Unit = {},
+    onOpenBot: (String) -> Unit = {},
 ) {
     when (message.role) {
         "user" -> UserBubble(message.text)
@@ -783,6 +787,7 @@ private fun MessageRow(
         else -> Column(Modifier.fillMaxWidth()) {
             if (message.clarify?.state != "pending") AssistantText(message.text)
             message.page?.let { PageCard(it.title) { onOpenPage(it.id) } }
+            message.bot?.let { NewBotCard(it.displayName) { onOpenBot(it.slug) } }
             message.clarify?.let { if (it.state == "pending") ClarifyCard(message.id, it, onClarify) }
             message.question?.let { if (message.clarify == null && it.options.isNotEmpty()) QuestionOptions(message.id, it, onQuestion) }
             message.draft?.let { DraftCard(message.id, it, onSendDraft, onDiscardDraft) }
@@ -948,6 +953,20 @@ private fun PageCard(title: String, onOpen: () -> Unit) {
         Text(title, color = Fg, fontSize = 15.sp)
         Spacer(Modifier.height(10.dp))
         Button(onClick = onOpen, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Fg, contentColor = Ink)) { Text("Open", fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+/** A bot My Bot just created from this chat. */
+@Composable
+private fun NewBotCard(name: String, onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Raised).border(1.dp, Line, RoundedCornerShape(18.dp)).padding(14.dp).testTag("new-bot-card"),
+    ) {
+        Text("New bot", color = FgSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(name, color = Fg, fontSize = 15.sp)
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = onOpen, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Fg, contentColor = Ink)) { Text("Open bot", fontWeight = FontWeight.SemiBold) }
     }
 }
 

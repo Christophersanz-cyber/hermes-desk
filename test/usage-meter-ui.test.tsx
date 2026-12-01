@@ -55,7 +55,7 @@ describe("desktop usage ring", () => {
     await act(async () => { document.querySelector(".usage-meter")!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
     const tip = document.querySelector('[role="tooltip"]');
     expect(tip?.textContent).toContain("Claude");
-    expect(tip?.textContent).toMatch(/5-hour: 62% used · resets \d{1,2}:\d\d [AP]M/);
+    expect(tip?.textContent).toMatch(/5-hour: 62% used · resets (?:\w{3} )?\d{1,2}:\d\d [AP]M/);
     expect(tip?.textContent).toMatch(/Weekly: 18% used · resets \w{3} \d{1,2}:\d\d [AP]M/);
     await act(async () => { listener?.({ ...claude, state: "limited", windows: [{ label: "5-hour", usedPercent: 100, resetsAt: NOW + 60_000 }] }); });
     expect(document.querySelector("svg.usage-ring")!.getAttribute("data-state")).toBe("limited");

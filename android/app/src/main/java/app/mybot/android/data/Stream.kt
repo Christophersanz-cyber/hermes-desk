@@ -101,6 +101,7 @@ fun reduceStream(
                     text = finalText,
                     worked = worked,
                     page = parsePageRef(payload?.optJSONObject("page")),
+                    bot = parseBotRef(payload?.optJSONObject("bot")),
                 ),
                 streaming = "",
                 approvalId = "",

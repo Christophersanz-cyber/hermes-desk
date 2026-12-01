@@ -27,6 +27,8 @@ data class ChatMessage(
     val draft: OutgoingDraft? = null,
     val clarify: ClarifyState? = null,
     val page: PageRef? = null,
+    /** A bot My Bot created from this chat, with an Open bot button. */
+    val bot: BotRef? = null,
 )
 
 data class QuestionPrompt(val prompt: String, val options: List<String> = emptyList(), val picked: String = "")
@@ -45,6 +47,8 @@ data class ClarifyQuestion(val qid: String, val question: String, val choices: L
 data class ClarifyState(val state: String = "pending", val answer: String = "", val questions: List<ClarifyQuestion> = emptyList())
 
 data class PageRef(val id: String, val title: String)
+
+data class BotRef(val slug: String, val displayName: String)
 
 data class PageView(
     val id: String,
@@ -285,6 +289,13 @@ fun parsePageRef(json: JSONObject?): PageRef? {
     return if (id.isBlank()) null else PageRef(id, title)
 }
 
+fun parseBotRef(json: JSONObject?): BotRef? {
+    if (json == null) return null
+    val slug = json.optString("slug")
+    val name = json.optString("displayName").ifBlank { slug }
+    return if (slug.isBlank()) null else BotRef(slug, name)
+}
+
 fun parsePageView(json: JSONObject): PageView {
     val page = json.optJSONObject("page") ?: json
     val document = page.optJSONObject("document")
@@ -309,4 +320,5 @@ fun parseChatMessage(item: JSONObject): ChatMessage = ChatMessage(
     draft = parseDraft(item.optJSONObject("draft")),
     clarify = parseClarify(item.optJSONObject("clarify")),
     page = parsePageRef(item.optJSONObject("page")),
+    bot = parseBotRef(item.optJSONObject("bot")),
 )

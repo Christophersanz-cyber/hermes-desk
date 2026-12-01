@@ -62,7 +62,7 @@ data class DeskUiState(
     val themeColors: String = "mybot",
     val queued: Int = 0,
     val accountName: String = "",
-    val version: String = "1.0.8",
+    val version: String = "1.0.9",
     val desktopVersion: String = "",
     val approvalId: String = "",
     val approvalText: String = "",
@@ -454,6 +454,14 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** "Open bot" on a bot My Bot just created: reload the list so it shows, then open its chat. */
+    fun openCreatedBot(slug: String) {
+        val clean = slug.trim()
+        if (clean.isEmpty()) return
+        pendingOpen = clean
+        viewModelScope.launch { runCatching { refreshBots() } }
+    }
+
     fun closePage() { _state.update { it.copy(openPage = null) } }
 
     fun answerApproval(id: String, choice: String) {
@@ -536,7 +544,9 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             else state.copy(messages = messages, streaming = "", approvalId = "", approvalText = "")
         }
         val turn = ++sendTurn
+        var createdBot = false
         client.sendChat(base, token, slug, text) { type, payload ->
+            if (type == "done" && payload.optJSONObject("bot") != null) createdBot = true
             // A stream the phone already gave up on (resume found the laptop done) is ignored.
             if (turn != sendTurn) return@sendChat
             val eventText = if (type == "start") payload.optString("startedAt")
@@ -587,6 +597,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
         runCatching { refreshMessages(slug) }
         runCatching { refreshMeter(slug) }
+        // A bot created from chat shows in the phone's list right away.
+        if (createdBot) runCatching { refreshBots() }
     }
 
     private fun enqueue(slug: String, text: String) {

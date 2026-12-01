@@ -6,6 +6,7 @@ import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
 import { BRAIN_ACCESS_LEVELS, brainAccessLabel, DEFAULT_BRAIN_ACCESS } from "../../shared/brain-access";
 import { APP_VERSION, ACCENT_PRESETS, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport, type UsageRow, type VaultStatus } from "../../shared/types";
+import { PALETTES, THEME_COLOR_SETS, type ThemeColorsId } from "../../shared/theme-colors";
 import { accentAllowed } from "../../shared/accent";
 import { plainError } from "../../shared/errors";
 import { hermesProfileBots } from "../../shared/registry";
@@ -323,6 +324,34 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               )}
               <Group label="Appearance">
                 <div className="set-card">
+                  <div className="theme-options" role="radiogroup" aria-label="Theme colors">
+                    {THEME_COLOR_SETS.map((option) => {
+                      const selected = (settings.themeColors ?? "mybot") === option.id;
+                      const preview = PALETTES[option.id][(settings.theme === "light" ? "light" : "dark")];
+                      const label = option.default ? `${option.label} (default)` : option.label;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className="theme-option"
+                          role="radio"
+                          aria-checked={selected}
+                          aria-label={`Theme colors ${label}`}
+                          onClick={() => void save({ themeColors: option.id as ThemeColorsId })}
+                        >
+                          <span className="swatch" style={{ background: preview.chat }}>
+                            <i style={{ background: preview.bubbleUser }} />
+                            <i style={{ background: preview.accent }} />
+                          </span>
+                          <span className="grow">
+                            <strong>{label}</strong>
+                            <span className="hint">{option.hint}</span>
+                          </span>
+                          <span className="tick" aria-hidden="true">✓</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <Row title="Theme">
                     <select aria-label="Theme" value={settings.theme} onChange={(event) => void save({ theme: event.target.value as DeskSettings["theme"] })}>
                       <option value="system">Follow system</option>
@@ -330,11 +359,17 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       <option value="light">Light</option>
                     </select>
                   </Row>
+                  {settings.themeColors === "desktop" ? (
                   <Row title="Accent">
                     <select aria-label="Accent" value={settings.accent} onChange={(event) => void save({ accent: event.target.value })}>
                       {ACCENT_PRESETS.filter((accent) => accentAllowed(accent.value, settings.theme) || accent.value.toLowerCase() === settings.accent.toLowerCase()).map((accent) => <option key={accent.id} value={accent.value}>{accent.label}</option>)}
                     </select>
                   </Row>
+                  ) : (
+                  <Row title="Accent" sub="The accent comes with the My Bot colour set.">
+                    <span className="set-value">Periwinkle</span>
+                  </Row>
+                  )}
                   <Row title="Language" sub="English is the only language in this build.">
                     <span className="set-value">English</span>
                   </Row>

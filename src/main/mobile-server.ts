@@ -203,6 +203,7 @@ function phoneMessage(message: DeskMessage): Record<string, unknown> {
     ...(message.draft ? { draft: message.draft } : {}),
     ...(message.clarify ? { clarify: message.clarify } : {}),
     ...(message.page ? { page: message.page } : {}),
+    ...(message.bot ? { bot: { slug: message.bot.slug, displayName: message.bot.displayName } } : {}),
   };
 }
 
