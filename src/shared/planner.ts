@@ -201,3 +201,49 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
 export function wantsConnector(text: string, tools: readonly RegistryTool[]): boolean {
   return routeRequest(text, tools).steps.some((step) => Boolean(connectorById(step.toolId)));
 }
+
+const TOOL_ALIASES = [
+  /\b(?:e-?mails?|inbox|gmail|outlook|agentmail)\b/i,
+  /\b(?:calendar|gcal)\b/i,
+  /\b(?:onedrive|google drive|my drive)\b/i,
+  /\bgithub\b/i,
+  /\bvercel\b/i,
+  /\bsupabase\b/i,
+  /\bdeploy\b/i,
+  /\b(?:imagine|comfyui|storyboard)\b/i,
+  /\b(?:twitter|\bon x\b|x\.com)\b/i,
+  /\bwix\b/i,
+  /\bresend\b/i,
+  /\b(?:claude|cursor|codex|chatgpt)\b/i,
+  /\bcreate a bot\b/i,
+  /\b(?:search the web|look up|web search)\b/i,
+  /\b(?:skill|routine)\b/i,
+  /\b(?:list|show|find|open|read)\b.{0,40}\b(?:files?|folders?|director(?:y|ies))\b/i,
+  /\bollama\b/i,
+  /\bfront desk\b/i,
+  /\bgit push\b/i,
+];
+
+function mentionsName(text: string, name: string): boolean {
+  const clean = name.trim();
+  if (clean.length < 3) return false;
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}\\b`, "i").test(text);
+}
+
+/**
+ * True when a My Bot message should go through the planner.
+ * A plain question returns false and is answered in one brain call.
+ * `extra` holds routine match phrases so a routine still plans.
+ */
+export function needsPlanner(text: string, tools: readonly RegistryTool[], extra: readonly string[] = []): boolean {
+  const enabled = tools.filter((tool) => tool.enabled && tool.runnable);
+  if (routeRequest(text, enabled).steps.length > 0) return true;
+  if (TOOL_ALIASES.some((pattern) => pattern.test(text))) return true;
+  if (enabled.some((tool) => mentionsName(text, tool.name) || mentionsName(text, tool.id))) return true;
+  const hay = text.toLowerCase();
+  return extra.some((phrase) => {
+    const needle = phrase.trim().toLowerCase();
+    return needle.length > 0 && hay.includes(needle);
+  });
+}

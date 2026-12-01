@@ -352,9 +352,10 @@ describe("layout contrast", () => {
     expect(document.body.textContent).toContain("Use my Grok subscription");
     expect(document.body.textContent).toContain("Grok Build on this computer");
     expect(document.body.textContent).toContain("Not installed");
-    expect(document.body.textContent).toContain("Claude Opus 4.6");
+    expect(document.body.textContent).toContain("Claude Opus 5.5");
+    expect(document.body.textContent).toContain("claude-opus-5-5");
     expect(document.body.textContent).toContain("claude-opus-4-6");
-    expect(document.body.textContent).toContain("There is no claude-opus-5-5");
+    expect(document.body.textContent).toContain("Keep Claude warm (experimental)");
     const titles = [...document.querySelectorAll(".set-row strong")].map((node) => node.textContent);
     expect(titles.filter((title) => title === "Use my subscription")).toEqual([]);
   });

@@ -1,14 +1,30 @@
-export const DEFAULT_CLAUDE_MODEL = "claude-opus-4-6";
-export const DEFAULT_SONNET_MODEL = "claude-sonnet-4-6";
+/** Newest Opus and Sonnet ids the subscription CLI tries first. */
+export const PREFERRED_OPUS_MODEL = "claude-opus-5-5";
+export const PREFERRED_SONNET_MODEL = "claude-sonnet-5-5";
 
-const REPLACED_CLAUDE_MODELS: Record<string, string> = {
-  "claude-opus-5-5": DEFAULT_CLAUDE_MODEL,
-  "claude-sonnet-5-5": DEFAULT_SONNET_MODEL,
+/**
+ * Stable ids for the Anthropic API-key route. `canonicalClaudeModel` maps a 5.5 id onto these.
+ * The subscription CLI does not use this map.
+ */
+export const API_OPUS_MODEL = "claude-opus-4-6";
+export const API_SONNET_MODEL = "claude-sonnet-4-6";
+
+/** What 0.11.x and 0.12.0 stored when the user had not picked a Claude model. */
+export const LEGACY_DEFAULT_CLAUDE_MODEL = API_OPUS_MODEL;
+
+/** The model My Bot asks the subscription CLI for, until a turn records that the CLI rejected it. */
+export const DEFAULT_CLAUDE_MODEL = PREFERRED_OPUS_MODEL;
+export const DEFAULT_SONNET_MODEL = PREFERRED_SONNET_MODEL;
+
+const API_CLAUDE_MODELS: Record<string, string> = {
+  [PREFERRED_OPUS_MODEL]: API_OPUS_MODEL,
+  [PREFERRED_SONNET_MODEL]: API_SONNET_MODEL,
 };
 
+/** Anthropic API-key route only. The subscription CLI passes the chosen model through. */
 export function canonicalClaudeModel(value: string): string {
   const id = value.trim();
-  return REPLACED_CLAUDE_MODELS[id] ?? id;
+  return API_CLAUDE_MODELS[id] ?? id;
 }
 
 export const BRAIN_ORDER = ["claude", "nous", "chatgpt", "grok", "ollama"] as const;

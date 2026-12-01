@@ -47,6 +47,19 @@ class CompanionFixesTest {
     }
 
     @Test
+    fun aLaterDeltaReplacesThePreviousBrain() {
+        var state = StreamState()
+        state = reduceStream(state, "my-bot", "my-bot", "delta", "First draft", "")
+        assertEquals("First draft", state.streaming)
+        state = reduceStream(state, "my-bot", "my-bot", "delta", "Second brain answer", "")
+        assertEquals("Second brain answer", state.streaming)
+        val done = reduceStream(state, "my-bot", "my-bot", "done", "Second brain answer", "asst-2")
+        assertEquals("Second brain answer", done.messages.last().text)
+        assertEquals("", done.streaming)
+        assertEquals(1, done.messages.size)
+    }
+
+    @Test
     fun httpClientErrorsAreNotQueued() {
         assertFalse(queueAfterSendFailure(400))
         assertFalse(queueAfterSendFailure(403))

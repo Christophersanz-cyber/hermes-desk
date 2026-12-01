@@ -29,7 +29,7 @@ import type { ModelAvailability } from "../src/shared/models";
 
 const KEY = "sk-ant-testkeyvalue";
 const OPENAI = "sk-openai-testkeyvalue";
-const PLAN = "{\"steps\":[],\"direct\":\"Hello from the subscription\"}";
+const PLAN = "Hello from the subscription";
 
 const models: ModelAvailability = {
   claude: true,
@@ -76,9 +76,10 @@ describe("subscription CLIs", () => {
     );
     expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toContain("--permission-mode bypassPermissions");
     expect(claudePrintArgs("claude-opus-4-6", "session-1234").join(" ")).toContain("--dangerously-skip-permissions");
-    expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).not.toContain("claude-opus-5-5");
-    expect(claudePrintArgs("claude-sonnet-5-5", null).join(" ")).not.toContain("claude-sonnet-5-5");
-    expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).toContain("--model claude-opus-4-6");
+    expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).toContain("--model claude-opus-5-5");
+    expect(claudePrintArgs("claude-sonnet-5-5", null).join(" ")).toContain("--model claude-sonnet-5-5");
+    expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).toContain("--include-partial-messages");
+    expect(claudePrintArgs("claude-opus-5-5", null).join(" ")).not.toContain("--model claude-opus-4-6");
     expect(codexExecArgs("gpt-4.1", null).join(" ")).toContain("exec --json --skip-git-repo-check --color never --model gpt-4.1");
     expect(codexExecArgs("gpt-4.1", null).join(" ")).toContain("--dangerously-bypass-approvals-and-sandbox");
     expect(codexExecArgs("gpt-4.1", null).join(" ")).not.toContain("workspace-write");

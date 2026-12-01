@@ -122,7 +122,28 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
               if (/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(next)) save({ claudeModel: next });
             }} />
           </label>
-          <p className="meta">Auto uses {modelLabel(settings.claudeModel || DEFAULT_CLAUDE_MODEL)} ({settings.claudeModel || DEFAULT_CLAUDE_MODEL}). Anthropic's current Opus id is {DEFAULT_CLAUDE_MODEL}. There is no claude-opus-5-5.</p>
+          <p className="meta">Auto uses {modelLabel(settings.claudeModel || DEFAULT_CLAUDE_MODEL)} ({settings.claudeModel || DEFAULT_CLAUDE_MODEL}). The subscription CLI asks for {settings.claudeModel || DEFAULT_CLAUDE_MODEL}. The Anthropic API key route still sends claude-opus-4-6.</p>
+          <div className="set-row">
+            <div className="grow">
+              <strong>Answer plain messages in one call</strong>
+              <p>A message that does not name a tool skips the planner. Turn this off to plan every My Bot message.</p>
+            </div>
+            <button type="button" className={settings.fastMyBot !== false ? "toggle on" : "toggle"} aria-label="Answer plain messages in one call" aria-pressed={settings.fastMyBot !== false} onClick={() => save({ fastMyBot: settings.fastMyBot === false })}><i /></button>
+          </div>
+          <div className="set-row">
+            <div className="grow">
+              <strong>Send all memory</strong>
+              <p>Off sends the newest facts and the ones that overlap the message, up to 2,000 characters. On sends every fact, as before.</p>
+            </div>
+            <button type="button" className={settings.sendAllMemory === true ? "toggle on" : "toggle"} aria-label="Send all memory" aria-pressed={settings.sendAllMemory === true} onClick={() => save({ sendAllMemory: settings.sendAllMemory !== true })}><i /></button>
+          </div>
+          <div className="set-row">
+            <div className="grow">
+              <strong>Keep Claude warm (experimental)</strong>
+              <p>Leaves one Claude process open between turns. Off by default. Any error falls back to starting Claude for that turn.</p>
+            </div>
+            <button type="button" className={settings.keepClaudeWarm === true ? "toggle on" : "toggle"} aria-label="Keep Claude warm (experimental)" aria-pressed={settings.keepClaudeWarm === true} onClick={() => save({ keepClaudeWarm: settings.keepClaudeWarm !== true })}><i /></button>
+          </div>
           <p>Active model: {active}</p>
           <label className="field">
             <span>Anthropic key</span>

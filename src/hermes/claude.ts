@@ -1,4 +1,4 @@
-import { canonicalClaudeModel, DEFAULT_CLAUDE_MODEL, modelIdsFromCatalog, pickClaudeModel } from "../shared/brain";
+import { API_OPUS_MODEL, canonicalClaudeModel, modelIdsFromCatalog, pickClaudeModel } from "../shared/brain";
 import { redact } from "./redact";
 
 export const ANTHROPIC_VERSION = "2023-06-01";
@@ -34,7 +34,7 @@ export async function claudeMessages(options: {
   fetchImpl?: typeof fetch;
 }): Promise<ClaudeReply> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const model = canonicalClaudeModel(options.model) || DEFAULT_CLAUDE_MODEL;
+  const model = canonicalClaudeModel(options.model) || API_OPUS_MODEL;
   let response: Response;
   try {
     response = await fetchImpl(MESSAGES, {

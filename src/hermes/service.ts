@@ -24,6 +24,7 @@ import type {
 } from "../shared/types";
 import { accessDecision, cleanBrainAccess, extraReadRoots, hermesAccessHint, looksLikeShell } from "../shared/brain-access";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel, type BrainId } from "../shared/brain";
+import { claudeModelForCli, readResolvedClaudeModels } from "./claude-model";
 import { extractPageFence, pageFollowUp, pageIntent, pagePromptHint } from "../shared/page";
 import { cleanFallback, Cooldowns, fallbackChain, fallbackNote, parseResetHint, runWithFallback, shouldAdvance, signInPrompt, skippedNote, type BrainFailure, type FailReason } from "../shared/fallback";
 import { limitedWindow, parseClaudeRateLimit, unknownMeter, parseHermesPlanGauge, type MeterSnapshot } from "../shared/usage-meter";
@@ -32,7 +33,7 @@ import { brainForHermesProvider, syncHermesFallback, type FallbackSyncRow } from
 import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
 import type { SessionMcpServer } from "../shared/session-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
-import { mayRun, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
+import { mayRun, needsPlanner, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
 import { outgoingMail, outgoingRoute } from "../shared/outgoing";
 import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
@@ -56,6 +57,8 @@ import {
 import { orchestrate } from "./orchestrator";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
 import { otherChatDigest } from "./chat-digest";
+import { createClaudeWarm } from "./claude-warm";
+import { MEMORY_CAP, trimMemoryLines } from "./memory-trim";
 import { callConnector } from "./connector-api";
 import { callRemoteMcp, callX } from "./mcp-client";
 import { cleanImagination } from "../shared/imagination";
@@ -239,6 +242,9 @@ export function createDesk(options: {
   const notices = new Map<string, (text: string, extra?: { fallback?: boolean }) => void>();
   /** Live status line per chat: only real steps a brain reported (src/hermes/activity.ts). */
   const activities = new Map<string, (text: string) => void>();
+  const deltas = new Map<string, (text: string) => void>();
+  const claudeWarm = createClaudeWarm();
+  const turnClocks = new Map<string, { started: number; firstTokenMs: number | null }>();
   const liveActivity = new Map<string, { text: string; at: number; turn: object; startedAt: string }>();
   const meter = options.usageMeter ?? new UsageMeterService();
   const cooldowns = new Cooldowns();
@@ -306,6 +312,7 @@ export function createDesk(options: {
   };
 
   const logTurn = (slug: string, provider: string, model: string, inputTokens: number | null, outputTokens: number | null) => {
+    const clock = turnClocks.get(slug);
     recordUsage(options.dataDir, {
       at: new Date().toISOString(),
       slug,
@@ -314,6 +321,8 @@ export function createDesk(options: {
       requests: 1,
       inputTokens,
       outputTokens,
+      durationMs: clock ? Date.now() - clock.started : null,
+      firstTokenMs: clock?.firstTokenMs ?? null,
     });
   };
 
@@ -803,36 +812,62 @@ export function createDesk(options: {
     signal: AbortSignal,
     slug: string,
     gate?: ApprovalGate,
-    mode: { fallback?: boolean } = {},
+    mode: { fallback?: boolean; purpose?: "answer" | "plan" | "summary" } = {},
   ): Promise<BrainAnswer> => {
     if (signal.aborted) return { ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } };
-    const history = earlierTranscript(loadMessages(options.dataDir, slug));
+    const purpose = mode.purpose ?? "answer";
+    const planning = purpose !== "answer";
+    const history = planning ? "" : earlierTranscript(loadMessages(options.dataDir, slug));
     const withHistory = history ? `Earlier messages:\n${history}\n\n${prompt}` : prompt;
     const cliEnv = mode.fallback ? subscriptionOnlyEnv(env) : undefined;
+    const onText = planning ? undefined : (text: string) => deltas.get(slug)?.(text);
     const stopped = (): BrainAnswer => ({ ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } });
     if (brain === "claude") {
-      const preferred = model || settings.claudeModel || DEFAULT_CLAUDE_MODEL;
-      const sessionKey = `${slug}:claude`;
+      const requested = (model || settings.claudeModel || "").trim();
+      const preferred = claudeModelForCli(requested, readResolvedClaudeModels(options.dataDir)) || DEFAULT_CLAUDE_MODEL;
+      const sessionKey = planning ? `${slug}:claude:plan` : `${slug}:claude`;
       if (settings.useClaudeSubscription !== false) {
+        if (!planning && settings.keepClaudeWarm === true) {
+          const saved = readSubscriptionSession(options.dataDir, sessionKey);
+          const warm = await claudeWarm.run({
+            slug,
+            model: preferred,
+            access: accessLevel(),
+            prompt: saved ? prompt : withHistory,
+            sessionId: saved,
+            signal,
+            env: cliEnv,
+            extraDirs: extraReadRoots(env),
+            onText,
+          });
+          if (signal.aborted) return stopped();
+          if (warm.ok) {
+            if (warm.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, warm.sessionId);
+            return { ok: true, text: warm.text, model: answerRoute("claude", "subscription") };
+          }
+        }
         const ran = await runSubscriptionTurn({
           provider: "claude",
           command: "claude",
           model: preferred,
           prompt,
           history,
-          sessionId: readSubscriptionSession(options.dataDir, sessionKey),
+          sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
           signal,
           run: options.runCli ?? spawnCli,
-          forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+          forgetSession: planning ? undefined : () => writeSubscriptionSession(options.dataDir, sessionKey, null),
           env: cliEnv,
           access: accessLevel(),
           extraDirs: extraReadRoots(env),
           onActivity: (text) => activities.get(slug)?.(text),
+          onText,
+          dataDir: options.dataDir,
+          persist: !planning,
         });
         meter.observe(parseClaudeRateLimit(ran.raw));
         if (signal.aborted) return stopped();
         if (ran.ok) {
-          if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
+          if (!planning && ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
           return { ok: true, text: ran.text, model: answerRoute("claude", "subscription") };
         }
         const notice = ran.reason === "failed" ? "Claude Code did not answer." : subscriptionNotice("claude", ran.reason);
@@ -848,7 +883,7 @@ export function createDesk(options: {
     }
     if (brain === "chatgpt") {
       const preferred = model || "chatgpt";
-      const sessionKey = `${slug}:chatgpt`;
+      const sessionKey = planning ? `${slug}:chatgpt:plan` : `${slug}:chatgpt`;
       if (settings.useChatgptSubscription !== false) {
         const ran = await runSubscriptionTurn({
           provider: "chatgpt",
@@ -856,19 +891,21 @@ export function createDesk(options: {
           model: preferred,
           prompt,
           history,
-          sessionId: readSubscriptionSession(options.dataDir, sessionKey),
+          sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
           signal,
           run: options.runCli ?? spawnCli,
-          forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+          forgetSession: planning ? undefined : () => writeSubscriptionSession(options.dataDir, sessionKey, null),
           env: cliEnv,
           access: accessLevel(),
           extraDirs: extraReadRoots(env),
           onActivity: (text) => activities.get(slug)?.(text),
+          onText,
+          persist: !planning,
         });
         meter.afterCodexTurn();
         if (signal.aborted) return stopped();
         if (ran.ok) {
-          if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
+          if (!planning && ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
           return { ok: true, text: ran.text, model: answerRoute("chatgpt", "subscription") };
         }
         const notice = ran.reason === "failed" ? "Codex did not answer." : subscriptionNotice("chatgpt", ran.reason);
@@ -884,7 +921,7 @@ export function createDesk(options: {
     }
     if (brain === "grok") {
       const preferred = model || "grok";
-      const sessionKey = `${slug}:grok`;
+      const sessionKey = planning ? `${slug}:grok:plan` : `${slug}:grok`;
       if (settings.useGrokSubscription === false) {
         return fail("grok", "signed_out", "Use my Grok subscription is off. Grok Build is how Grok answers.");
       }
@@ -894,18 +931,19 @@ export function createDesk(options: {
         model: preferred,
         prompt,
         history,
-        sessionId: readSubscriptionSession(options.dataDir, sessionKey),
+        sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
         signal,
         run: options.runCli ?? spawnCli,
-        forgetSession: () => writeSubscriptionSession(options.dataDir, sessionKey, null),
+        forgetSession: planning ? undefined : () => writeSubscriptionSession(options.dataDir, sessionKey, null),
         env: cliEnv,
         access: accessLevel(),
         extraDirs: extraReadRoots(env),
         onActivity: (text) => activities.get(slug)?.(text),
+        persist: !planning,
       });
       if (signal.aborted) return stopped();
       if (ran.ok) {
-        if (ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
+        if (!planning && ran.sessionId) writeSubscriptionSession(options.dataDir, sessionKey, ran.sessionId);
         return { ok: true, text: ran.text, model: answerRoute("grok", "subscription") };
       }
       if (ran.reason === "missing") return subscriptionFailure("grok", ran, "Grok Build is not installed.");
@@ -965,6 +1003,7 @@ export function createDesk(options: {
     signal: AbortSignal,
     slug: string,
     gate?: ApprovalGate,
+    purpose: "answer" | "plan" | "summary" = "answer",
   ): Promise<{ ok: true; text: string; model: string; brain: BrainId } | { ok: false; error: string; failures: BrainFailure[] }> => {
     const fallback = cleanFallback(settings.fallback);
     const known = await availability();
@@ -980,7 +1019,7 @@ export function createDesk(options: {
       cooldowns,
       signal,
       attempt: async (brain) => {
-        const reply = await askBrain(brain, brain === primary ? model : "", prompt, signal, slug, gate, { fallback: brain !== primary });
+        const reply = await askBrain(brain, brain === primary ? model : "", prompt, signal, slug, gate, { fallback: brain !== primary, purpose });
         if (reply.ok) return { ok: true, value: reply };
         lastError = reply.error;
         return { ok: false, failure: reply.failure };
@@ -1068,6 +1107,7 @@ export function createDesk(options: {
     getSettings: () => settings,
     updateSettings(patch: Partial<DeskSettings>, options: { allowPaths?: boolean } = {}) {
       const next = persist(patchSettings(settings, patch, options));
+      claudeWarm.killAll();
       const touchesFallback = patch.fallback !== undefined || patch.useClaudeSubscription !== undefined
         || patch.useChatgptSubscription !== undefined || patch.useGrokSubscription !== undefined;
       if (touchesFallback) void syncFallbackConfig();
@@ -1863,6 +1903,7 @@ export function createDesk(options: {
     ): AsyncGenerator<ChatEvent> {
       assertChat(slug);
       const startedEpoch = chatEpoch.get(slug) ?? 0;
+      turnClocks.set(slug, { started: Date.now(), firstTokenMs: null });
       const live = () => (chatEpoch.get(slug) ?? 0) === startedEpoch;
       const body = text.trim();
       if (!body && attachments.length === 0) throw new Error("Write a message before sending.");
@@ -1917,8 +1958,12 @@ export function createDesk(options: {
         } else queue.push(event);
       };
       const liveTurn = {};
+      let deltaTimer: ReturnType<typeof setTimeout> | null = null;
+      let lastDeltaAt = 0;
       const finishQueue = () => {
         notices.delete(slug);
+        deltas.delete(slug);
+        if (deltaTimer) clearTimeout(deltaTimer);
         if (liveActivity.get(slug)?.turn === liveTurn) {
           liveActivity.delete(slug);
           activities.delete(slug);
@@ -1952,6 +1997,31 @@ export function createDesk(options: {
         if (current?.turn === liveTurn && current.text === text) return;
         liveActivity.set(slug, { text, at: Date.now(), turn: liveTurn, startedAt });
         push({ type: "activity", text });
+      });
+      const emitDelta = (text: string) => {
+        if (!stillThisTurn()) return;
+        const clock = turnClocks.get(slug);
+        if (clock && clock.firstTokenMs === null) clock.firstTokenMs = Date.now() - clock.started;
+        lastDeltaAt = Date.now();
+        push({ type: "delta", text });
+      };
+      deltas.set(slug, (text) => {
+        if (!stillThisTurn()) return;
+        const clean = redact(text);
+        const now = Date.now();
+        if (lastDeltaAt === 0 || now - lastDeltaAt >= 80) {
+          if (deltaTimer) {
+            clearTimeout(deltaTimer);
+            deltaTimer = null;
+          }
+          emitDelta(clean);
+          return;
+        }
+        if (deltaTimer) clearTimeout(deltaTimer);
+        deltaTimer = setTimeout(() => {
+          deltaTimer = null;
+          emitDelta(clean);
+        }, 80 - (now - lastDeltaAt));
       });
       const seenNotices = new Set<string>();
       notices.set(slug, (text, extra = {}) => {
@@ -1992,7 +2062,7 @@ export function createDesk(options: {
         if (!group) throw new Error("That group is not on this computer.");
         const history = loadMessages(options.dataDir, slug).slice(-12).map((message) => `${message.model || message.role}: ${message.text}`).join("\n");
         const prompt = `Group ${group.name}. Members: ${group.members.join(", ")}.\nReply only as yourself. Do not invent replies for anyone else.\n\n${history}\n\nNew message:\n${body}`;
-        const shared = sharedMemoryBlock(listSharedMemory(options.dataDir));
+        const shared = sharedMemoryBlock(listSharedMemory(options.dataDir), { query: body, all: settings.sendAllMemory === true });
         const modelNote = [shared, prompt].filter(Boolean).join("\n\n");
         for (const member of group.members) {
           const name = displayName(member);
@@ -2249,7 +2319,7 @@ export function createDesk(options: {
           finishQueue();
           return;
         }
-        const shared = sharedMemoryBlock(listSharedMemory(options.dataDir));
+        const shared = sharedMemoryBlock(listSharedMemory(options.dataDir), { query: body, all: settings.sendAllMemory === true });
         const matched = matchingRoutines(listRoutines(options.dataDir, slug), body);
         const routine = routineNote(matched);
         const hints = turnHints(slug, body);
@@ -2337,19 +2407,46 @@ export function createDesk(options: {
               const first = planned.skipped.find((item) => item.brain === decision.provider) ?? planned.skipped[0];
               notices.get(slug)?.(skippedNote(first, orchestratorChain[0], Date.now(), settings.timezone), { fallback: true });
             }
-            const saved = readOrchestratorMemory(options.dataDir).entries.map((entry) => `${entry.label}: ${entry.text}`).join("\n");
-            const digest = otherChatDigest(options.dataDir, settings);
+            const savedLines = readOrchestratorMemory(options.dataDir).entries.map((entry) => `${entry.label}: ${entry.text}`);
+            const savedFull = savedLines.join("\n");
+            const saved = settings.sendAllMemory === true || savedFull.length <= MEMORY_CAP
+              ? savedFull
+              : trimMemoryLines(savedLines, body, MEMORY_CAP);
+            const digest = otherChatDigest(options.dataDir, settings, { query: body, all: settings.sendAllMemory === true });
             const memory = [saved, digest ? `Other chats:\n${digest}` : ""].filter(Boolean).join("\n");
+            const fast = settings.fastMyBot !== false && !needsPlanner(body, catalog, matched.map((item) => item.match));
+            if (fast) {
+              const directPrompt = memory ? `${modelNote}\n\nMemory:\n${memory}` : modelNote;
+              const reply = await askWithFallback(decision.provider, decision.model, directPrompt, controller.signal, slug, gate, "answer");
+              if (!reply.ok) throw new Error(reply.error);
+              logTurn(slug, reply.brain, reply.model, null, null);
+              const pageReply = saveStructuredPage(slug, body, reply.text);
+              remember({
+                id: assistantId,
+                role: "assistant",
+                text: pageReply.text,
+                createdAt: new Date().toISOString(),
+                parentId: userMessage.id,
+                attachments: [],
+                reactions: [],
+                model: reply.model,
+                modelReason: decision.reason,
+                ...(pageReply.page ? { page: pageReply.page } : {}),
+              });
+              push({ type: "done", text: pageReply.text, ...(pageReply.page ? { page: pageReply.page } : {}) });
+              finishQueue();
+              return;
+            }
             const result = await orchestrate({
               text: modelNote,
               memory,
               tools: catalog,
               order: orchestratorChain,
-              ask: async (brain, prompt) => {
+              ask: async (brain, prompt, purpose = "plan") => {
                 const lead = brain === decision.provider;
                 const cooling = cooldowns.active(brain);
                 if (cooling && brain !== orchestratorChain.at(-1)) return { ok: false, error: cooling.detail || "That brain is at its limit." };
-                const reply = await askBrain(brain, lead ? decision.model : "", prompt, controller.signal, slug, gate, { fallback: !lead });
+                const reply = await askBrain(brain, lead ? decision.model : "", prompt, controller.signal, slug, gate, { fallback: !lead, purpose });
                 if (reply.ok) {
                   cooldowns.clear(brain);
                   lastBrain.set(slug, brain);
@@ -2590,6 +2687,10 @@ export function createDesk(options: {
     },
     stop(slug: string) {
       stops.get(slug)?.abort();
+      claudeWarm.killSlug(slug);
+    },
+    releaseWarm() {
+      claudeWarm.killAll();
     },
     clearChat(slug: string) {
       assertChat(slug);
@@ -2607,6 +2708,7 @@ export function createDesk(options: {
       }
       writeSubscriptionSession(options.dataDir, `${slug}:claude`, null);
       writeSubscriptionSession(options.dataDir, `${slug}:chatgpt`, null);
+      claudeWarm.killSlug(slug);
       writeSubscriptionSession(options.dataDir, `${slug}:grok`, null);
       forgetGatewaySessions(options.dataDir, slug);
       saveMessages(options.dataDir, slug, []);

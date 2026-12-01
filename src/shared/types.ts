@@ -8,7 +8,7 @@ import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.12.1";
+export const APP_VERSION = "0.12.2";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -80,6 +80,12 @@ export type DeskSettings = {
   lastProfile: string | null;
   brain?: BrainId;
   claudeModel?: string;
+  /** Plain My Bot messages skip the planner. Default on. Off restores the always-plan path. */
+  fastMyBot?: boolean;
+  /** Send every shared fact and the full other-chat digest. Default off. */
+  sendAllMemory?: boolean;
+  /** Keep one Claude process warm between turns. Experimental. Default off. */
+  keepClaudeWarm?: boolean;
   useClaudeSubscription?: boolean;
   useChatgptSubscription?: boolean;
   useGrokSubscription?: boolean;

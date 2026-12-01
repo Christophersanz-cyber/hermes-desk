@@ -78,6 +78,7 @@ async function main(): Promise<void> {
     void companion.refreshPairing().then(logPairing);
   });
   const stop = () => {
+    desk.releaseWarm();
     void companion.shutdown().finally(() => process.exit(0));
   };
   process.on("SIGTERM", stop);
