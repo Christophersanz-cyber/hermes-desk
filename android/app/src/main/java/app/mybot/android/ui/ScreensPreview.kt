@@ -343,3 +343,32 @@ fun PreviewAttachComposer() = Chat(true, sampleAttachComposer)
 @Preview(name = "Attach sent", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
 @Composable
 fun PreviewAttachSent() = Chat(true, sampleAttachSent)
+
+@Preview(name = "Backup unpaired", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewBackupUnpaired() = Frame {
+    BackupComputerCard(
+        DeskUiState(status = LinkStatus.Connected, laptopStatus = LinkStatus.Connected, version = "1.0.18"),
+        onPairBackup = { _, _, _ -> },
+        onScanBackup = {},
+        onRemoveBackup = {},
+    )
+}
+
+@Preview(name = "Backup paired", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewBackupPaired() = Frame {
+    BackupComputerCard(
+        DeskUiState(
+            status = LinkStatus.Connected,
+            laptopStatus = LinkStatus.LaptopOffline,
+            version = "1.0.18",
+            backupUrl = "http://mybot-node.taila78c8c.ts.net:18791/",
+            backupReachable = true,
+            usingBackup = true,
+        ),
+        onPairBackup = { _, _, _ -> },
+        onScanBackup = {},
+        onRemoveBackup = {},
+    )
+}

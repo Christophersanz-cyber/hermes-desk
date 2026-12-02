@@ -15,7 +15,8 @@ data class PairingTarget(val baseUrl: String, val code: String?)
 
 fun parsePairingInput(raw: String, typedCode: String = "", typedHost: String = ""): PairingTarget? {
     val trimmed = raw.trim()
-    val fromQr = parsePairingQr(trimmed)
+    // A pasted http://host:18791/?pair=CODE URL is accepted in the address field, not only as a QR scan.
+    val fromQr = parsePairingQr(trimmed) ?: parsePairingQr(typedHost.trim())
     if (fromQr != null) {
         val code = fromQr.code?.ifBlank { normalizePairingCode(typedCode) } ?: normalizePairingCode(typedCode)
         return fromQr.copy(code = code.ifBlank { null })

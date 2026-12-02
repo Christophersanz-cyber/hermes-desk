@@ -1,6 +1,7 @@
 package app.mybot.android.data
 
 import org.json.JSONArray
+import org.json.JSONObject
 
 /** Loud offline banners wait until a failure has lasted about this long. */
 const val LINK_BANNER_SUSTAIN_MS = 5_000L
@@ -211,6 +212,105 @@ fun hostAfterPrimaryProbe(primary: PairedHost, extras: List<PairedHost>, primary
     if (primaryReachable) return primary
     return fallbackHost(primary, extras) ?: primary
 }
+
+data class ComputerChoice(
+    val host: PairedHost,
+    val usingBackup: Boolean,
+    val status: LinkStatus,
+    /** Null when the backup was not probed. False when it was probed and did not answer. */
+    val backupReachable: Boolean?,
+)
+
+/**
+ * The laptop wins whenever it answers. A stored backup is used only after the laptop
+ * misses for a reason other than "this phone is not paired". A 401 is that case:
+ * the laptop rejected the token, and the backup must not take over or wipe the laptop.
+ */
+fun chooseComputer(
+    primary: PairedHost,
+    extras: List<PairedHost>,
+    primaryStatus: LinkStatus,
+    backupStatus: LinkStatus?,
+): ComputerChoice {
+    val backup = fallbackHost(primary, extras)
+    val backupUp = backup != null && backupStatus == LinkStatus.Connected
+    val reachable = when {
+        backup == null || backupStatus == null -> null
+        backupUp -> true
+        else -> false
+    }
+    if (primaryStatus != LinkStatus.Connected && primaryStatus != LinkStatus.Unpaired && backup != null && backupStatus == LinkStatus.Connected) {
+        return ComputerChoice(backup, usingBackup = true, status = LinkStatus.Connected, backupReachable = true)
+    }
+    return ComputerChoice(primary, usingBackup = false, status = primaryStatus, backupReachable = reachable)
+}
+
+/** A 401 drops the laptop pairing. The same code from the backup must leave the laptop alone. */
+fun shouldClearStoredPairing(httpCode: Int, probingBackup: Boolean): Boolean =
+    httpCode == 401 && !probingBackup
+
+/**
+ * One backup computer. Replaces any previous backup. Refuses a blank token and the laptop's own address.
+ * Returns null when nothing should be written.
+ */
+fun storeExtraPairing(existing: List<PairedHost>, primary: PairedHost, added: PairedHost): List<PairedHost>? {
+    val base = added.baseUrl.trim()
+    val token = added.token.trim()
+    if (base.isEmpty() || token.isEmpty()) return null
+    if (primary.baseUrl.isBlank() || primary.token.isBlank()) return null
+    if (hostUrlKey(base) == hostUrlKey(primary.baseUrl)) return null
+    val next = PairedHost(base, token)
+    val same = existing.size == 1 &&
+        hostUrlKey(existing[0].baseUrl) == hostUrlKey(base) &&
+        existing[0].token == token
+    return if (same) existing else listOf(next)
+}
+
+/** Drops one backup by address. A blank address, or an address that is not stored, leaves the list as it is. */
+fun removeExtraPairing(existing: List<PairedHost>, baseUrl: String): List<PairedHost> {
+    val key = hostUrlKey(baseUrl)
+    if (key.isEmpty()) return existing
+    return existing.filter { hostUrlKey(it.baseUrl) != key }
+}
+
+fun encodeExtraPairings(hosts: List<PairedHost>): String {
+    val array = JSONArray()
+    for (host in hosts) {
+        val base = host.baseUrl.trim()
+        val token = host.token.trim()
+        if (base.isEmpty() || token.isEmpty()) continue
+        array.put(JSONObject().put("baseUrl", base).put("token", token))
+    }
+    return array.toString()
+}
+
+fun computerLabel(baseUrl: String): String {
+    val text = baseUrl.trim()
+    if (text.isEmpty()) return ""
+    val host = runCatching { java.net.URI(text).host }.getOrNull()?.trim().orEmpty()
+    return host.ifBlank { text.trimEnd('/') }
+}
+
+fun backupComputerNote(usingBackup: Boolean, backupUrl: String): String? {
+    if (!usingBackup) return null
+    val label = computerLabel(backupUrl)
+    if (label.isBlank()) return null
+    return "On your backup computer · $label. The laptop takes over when it is back."
+}
+
+fun chatLaptopOfflineBanner(backupConfigured: Boolean): String =
+    if (backupConfigured) {
+        "Laptop offline. The backup computer is not connected. Messages will wait and send when a computer is back."
+    } else {
+        "Laptop offline. Messages will wait and send when it's back."
+    }
+
+fun homeLaptopOfflineBanner(backupConfigured: Boolean): String =
+    if (backupConfigured) {
+        "Your laptop isn't reachable, and the backup computer is not connected. Messages you send will wait."
+    } else {
+        "Your laptop isn't reachable right now. Messages you send will wait and go out when it's back."
+    }
 
 /** Optional stored pairings. Missing or broken text means there is no fallback. */
 fun parseExtraPairings(raw: String?): List<PairedHost> {

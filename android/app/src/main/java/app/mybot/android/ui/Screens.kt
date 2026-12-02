@@ -151,6 +151,10 @@ import app.mybot.android.data.LinkBannerKind
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.formatAttachmentSize
 import app.mybot.android.data.label
+import app.mybot.android.data.backupComputerNote
+import app.mybot.android.data.chatLaptopOfflineBanner
+import app.mybot.android.data.computerLabel
+import app.mybot.android.data.homeLaptopOfflineBanner
 import app.mybot.android.data.linkBannerKind
 import kotlinx.coroutines.launch
 
@@ -194,6 +198,9 @@ fun DeskRoot(
     onClearPage: () -> Unit = {},
     onOpenPageList: () -> Unit = {},
     onClosePageList: () -> Unit = {},
+    onPairBackup: (scanned: String, host: String, code: String) -> Unit = { _, _, _ -> },
+    onScanBackup: () -> Unit = {},
+    onRemoveBackup: () -> Unit = {},
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings && !state.showPageList -> Screen.Pair
@@ -257,7 +264,7 @@ fun DeskRoot(
                 when (target) {
                     Screen.Settings -> {
                         BackHandler { onOpenSettings(false) }
-                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors, onCheckUpdates, onApplyUpdate)
+                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors, onCheckUpdates, onApplyUpdate, onPairBackup, onScanBackup, onRemoveBackup)
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
@@ -591,7 +598,7 @@ fun BotListScreen(
                 }
             }
             LinkBannerKind.LaptopOffline -> item(key = "off") {
-                Banner("Your laptop isn't reachable right now. Messages you send will wait and go out when it's back.") {
+                Banner(homeLaptopOfflineBanner(state.backupUrl.isNotBlank() && !state.usingBackup)) {
                     RetryAction(onRetry)
                 }
             }
@@ -599,6 +606,9 @@ fun BotListScreen(
                 Banner("Reconnecting…") { RetryAction(onRetry) }
             }
             null -> Unit
+        }
+        backupComputerNote(state.usingBackup, state.backupUrl)?.let { note ->
+            item(key = "computer") { Banner(note, tone = Good) }
         }
         state.notice?.let { notice -> item(key = "notice") { Banner(notice, tone = Danger) } }
         if (pinned.isNotEmpty()) {
@@ -878,12 +888,13 @@ private fun ChatBody(
             LinkBannerKind.TailscaleOff -> Banner("Tailscale is off. Messages will wait and send when the laptop is reachable.", tone = Danger) {
                 RetryAction(onRetry)
             }
-            LinkBannerKind.LaptopOffline -> Banner("Laptop offline. Messages will wait and send when it's back.") {
+            LinkBannerKind.LaptopOffline -> Banner(chatLaptopOfflineBanner(state.backupUrl.isNotBlank() && !state.usingBackup)) {
                 RetryAction(onRetry)
             }
             LinkBannerKind.Reconnecting -> Banner("Reconnecting…") { RetryAction(onRetry) }
             null -> Unit
         }
+        backupComputerNote(state.usingBackup, state.backupUrl)?.let { Banner(it, tone = Good) }
         state.notice?.let { Banner(it, tone = Danger) }
         if (state.openPage == null) {
             Composer(bot, state, onDraft, onSend, onStop, onTalk, onAttachFiles, onTakePhoto, onRemoveAttachment)
@@ -1715,6 +1726,9 @@ fun SettingsScreen(
     onThemeColors: (String) -> Unit = {},
     onCheckUpdates: () -> Unit = {},
     onApplyUpdate: () -> Unit = {},
+    onPairBackup: (String, String, String) -> Unit = { _, _, _ -> },
+    onScanBackup: () -> Unit = {},
+    onRemoveBackup: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1769,12 +1783,17 @@ fun SettingsScreen(
         }
         SettingsCard("Connection") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Laptop", color = Fg, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                StatusPill(state.status)
+                Text("Laptop", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                StatusPill(state.laptopStatus ?: state.status)
+            }
+            backupComputerNote(state.usingBackup, state.backupUrl)?.let { note ->
+                Spacer(Modifier.height(10.dp))
+                Text(note, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
             }
             Spacer(Modifier.height(12.dp))
             PillButton("Open Tailscale", onOpenTailscale, Modifier.fillMaxWidth(), primary = false)
         }
+        BackupComputerCard(state, onPairBackup, onScanBackup, onRemoveBackup)
         SettingsCard("Theme colors") {
             val current = ThemeColors.from(state.themeColors)
             ThemeColors.entries.forEachIndexed { index, option ->
@@ -1853,17 +1872,111 @@ private fun ThemeOption(option: ThemeColors, selected: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    SectionLabel(title, Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp))
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Raised)
-            .border(1.dp, Line, RoundedCornerShape(20.dp))
-            .padding(16.dp),
-    ) { content() }
+fun BackupComputerCard(
+    state: DeskUiState,
+    onPairBackup: (String, String, String) -> Unit,
+    onScanBackup: () -> Unit,
+    onRemoveBackup: () -> Unit,
+) {
+    var host by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    SettingsCard("Backup computer", loud = true) {
+        if (state.backupUrl.isBlank()) {
+            Text(
+                "A second computer for when the laptop is off. The laptop pairing stays as it is.",
+                color = Fg,
+                fontSize = 15.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(14.dp))
+            PillButton(
+                "Scan QR code",
+                onScanBackup,
+                Modifier.fillMaxWidth().semantics { contentDescription = "Scan backup QR" },
+                icon = Icons.Filled.QrCodeScanner,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).height(1.dp).background(Line))
+                Text("or type it in", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp))
+                Box(Modifier.weight(1f).height(1.dp).background(Line))
+            }
+            Spacer(Modifier.height(12.dp))
+            Field(value = host, onValueChange = { host = it }, label = "Backup address", hint = "mybot-node.tailnet.ts.net:18791")
+            Spacer(Modifier.height(12.dp))
+            Field(value = code, onValueChange = { code = it }, label = "Short code", hint = "PD4K-AQLG", caps = true)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "You can paste the http://host:18791/?pair=CODE line the server prints.",
+                color = Fg,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            PillButton(
+                "Add backup",
+                { onPairBackup("", host, code) },
+                Modifier.fillMaxWidth().semantics { contentDescription = "Add backup" },
+            )
+        } else {
+            Text("Backup address", color = Fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(computerLabel(state.backupUrl), color = Fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            val up = state.backupReachable == true
+            val label = when (state.backupReachable) {
+                true -> "Connected"
+                false -> "Not connected"
+                null -> "Checking…"
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp).clip(CircleShape).background(if (up) Good else if (state.backupReachable == false) Danger else Warn))
+                Spacer(Modifier.width(8.dp))
+                Text(label, color = Fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            if (state.usingBackup) {
+                Spacer(Modifier.height(10.dp))
+                Text("This phone is using this computer.", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(14.dp))
+            PillButton(
+                "Remove backup",
+                onRemoveBackup,
+                Modifier.fillMaxWidth().semantics { contentDescription = "Remove backup" },
+            )
+        }
+        state.backupNotice?.let {
+            Spacer(Modifier.height(12.dp))
+            Text(it, color = Danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, loud: Boolean = false, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        if (loud) {
+            Text(
+                title,
+                color = Fg,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp),
+            )
+        } else {
+            SectionLabel(title, Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp))
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Raised)
+                .border(1.dp, Line, RoundedCornerShape(20.dp))
+                .padding(16.dp),
+        ) { content() }
+    }
 }
 
 @Composable

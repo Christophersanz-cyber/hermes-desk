@@ -38,6 +38,13 @@ class PairingTest {
     }
 
     @Test
+    fun pastedPairUrlInTheAddressFieldKeepsTheCode() {
+        val parsed = parsePairingInput("", "", "http://mybot-node.taila78c8c.ts.net:18791/?pair=PD4K-AQLG")
+        assertEquals("http://mybot-node.taila78c8c.ts.net:18791/", parsed?.baseUrl)
+        assertEquals("PD4KAQLG", parsed?.code)
+    }
+
+    @Test
     fun typedHostGetsDefaultPort() {
         val parsed = parsePairingInput("", "K7P3-QD2M", "elevation-hfc.example.ts.net")
         assertEquals("http://elevation-hfc.example.ts.net:18791/", parsed?.baseUrl)

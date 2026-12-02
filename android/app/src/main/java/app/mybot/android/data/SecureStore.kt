@@ -69,7 +69,15 @@ class SecureStore(context: Context) {
      */
     fun extraPairings(): List<PairedHost> = parseExtraPairings(prefs.getString(EXTRA_PAIRINGS, null))
 
+    /** Writes the backup list only. The laptop baseUrl and token stay as they are. */
+    fun saveExtraPairings(hosts: List<PairedHost>) {
+        val encoded = encodeExtraPairings(hosts)
+        if (encoded == "[]") prefs.edit().remove(EXTRA_PAIRINGS).apply()
+        else prefs.edit().putString(EXTRA_PAIRINGS, encoded).apply()
+    }
+
     fun clearPairing() {
+        // The laptop only. A backup computer stays until Remove backup.
         prefs.edit().remove("token").remove("baseUrl").apply()
     }
 

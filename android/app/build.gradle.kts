@@ -59,7 +59,7 @@ android {
                 test.systemProperty("mybot.shots", (project.findProperty("shots") as String?) ?: "")
                 // Compose UI tests need the test activity from ui-test-manifest, which only the
                 // debug variant carries. The UI code is the same in release, so run them once.
-                if (test.name.contains("Release")) test.exclude("**/ChatScrollTest*", "**/PhoneScreenshotsTest*", "**/ThemeColorsTest*", "**/AttachmentUiTest*")
+                if (test.name.contains("Release")) test.exclude("**/ChatScrollTest*", "**/PhoneScreenshotsTest*", "**/ThemeColorsTest*", "**/AttachmentUiTest*", "**/BackupSettingsTest*")
             }
         }
     }
