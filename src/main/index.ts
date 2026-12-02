@@ -824,6 +824,8 @@ function wireIpc(): void {
   ipcMain.handle("memory:shared-remove", wrap((id) => desk.removeSharedMemory(String(id ?? ""))));
   ipcMain.handle("library:list", wrap((slug) => desk.library(String(slug ?? ""))));
   ipcMain.handle("pages:get", wrap((id) => desk.page(String(id ?? ""))));
+  ipcMain.handle("pages:check", wrap((id, itemId, done) => desk.checkPage(String(id ?? ""), String(itemId ?? ""), done === true)));
+  ipcMain.handle("pages:clear", wrap((id) => desk.clearPage(String(id ?? ""))));
   ipcMain.handle("groups:list", wrap(() => desk.groups()));
   ipcMain.handle("groups:add", wrap((name, members) => desk.addGroup(String(name ?? ""), Array.isArray(members) ? members.map(String) : [])));
   ipcMain.handle("groups:delete", wrap((id) => desk.deleteGroup(String(id ?? ""))));

@@ -277,7 +277,7 @@ export type PageSection =
   | { type: "markdown"; body: string }
   | { type: "table"; caption?: string; columns: string[]; rows: string[][] }
   | { type: "chart"; kind: "bar" | "line" | "pie"; title?: string; labels: string[]; series: { name: string; values: number[] }[] }
-  | { type: "checklist"; items: { text: string; done: boolean }[] }
+  | { type: "checklist"; title?: string; items: { id: string; text: string; done: boolean }[] }
   | { type: "callout"; tone: "info" | "warn" | "ok"; body: string }
   | { type: "stat"; label: string; value: string; hint?: string };
 

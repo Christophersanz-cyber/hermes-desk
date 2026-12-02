@@ -334,8 +334,30 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   border-radius: 16px;
 }
 .page-chart-wrap figcaption { margin: 0 0 12px; color: var(--text-soft); font-size: 13px; }
-.page-check { list-style: none; padding: 0; margin: 0 0 28px; display: flex; flex-direction: column; gap: 8px; }
-.page-check li { display: flex; gap: 10px; align-items: center; color: var(--text); }
+.page-progress { margin: 0 0 22px; color: var(--text); }
+.page-progress span { font-weight: 650; }
+.page-progress-bar { margin-top: 8px; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.page-progress-bar span { display: block; height: 100%; background: var(--accent); }
+.page-check { list-style: none; padding: 0; margin: 0 0 28px; }
+.page-check-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 8px; }
+.page-check-head h2 { margin: 0; font-size: 18px; color: var(--text); }
+.page-check-head span { color: var(--text-soft); font-size: 13px; }
+.page-check ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.page-check li { color: var(--text); }
+.page-check label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  color: var(--text);
+  cursor: pointer;
+}
+.page-check label:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
+.page-check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.page-check li.done span { text-decoration: line-through; color: var(--text); }
+.page-confirm { color: var(--text); font-size: 13px; }
 .page-callout {
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);

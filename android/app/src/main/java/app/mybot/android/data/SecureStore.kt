@@ -85,6 +85,10 @@ class SecureStore(context: Context) {
                         slug = obj.optString("slug"),
                         text = obj.optString("text"),
                         createdAt = obj.optLong("createdAt"),
+                        kind = obj.optString("kind").ifBlank { "chat" },
+                        pageId = obj.optString("pageId"),
+                        itemId = obj.optString("itemId"),
+                        done = obj.optBoolean("done"),
                     )
                 )
             }
@@ -94,7 +98,17 @@ class SecureStore(context: Context) {
     fun saveQueue(items: List<QueuedMessage>) {
         val array = JSONArray()
         items.forEach { item ->
-            array.put(JSONObject().put("id", item.id).put("slug", item.slug).put("text", item.text).put("createdAt", item.createdAt))
+            array.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("slug", item.slug)
+                    .put("text", item.text)
+                    .put("createdAt", item.createdAt)
+                    .put("kind", item.kind)
+                    .put("pageId", item.pageId)
+                    .put("itemId", item.itemId)
+                    .put("done", item.done),
+            )
         }
         prefs.edit().putString("queue", array.toString()).apply()
     }

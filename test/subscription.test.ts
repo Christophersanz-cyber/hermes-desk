@@ -108,6 +108,21 @@ describe("subscription CLIs", () => {
       JSON.stringify({ type: "thread.started", thread_id: "thread-1234" }),
       JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: PLAN } }),
     ].join("\n")).sessionId).toBe("thread-1234");
+    expect(codexStreamText([
+      JSON.stringify({ type: "thread.started", thread_id: "thread-1234" }),
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: PLAN } }),
+    ].join("\n")).text).toContain("Hello from the subscription");
+    const preamble = "I'll look for the PDF and check which recipe steps you can do tonight.";
+    const prep = "Prep the kale tonight.\nSoak the almonds.";
+    expect(codexStreamText([
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: preamble } }),
+      JSON.stringify({ type: "item.completed", item: { type: "command_execution", command: "Get-Content recipe.pdf" } }),
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: prep } }),
+    ].join("\n")).text).toBe(prep);
+    expect(codexStreamText([
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "First line" } }),
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "Second line" } }),
+    ].join("\n")).text).toBe("First line\nSecond line");
   });
 
   it("answers the main chat through Claude Code and resumes that session", async () => {

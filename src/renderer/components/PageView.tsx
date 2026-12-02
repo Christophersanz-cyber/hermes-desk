@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DeskPage, LibraryEntry, PageDocument, PageSection } from "../../shared/types";
 import { documentFromLegacy } from "../../shared/page";
 import { MarkdownView } from "./MarkdownView";
@@ -116,7 +116,67 @@ function TableBlock({ section }: { section: Extract<PageSection, { type: "table"
   );
 }
 
-function SectionView({ section }: { section: PageSection }) {
+function mapItem(document: PageDocument, itemId: string, done: boolean): PageDocument {
+  return {
+    ...document,
+    sections: document.sections.map((section) => {
+      if (section.type !== "checklist") return section;
+      return { ...section, items: section.items.map((item) => item.id === itemId ? { ...item, done } : item) };
+    }),
+  };
+}
+
+function clearItems(document: PageDocument): PageDocument {
+  return {
+    ...document,
+    sections: document.sections.map((section) => {
+      if (section.type !== "checklist") return section;
+      return { ...section, items: section.items.map((item) => ({ ...item, done: false })) };
+    }),
+  };
+}
+
+function checklistCounts(document: PageDocument): { done: number; total: number } {
+  const items = document.sections.flatMap((section) => section.type === "checklist" ? section.items : []);
+  return { done: items.filter((item) => item.done).length, total: items.length };
+}
+
+function ChecklistBlock({
+  section,
+  onToggle,
+}: {
+  section: Extract<PageSection, { type: "checklist" }>;
+  onToggle: (itemId: string, done: boolean) => void;
+}) {
+  const done = section.items.filter((item) => item.done).length;
+  return (
+    <section className="page-check" aria-label={section.title || "Checklist"}>
+      {section.title && (
+        <div className="page-check-head">
+          <h2>{section.title}</h2>
+          <span>{done} of {section.items.length}</span>
+        </div>
+      )}
+      <ul>
+        {section.items.map((item) => (
+          <li key={item.id} className={item.done ? "done" : ""}>
+            <label>
+              <input
+                type="checkbox"
+                checked={item.done}
+                aria-label={item.text}
+                onChange={(event) => onToggle(item.id, event.target.checked)}
+              />
+              <span>{item.text}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function SectionView({ section, onToggle }: { section: PageSection; onToggle: (itemId: string, done: boolean) => void }) {
   if (section.type === "markdown") return <div className="page-prose"><MarkdownView text={section.body} /></div>;
   if (section.type === "table") return <TableBlock section={section} />;
   if (section.type === "chart") {
@@ -127,15 +187,7 @@ function SectionView({ section }: { section: PageSection }) {
       </figure>
     );
   }
-  if (section.type === "checklist") {
-    return (
-      <ul className="page-check">
-        {section.items.map((item) => (
-          <li key={item.text}><input type="checkbox" checked={item.done} readOnly /> {item.text}</li>
-        ))}
-      </ul>
-    );
-  }
+  if (section.type === "checklist") return <ChecklistBlock section={section} onToggle={onToggle} />;
   if (section.type === "callout") return <aside className={`page-callout ${section.tone}`}>{section.body}</aside>;
   return (
     <div className="page-stat">
@@ -146,7 +198,7 @@ function SectionView({ section }: { section: PageSection }) {
   );
 }
 
-function ArticleBody({ sections }: { sections: PageSection[] }) {
+function ArticleBody({ sections, onToggle }: { sections: PageSection[]; onToggle: (itemId: string, done: boolean) => void }) {
   const blocks: PageSection[][] = [];
   let stats: Extract<PageSection, { type: "stat" }>[] = [];
   const flush = () => {
@@ -167,28 +219,59 @@ function ArticleBody({ sections }: { sections: PageSection[] }) {
     <>
       {blocks.map((group, index) => (
         group[0]?.type === "stat"
-          ? <div key={index} className="page-stat-grid">{group.map((section, i) => <SectionView key={i} section={section} />)}</div>
-          : <SectionView key={index} section={group[0]} />
+          ? <div key={index} className="page-stat-grid">{group.map((section, i) => <SectionView key={i} section={section} onToggle={onToggle} />)}</div>
+          : <SectionView key={index} section={group[0]} onToggle={onToggle} />
       ))}
     </>
   );
 }
 
-export function PageView({ page, author, shareUrl, onClose, onBack }: {
+export function PageView({ page, author, shareUrl, onClose, onBack, onPage }: {
   page: DeskPage;
   author?: string;
   shareUrl?: string;
   onClose: () => void;
   onBack?: () => void;
+  onPage?: (page: DeskPage) => void;
 }) {
-  const document = documentOf(page);
+  const [document, setDocument] = useState(() => documentOf(page));
   const [copied, setCopied] = useState(false);
-  const subtitle = pageSubtitle(page, author);
+  const [confirmClear, setConfirmClear] = useState(false);
+  useEffect(() => { setDocument(documentOf(page)); }, [page]);
+  const counts = checklistCounts(document);
+  const subtitle = pageSubtitle({ ...page, document }, author);
+  const toggle = (itemId: string, done: boolean) => {
+    const previous = document;
+    setDocument(mapItem(previous, itemId, done));
+    void window.hermesDesk.checkPageItem(page.id, itemId, done).then((next) => {
+      setDocument(documentOf(next));
+      onPage?.(next);
+    }).catch(() => setDocument(previous));
+  };
+  const clearTicks = () => {
+    const previous = document;
+    setDocument(clearItems(previous));
+    setConfirmClear(false);
+    void window.hermesDesk.clearPage(page.id).then((next) => {
+      setDocument(documentOf(next));
+      onPage?.(next);
+    }).catch(() => setDocument(previous));
+  };
   return (
     <section className="page-workspace" aria-label={document.title}>
       <header className="page-toolbar">
         <button className="text-btn" type="button" onClick={onBack ?? onClose}>{onBack ? "All pages" : "Back to chat"}</button>
         <div className="page-toolbar-actions">
+          {counts.total > 0 && !confirmClear && (
+            <button className="text-btn" type="button" onClick={() => setConfirmClear(true)}>Clear ticks</button>
+          )}
+          {confirmClear && (
+            <>
+              <span className="page-confirm">Clear all ticks?</span>
+              <button className="text-btn danger" type="button" onClick={clearTicks}>Clear</button>
+              <button className="text-btn" type="button" onClick={() => setConfirmClear(false)}>Cancel</button>
+            </>
+          )}
           {shareUrl && (
             <button
               className="share-pill"
@@ -207,7 +290,13 @@ export function PageView({ page, author, shareUrl, onClose, onBack }: {
           <p className="page-kicker">Page</p>
           <h1>{document.title}</h1>
           <p className="page-lede">{subtitle}</p>
-          <ArticleBody sections={document.sections} />
+          {counts.total > 0 && (
+            <div className="page-progress" aria-label={`${counts.done} of ${counts.total} done`}>
+              <span>{counts.done} of {counts.total} done</span>
+              <div className="page-progress-bar"><span style={{ width: `${Math.round((counts.done / counts.total) * 100)}%` }} /></div>
+            </div>
+          )}
+          <ArticleBody sections={document.sections} onToggle={toggle} />
         </article>
       </div>
     </section>
@@ -259,6 +348,7 @@ export function PageWorkspace({
   shareUrl,
   onOpen,
   onClose,
+  onPage,
 }: {
   page: DeskPage | null;
   pages: LibraryEntry[];
@@ -266,6 +356,7 @@ export function PageWorkspace({
   shareUrl?: string;
   onOpen: (id: string) => void;
   onClose: () => void;
+  onPage?: (page: DeskPage) => void;
 }) {
   const listed = pages.filter((entry) => entry.kind === "page" && entry.pageId).map((entry) => ({ id: entry.pageId, title: entry.name }));
   if (!page) return <PageIndex pages={listed} onOpen={onOpen} onClose={onClose} />;
@@ -276,6 +367,7 @@ export function PageWorkspace({
       shareUrl={shareUrl}
       onClose={onClose}
       onBack={() => onOpen("")}
+      onPage={onPage}
     />
   );
 }

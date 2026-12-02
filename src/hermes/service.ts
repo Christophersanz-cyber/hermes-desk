@@ -40,7 +40,7 @@ import { wantsCursorCloud } from "../shared/cursor";
 import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyLive, emptyProbe, type HostProbe, type LiveLinks, type RegistryTool } from "../shared/registry";
 import { programBase } from "../shared/subscription-auth";
-import { attachmentNote, prepareAttachments } from "./attachments";
+import { attachmentNote, earlierAttachmentNote, prepareAttachments } from "./attachments";
 import { claudeWithFallbackModel } from "./claude";
 import { ollamaChat, ollamaModels } from "./ollama";
 import { openaiChat } from "./openai";
@@ -91,7 +91,7 @@ import { channelViews, clearChannelToken, saveChannelToken } from "./channels";
 import type { Cipher } from "./secret-box";
 import { addMemory, changeMemory, listMemories } from "./memory";
 import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
-import { fileRequest, libraryFilePath, listLibrary, pageRequest, readPage, saveLibraryText, upsertPage, writePage } from "./library";
+import { clearChecklist, fileRequest, libraryFilePath, listLibrary, listPages, pageRequest, readPage, saveLibraryText, setChecklistItem, upsertPage, writePage } from "./library";
 import { createGroup, groupIdFromSlug, listGroups, removeGroup } from "./groups";
 import { parseTemplate, templateDocument } from "./templates";
 import { createTtlCache, MODEL_CACHE_TTL_MS } from "./model-cache";
@@ -425,8 +425,10 @@ export function createDesk(options: {
 
   const turnHints = (slug: string, userText: string): string => {
     const last = lastPageFor(slug);
-    const wantPage = pageIntent(userText) || Boolean(last && pageFollowUp(userText));
-    return wantPage ? pagePromptHint(last) : "";
+    const follow = Boolean(last && pageFollowUp(userText));
+    const wantPage = pageIntent(userText) || follow;
+    if (!wantPage) return "";
+    return pagePromptHint(follow ? last : null);
   };
 
   const saveStructuredPage = (slug: string, userText: string, replyText: string): { text: string; page?: { id: string; title: string } } => {
@@ -1492,6 +1494,15 @@ export function createDesk(options: {
       if (!found) throw new Error("That page is not on this computer.");
       return found;
     },
+    pages() {
+      return listPages(options.dataDir);
+    },
+    checkPage(id: string, itemId: string, done: boolean) {
+      return setChecklistItem(options.dataDir, id, itemId, done === true);
+    },
+    clearPage(id: string) {
+      return clearChecklist(options.dataDir, id);
+    },
     writePage(slug: string, title: string, body: string) {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       return writePage(options.dataDir, slug, title, body);
@@ -1908,12 +1919,16 @@ export function createDesk(options: {
       const body = text.trim();
       if (!body && attachments.length === 0) throw new Error("Write a message before sending.");
       const vault = vaultRequest(body);
-      const prior = parentId ? loadMessages(options.dataDir, slug).find((message) => message.id === parentId) : null;
+      const stored = loadMessages(options.dataDir, slug);
+      const prior = parentId ? stored.find((message) => message.id === parentId) : null;
       const quoted = prior ? `Replying to:\n${prior.text.slice(0, 1200)}\n\n` : "";
       const prepared = prepareAttachments(attachments);
-      const attached = attachmentNote(prepared);
-      const note = `${quoted}${body}${attached ? `\n\n${attached}` : ""}`;
-      const messages = loadMessages(options.dataDir, slug);
+      const currentPaths = new Set(prepared.map((file) => path.resolve(file.path)));
+      const earlierFiles = stored
+        .filter((message) => message.role === "user")
+        .flatMap((message) => message.attachments)
+        .filter((file) => file.path && !currentPaths.has(path.resolve(file.path)));
+      const messages = stored;
       const userMessage: DeskMessage = {
         id: randomUUID(),
         role: "user",
@@ -1925,6 +1940,9 @@ export function createDesk(options: {
       };
       messages.push(userMessage);
       saveMessages(options.dataDir, slug, messages);
+      const attached = await attachmentNote(prepared);
+      const earlier = await earlierAttachmentNote(earlierFiles);
+      const note = `${quoted}${body}${attached ? `\n\n${attached}` : ""}${earlier ? `\n\n${earlier}` : ""}`;
       const queue: ChatEvent[] = [];
       let waiting: ((value: ChatEvent | null) => void) | null = null;
       let ended = false;

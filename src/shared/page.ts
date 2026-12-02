@@ -5,6 +5,20 @@ const TEXT = 8000;
 const CELLS = 40;
 const ROWS = 40;
 const SERIES = 8;
+const SECTIONS = 40;
+const CHECKS = 200;
+
+function checklistItemId(text: string, index: number, given: unknown): string {
+  if (typeof given === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(given)) return given;
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `c${index.toString(36)}${(hash >>> 0).toString(36)}`;
+}
+
+export { checklistItemId };
 
 function clip(value: unknown, max: number): string {
   return typeof value === "string" ? value.replace(/\0/g, "").slice(0, max) : "";
@@ -62,18 +76,19 @@ function parseSection(raw: unknown): PageSection | null {
   }
   if (type === "checklist") {
     const items = Array.isArray(row.items)
-      ? row.items.flatMap((item) => {
+      ? row.items.flatMap((item, index) => {
         if (typeof item === "string") {
           const text = clip(item, 200).trim();
-          return text ? [{ text, done: false }] : [];
+          return text ? [{ id: checklistItemId(text, index, ""), text, done: false }] : [];
         }
         if (!item || typeof item !== "object") return [];
-        const part = item as { text?: unknown; done?: unknown };
+        const part = item as { id?: unknown; text?: unknown; done?: unknown };
         const text = clip(part.text, 200).trim();
-        return text ? [{ text, done: part.done === true }] : [];
-      }).slice(0, 40)
+        return text ? [{ id: checklistItemId(text, index, part.id), text, done: part.done === true }] : [];
+      }).slice(0, CHECKS)
       : [];
-    return items.length ? { type: "checklist", items } : null;
+    const title = clip(row.title, 80).trim();
+    return items.length ? { type: "checklist", ...(title ? { title } : {}), items } : null;
   }
   if (type === "callout") {
     const body = clip(row.body ?? row.text, 1000).trim();
@@ -99,7 +114,7 @@ export function parsePageDocument(raw: unknown): PageDocument | null {
     ? row.sections.flatMap((item) => {
       const section = parseSection(item);
       return section ? [section] : [];
-    }).slice(0, 24)
+    }).slice(0, SECTIONS)
     : [];
   if (!sections.length && clip(row.body, TEXT).trim()) {
     sections.push({ type: "markdown", body: clip(row.body, TEXT).trim() });
@@ -125,7 +140,8 @@ export function pageToMarkdown(document: PageDocument): string {
       const lines = section.series.map((item) => `${item.name}: ${item.values.join(", ")}`);
       parts.push([section.title || "Chart", `Labels: ${section.labels.join(", ")}`, ...lines].filter(Boolean).join("\n"));
     } else if (section.type === "checklist") {
-      parts.push(section.items.map((item) => `- [${item.done ? "x" : " "}] ${item.text}`).join("\n"));
+      const lines = section.items.map((item) => `- [${item.done ? "x" : " "}] ${item.text}`);
+      parts.push([section.title, ...lines].filter(Boolean).join("\n"));
     } else if (section.type === "callout") {
       parts.push(`> ${section.body}`);
     } else {
@@ -151,21 +167,65 @@ export function extractPageFence(text: string): { document: PageDocument; rest: 
   }
 }
 
+function checklistQuestion(text: string): boolean {
+  return /^\s*(what|who|why|how|when|where)\b/i.test(text)
+    && /\bchecklist\b/i.test(text)
+    && !/\b(make|create|give|write|build|draft|new)\b/i.test(text);
+}
+
+function checklistRequest(text: string): boolean {
+  if (/\b(checklist|to-?do list|packing list|shopping list|grocery list)\b/i.test(text)
+    && /\b(make|create|write|build|draft|give|new|need|want|from)\b/i.test(text)) return true;
+  if (/\b(check off|tick off|tap through)\b/i.test(text) && /\b(list|checklist|something|items)\b/i.test(text)) return true;
+  return false;
+}
+
 export function pageIntent(text: string): boolean {
   const value = text.trim();
-  if (!value) return false;
-  if (/\b(make|create|write|build|draft)\b.{0,40}\bpage\b/i.test(value)) return true;
-  return /\bpage\b/i.test(value) && /\b(table|chart|compare|dashboard|checklist)\b/i.test(value);
+  if (!value || checklistQuestion(value)) return false;
+  if (/\b(make|create|write|build|draft|give)\b.{0,48}\bpage\b/i.test(value)) return true;
+  if (/\bpage\b/i.test(value) && /\b(table|chart|compare|dashboard|checklist)\b/i.test(value)) return true;
+  return checklistRequest(value);
 }
 
 export function pageFollowUp(text: string): boolean {
-  return /\b(update|edit|change|revise|add to|tweak)\b.{0,40}\b(page|table|chart|it)\b/i.test(text)
-    || /\b(that|the|this)\s+page\b/i.test(text);
+  return /\b(update|edit|change|revise|add to|tweak)\b.{0,40}\b(page|table|chart|it|list)\b/i.test(text)
+    || /\b(that|the|this)\s+page\b/i.test(text)
+    || /\bnew checklist\b/i.test(text)
+    || /\bupdate the list\b/i.test(text)
+    || /\badd\b.{0,48}\bto (?:my |the |our )?(?:list|checklist)\b/i.test(text);
 }
 
 export function pagePromptHint(existing?: { id: string; title: string } | null): string {
   const edit = existing
-    ? `You are updating the existing My Bot Page "${existing.title}" (id ${existing.id}). Emit a full replacement document.`
-    : "If the user wants a Page, dashboard, comparison with a table or chart, emit a My Bot Page.";
-  return `${edit} End your reply with a fenced block tagged page containing JSON: {"title":"...","sections":[{"type":"markdown","body":"..."},{"type":"table","columns":["A","B"],"rows":[["1","2"]]},{"type":"chart","kind":"bar","labels":["A","B"],"series":[{"name":"n","values":[1,2]}]},{"type":"checklist","items":[{"text":"...","done":false}]},{"type":"callout","tone":"info","body":"..."},{"type":"stat","label":"...","value":"..."}]}`;
+    ? `You are updating the existing My Bot Page "${existing.title}" (id ${existing.id}). Emit one full replacement document. Keep checklist item text identical when that item should keep its tick.`
+    : "If the user wants a Page, a checklist, a to-do, a packing list, a shopping or grocery list, something they can check off, a dashboard, or a comparison with a table or chart, emit a My Bot Page.";
+  return `${edit} For a checklist, group items by aisle or category. Put a markdown section with a heading before each group, or set the optional title on each checklist section. Use checklist items, not a table of rows. Do not write an HTML file, a visualize call, or a canvas file on this computer. Do not print tool-call text. The person reads a short sentence, and the only structured output is one fenced block tagged page. End your reply with a fenced block tagged page containing JSON: {"title":"...","sections":[{"type":"markdown","body":"## Produce"},{"type":"checklist","title":"Produce","items":[{"text":"kale","done":false}]},{"type":"table","columns":["A","B"],"rows":[["1","2"]]},{"type":"chart","kind":"bar","labels":["A","B"],"series":[{"name":"n","values":[1,2]}]},{"type":"callout","tone":"info","body":"..."},{"type":"stat","label":"...","value":"..."}]}`;
+}
+
+/** Keep ticks when a replacement page repeats an item's text. */
+export function carryChecklistDone(previous: PageDocument | undefined, next: PageDocument): PageDocument {
+  if (!previous) return next;
+  const prior = new Map<string, { id: string; done: boolean }>();
+  for (const section of previous.sections) {
+    if (section.type !== "checklist") continue;
+    for (const item of section.items) {
+      const known = prior.get(item.text);
+      prior.set(item.text, { id: item.id, done: item.done || known?.done === true });
+    }
+  }
+  return {
+    ...next,
+    sections: next.sections.map((section) => {
+      if (section.type !== "checklist") return section;
+      return {
+        ...section,
+        items: section.items.map((item) => {
+          const old = prior.get(item.text);
+          if (!old) return item;
+          return { ...item, id: old.id || item.id, done: old.done || item.done };
+        }),
+      };
+    }),
+  };
 }

@@ -1085,6 +1085,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                   if (!id) { setOpenPage(null); return; }
                   void window.hermesDesk.page(id).then(setOpenPage);
                 }}
+                onPage={setOpenPage}
                 onClose={() => { setOpenPage(null); setPagesOpen(false); }}
               />
             )}

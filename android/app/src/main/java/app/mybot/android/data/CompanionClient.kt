@@ -221,6 +221,18 @@ class CompanionClient(
         parsePageView(authed(baseUrl, token, "/api/page?id=${java.net.URLEncoder.encode(id, "UTF-8")}"))
     }
 
+    suspend fun pages(baseUrl: String, token: String): List<PageSummary> = withContext(Dispatchers.IO) {
+        parsePageList(authed(baseUrl, token, "/api/pages"))
+    }
+
+    suspend fun checkPage(baseUrl: String, token: String, id: String, itemId: String, done: Boolean): PageView = withContext(Dispatchers.IO) {
+        parsePageView(authedPost(baseUrl, token, "/api/page/check", JSONObject().put("id", id).put("itemId", itemId).put("done", done)))
+    }
+
+    suspend fun clearPage(baseUrl: String, token: String, id: String): PageView = withContext(Dispatchers.IO) {
+        parsePageView(authedPost(baseUrl, token, "/api/page/clear", JSONObject().put("id", id)))
+    }
+
     suspend fun usageMeter(baseUrl: String, token: String, slug: String, refresh: Boolean = false): UsageMeter = withContext(Dispatchers.IO) {
         val query = "/api/usage/meter?slug=${java.net.URLEncoder.encode(slug, "UTF-8")}" + if (refresh) "&refresh=1" else ""
         parseUsageMeter(authed(baseUrl, token, query))

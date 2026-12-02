@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { DeskPage, LibraryEntry, PageDocument } from "../shared/types";
-import { documentFromLegacy, pageToMarkdown } from "../shared/page";
+import { carryChecklistDone, documentFromLegacy, pageToMarkdown, parsePageDocument } from "../shared/page";
 import { atomicWrite } from "./atomic";
 
 export type { DeskPage, LibraryEntry };
@@ -41,10 +41,10 @@ export function safeLibraryName(value: string): string {
   return name;
 }
 
-function cleanBody(value: string): string {
+function cleanBody(value: string, max = 20000): string {
   const text = value.replace(/\0/g, "").replace(/\r\n/g, "\n").trim();
   if (!text) throw new Error("Write the page or file text first.");
-  if (text.length > 20000) throw new Error("That is longer than 20000 characters.");
+  if (text.length > max) throw new Error(`That is longer than ${max} characters.`);
   return text;
 }
 
@@ -65,12 +65,24 @@ export function listLibrary(dataDir: string, slug: string): LibraryEntry[] {
 }
 
 export function readPage(dataDir: string, id: string): DeskPage | null {
-  return pages(dataDir).find((page) => page.id === id) ?? null;
+  const found = pages(dataDir).find((page) => page.id === id) ?? null;
+  if (!found?.document) return found;
+  const document = parsePageDocument(found.document) ?? found.document;
+  return { ...found, document };
+}
+
+export function listPages(dataDir: string): { id: string; title: string; slug: string; updatedAt: string }[] {
+  return pages(dataDir).map((page) => ({
+    id: page.id,
+    title: page.title,
+    slug: page.slug,
+    updatedAt: page.updatedAt,
+  }));
 }
 
 export function writePage(dataDir: string, slug: string, title: string, body: string, document?: PageDocument): DeskPage {
   const name = safeLibraryName(title);
-  const text = cleanBody(body);
+  const text = cleanBody(body, 80_000);
   const now = new Date().toISOString();
   const page: DeskPage = {
     id: randomUUID(),
@@ -95,17 +107,20 @@ export function writePage(dataDir: string, slug: string, title: string, body: st
   return page;
 }
 
-export function updatePage(dataDir: string, id: string, document: PageDocument): DeskPage {
+export function updatePage(dataDir: string, id: string, document: PageDocument, carry = true): DeskPage {
   const current = pages(dataDir);
   const index = current.findIndex((page) => page.id === id);
   if (index < 0) throw new Error("That page is not on this computer.");
+  const parsed = parsePageDocument(document) ?? document;
+  const previous = parsePageDocument(current[index].document) ?? current[index].document;
+  const nextDocument = carry ? carryChecklistDone(previous, parsed) : parsed;
   const now = new Date().toISOString();
-  const name = safeLibraryName(document.title);
+  const name = safeLibraryName(nextDocument.title);
   const next: DeskPage = {
     ...current[index],
     title: name,
-    body: pageToMarkdown(document),
-    document,
+    body: pageToMarkdown(nextDocument),
+    document: nextDocument,
     updatedAt: now,
   };
   const listed = current.slice();
@@ -123,8 +138,39 @@ export function upsertPage(dataDir: string, slug: string, document: PageDocument
   const existing = pageId
     ? listed.find((page) => page.id === pageId && page.slug === slug)
     : listed.find((page) => page.slug === slug && page.title === safeLibraryName(document.title));
-  if (existing) return updatePage(dataDir, existing.id, document);
+  if (existing) return updatePage(dataDir, existing.id, document, true);
   return writePage(dataDir, slug, document.title, pageToMarkdown(document), document);
+}
+
+export function setChecklistItem(dataDir: string, pageId: string, itemId: string, done: boolean): DeskPage {
+  const page = readPage(dataDir, pageId);
+  if (!page?.document) throw new Error("That page is not on this computer.");
+  const id = String(itemId || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) throw new Error("That item is not on this page.");
+  let hit = false;
+  const sections = page.document.sections.map((section) => {
+    if (section.type !== "checklist") return section;
+    return {
+      ...section,
+      items: section.items.map((item) => {
+        if (item.id !== id) return item;
+        hit = true;
+        return { ...item, done };
+      }),
+    };
+  });
+  if (!hit) throw new Error("That item is not on this page.");
+  return updatePage(dataDir, pageId, { ...page.document, sections }, false);
+}
+
+export function clearChecklist(dataDir: string, pageId: string): DeskPage {
+  const page = readPage(dataDir, pageId);
+  if (!page?.document) throw new Error("That page is not on this computer.");
+  const sections = page.document.sections.map((section) => {
+    if (section.type !== "checklist") return section;
+    return { ...section, items: section.items.map((item) => ({ ...item, done: false })) };
+  });
+  return updatePage(dataDir, pageId, { ...page.document, sections }, false);
 }
 
 export function saveLibraryText(dataDir: string, slug: string, name: string, body: string): LibraryEntry {
