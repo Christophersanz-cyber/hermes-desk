@@ -117,7 +117,7 @@ async function describeFile(file: { name: string; path: string }): Promise<strin
   }
   if (size === 0) return `- ${name}\n${ATTACHMENT_EMPTY}\n${where}`;
   const ext = extensionOf(name);
-  let text = "";
+  let text: string;
   try {
     text = (await extractText(name, readFileSync(file.path))).trim();
   } catch {
