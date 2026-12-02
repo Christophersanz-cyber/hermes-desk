@@ -102,6 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -774,15 +775,29 @@ private fun ChatBody(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var stick by remember { mutableStateOf(true) }
+    var fresh by remember { mutableStateOf(0) }
+    val seenCount = remember { intArrayOf(-1) }
     // Only the user's own scrolling decides whether the chat follows new messages.
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling) stick = isAtLatest(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            if (!scrolling) {
+                val atLatest = isAtLatest(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                stick = atLatest
+                if (atLatest) fresh = 0
+            }
         }
     }
     val newestKey = rows.firstOrNull()?.key
     LaunchedEffect(newestKey, rows.size) {
-        if (stick && rows.isNotEmpty()) listState.scrollToItem(0)
+        val previous = seenCount[0]
+        val grew = previous >= 0 && rows.size > previous
+        if (stick && rows.isNotEmpty()) {
+            listState.scrollToItem(0)
+            fresh = 0
+        } else if (!stick && grew) {
+            fresh += rows.size - previous
+        }
+        seenCount[0] = rows.size
     }
     if (state.openPage != null) BackHandler { onClosePage() }
     Column(Modifier.fillMaxSize()) {
@@ -817,22 +832,42 @@ private fun ChatBody(
                 visible = showJump,
                 enter = fadeIn() + scaleIn(),
                 exit = fadeOut() + scaleOut(),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
             ) {
-                Box(
-                    Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Elevated)
-                        .border(1.dp, Line, CircleShape)
-                        .clickable {
-                            stick = true
-                            scope.launch { listState.animateScrollToItem(0) }
+                Box(contentAlignment = Alignment.TopEnd) {
+                    Box(
+                        Modifier
+                            .padding(top = 8.dp, end = 4.dp)
+                            .size(48.dp)
+                            .shadow(8.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(Fg)
+                            .border(2.dp, Fg, CircleShape)
+                            .clickable {
+                                stick = true
+                                fresh = 0
+                                scope.launch { listState.animateScrollToItem(0) }
+                            }
+                            .semantics { contentDescription = "Jump to latest" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Ink, modifier = Modifier.size(26.dp))
+                    }
+                    if (fresh > 0) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .heightIn(min = 22.dp)
+                                .widthIn(min = 22.dp)
+                                .clip(CircleShape)
+                                .background(Accent)
+                                .border(2.dp, Ink, CircleShape)
+                                .padding(horizontal = 5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(if (fresh > 9) "9+" else "$fresh", color = OnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
-                        .semantics { contentDescription = "Jump to latest" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Fg, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }

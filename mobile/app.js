@@ -69,6 +69,8 @@ const state = {
   drawer: false,
   renderedSlug: "",
   forceBottom: false,
+  pendingNew: 0,
+  seenMessageIds: [],
   lastRender: "",
   lastOverlays: "",
 };
@@ -234,7 +236,17 @@ function draw() {
     const thinking = liveStatusHtml();
     const bot = state.bots.find((item) => item.slug === state.slug) || { slug: state.slug, displayName: state.title };
     const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${face(bot)}<h2>${esc(state.title)}</h2><p class="ask">What can I help with?</p><p>Chats sync with My Bot on your laptop.</p></div>`;
-    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${face(bot)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
+    const ids = state.messages.map((message) => message.id);
+    const stickNow = !sameChat || wasAtBottom || state.forceBottom;
+    if (stickNow) state.pendingNew = 0;
+    else {
+      const seen = new Set(state.seenMessageIds || []);
+      const added = ids.filter((id) => id && !seen.has(id)).length;
+      if (added) state.pendingNew = (state.pendingNew || 0) + added;
+    }
+    state.seenMessageIds = ids;
+    const badge = state.pendingNew > 0 ? `<span class="jump-badge">${state.pendingNew > 9 ? "9+" : state.pendingNew}</span>` : "";
+    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${face(bot)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}${badge}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
     const scroller = document.querySelector("#messages");
     const jump = document.querySelector("#jump");
     // Opening or switching a chat always lands on the newest message. While the same chat
@@ -250,8 +262,20 @@ function draw() {
     state.renderedSlug = state.slug;
     state.forceBottom = false;
     if (scroller && jump) {
-      scroller.onscroll = () => { jump.hidden = nearBottom(scroller); };
-      jump.onclick = () => { scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }); };
+      scroller.onscroll = () => {
+        const atBottom = nearBottom(scroller);
+        jump.hidden = atBottom;
+        if (atBottom) {
+          state.pendingNew = 0;
+          jump.querySelector(".jump-badge")?.remove();
+        }
+      };
+      jump.onclick = () => {
+        state.pendingNew = 0;
+        jump.querySelector(".jump-badge")?.remove();
+        const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+      };
     }
     document.querySelector("#menu").onclick = () => { state.drawer = true; render(); };
     const meterBtn = document.querySelector("#meter");

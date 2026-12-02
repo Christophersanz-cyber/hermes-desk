@@ -52,6 +52,7 @@ class ChatScrollTest {
         compose.waitForIdle()
         compose.onNodeWithText("My message 59", substring = true).assertIsDisplayed()
         compose.onNodeWithText("My message 0", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Jump to latest").assertDoesNotExist()
     }
 
     @Test
@@ -83,10 +84,16 @@ class ChatScrollTest {
 
         compose.onNodeWithTag("chat-list").performScrollToIndex(40)
         compose.waitForIdle()
+        compose.onNodeWithContentDescription("Jump to latest").assertIsDisplayed()
         state = state.copy(messages = state.messages + ChatMessage("new2", "assistant", "Fresh reply two"))
         compose.waitForIdle()
         compose.onNodeWithText("My message 0", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Jump to latest").assertIsDisplayed()
+        compose.onNodeWithText("1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Jump to latest").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Fresh reply two").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Jump to latest").assertDoesNotExist()
     }
 
     @Test

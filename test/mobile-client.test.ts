@@ -170,6 +170,51 @@ describe("phone pairing page", () => {
     }
   });
 
+  it("shows a down arrow after scrolling up and hides it again at the bottom", async () => {
+    const heights = Object.getOwnPropertyDescriptors(HTMLElement.prototype);
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 5000 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+    try {
+      const history = Array.from({ length: 8 }, (_, i) => ({ id: `m${i}`, role: i % 2 ? "assistant" : "user", text: `note ${i}` }));
+      window.fetch = async (input) => {
+        const url = String(input);
+        if (url.includes("/api/bots")) return new Response(JSON.stringify({ bots: [{ slug: "my-bot", displayName: "My Bot" }] }), { status: 200 });
+        if (url.includes("/api/messages")) return new Response(JSON.stringify({ messages: history }), { status: 200 });
+        if (url.includes("/api/models")) return new Response(JSON.stringify({ label: "Auto", groups: [] }), { status: 200 });
+        return new Response(JSON.stringify({ tools: [] }), { status: 200 });
+      };
+      await loadApp("http://127.0.0.1:18791/");
+      await window.__mybot?.openBot("my-bot");
+      const scroller = document.querySelector("#messages") as HTMLElement;
+      const jump = document.querySelector("#jump") as HTMLButtonElement;
+      expect(jump.hidden).toBe(true);
+      scroller.scrollTop = 40;
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(jump.hidden).toBe(false);
+      const state = window.__mybot?.getState() as { messages: { id: string; role: string; text: string }[]; pendingNew?: number };
+      state.messages = [...state.messages, { id: "new", role: "assistant", text: "A new reply" }];
+      window.__mybot?.render();
+      const again = document.querySelector("#jump") as HTMLButtonElement;
+      expect(again.hidden).toBe(false);
+      expect(again.querySelector(".jump-badge")?.textContent).toBe("1");
+      expect((document.querySelector("#messages") as HTMLElement).scrollTop).toBe(40);
+      const settled = document.querySelector("#messages") as HTMLElement;
+      let scrolled: ScrollToOptions | undefined;
+      settled.scrollTo = ((options?: ScrollToOptions) => {
+        scrolled = options;
+        settled.scrollTop = options?.top ?? settled.scrollTop;
+        settled.dispatchEvent(new Event("scroll"));
+      }) as HTMLElement["scrollTo"];
+      again.click();
+      expect(scrolled).toMatchObject({ top: 5000, behavior: "smooth" });
+      expect(settled.scrollTop).toBe(5000);
+      expect(again.hidden).toBe(true);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", heights.scrollHeight ?? { configurable: true, get: () => 0 });
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", heights.clientHeight ?? { configurable: true, get: () => 0 });
+    }
+  });
+
   it("gives the chat its own scroller so scrolling to the bottom works", () => {
     const css = readFileSync("mobile/app.css", "utf8");
     expect(css).toMatch(/#app \{[^}]*height: 100dvh/);
