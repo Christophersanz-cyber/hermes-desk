@@ -57,7 +57,12 @@ import app.mybot.android.data.PairedHost
 import app.mybot.android.data.applyBannerTick
 import app.mybot.android.data.failureStatus
 import app.mybot.android.data.failureWait
+import app.mybot.android.data.chooseComputer
 import app.mybot.android.data.fallbackHost
+import app.mybot.android.data.hostUrlKey
+import app.mybot.android.data.removeExtraPairing
+import app.mybot.android.data.shouldClearStoredPairing
+import app.mybot.android.data.storeExtraPairing
 import app.mybot.android.data.immediateProbe
 import app.mybot.android.data.onProbeResult
 import app.mybot.android.data.rememberVpn
@@ -126,7 +131,22 @@ data class DeskUiState(
     val openPage: app.mybot.android.data.PageView? = null,
     val pageList: List<app.mybot.android.data.PageSummary> = emptyList(),
     val showPageList: Boolean = false,
+    /** Null until a probe has split the laptop from the backup. The screen then uses [status]. */
+    val laptopStatus: LinkStatus? = null,
+    val backupUrl: String = "",
+    /** Null until the backup has been probed. */
+    val backupReachable: Boolean? = null,
+    val usingBackup: Boolean = false,
+    val backupNotice: String? = null,
 )
+
+private fun initialBackupUrl(store: SecureStore): String {
+    val base = store.baseUrl?.trim().orEmpty()
+    val token = store.token?.trim().orEmpty()
+    val extras = store.extraPairings()
+    if (base.isEmpty() || token.isEmpty()) return extras.firstOrNull()?.baseUrl.orEmpty()
+    return fallbackHost(PairedHost(base, token), extras)?.baseUrl.orEmpty()
+}
 
 class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private val store = SecureStore(application)
@@ -145,6 +165,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             themeColors = store.themeColors,
             queued = store.loadQueue().size,
             version = packageVersion(application),
+            backupUrl = initialBackupUrl(store),
         )
     )
     val state: StateFlow<DeskUiState> = _state
@@ -152,6 +173,9 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private var linkGeneration = 0
     private var cycle = LinkCycle()
     private var activeHost: PairedHost? = null
+    private var servedKey = ""
+    private var reloadChat = false
+    private var backupProbeJob: Job? = null
     private var vpnSeenAt: Long? = null
     private var lastNetworkAt = 0L
     private var networkRegistered = false
@@ -312,10 +336,29 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             cycle = next
             _state.update { it.copy(status = cycle.shown) }
             if (probed == LinkStatus.Connected) {
+                val switching = reloadChat
+                if (switching) {
+                    reloadChat = false
+                    _state.update {
+                        it.copy(
+                            messages = emptyList(),
+                            streaming = "",
+                            activity = "",
+                            workStart = "",
+                            remote = LiveActivity(),
+                            approvalId = "",
+                            approvalText = "",
+                        )
+                    }
+                }
                 runCatching { refreshBots() }
-                if (refreshChat) {
-                    val slug = _state.value.selected?.slug
-                    if (slug != null) runCatching { refreshMessages(slug) }
+                val slug = _state.value.selected?.slug
+                if (slug != null && (refreshChat || switching)) {
+                    runCatching { refreshMessages(slug, full = switching) }
+                    if (switching) {
+                        runCatching { refreshModels(slug) }
+                        runCatching { refreshMeter(slug) }
+                    }
                 }
                 if (cycle.flush) flushQueue(force = true)
                 if (generation != linkGeneration) return
@@ -342,44 +385,79 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun probe(): LinkStatus {
-        val primary = primaryHost() ?: return LinkStatus.Unpaired
-        val primaryStatus = probeHost(primary, clearPairingOn401 = true)
-        if (primaryStatus == LinkStatus.Connected) {
-            activeHost = null
-            return LinkStatus.Connected
-        }
-        if (primaryStatus == LinkStatus.Unpaired || !store.isPaired()) {
-            activeHost = null
+        val primary = primaryHost() ?: run {
+            _state.update { it.copy(laptopStatus = LinkStatus.Unpaired, usingBackup = false) }
             return LinkStatus.Unpaired
         }
-        val fallback = fallbackHost(primary, store.extraPairings())
-        if (fallback != null) {
-            val fallbackStatus = probeHost(fallback, clearPairingOn401 = false)
-            if (fallbackStatus == LinkStatus.Connected) {
-                activeHost = fallback
-                return LinkStatus.Connected
-            }
+        val extras = store.extraPairings()
+        val primaryStatus = probeHost(primary, probingBackup = false, recordSession = true)
+        if (primaryStatus == LinkStatus.Unpaired || !store.isPaired()) {
+            adopt(null)
+            _state.update { it.copy(laptopStatus = LinkStatus.Unpaired, usingBackup = false) }
+            return LinkStatus.Unpaired
         }
-        // No stored pairing for another computer: keep the queue for the laptop.
-        activeHost = null
-        return primaryStatus
+        val backup = fallbackHost(primary, extras)
+        val backupStatus = if (primaryStatus != LinkStatus.Connected && backup != null) {
+            probeHost(backup, probingBackup = true, recordSession = true)
+        } else {
+            null
+        }
+        val choice = chooseComputer(primary, extras, primaryStatus, backupStatus)
+        adopt(if (choice.usingBackup) choice.host else null)
+        _state.update {
+            it.copy(
+                laptopStatus = primaryStatus,
+                usingBackup = choice.usingBackup,
+                backupUrl = backup?.baseUrl.orEmpty(),
+                backupReachable = when {
+                    backup == null -> null
+                    choice.backupReachable != null -> choice.backupReachable
+                    else -> it.backupReachable
+                },
+            )
+        }
+        if (primaryStatus == LinkStatus.Connected) noteBackupLater()
+        return choice.status
     }
 
-    private suspend fun probeHost(host: PairedHost, clearPairingOn401: Boolean): LinkStatus {
+    private fun adopt(backup: PairedHost?) {
+        val next = hostUrlKey((backup ?: primaryHost())?.baseUrl.orEmpty())
+        if (next.isNotEmpty() && servedKey.isNotEmpty() && next != servedKey) reloadChat = true
+        if (next.isNotEmpty()) servedKey = next
+        activeHost = backup
+    }
+
+    /** Asks the backup if it is up, without taking the phone off the laptop or recording the backup's account. */
+    private fun noteBackupLater() {
+        val primary = primaryHost() ?: return
+        val backup = fallbackHost(primary, store.extraPairings()) ?: return
+        if (backupProbeJob?.isActive == true) return
+        backupProbeJob = viewModelScope.launch {
+            val status = probeHost(backup, probingBackup = true, recordSession = false)
+            val still = primaryHost()?.let { fallbackHost(it, store.extraPairings()) }
+            if (still == null || hostUrlKey(still.baseUrl) != hostUrlKey(backup.baseUrl)) return@launch
+            if (activeHost != null) return@launch
+            _state.update { it.copy(backupUrl = backup.baseUrl, backupReachable = status == LinkStatus.Connected) }
+        }
+    }
+
+    private suspend fun probeHost(host: PairedHost, probingBackup: Boolean, recordSession: Boolean): LinkStatus {
         return try {
             val session = client.probeSession(host.baseUrl, host.token)
-            _state.update {
-                it.copy(
-                    desktopVersion = session.optString("version").ifBlank { it.desktopVersion },
-                    accountName = session.optString("accountName").ifBlank { it.accountName },
-                    notice = null,
-                )
+            if (recordSession) {
+                _state.update {
+                    it.copy(
+                        desktopVersion = session.optString("version").ifBlank { it.desktopVersion },
+                        accountName = session.optString("accountName").ifBlank { it.accountName },
+                        notice = null,
+                    )
+                }
             }
             LinkStatus.Connected
         } catch (error: CancellationException) {
             throw error
         } catch (error: CompanionException) {
-            if (error.code == 401 && clearPairingOn401) {
+            if (shouldClearStoredPairing(error.code, probingBackup)) {
                 activeHost = null
                 store.clearPairing()
                 LinkStatus.Unpaired
@@ -439,11 +517,24 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val token = client.pair(base, pairCode)
                 activeHost = null
+                servedKey = ""
+                reloadChat = false
                 vpnSeenAt = null
                 cycle = LinkCycle(shown = LinkStatus.Connected)
+                val kept = removeExtraPairing(store.extraPairings(), base)
+                store.saveExtraPairings(kept)
                 store.baseUrl = base
                 store.token = token
-                _state.update { it.copy(notice = null, status = LinkStatus.Connected) }
+                _state.update {
+                    it.copy(
+                        notice = null,
+                        status = LinkStatus.Connected,
+                        laptopStatus = LinkStatus.Connected,
+                        usingBackup = false,
+                        backupUrl = kept.firstOrNull()?.baseUrl.orEmpty(),
+                        backupNotice = null,
+                    )
+                }
                 startLink()
                 refreshBots()
             } catch (error: Exception) {
@@ -452,15 +543,94 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun pairBackup(scanned: String, host: String, code: String) {
+        viewModelScope.launch {
+            val primary = primaryHost()
+            if (primary == null) {
+                _state.update { it.copy(backupNotice = "Pair this phone with the laptop first.") }
+                return@launch
+            }
+            val target = parsePairingInput(scanned, code, host)
+            val base = target?.baseUrl
+            val pairCode = target?.code ?: normalizePairingCode(code)
+            if (base == null || pairCode.isBlank()) {
+                _state.update { it.copy(backupNotice = "Enter the backup address and the short code, or scan the QR.") }
+                return@launch
+            }
+            if (hostUrlKey(base) == hostUrlKey(primary.baseUrl)) {
+                _state.update { it.copy(backupNotice = "That address is the laptop. Use a different computer.") }
+                return@launch
+            }
+            try {
+                val token = client.pair(base, pairCode)
+                val saved = storeExtraPairing(store.extraPairings(), primary, PairedHost(base, token))
+                if (saved == null) {
+                    _state.update { it.copy(backupNotice = "That backup could not be saved.") }
+                    return@launch
+                }
+                store.saveExtraPairings(saved)
+                val backup = saved.first()
+                val reached = probeHost(backup, probingBackup = true, recordSession = false) == LinkStatus.Connected
+                _state.update { it.copy(backupUrl = backup.baseUrl, backupNotice = null, backupReachable = reached) }
+                val onLaptop = activeHost == null && _state.value.status == LinkStatus.Connected
+                if (!onLaptop) startLink()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(backupNotice = error.message ?: "Could not pair the backup computer.") }
+            }
+        }
+    }
+
+    fun removeBackup() {
+        backupProbeJob?.cancel()
+        val url = _state.value.backupUrl
+        store.saveExtraPairings(removeExtraPairing(store.extraPairings(), url))
+        val wasUsing = activeHost != null
+        activeHost = null
+        if (wasUsing) {
+            servedKey = ""
+            reloadChat = false
+            _state.update {
+                it.copy(
+                    backupUrl = "",
+                    backupReachable = null,
+                    usingBackup = false,
+                    backupNotice = null,
+                    messages = emptyList(),
+                    streaming = "",
+                    bots = emptyList(),
+                    selected = null,
+                    activity = "",
+                    workStart = "",
+                    remote = LiveActivity(),
+                )
+            }
+            startLink()
+        } else {
+            _state.update { it.copy(backupUrl = "", backupReachable = null, usingBackup = false, backupNotice = null) }
+        }
+    }
+
     fun forget() {
         linkGeneration += 1
         reconnectJob?.cancel()
+        backupProbeJob?.cancel()
         activeHost = null
+        servedKey = ""
+        reloadChat = false
         vpnSeenAt = null
         cycle = LinkCycle(shown = LinkStatus.Unpaired)
         store.clearPairing()
         store.saveQueue(emptyList())
-        _state.update { DeskUiState(voiceSpeed = store.voiceSpeed, speakReplies = store.speakReplies, themeColors = store.themeColors) }
+        _state.update {
+            DeskUiState(
+                voiceSpeed = store.voiceSpeed,
+                speakReplies = store.speakReplies,
+                themeColors = store.themeColors,
+                backupUrl = store.extraPairings().firstOrNull()?.baseUrl.orEmpty(),
+            )
+        }
     }
 
     fun select(bot: Bot?) {
@@ -506,7 +676,10 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openSettings(open: Boolean) { _state.update { it.copy(showSettings = open) } }
+    fun openSettings(open: Boolean) {
+        _state.update { it.copy(showSettings = open) }
+        if (open) noteBackupLater()
+    }
 
     fun checkForUpdates() {
         if (_state.value.updatePhase == "checking" || _state.value.updatePhase == "downloading") return
@@ -930,12 +1103,12 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         pendingOpen?.let { wanted -> bots.find { it.slug == wanted }?.let { pendingOpen = null; select(it) } }
     }
 
-    private suspend fun refreshMessages(slug: String) {
+    private suspend fun refreshMessages(slug: String, full: Boolean = false) {
         val base = baseUrl() ?: return
         val token = authToken() ?: return
         val snapshot = _state.value
         val open = sameOpenChat(snapshot.selected?.slug, slug)
-        val since = if (open) snapshot.messages.lastOrNull { !it.id.startsWith("local-") }?.id else null
+        val since = if (open && !full) snapshot.messages.lastOrNull { !it.id.startsWith("local-") }?.id else null
         val incoming = client.messages(base, token, slug, since)
         val merged = if (open) mergeSinceMessages(snapshot.messages, incoming, since) else incoming
         _state.update { state ->

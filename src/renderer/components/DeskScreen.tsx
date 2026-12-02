@@ -23,6 +23,7 @@ import { CursorPane } from "./CursorPane";
 import type { CursorWatch } from "../../shared/cursor";
 import { MarkdownView } from "./MarkdownView";
 import { GroupThread } from "./GroupThread";
+import { JumpToLatest, useChatFollow } from "./JumpToLatest";
 import { PageCard, PageWorkspace } from "./PageView";
 import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
@@ -210,7 +211,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const replyToken = useRef(0);
   const sendRef = useRef<(text?: string) => Promise<void>>(async () => undefined);
   const [loadError, setLoadError] = useState("");
-  const scroller = useRef<HTMLDivElement>(null);
+  const chatScroll = useChatFollow(selected, messages, `${streaming}|${working ? 1 : 0}`);
   const requestRef = useRef("");
   const threadGen = useRef(0);
   const selectedRef = useRef<string | null>(selected);
@@ -294,10 +295,6 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       setBotPages(rows.filter((entry) => entry.kind === "page"));
     }).catch(() => setBotPages([]));
   }, [pagesOpen, selected, openPage?.id]);
-
-  useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [messages, streaming, working]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -751,6 +748,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     setStreaming("");
     setStatusLine("");
     setWorkStart(null);
+    chatScroll.pin();
     const requestId = crypto.randomUUID();
     requestRef.current = requestId;
     setMessages((current) => [...current, {
@@ -1090,7 +1088,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               />
             )}
             <div className={pagesOpen ? "page-chat" : "chat-flow"}>
-            <div className="messages" ref={scroller}>
+            <div className="messages-wrap">
+            <div className="messages" ref={chatScroll.ref}>
               {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
               {messages.map((message, index) => (
                 <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${message.notice ? " notice" : ""}${message.fallback ? " fallback" : ""}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
@@ -1195,6 +1194,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               ))}
               {streaming && <article className="msg assistant"><div className="bubble"><MarkdownView text={streaming} /></div></article>}
               {working && <LiveStatus text={statusLine} startedAt={workStart} />}
+            </div>
+            <JumpToLatest visible={chatScroll.away} fresh={chatScroll.fresh} onJump={chatScroll.jump} />
             </div>
             <div className="composer-wrap">
               {parentId && <div className="thread-chip">Replying in thread <button className="text-btn" onClick={() => setParentId(null)}>Clear</button></div>}

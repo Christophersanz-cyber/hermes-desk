@@ -69,4 +69,6 @@ class PhoneScreenshotsTest {
     @Test fun worked() = shoot("timer/android-worked") { PreviewChatWorked() }
     @Test fun attachComposer() = shoot("attachments/composer-chips") { PreviewAttachComposer() }
     @Test fun attachSent() = shoot("attachments/sent-bubble") { PreviewAttachSent() }
+    @Test fun backupUnpaired() = shoot("backup-unpaired") { PreviewBackupUnpaired() }
+    @Test fun backupPaired() = shoot("backup-paired") { PreviewBackupPaired() }
 }

@@ -29,9 +29,14 @@ import io.github.g00fy2.quickie.ScanQRCode
 
 class MainActivity : ComponentActivity() {
     private val model: DeskViewModel by viewModels()
+    private var scanBackup = false
     private val scanQr = registerForActivityResult(ScanQRCode()) { result ->
         val text = (result as? QRResult.QRSuccess)?.content?.rawValue
-        if (!text.isNullOrBlank()) model.pair(text, "", "")
+        val forBackup = scanBackup
+        scanBackup = false
+        if (!text.isNullOrBlank()) {
+            if (forBackup) model.pairBackup(text, "", "") else model.pair(text, "", "")
+        }
     }
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.toggleTalk()
@@ -75,7 +80,10 @@ class MainActivity : ComponentActivity() {
                 DeskRoot(
                     state = state,
                     onPair = { scanned, host, code -> model.pair(scanned, host, code) },
-                    onScan = { scanQr.launch(null) },
+                    onScan = {
+                        scanBackup = false
+                        scanQr.launch(null)
+                    },
                     onOpenTailscale = { model.openTailscale() },
                     onSelect = { model.select(it) },
                     onOpenSettings = { model.openSettings(it) },
@@ -111,6 +119,12 @@ class MainActivity : ComponentActivity() {
                     onApplyUpdate = { model.applyUpdate() },
                     onDismissUnknownApps = { model.dismissUnknownApps() },
                     onRetry = { model.retryLink() },
+                    onPairBackup = { scanned, host, code -> model.pairBackup(scanned, host, code) },
+                    onScanBackup = {
+                        scanBackup = true
+                        scanQr.launch(null)
+                    },
+                    onRemoveBackup = { model.removeBackup() },
                     onOpenUnknownApps = {
                         model.awaitUnknownAppsReturn()
                         startActivity(unknownAppsIntent(this@MainActivity))

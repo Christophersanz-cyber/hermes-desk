@@ -9,8 +9,17 @@ import app.mybot.android.data.applyBannerTick
 import app.mybot.android.data.bannerOffersRetry
 import app.mybot.android.data.failureStatus
 import app.mybot.android.data.failureWait
+import app.mybot.android.data.backupComputerNote
+import app.mybot.android.data.chatLaptopOfflineBanner
+import app.mybot.android.data.chooseComputer
+import app.mybot.android.data.computerLabel
+import app.mybot.android.data.encodeExtraPairings
 import app.mybot.android.data.fallbackHost
+import app.mybot.android.data.homeLaptopOfflineBanner
 import app.mybot.android.data.hostAfterPrimaryProbe
+import app.mybot.android.data.removeExtraPairing
+import app.mybot.android.data.shouldClearStoredPairing
+import app.mybot.android.data.storeExtraPairing
 import app.mybot.android.data.linkBannerKind
 import app.mybot.android.data.LinkBannerKind
 import app.mybot.android.data.onNetworkChange
@@ -201,5 +210,82 @@ class ReconnectTest {
         assertTrue(shouldReconnectForNetwork(0L, 10_000L))
         assertFalse(shouldReconnectForNetwork(10_000L, 10_400L))
         assertTrue(shouldReconnectForNetwork(10_000L, 10_750L))
+    }
+
+    @Test
+    fun storingABackupLeavesTheLaptopAndReplacesThePreviousBackup() {
+        val first = storeExtraPairing(emptyList(), laptop, oracle)
+        assertEquals(listOf(oracle), first)
+        val other = PairedHost("http://100.102.9.9:18791/", "other")
+        val replaced = storeExtraPairing(first!!, laptop, other)
+        assertEquals(listOf(other), replaced)
+        assertNull(storeExtraPairing(first, laptop, PairedHost(laptop.baseUrl, "nope")))
+        assertNull(storeExtraPairing(first, laptop, PairedHost("  ", "token")))
+        assertNull(storeExtraPairing(first, laptop, PairedHost(oracle.baseUrl, "  ")))
+        val again = storeExtraPairing(replaced!!, laptop, other)
+        assertEquals(replaced, again)
+    }
+
+    @Test
+    fun removingABackupDropsOnlyThatComputer() {
+        val stored = encodeExtraPairings(listOf(oracle))
+        val read = parseExtraPairings(stored)
+        assertEquals(oracle.baseUrl, read.single().baseUrl)
+        assertEquals(oracle.token, read.single().token)
+        assertTrue(parseExtraPairings(encodeExtraPairings(removeExtraPairing(read, oracle.baseUrl))).isEmpty())
+        assertEquals(read, removeExtraPairing(read, "http://100.102.9.9:18791/"))
+        assertEquals(read, removeExtraPairing(read, " "))
+        val laptopToken = "laptop"
+        assertFalse(stored.contains(laptopToken))
+    }
+
+    @Test
+    fun primaryDownSelectsTheBackupAndPrimaryUpStaysOnTheLaptop() {
+        val down = chooseComputer(laptop, listOf(oracle), LinkStatus.LaptopOffline, LinkStatus.Connected)
+        assertTrue(down.usingBackup)
+        assertEquals(oracle.baseUrl, down.host.baseUrl)
+        assertEquals(LinkStatus.Connected, down.status)
+        assertEquals(true, down.backupReachable)
+
+        val up = chooseComputer(laptop, listOf(oracle), LinkStatus.Connected, null)
+        assertFalse(up.usingBackup)
+        assertEquals(laptop.baseUrl, up.host.baseUrl)
+        assertEquals(LinkStatus.Connected, up.status)
+        assertNull(up.backupReachable)
+
+        val neither = chooseComputer(laptop, listOf(oracle), LinkStatus.LaptopOffline, LinkStatus.LaptopOffline)
+        assertFalse(neither.usingBackup)
+        assertEquals(laptop.baseUrl, neither.host.baseUrl)
+        assertEquals(LinkStatus.LaptopOffline, neither.status)
+        assertEquals(false, neither.backupReachable)
+
+        val noBackup = chooseComputer(laptop, emptyList(), LinkStatus.LaptopOffline, null)
+        assertEquals(laptop.baseUrl, noBackup.host.baseUrl)
+        assertFalse(noBackup.usingBackup)
+
+        val rejected = chooseComputer(laptop, listOf(oracle), LinkStatus.Unpaired, LinkStatus.Connected)
+        assertFalse(rejected.usingBackup)
+        assertEquals(LinkStatus.Unpaired, rejected.status)
+    }
+
+    @Test
+    fun aBackup401DoesNotClearTheLaptopPairing() {
+        assertFalse(shouldClearStoredPairing(401, probingBackup = true))
+        assertTrue(shouldClearStoredPairing(401, probingBackup = false))
+        assertFalse(shouldClearStoredPairing(500, probingBackup = false))
+        assertFalse(shouldClearStoredPairing(0, probingBackup = true))
+    }
+
+    @Test
+    fun theStatusNoteNamesTheComputer() {
+        assertEquals("mybot-node.taila78c8c.ts.net", computerLabel("http://mybot-node.taila78c8c.ts.net:18791/"))
+        val note = backupComputerNote(true, oracle.baseUrl)
+        assertTrue(note!!.contains("backup computer"))
+        assertTrue(note.contains("100.102.1.55"))
+        assertNull(backupComputerNote(false, oracle.baseUrl))
+        assertTrue(chatLaptopOfflineBanner(false).startsWith("Laptop offline. Messages will wait"))
+        assertTrue(chatLaptopOfflineBanner(true).contains("backup computer is not connected"))
+        assertFalse(homeLaptopOfflineBanner(false).contains("backup"))
+        assertTrue(homeLaptopOfflineBanner(true).contains("backup computer"))
     }
 }

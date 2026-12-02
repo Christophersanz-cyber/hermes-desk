@@ -69,6 +69,14 @@ export function SendIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function DownIcon({ size = 22 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M12 4.5v13M5.5 12.5 12 19l6.5-6.5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function StopIcon({ size = 14 }: IconProps) {
   return (
     <svg {...stroke(size)}>

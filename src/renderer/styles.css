@@ -232,6 +232,44 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .memory-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 14px; }
 .memory-item { background: var(--elevated); color: var(--text); border-radius: 12px; padding: 10px 12px; }
 .chat-flow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.messages-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.jump-latest {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid var(--text);
+  background: var(--text);
+  color: var(--bg);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+}
+.jump-latest:hover { filter: brightness(1.08); }
+.jump-latest:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.jump-badge {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 2px solid var(--bg);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
 .page-split { flex: 1; min-height: 0; display: flex; background: var(--bg); }
 .page-workspace {
   flex: 1;
@@ -682,7 +720,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .chat-identity:hover { background: var(--hover); }
 .chat-identity strong { display: block; font-size: var(--fs-title); }
 .meta { color: var(--text-soft); font-size: var(--fs-meta); }
-.messages { flex: 1; overflow: auto; padding: 8px 0 12px; display: flex; flex-direction: column; gap: 20px; }
+.messages { flex: 1; min-height: 0; overflow: auto; padding: 8px 0 12px; display: flex; flex-direction: column; gap: 20px; }
 .msg { max-width: min(560px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 4px; }
 .msg.tight { margin-top: -16px; }
 .msg.user { align-self: flex-end; align-items: flex-end; margin-right: 16px; }

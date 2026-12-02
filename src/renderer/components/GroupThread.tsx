@@ -5,6 +5,7 @@ import { PageCard, PageView } from "./PageView";
 import { QuestionCard } from "./QuestionCard";
 import { SendIcon } from "../icons";
 import { LiveStatus, WorkedStamp } from "./LiveStatus";
+import { JumpToLatest, useChatFollow } from "./JumpToLatest";
 
 export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?: () => void }) {
   const slug = `group-${group.id}`;
@@ -16,7 +17,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
   const [workStart, setWorkStart] = useState<string | null>(null);
   const [openPage, setOpenPage] = useState<DeskPage | null>(null);
   const requestRef = useRef("");
-  const scroller = useRef<HTMLDivElement | null>(null);
+  const chatScroll = useChatFollow(slug, messages, `${working ? 1 : 0}|${live}`);
 
   useEffect(() => {
     void window.hermesDesk.messages(slug).then(setMessages).catch((error: Error) => setNotice(error.message));
@@ -38,10 +39,6 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
     }
   }), [slug]);
 
-  useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [messages, working]);
-
   async function send() {
     const text = draft.trim();
     if (!text || working) return;
@@ -50,6 +47,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
     setDraft("");
     setWorking(true);
     setNotice("");
+    chatScroll.pin();
     const requestId = crypto.randomUUID();
     requestRef.current = requestId;
     setMessages((current) => [...current, {
@@ -82,7 +80,8 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
       <div className={openPage ? "page-split" : "chat-flow"}>
       {openPage && <PageView page={openPage} onClose={() => setOpenPage(null)} onPage={setOpenPage} />}
       <div className={openPage ? "page-chat" : "chat-flow"}>
-      <div className="messages" ref={scroller}>
+      <div className="messages-wrap">
+      <div className="messages" ref={chatScroll.ref}>
         {!messages.length && <div className="empty">Messages in this group stay on this computer.</div>}
         {messages.map((message) => (
           <article key={message.id} className={`msg ${message.role}`}>
@@ -112,6 +111,8 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
             )}
           </article>
         ))}
+      </div>
+      <JumpToLatest visible={chatScroll.away} fresh={chatScroll.fresh} onJump={chatScroll.jump} />
       </div>
       {working && <LiveStatus text={live} startedAt={workStart} />}
       {notice && <p className="meta" role="status">{notice}</p>}
