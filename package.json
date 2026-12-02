@@ -1,6 +1,6 @@
 {
   "name": "hermes-desk",
-  "version": "0.12.3",
+  "version": "0.12.4",
   "private": true,
   "description": "My Bot, a Windows desk for Christopher's Hermes profiles and AI tools.",
   "author": "Christopher Sanz",
@@ -20,6 +20,7 @@
     "@novnc/novnc": "^1.4.0",
     "electron-updater": "^6.8.11",
     "js-yaml": "^5.5.0",
+    "pdfjs-dist": "^5.4.296",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -1,8 +1,11 @@
 package app.mybot.android
 
 import app.mybot.android.data.ATTACHMENT_LIMIT_TEXT
+import app.mybot.android.data.ATTACHMENT_MAX_BYTES
 import app.mybot.android.data.ATTACHMENT_OFFLINE
 import app.mybot.android.data.ATTACHMENT_TYPE
+import app.mybot.android.data.PDF_MAX_BYTES
+import app.mybot.android.data.attachmentByteLimit
 import app.mybot.android.data.ChatAttachment
 import app.mybot.android.data.attachmentFileName
 import app.mybot.android.data.attachmentTooLarge
@@ -29,6 +32,9 @@ class AttachmentTest {
         assertTrue(attachmentTooLarge("../secret").startsWith("That file is too large."))
         assertTrue(ATTACHMENT_OFFLINE.contains("offline"))
         assertTrue(ATTACHMENT_TYPE.contains("PDF"))
+        assertEquals(PDF_MAX_BYTES, attachmentByteLimit("recipe.pdf"))
+        assertEquals(ATTACHMENT_MAX_BYTES, attachmentByteLimit("notes.txt"))
+        assertTrue(PDF_MAX_BYTES > ATTACHMENT_MAX_BYTES)
     }
 
     @Test

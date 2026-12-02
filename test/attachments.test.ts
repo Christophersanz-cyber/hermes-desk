@@ -7,10 +7,12 @@ import {
   ATTACHMENT_LIMIT_TEXT,
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_TYPE,
+  PDF_MAX_BYTES,
   attachmentNote,
   attachmentTooLarge,
   extractText,
   formatBytes,
+  joinPdfPages,
   localFileDecision,
   savePhoneAttachments,
 } from "../src/hermes/attachments";
@@ -135,22 +137,52 @@ const availability: ModelAvailability = {
 };
 
 describe("attachment text", () => {
-  it("reads a PDF, a Word document, a spreadsheet, and plain text", () => {
-    expect(extractText("FAKE-invoice.pdf", tinyPdf(INVOICE))).toContain("Total due is 42 dollars");
-    expect(extractText("FAKE-referral.docx", docx(REFERRAL))).toContain("Follow up in two weeks");
-    expect(extractText("FAKE-sheet.xlsx", xlsx())).toBe(SHEET);
-    expect(extractText("FAKE-note.txt", Buffer.from(NOTE))).toContain("Harbor Dental");
-    expect(extractText("FAKE.csv", Buffer.from("name,total\nNorthwind,42\n"))).toContain("Northwind,42");
-    expect(extractText("photo.jpg", Buffer.from([0xff, 0xd8, 0xff]))).toBe("");
+  it("reads a PDF, a Word document, a spreadsheet, and plain text", async () => {
+    const pdf = await extractText("FAKE-invoice.pdf", tinyPdf(INVOICE));
+    expect(pdf).toContain("Total due is 42 dollars");
+    expect(pdf).toContain("-- 1 of 1 --");
+    expect(await extractText("FAKE-referral.docx", docx(REFERRAL))).toContain("Follow up in two weeks");
+    expect(await extractText("FAKE-sheet.xlsx", xlsx())).toBe(SHEET);
+    expect(await extractText("FAKE-note.txt", Buffer.from(NOTE))).toContain("Harbor Dental");
+    expect(await extractText("FAKE.csv", Buffer.from("name,total\nNorthwind,42\n"))).toContain("Northwind,42");
+    expect(await extractText("photo.jpg", Buffer.from([0xff, 0xd8, 0xff]))).toBe("");
   });
 
-  it("puts the extracted text in the same prompt block the desktop chat sends", () => {
+  it("reads Chromium, LibreOffice, and literal PDFs, and rejects glyph junk", async () => {
+    const chromium = await extractText("chromium-recipe.pdf", readFileSync(path.join("test/fixtures", "chromium-recipe.pdf")));
+    expect(chromium).toContain("Kale, cucumber");
+    expect(chromium).toContain("Golden milk");
+    expect(chromium).toContain("-- 1 of 1 --");
+    const two = await extractText("chromium-two.pdf", readFileSync(path.join("test/fixtures", "chromium-two.pdf")));
+    expect(two).toContain("-- 1 of 2 --");
+    expect(two).toContain("-- 2 of 2 --");
+    expect(two).toContain("Soak almonds overnight");
+    const office = await extractText("libreoffice-recipe.pdf", readFileSync(path.join("test/fixtures", "libreoffice-recipe.pdf")));
+    expect(office).toContain("Carrot ginger soup");
+    expect(office).toContain("Spinach salad");
+    const literal = await extractText("literal-recipe.pdf", readFileSync(path.join("test/fixtures", "literal-recipe.pdf")));
+    expect(literal).toContain("Kale cucumber lemon ginger");
+    const junk = await extractText("junk-glyphs.pdf", readFileSync(path.join("test/fixtures", "junk-glyphs.pdf")));
+    expect(junk).toBe("");
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-junk-"));
+    const junkPath = path.join(dir, "junk-glyphs.pdf");
+    writeFileSync(junkPath, readFileSync(path.join("test/fixtures", "junk-glyphs.pdf")));
+    const note = await attachmentNote([{ name: "junk-glyphs.pdf", path: junkPath }]);
+    expect(note).toContain("No readable text could be extracted from this PDF");
+    expect(note).toContain(junkPath);
+    expect(note).not.toContain("Extracted text:");
+    const clipped = joinPdfPages(["alpha ".repeat(2000), "beta ".repeat(2000)], 500);
+    expect(clipped).toContain("-- 1 of 2 --");
+    expect(clipped).toContain("Stopped on page 1 of 2.");
+  });
+
+  it("puts the extracted text in the same prompt block the desktop chat sends", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "mybot-note-"));
     const pdf = path.join(dir, "FAKE-invoice.pdf");
     const word = path.join(dir, "FAKE-referral.docx");
     writeFileSync(pdf, tinyPdf(INVOICE));
     writeFileSync(word, docx(REFERRAL));
-    const note = attachmentNote([
+    const note = await attachmentNote([
       { name: "FAKE-invoice.pdf", path: pdf },
       { name: "FAKE-referral.docx", path: word },
     ]);
@@ -165,17 +197,58 @@ describe("attachment text", () => {
     expect(localFileDecision("FAKE-invoice.pdf", 1200)).toBe("ok");
     expect(localFileDecision(".env", 20)).toBe("skip");
     expect(localFileDecision("secrets.env", 20)).toBe("skip");
-    expect(localFileDecision("big.pdf", ATTACHMENT_MAX_BYTES + 1)).toBe("large");
+    expect(localFileDecision("big.pdf", ATTACHMENT_MAX_BYTES + 1)).toBe("ok");
+    expect(localFileDecision("big.pdf", PDF_MAX_BYTES + 1)).toBe("large");
+    expect(localFileDecision("big.txt", ATTACHMENT_MAX_BYTES + 1)).toBe("large");
     expect(localFileDecision("empty.txt", 0)).toBe("empty");
     expect(attachmentTooLarge("FAKE-invoice.pdf")).toBe(`FAKE-invoice.pdf is too large. ${ATTACHMENT_LIMIT_TEXT}`);
     expect(attachmentTooLarge("../secret")).toBe(`That file is too large. ${ATTACHMENT_LIMIT_TEXT}`);
     expect(formatBytes(18432)).toBe("18 KB");
     const { data } = tempHome();
     expect(() => savePhoneAttachments(data, "front-desk", [{ name: "notes.exe", base64: Buffer.from("nope").toString("base64") }])).toThrow(ATTACHMENT_TYPE);
-    expect(() => savePhoneAttachments(data, "front-desk", [{ name: "big.pdf", base64: Buffer.alloc(ATTACHMENT_MAX_BYTES + 1).toString("base64") }])).toThrow(ATTACHMENT_LIMIT_TEXT);
+    expect(() => savePhoneAttachments(data, "front-desk", [{ name: "big.txt", base64: Buffer.alloc(ATTACHMENT_MAX_BYTES + 1).toString("base64") }])).toThrow(ATTACHMENT_LIMIT_TEXT);
+    expect(() => savePhoneAttachments(data, "front-desk", [{ name: "big.pdf", base64: Buffer.alloc(PDF_MAX_BYTES + 1).toString("base64") }])).toThrow(ATTACHMENT_LIMIT_TEXT);
     expect(existsSync(path.join(data, "attachments"))).toBe(false);
     const files = Array.from({ length: 9 }, (_, i) => ({ name: `n${i}.txt`, base64: Buffer.from("x").toString("base64") }));
     expect(() => savePhoneAttachments(data, "front-desk", files)).toThrow(/8 files/);
+  });
+
+  it("puts the earlier PDF text back into a follow-up prompt", async () => {
+    const { home, data } = tempHome();
+    writeProfile(home, "front-desk");
+    const prompts: string[] = [];
+    const desk = createDesk({
+      dataDir: data,
+      env: { HERMES_HOME: home, HERMES_BIN: path.join(home, "missing-hermes") },
+      runner: { async run(args) { assertHermesArgs(args); return { code: 0, stdout: "", stderr: "" }; } },
+      readOpenAIKey: async () => KEY,
+      modelAvailability: async () => availability,
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: { content?: string }[] };
+        prompts.push((body.messages ?? []).map((message) => message.content ?? "").join("\n"));
+        return new Response(JSON.stringify({ choices: [{ message: { content: "Soak the almonds tonight." } }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    desk.updateSettings({
+      useChatgptSubscription: false,
+      fallback: { enabled: false, order: ["chatgpt"] },
+      chatModels: { "front-desk": { mode: "manual", provider: "chatgpt", model: "chatgpt" } },
+    });
+    const pdf = path.join(data, "literal-recipe.pdf");
+    writeFileSync(pdf, readFileSync(path.join("test/fixtures", "literal-recipe.pdf")));
+    const first = [];
+    for await (const event of desk.streamChat("front-desk", "Read this recipe PDF", [{ name: "literal-recipe.pdf", path: pdf }])) first.push(event);
+    expect(first.some((event) => event.type === "done")).toBe(true);
+    const second = [];
+    for await (const event of desk.streamChat("front-desk", "what should I prep for tomorrow from that PDF?", [])) second.push(event);
+    expect(second.some((event) => event.type === "done")).toBe(true);
+    expect(prompts[0]).toContain("Kale cucumber lemon ginger");
+    expect(prompts[1]).toContain("Earlier files in this chat");
+    expect(prompts[1]).toContain("Kale cucumber lemon ginger");
+    expect(prompts.join("\n")).not.toContain(KEY);
   });
 });
 
@@ -300,7 +373,7 @@ describe("phone relay upload", () => {
       body: JSON.stringify({
         slug: "clinic",
         text: "too big",
-        attachments: [{ name: "FAKE-big.pdf", base64: Buffer.alloc(ATTACHMENT_MAX_BYTES + 1, 1).toString("base64") }],
+        attachments: [{ name: "FAKE-big.txt", base64: Buffer.alloc(ATTACHMENT_MAX_BYTES + 1, 1).toString("base64") }],
       }),
     });
     expect(huge.status).toBe(400);

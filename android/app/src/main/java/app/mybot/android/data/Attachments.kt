@@ -10,10 +10,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 
-/** Same 4 MB cap the desktop uses when it reads an attachment. */
+/** PDFs may be 12 MB. Every other kind stays at 4 MB, the same caps the desktop uses. */
 const val ATTACHMENT_MAX_BYTES = 4_000_000L
+const val PDF_MAX_BYTES = 12_000_000L
 const val ATTACHMENT_MAX_COUNT = 8
-const val ATTACHMENT_LIMIT_TEXT = "My Bot reads attachments up to 4 MB."
+const val ATTACHMENT_LIMIT_TEXT = "My Bot reads PDFs up to 12 MB and other attachments up to 4 MB."
+
+fun attachmentByteLimit(name: String): Long = if (extensionOf(name) == "pdf") PDF_MAX_BYTES else ATTACHMENT_MAX_BYTES
 const val ATTACHMENT_TYPE = "My Bot can attach a PDF, Word document, Excel sheet, text file, CSV, or photo."
 const val ATTACHMENT_TOO_MANY = "My Bot can attach up to 8 files at a time."
 const val ATTACHMENT_EMPTY = "That file is empty."
@@ -140,7 +143,7 @@ private fun readOne(resolver: ContentResolver, uri: Uri): Pick {
     val mime = runCatching { resolver.getType(uri) }.getOrNull()
     val name = attachmentFileName(meta.name, mime)
     if (name.isBlank()) return Pick.Err(ATTACHMENT_TYPE)
-    if (meta.bytes > ATTACHMENT_MAX_BYTES) return Pick.Err(attachmentTooLarge(name))
+    if (meta.bytes > attachmentByteLimit(name)) return Pick.Err(attachmentTooLarge(name))
     val bytes = try {
         resolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()
@@ -150,7 +153,7 @@ private fun readOne(resolver: ContentResolver, uri: Uri): Pick {
                 val n = input.read(buf)
                 if (n < 0) break
                 total += n
-                if (total > ATTACHMENT_MAX_BYTES) return Pick.Err(attachmentTooLarge(name))
+                if (total > attachmentByteLimit(name)) return Pick.Err(attachmentTooLarge(name))
                 out.write(buf, 0, n)
             }
             out.toByteArray()

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -65,6 +66,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -114,6 +117,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -137,6 +141,10 @@ import app.mybot.android.DeskUiState
 import org.json.JSONArray
 import org.json.JSONObject
 import app.mybot.android.data.Bot
+import app.mybot.android.data.PageSummary
+import app.mybot.android.data.checklistCounts
+import app.mybot.android.data.checklistItems
+import app.mybot.android.data.sectionChecklistCount
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.LinkBannerKind
 import app.mybot.android.data.LinkStatus
@@ -145,7 +153,7 @@ import app.mybot.android.data.label
 import app.mybot.android.data.linkBannerKind
 import kotlinx.coroutines.launch
 
-private enum class Screen { Pair, Settings, Chat, Home }
+private enum class Screen { Pair, Settings, Chat, Home, Pages, Page }
 
 @Composable
 fun DeskRoot(
@@ -181,11 +189,17 @@ fun DeskRoot(
     onDismissUnknownApps: () -> Unit = {},
     onOpenUnknownApps: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onCheckPage: (String, Boolean) -> Unit = { _, _ -> },
+    onClearPage: () -> Unit = {},
+    onOpenPageList: () -> Unit = {},
+    onClosePageList: () -> Unit = {},
 ) {
     val screen = when {
-        state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings -> Screen.Pair
+        state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings && !state.showPageList -> Screen.Pair
         state.showSettings -> Screen.Settings
         state.selected != null -> Screen.Chat
+        state.openPage != null && state.selected == null -> Screen.Page
+        state.showPageList && state.openPage == null -> Screen.Pages
         else -> Screen.Home
     }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -221,6 +235,10 @@ fun DeskRoot(
                             scope.launch { drawer.close() }
                             onSelect(null)
                         },
+                        onOpenPages = {
+                            scope.launch { drawer.close() }
+                            onOpenPageList()
+                        },
                     )
                 }
             },
@@ -242,9 +260,20 @@ fun DeskRoot(
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
-                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment, onApplyUpdate = onApplyUpdate, onRetry = onRetry)
+                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment, onApplyUpdate = onApplyUpdate, onRetry = onRetry, onCheckPage = onCheckPage, onClearPage = onClearPage)
                     }
-                    else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale, onApplyUpdate, onRetry)
+                    Screen.Pages -> {
+                        BackHandler { onClosePageList() }
+                        PageListScreen(state.pageList, onOpenPage, onClosePageList)
+                    }
+                    Screen.Page -> {
+                        val open = state.openPage
+                        if (open != null) {
+                            BackHandler { onClosePage() }
+                            PageViewer(open, onClosePage, onCheckPage, onClearPage)
+                        }
+                    }
+                    else -> BotListScreen(state, onSelect, onOpenSettings, onOpenTailscale, onApplyUpdate, onRetry, onOpenPage)
                 }
             }
         }
@@ -527,6 +556,7 @@ fun BotListScreen(
     onOpenTailscale: () -> Unit,
     onApplyUpdate: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onOpenPage: (String) -> Unit = {},
 ) {
     val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val pinned = state.bots.filter { it.pinned }
@@ -581,6 +611,12 @@ fun BotListScreen(
                 }
             }
         }
+        if (state.pageList.isNotEmpty()) {
+            item(key = "pages-label") { SectionLabel("Pages", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
+            items(state.pageList, key = { "page-${it.id}" }) { page ->
+                PageListRow(page) { onOpenPage(page.id) }
+            }
+        }
         item(key = "chats") { SectionLabel("Chats", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
         items(state.bots, key = { it.slug }) { bot -> BotRow(bot, selected = false) { onSelect(bot) } }
         if (state.bots.isEmpty() && state.status == LinkStatus.Connected) item(key = "empty") {
@@ -605,7 +641,7 @@ private fun Pin(bot: Bot, onClick: () -> Unit) {
 }
 
 @Composable
-fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () -> Unit, onHome: () -> Unit = {}) {
+fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () -> Unit, onHome: () -> Unit = {}, onOpenPages: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             AppMark(30.dp)
@@ -626,6 +662,21 @@ fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () ->
             Icon(Icons.Filled.Home, contentDescription = null, tint = FgSoft, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(14.dp))
             Text("All chats", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onOpenPages)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .semantics { contentDescription = "Pages" }
+                .testTag("drawer-pages"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Check, contentDescription = null, tint = FgSoft, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(14.dp))
+            Text("Pages", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
         SectionLabel("Chats", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp))
         LazyColumn(Modifier.weight(1f)) {
@@ -672,11 +723,13 @@ fun ChatScreen(
     onRemoveAttachment: (String) -> Unit = {},
     onApplyUpdate: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onCheckPage: (String, Boolean) -> Unit = { _, _ -> },
+    onClearPage: () -> Unit = {},
 ) {
     val bot = state.selected ?: return
     // A new list state per bot. Reusing one across bots carried the old scroll position over.
         key(bot.slug) {
-        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment, onApplyUpdate, onRetry)
+        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment, onApplyUpdate, onRetry, onCheckPage, onClearPage)
     }
 }
 
@@ -705,6 +758,8 @@ private fun ChatBody(
     onRemoveAttachment: (String) -> Unit = {},
     onApplyUpdate: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onCheckPage: (String, Boolean) -> Unit = { _, _ -> },
+    onClearPage: () -> Unit = {},
 ) {
     val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote, state.workStart) {
         chatRows(
@@ -735,7 +790,7 @@ private fun ChatBody(
         UpdateBanner(state, onApplyUpdate)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.openPage != null) {
-                PageViewer(state.openPage, onClosePage)
+                PageViewer(state.openPage, onClosePage, onCheckPage, onClearPage)
             } else if (rows.isEmpty()) {
                 EmptyChat(bot)
             } else {
@@ -1186,7 +1241,37 @@ private fun DraftCard(
 }
 
 @Composable
-private fun PageViewer(page: app.mybot.android.data.PageView, onClose: () -> Unit) {
+private fun PageListScreen(pages: List<PageSummary>, onOpen: (String) -> Unit, onClose: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Ink)) {
+        TextButton(onClick = onClose) { Text("Back", color = Fg) }
+        Text("Pages", color = Fg, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(pages, key = { it.id }) { page -> PageListRow(page) { onOpen(page.id) } }
+            if (pages.isEmpty()) {
+                item { Text("No pages yet. Ask for a checklist and it will show up here.", color = FgSoft, modifier = Modifier.padding(20.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageListRow(page: PageSummary, onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 14.dp).testTag("page-row-${page.id}"),
+    ) {
+        Text(page.title.ifBlank { "Page" }, color = Fg, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun PageViewer(
+    page: app.mybot.android.data.PageView,
+    onClose: () -> Unit,
+    onCheck: (String, Boolean) -> Unit = { _, _ -> },
+    onClear: () -> Unit = {},
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    val counts = checklistCounts(page)
     Column(
         Modifier.fillMaxSize().background(Sidebar).padding(horizontal = 20.dp, vertical = 8.dp).verticalScroll(rememberScrollState()).testTag("page-view"),
     ) {
@@ -1194,7 +1279,32 @@ private fun PageViewer(page: app.mybot.android.data.PageView, onClose: () -> Uni
         Text("PAGE", color = FgSoft, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
         Spacer(Modifier.height(6.dp))
         Text(page.title, color = Fg, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        if (counts.second > 0) {
+            Spacer(Modifier.height(12.dp))
+            Text("${counts.first} of ${counts.second} done", color = Fg, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("page-progress"))
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { counts.first.toFloat() / counts.second.coerceAtLeast(1) },
+                modifier = Modifier.fillMaxWidth().height(8.dp),
+                color = Accent,
+                trackColor = Hover,
+                strokeCap = StrokeCap.Round,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { confirmClear = true }) { Text("Clear ticks", color = Fg) }
+        }
         Spacer(Modifier.height(16.dp))
+        if (confirmClear) {
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text("Clear all ticks?", color = Fg, fontWeight = FontWeight.SemiBold) },
+                text = { Text("Every item on this page goes back to unchecked.", color = Fg) },
+                confirmButton = { TextButton(onClick = { confirmClear = false; onClear() }) { Text("Clear", color = Danger, fontWeight = FontWeight.SemiBold) } },
+                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel", color = Fg) } },
+            )
+        }
         if (page.sections.isEmpty()) {
             AssistantText(page.body, showActions = false)
         } else {
@@ -1218,10 +1328,36 @@ private fun PageViewer(page: app.mybot.android.data.PageView, onClose: () -> Uni
                     }
                     "chart" -> Text(section.optString("title").ifBlank { "Chart" } + ": " + (section.optJSONArray("labels")?.let { (0 until it.length()).joinToString { i -> it.optString(i) } } ?: ""), color = Fg)
                     "checklist" -> {
-                        val items = section.optJSONArray("items")
-                        if (items != null) (0 until items.length()).forEach { i ->
-                            val item = items.optJSONObject(i)
-                            Text((if (item?.optBoolean("done") == true) "☑ " else "☐ ") + item?.optString("text").orEmpty(), color = Fg)
+                        val group = sectionChecklistCount(section)
+                        if (section.optString("title").isNotBlank() || group.second > 0) {
+                            Text(
+                                section.optString("title").ifBlank { "Checklist" } + "  ${group.first} of ${group.second}",
+                                color = Fg,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        checklistItems(section).forEach { (id, text, done) ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { onCheck(id, !done) }
+                                    .testTag("page-check-$id")
+                                    .semantics { contentDescription = text },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = done,
+                                    onCheckedChange = { onCheck(id, it) },
+                                    colors = CheckboxDefaults.colors(checkedColor = Accent, uncheckedColor = Fg, checkmarkColor = Ink),
+                                )
+                                Text(
+                                    text,
+                                    color = Fg,
+                                    fontSize = 16.sp,
+                                    textDecoration = if (done) TextDecoration.LineThrough else null,
+                                )
+                            }
                         }
                     }
                     "callout" -> Text(

@@ -1,6 +1,8 @@
+import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { inflateRawSync, inflateSync } from "node:zlib";
 import type { AttachmentRef } from "../shared/types";
 
@@ -8,15 +10,20 @@ import type { AttachmentRef } from "../shared/types";
  * One attachment pipeline for the desktop picker and the phone relay.
  * Files land on this computer, the chat stores { name, path, bytes }, and the
  * prompt includes the extracted text so the bot can read the document.
- * 4 MB is the same cap the desktop uses when it reads a file for preview.
+ * PDFs may be 12 MB. Every other kind stays at 4 MB.
  */
 export const ATTACHMENT_MAX_BYTES = 4_000_000;
+export const PDF_MAX_BYTES = 12_000_000;
 export const ATTACHMENT_MAX_COUNT = 8;
 export const ATTACHMENT_TEXT_MAX = 60_000;
 
 export const ATTACHMENT_EXTENSIONS = new Set(["pdf", "docx", "txt", "csv", "xlsx", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif"]);
 
-export const ATTACHMENT_LIMIT_TEXT = "My Bot reads attachments up to 4 MB.";
+export const ATTACHMENT_LIMIT_TEXT = "My Bot reads PDFs up to 12 MB and other attachments up to 4 MB.";
+
+export function attachmentByteLimit(name: string): number {
+  return extensionOf(name) === "pdf" ? PDF_MAX_BYTES : ATTACHMENT_MAX_BYTES;
+}
 export const ATTACHMENT_TYPE = "My Bot can attach a PDF, Word document, Excel sheet, text file, CSV, or photo.";
 export const ATTACHMENT_TOO_MANY = "My Bot can attach up to 8 files at a time.";
 export const ATTACHMENT_EMPTY = "That file is empty.";
@@ -27,7 +34,7 @@ const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "
 /** Desktop picker and the phone upload share this decision. `.env` is skipped, never attached. */
 export function localFileDecision(name: string, size: number): "ok" | "skip" | "large" | "empty" {
   if (!name || name === ".env" || name.endsWith(".env")) return "skip";
-  if (size > ATTACHMENT_MAX_BYTES) return "large";
+  if (size > attachmentByteLimit(name)) return "large";
   if (size <= 0) return "empty";
   return "ok";
 }
@@ -80,13 +87,21 @@ export function prepareAttachments(files: { name: string; path: string; bytes?: 
 }
 
 /** The block appended to the user prompt. Empty when nothing was attached. */
-export function attachmentNote(files: { name: string; path: string }[]): string {
+export async function attachmentNote(files: { name: string; path: string }[]): Promise<string> {
   if (!files.length) return "";
-  const blocks = files.map((file) => describeFile(file));
+  const blocks = await Promise.all(files.map((file) => describeFile(file)));
   return `Attached on this computer:\n${blocks.join("\n\n")}`;
 }
 
-function describeFile(file: { name: string; path: string }): string {
+/** Re-read files already saved with this chat so a later turn still has the text. */
+export async function earlierAttachmentNote(files: { name: string; path: string }[]): Promise<string> {
+  const recent = files.filter((file) => file?.path).slice(-4);
+  if (!recent.length) return "";
+  const blocks = await Promise.all(recent.map((file) => describeFile(file)));
+  return `Earlier files in this chat:\n${blocks.join("\n\n")}`;
+}
+
+async function describeFile(file: { name: string; path: string }): Promise<string> {
   const name = path.basename(String(file.name || file.path || "file")) || "file";
   let size: number;
   try {
@@ -97,22 +112,25 @@ function describeFile(file: { name: string; path: string }): string {
     return `- ${name}\n${ATTACHMENT_UNREADABLE}`;
   }
   const where = `Saved on this computer: ${file.path}`;
-  if (size > ATTACHMENT_MAX_BYTES) {
+  if (size > attachmentByteLimit(name)) {
     return `- ${name} (${formatBytes(size)})\n${attachmentTooLarge()}\n${where}`;
   }
   if (size === 0) return `- ${name}\n${ATTACHMENT_EMPTY}\n${where}`;
+  const ext = extensionOf(name);
   let text: string;
   try {
-    text = extractText(name, readFileSync(file.path)).trim();
+    text = (await extractText(name, readFileSync(file.path))).trim();
   } catch {
     text = "";
   }
-  const kind = IMAGE_EXTENSIONS.has(extensionOf(name)) ? "photo" : "file";
+  const kind = IMAGE_EXTENSIONS.has(ext) ? "photo" : "file";
   const body = text
-    ? `Extracted text:\n${clip(text)}`
-    : kind === "photo"
-      ? "This is a photo. The picture is saved with this chat."
-      : "No text could be read from this file.";
+    ? `Extracted text:\n${ext === "pdf" ? text : clip(text)}`
+    : ext === "pdf"
+      ? `No readable text could be extracted from this PDF (it may be scanned images). The file is saved at ${file.path}.`
+      : kind === "photo"
+        ? "This is a photo. The picture is saved with this chat."
+        : "No text could be read from this file.";
   return `- ${name} (${formatBytes(size)}, ${kind})\n${where}\n${body}`;
 }
 
@@ -122,7 +140,7 @@ function clip(text: string): string {
   return `${clean.slice(0, ATTACHMENT_TEXT_MAX)}\n[The rest of the file was left out.]`;
 }
 
-export function extractText(name: string, bytes: Buffer): string {
+export async function extractText(name: string, bytes: Buffer): Promise<string> {
   const ext = extensionOf(name);
   if (ext === "txt" || ext === "csv") return decodePlain(bytes);
   if (ext === "pdf") return extractPdf(bytes);
@@ -136,7 +154,154 @@ function decodePlain(bytes: Buffer): string {
   return bytes.toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim();
 }
 
-function extractPdf(bytes: Buffer): string {
+const READABLE_CHAR = /[\p{L}\p{N}\s.,;:'"“”‘’!?()[\]{}\-–—/&%@#*+=]/u;
+
+/** Share of letters, digits, spaces, and punctuation. Junk glyph ids sit under 0.6. */
+export function readableRatio(text: string): number {
+  const chars = [...text.replace(/\r/g, "")];
+  if (!chars.length) return 0;
+  let good = 0;
+  for (const ch of chars) {
+    if (READABLE_CHAR.test(ch)) good += 1;
+  }
+  return good / chars.length;
+}
+
+export function isReadableExtract(text: string): boolean {
+  const trimmed = text.replace(/--\s+\d+\s+of\s+\d+\s+--/g, " ").trim();
+  if (trimmed.length < 8) return false;
+  return readableRatio(trimmed) >= 0.6;
+}
+
+/** Page markers plus a note naming the page where a 60,000-character clip stopped. */
+export function joinPdfPages(pages: string[], max = ATTACHMENT_TEXT_MAX): string {
+  const total = Math.max(1, pages.length);
+  const chunks: string[] = [];
+  let size = 0;
+  for (let i = 0; i < pages.length; i += 1) {
+    const body = pages[i].replace(/\0/g, "").trim();
+    const block = `-- ${i + 1} of ${total} --${body ? `\n${body}` : ""}`;
+    const addition = chunks.length ? `\n\n${block}` : block;
+    if (size + addition.length > max) {
+      const room = Math.max(0, max - size);
+      const partial = addition.slice(0, room).replace(/\s+$/g, "");
+      return `${chunks.join("")}${partial}\n[The rest of the file was left out. Stopped on page ${i + 1} of ${total}.]`;
+    }
+    chunks.push(addition);
+    size += addition.length;
+  }
+  return chunks.join("");
+}
+
+type PdfTextItem = { str?: string; hasEOL?: boolean; transform?: number[] };
+type PdfPageProxy = { getTextContent: () => Promise<{ items: PdfTextItem[] }> };
+type PdfDocProxy = { numPages: number; getPage: (n: number) => Promise<PdfPageProxy>; destroy?: () => Promise<void> };
+type PdfjsModule = {
+  getDocument: (src: Record<string, unknown>) => { promise: Promise<PdfDocProxy> };
+  GlobalWorkerOptions: { workerSrc: string };
+};
+
+let pdfjsModule: Promise<PdfjsModule> | null = null;
+
+function thisModuleFile(): string {
+  try {
+    return typeof __filename === "string" ? __filename : "";
+  } catch {
+    return "";
+  }
+}
+
+function pdfRequire(): NodeRequire {
+  const anchors = [
+    thisModuleFile(),
+    process.argv[1] || "",
+    path.join(process.cwd(), "package.json"),
+  ].filter(Boolean);
+  for (const from of anchors) {
+    try {
+      return createRequire(from);
+    } catch {
+      /* The next anchor may be the packaged app or the test runner. */
+    }
+  }
+  return createRequire(path.join(process.cwd(), "package.json"));
+}
+
+/** Worker file as a file URL. Inside an asar package this points at the unpacked copy. */
+export function pdfWorkerSrc(): string {
+  const resolved = pdfRequire().resolve("pdfjs-dist/legacy/build/pdf.worker.mjs");
+  const unpacked = resolved.includes(`${path.sep}app.asar${path.sep}`)
+    ? resolved.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
+    : resolved;
+  return pathToFileURL(unpacked).href;
+}
+
+function loadPdfjs(): Promise<PdfjsModule> {
+  if (!pdfjsModule) {
+    pdfjsModule = import("pdfjs-dist/legacy/build/pdf.mjs").then((mod) => {
+      const pdfjs = mod as unknown as PdfjsModule;
+      pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerSrc();
+      return pdfjs;
+    });
+  }
+  return pdfjsModule;
+}
+
+function itemsToText(items: PdfTextItem[]): string {
+  let out = "";
+  let lastY: number | null = null;
+  for (const item of items) {
+    const str = typeof item.str === "string" ? item.str : "";
+    if (!str) continue;
+    const y = item.transform && item.transform.length > 5 ? item.transform[5] : null;
+    if (lastY != null && y != null && Math.abs(y - lastY) > 2 && out && !out.endsWith("\n")) out += "\n";
+    else if (out && !out.endsWith("\n") && !out.endsWith(" ") && !str.startsWith(" ")) out += " ";
+    out += str;
+    if (item.hasEOL && !out.endsWith("\n")) out += "\n";
+    if (y != null) lastY = y;
+  }
+  return out.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+async function extractPdfPages(bytes: Buffer): Promise<string[] | null> {
+  try {
+    const pdfjs = await loadPdfjs();
+    const doc = await pdfjs.getDocument({
+      data: new Uint8Array(bytes),
+      isEvalSupported: false,
+      disableFontFace: true,
+      useSystemFonts: false,
+      verbosity: 0,
+    }).promise;
+    const pages: string[] = [];
+    try {
+      for (let i = 1; i <= doc.numPages; i += 1) {
+        const page = await doc.getPage(i);
+        const content = await page.getTextContent();
+        pages.push(itemsToText(content.items));
+      }
+    } finally {
+      await doc.destroy?.();
+    }
+    return pages;
+  } catch {
+    return null;
+  }
+}
+
+async function extractPdf(bytes: Buffer): Promise<string> {
+  const modern = await extractPdfPages(bytes);
+  if (modern?.some((page) => page.trim())) {
+    const joined = joinPdfPages(modern);
+    if (isReadableExtract(joined)) return joined;
+  }
+  const literal = extractPdfLiterals(bytes);
+  if (literal && isReadableExtract(literal)) return joinPdfPages([literal]);
+  return "";
+}
+
+/** Last resort for a hand-written PDF whose text is stored as `(literal)` strings. */
+function extractPdfLiterals(bytes: Buffer): string {
   const chunks = pdfStreams(bytes);
   const parts: string[] = [];
   for (const chunk of chunks) parts.push(...pdfLiterals(chunk.toString("latin1")));
@@ -341,16 +506,17 @@ function readLocal(bytes: Buffer, localOff: number, method: number, compSize: nu
   return null;
 }
 
-function decodeAttachment(value: unknown): Buffer {
+function decodeAttachment(value: unknown, name: string): Buffer {
   let text = String(value ?? "").replace(/\s/g, "");
   const comma = text.indexOf(",");
   if (text.startsWith("data:") && comma > 0) text = text.slice(comma + 1);
-  const maxChars = Math.ceil(ATTACHMENT_MAX_BYTES / 3) * 4 + 8;
-  if (!text || text.length > maxChars) throw new Error(attachmentTooLarge());
+  const limit = attachmentByteLimit(name);
+  const maxChars = Math.ceil(limit / 3) * 4 + 8;
+  if (!text || text.length > maxChars) throw new Error(attachmentTooLarge(name));
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(text)) throw new Error(ATTACHMENT_UNREADABLE);
   const bytes = Buffer.from(text, "base64");
   if (bytes.length === 0) throw new Error(ATTACHMENT_EMPTY);
-  if (bytes.length > ATTACHMENT_MAX_BYTES) throw new Error(attachmentTooLarge());
+  if (bytes.length > limit) throw new Error(attachmentTooLarge(name));
   return bytes;
 }
 
@@ -370,7 +536,7 @@ export function savePhoneAttachments(
     if (!item || typeof item !== "object") throw new Error(ATTACHMENT_UNREADABLE);
     const record = item as { name?: unknown; base64?: unknown };
     const name = safeAttachmentName(String(record.name ?? ""));
-    const bytes = decodeAttachment(record.base64);
+    const bytes = decodeAttachment(record.base64, name);
     return { name, bytes };
   });
   mkdirSync(dir, { recursive: true });

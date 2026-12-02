@@ -54,8 +54,17 @@ export class ClaudeStreamParser {
 export class CodexStreamParser {
   private pending = "";
   private parts: string[] = [];
+  private tools = false;
   /** In-progress text from item.updated or item.delta, when a capture actually contains those rows. */
   private open = "";
+
+  sawTools(): boolean {
+    return this.tools;
+  }
+
+  messages(): string[] {
+    return this.parts.filter((part) => part.trim());
+  }
 
   feed(chunk: string): string | null {
     this.pending += chunk;
@@ -78,6 +87,9 @@ export class CodexStreamParser {
     const row = rowsFrom(line);
     if (!row) return false;
     const item = row.item && typeof row.item === "object" ? row.item as Record<string, unknown> : null;
+    if (item && typeof item.type === "string" && item.type !== "agent_message" && item.type !== "reasoning") {
+      if (row.type === "item.completed" || row.type === "item.started") this.tools = true;
+    }
     if (!item || item.type !== "agent_message") return false;
     if (row.type === "item.completed" && typeof item.text === "string" && item.text.trim()) {
       this.parts.push(item.text.trim());

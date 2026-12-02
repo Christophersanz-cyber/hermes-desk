@@ -80,7 +80,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
         }}>Delete group</button>
       </header>
       <div className={openPage ? "page-split" : "chat-flow"}>
-      {openPage && <PageView page={openPage} onClose={() => setOpenPage(null)} />}
+      {openPage && <PageView page={openPage} onClose={() => setOpenPage(null)} onPage={setOpenPage} />}
       <div className={openPage ? "page-chat" : "chat-flow"}>
       <div className="messages" ref={scroller}>
         {!messages.length && <div className="empty">Messages in this group stay on this computer.</div>}

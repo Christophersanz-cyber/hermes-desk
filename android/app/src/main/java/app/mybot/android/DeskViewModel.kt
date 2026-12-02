@@ -10,7 +10,7 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
-import app.mybot.android.data.ATTACHMENT_MAX_BYTES
+import app.mybot.android.data.attachmentByteLimit
 import app.mybot.android.data.CHECKING_DETAIL
 import app.mybot.android.data.NETWORK_DETAIL
 import app.mybot.android.data.PhoneUpdateClient
@@ -44,7 +44,12 @@ import app.mybot.android.data.mergeSinceMessages
 import app.mybot.android.data.httpCodeOf
 import app.mybot.android.data.normalizePairingCode
 import app.mybot.android.data.parsePairingInput
+import app.mybot.android.data.applyPageTick
 import app.mybot.android.data.attachmentTooLarge
+import app.mybot.android.data.clearPageTicks as clearTicksOn
+import app.mybot.android.data.enqueuePageClear
+import app.mybot.android.data.enqueuePageTick
+import app.mybot.android.data.withQueuedTicks
 import app.mybot.android.data.queueAfterSendFailure
 import app.mybot.android.data.readPickedAttachments
 import app.mybot.android.data.LinkCycle
@@ -119,6 +124,8 @@ data class DeskUiState(
     /** A chat started on the laptop that is still working, with its latest real step. */
     val remote: LiveActivity = LiveActivity(),
     val openPage: app.mybot.android.data.PageView? = null,
+    val pageList: List<app.mybot.android.data.PageSummary> = emptyList(),
+    val showPageList: Boolean = false,
 )
 
 class DeskViewModel(application: Application) : AndroidViewModel(application) {
@@ -160,6 +167,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var activityJob: Job? = null
+    private var pagePoll: Job? = null
 
     init {
         speech.speed = store.voiceSpeed
@@ -202,7 +210,11 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     fun onForeground() {
         AppVisibility.foreground = true
         reconnectNow()
-        viewModelScope.launch { runCatching { catchUp() } }
+        viewModelScope.launch {
+            runCatching { catchUp() }
+            runCatching { refreshOpenPage() }
+            runCatching { refreshPages() }
+        }
     }
 
     /** Banner Retry: probe now and, when the session answers, send the waiting queue. */
@@ -630,7 +642,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         val files = _state.value.pending
         val bot = _state.value.selected ?: return
         if (clean.isEmpty() && files.isEmpty()) return
-        val tooBig = files.firstOrNull { it.bytes > ATTACHMENT_MAX_BYTES }
+        val tooBig = files.firstOrNull { it.bytes > attachmentByteLimit(it.name) }
         if (tooBig != null) {
             _state.update { it.copy(notice = attachmentTooLarge(tooBig.name)) }
             return
@@ -763,7 +775,73 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             val base = baseUrl() ?: return@launch
             val token = authToken() ?: return@launch
             val page = runCatching { client.page(base, token, id) }.getOrNull() ?: return@launch
-            _state.update { it.copy(openPage = page) }
+            _state.update { it.copy(openPage = withQueuedTicks(page, store.loadQueue()), showPageList = false) }
+            startPagePoll()
+        }
+    }
+
+    fun openPageList() {
+        _state.update { it.copy(showPageList = true, selected = null, openPage = null) }
+        viewModelScope.launch { runCatching { refreshPages() } }
+    }
+
+    fun closePageList() { _state.update { it.copy(showPageList = false) } }
+
+    fun togglePageItem(itemId: String, done: Boolean) {
+        val page = _state.value.openPage ?: return
+        _state.update { state ->
+            val open = state.openPage ?: return@update state
+            state.copy(openPage = applyPageTick(open, itemId, done))
+        }
+        viewModelScope.launch {
+            val base = baseUrl()
+            val token = authToken()
+            val offline = base == null || token == null || _state.value.status != LinkStatus.Connected
+            if (offline) {
+                store.saveQueue(enqueuePageTick(store.loadQueue(), page.id, itemId, done, System.currentTimeMillis()))
+                _state.update { it.copy(queued = store.loadQueue().size) }
+                return@launch
+            }
+            val updated = runCatching { client.checkPage(base, token, page.id, itemId, done) }.getOrElse { error ->
+                if (queueAfterSendFailure(httpCodeOf(error))) {
+                    store.saveQueue(enqueuePageTick(store.loadQueue(), page.id, itemId, done, System.currentTimeMillis()))
+                    _state.update { it.copy(queued = store.loadQueue().size) }
+                }
+                return@launch
+            }
+            _state.update { state ->
+                if (state.openPage?.id != updated.id) state
+                else state.copy(openPage = withQueuedTicks(updated, store.loadQueue()))
+            }
+        }
+    }
+
+    fun clearPageTicks() {
+        val page = _state.value.openPage ?: return
+        _state.update { state ->
+            val open = state.openPage ?: return@update state
+            state.copy(openPage = clearTicksOn(open))
+        }
+        viewModelScope.launch {
+            val base = baseUrl()
+            val token = authToken()
+            val offline = base == null || token == null || _state.value.status != LinkStatus.Connected
+            if (offline) {
+                store.saveQueue(enqueuePageClear(store.loadQueue(), page.id, System.currentTimeMillis()))
+                _state.update { it.copy(queued = store.loadQueue().size) }
+                return@launch
+            }
+            val updated = runCatching { client.clearPage(base, token, page.id) }.getOrElse { error ->
+                if (queueAfterSendFailure(httpCodeOf(error))) {
+                    store.saveQueue(enqueuePageClear(store.loadQueue(), page.id, System.currentTimeMillis()))
+                    _state.update { it.copy(queued = store.loadQueue().size) }
+                }
+                return@launch
+            }
+            _state.update { state ->
+                if (state.openPage?.id != updated.id) state
+                else state.copy(openPage = withQueuedTicks(updated, store.loadQueue()))
+            }
         }
     }
 
@@ -775,7 +853,51 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { runCatching { refreshBots() } }
     }
 
-    fun closePage() { _state.update { it.copy(openPage = null) } }
+    fun closePage() {
+        pagePoll?.cancel()
+        _state.update { it.copy(openPage = null) }
+    }
+
+    private fun startPagePoll() {
+        pagePoll?.cancel()
+        pagePoll = viewModelScope.launch {
+            while (true) {
+                delay(5_000)
+                ensureActive()
+                if (_state.value.openPage == null || _state.value.status != LinkStatus.Connected) continue
+                refreshOpenPage()
+            }
+        }
+    }
+
+    private suspend fun refreshOpenPage() {
+        val id = _state.value.openPage?.id ?: return
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
+        val page = runCatching { client.page(base, token, id) }.getOrNull() ?: return
+        _state.update { state ->
+            if (state.openPage?.id != id) state
+            else state.copy(openPage = withQueuedTicks(page, store.loadQueue()))
+        }
+    }
+
+    private suspend fun refreshPages() {
+        val base = baseUrl() ?: return
+        val token = authToken() ?: return
+        val pages = runCatching { client.pages(base, token) }.getOrNull() ?: return
+        _state.update { it.copy(pageList = pages) }
+    }
+
+    private suspend fun replayPageQueue(item: QueuedMessage) {
+        val base = baseUrl() ?: error("offline")
+        val token = authToken() ?: error("offline")
+        val page = if (item.kind == "page-clear") client.clearPage(base, token, item.pageId)
+        else client.checkPage(base, token, item.pageId, item.itemId, item.done)
+        _state.update { state ->
+            if (state.openPage?.id != page.id) state
+            else state.copy(openPage = withQueuedTicks(page, store.loadQueue()))
+        }
+    }
 
     fun answerApproval(id: String, choice: String) {
         val clean = id.trim()
@@ -946,7 +1068,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             // Drop it before the send so a second probe cannot deliver the same text.
             store.saveQueue(pending)
             try {
-                dispatch(item.slug, item.text)
+                if (item.kind == "page-check" || item.kind == "page-clear") replayPageQueue(item)
+                else dispatch(item.slug, item.text)
             } catch (error: CancellationException) {
                 pending.add(0, item)
                 store.saveQueue(pending)
@@ -975,6 +1098,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             networkRegistered = false
         }
         reconnectJob?.cancel()
+        pagePoll?.cancel()
     }
 }
 

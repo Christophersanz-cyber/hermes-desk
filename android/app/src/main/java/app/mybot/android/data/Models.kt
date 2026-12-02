@@ -56,6 +56,14 @@ data class PageView(
     val title: String,
     val body: String,
     val sections: List<JSONObject> = emptyList(),
+    val updatedAt: String = "",
+)
+
+data class PageSummary(
+    val id: String,
+    val title: String,
+    val slug: String = "",
+    val updatedAt: String = "",
 )
 
 /** ISO timestamps from the laptop; "Worked for 34s" is finishedAt minus startedAt. */
@@ -135,6 +143,11 @@ data class QueuedMessage(
     val slug: String,
     val text: String,
     val createdAt: Long,
+    /** chat, page-check, or page-clear. Older queues omit this and stay chats. */
+    val kind: String = "chat",
+    val pageId: String = "",
+    val itemId: String = "",
+    val done: Boolean = false,
 )
 
 enum class LinkStatus {
@@ -306,7 +319,17 @@ fun parsePageView(json: JSONObject): PageView {
         title = page.optString("title"),
         body = page.optString("body"),
         sections = (0 until sections.length()).mapNotNull { sections.optJSONObject(it) },
+        updatedAt = page.optString("updatedAt"),
     )
+}
+
+fun parsePageList(json: JSONObject): List<PageSummary> {
+    val rows = json.optJSONArray("pages") ?: JSONArray()
+    return (0 until rows.length()).mapNotNull { index ->
+        val row = rows.optJSONObject(index) ?: return@mapNotNull null
+        val id = row.optString("id")
+        if (id.isBlank()) null else PageSummary(id, row.optString("title"), row.optString("slug"), row.optString("updatedAt"))
+    }
 }
 
 fun parseChatMessage(item: JSONObject): ChatMessage = ChatMessage(

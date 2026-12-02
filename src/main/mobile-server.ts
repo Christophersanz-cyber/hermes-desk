@@ -30,6 +30,9 @@ export type CompanionDesk = {
   sendOutgoing?(slug: string, messageId: string, fields: { recipients: string; subject: string; body: string; from?: string }): Promise<{ ok: boolean; message: string }>;
   discardOutgoing?(slug: string, messageId: string): void;
   page?(id: string): DeskPage;
+  pages?(): { id: string; title: string; slug: string; updatedAt: string }[];
+  checkPage?(id: string, itemId: string, done: boolean): DeskPage;
+  clearPage?(id: string): DeskPage;
   library?(slug: string): LibraryEntry[];
   skills(slug: string): { skills: SkillSummary[]; configError: string | null; protected: boolean };
   readSkill(slug: string, folder: string, relativePath: string): { text: string; binary: boolean };
@@ -236,8 +239,22 @@ function escapeHtml(value: string): string {
 
 function pageShareHtml(page: DeskPage): string {
   const document = page.document?.sections?.length ? page.document : documentFromLegacy(page.title, page.body);
-  const body = escapeHtml(pageToMarkdown(document)).replace(/\n/g, "<br>");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(document.title)}</title><style>body{margin:0;background:#121212;color:#f5f5f5;font:16px/1.6 system-ui,sans-serif}main{max-width:780px;margin:0 auto;padding:48px 24px 96px}h1{font-size:40px;line-height:1.15;letter-spacing:-.03em;margin:0 0 12px}p{color:#acacac}</style></head><body><main><p>Page</p><h1>${escapeHtml(document.title)}</h1><p>Stored on this computer. This link stays on your tailnet.</p><div>${body}</div></main></body></html>`;
+  const blocks = document.sections.map((section) => {
+    if (section.type === "checklist") {
+      const done = section.items.filter((item) => item.done).length;
+      const rows = section.items.map((item) => {
+        const mark = item.done ? " checked" : "";
+        const style = item.done ? "text-decoration:line-through" : "";
+        return `<label style="display:flex;gap:12px;align-items:center;min-height:44px;color:#f5f5f5;${style}"><input type="checkbox" disabled${mark}> ${escapeHtml(item.text)}</label>`;
+      }).join("");
+      const title = section.title ? `<h2 style="font-size:18px;margin:18px 0 6px">${escapeHtml(section.title)}</h2>` : "";
+      return `${title}<p style="color:#f5f5f5">${done} of ${section.items.length} done</p>${rows}`;
+    }
+    return `<div>${escapeHtml(pageToMarkdown({ title: document.title, sections: [section] })).replace(/\n/g, "<br>")}</div>`;
+  }).join("");
+  const checks = document.sections.flatMap((section) => section.type === "checklist" ? section.items : []);
+  const summary = checks.length ? `<p style="color:#f5f5f5">${checks.filter((item) => item.done).length} of ${checks.length} done</p>` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(document.title)}</title><style>body{margin:0;background:#121212;color:#f5f5f5;font:16px/1.6 system-ui,sans-serif}main{max-width:780px;margin:0 auto;padding:48px 24px 96px}h1{font-size:40px;line-height:1.15;letter-spacing:-.03em;margin:0 0 12px}p{color:#acacac}input{width:22px;height:22px}</style></head><body><main><p>Page</p><h1>${escapeHtml(document.title)}</h1><p>Stored on this computer. This link stays on your tailnet.</p>${summary}${blocks}</main></body></html>`;
 }
 
 async function qrImage(text: string): Promise<string | null> {
@@ -692,6 +709,31 @@ export class Companion {
       if (!/^[a-z0-9-]{8,80}$/i.test(id) || !this.options.desk.page) { send(res, 400, { error: "That page was not found." }); return; }
       try {
         send(res, 200, { page: this.options.desk.page(id) });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/pages") {
+      if (!this.options.desk.pages) { send(res, 200, { pages: [] }); return; }
+      try {
+        send(res, 200, { pages: this.options.desk.pages() });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
+      return;
+    }
+    if (req.method === "POST" && (pathname === "/api/page/check" || pathname === "/api/page/clear")) {
+      const body = await this.jsonBody(req, res);
+      if (!body) return;
+      const id = String(body.id ?? "");
+      if (!/^[a-z0-9-]{8,80}$/i.test(id)) { send(res, 400, { error: "That page was not found." }); return; }
+      try {
+        const page = pathname === "/api/page/clear"
+          ? this.options.desk.clearPage?.(id)
+          : this.options.desk.checkPage?.(id, String(body.itemId ?? ""), body.done === true);
+        if (!page) { send(res, 400, { error: "That page was not found." }); return; }
+        send(res, 200, { page });
       } catch (error) {
         send(res, 400, { error: publicMessage(error) });
       }

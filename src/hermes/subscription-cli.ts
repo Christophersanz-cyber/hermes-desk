@@ -245,16 +245,37 @@ export function claudeStreamText(stdout: string): { text: string; sessionId: str
   return { text: text.trim(), sessionId };
 }
 
+/** A one-line "I'll ..." is a preamble, not the answer that followed a tool. */
+export function isCodexPreamble(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 220 || trimmed.includes("\n")) return false;
+  return /^I['’]ll\b/i.test(trimmed);
+}
+
+/**
+ * When a turn used tools and opened with a short "I'll ..." line, the answer is the last
+ * assistant message. Joining that line in front of the answer, or keeping only the first
+ * message when a long tool log pushed the rest past the captured stdout, drops the list.
+ */
+export function codexAnswer(parts: string[], usedTools: boolean): string {
+  const cleaned = parts.map((part) => part.trim()).filter(Boolean);
+  if (!cleaned.length) return "";
+  if (usedTools && cleaned.length > 1 && isCodexPreamble(cleaned[0])) return cleaned[cleaned.length - 1];
+  return cleaned.join("\n").trim();
+}
+
 export function codexStreamText(stdout: string): { text: string; sessionId: string | null } {
   const parts: string[] = [];
   let sessionId: string | null = null;
+  let usedTools = false;
   for (const row of readJsonLines(stdout)) {
     sessionId = cleanSession(row.thread_id) ?? sessionId;
-    if (row.type !== "item.completed" || !row.item || typeof row.item !== "object") continue;
+    if ((row.type !== "item.completed" && row.type !== "item.started") || !row.item || typeof row.item !== "object") continue;
     const item = row.item as { type?: unknown; text?: unknown };
-    if (item.type === "agent_message" && typeof item.text === "string" && item.text.trim()) parts.push(item.text.trim());
+    if (typeof item.type === "string" && item.type !== "agent_message" && item.type !== "reasoning") usedTools = true;
+    if (row.type === "item.completed" && item.type === "agent_message" && typeof item.text === "string" && item.text.trim()) parts.push(item.text.trim());
   }
-  return { text: parts.join("\n").trim(), sessionId };
+  return { text: codexAnswer(parts, usedTools), sessionId };
 }
 
 function grokTextField(row: Record<string, unknown>): string {
@@ -406,7 +427,15 @@ export async function runSubscriptionTurn(options: {
         },
       } : {}),
     });
-    const parsed = parse(result.stdout);
+    const parsedRaw = parse(result.stdout);
+    let text = parsedRaw.text;
+    // stdout is kept only up to 200,000 characters. A long tool log can leave the
+    // preamble in that slice and the real answer only in the live parser.
+    if (parser instanceof CodexStreamParser && isCodexPreamble(text)) {
+      const preferred = codexAnswer(parser.messages(), parser.sawTools());
+      if (preferred && !isCodexPreamble(preferred)) text = preferred;
+    }
+    const parsed = text === parsedRaw.text ? parsedRaw : { ...parsedRaw, text };
     if (options.onText && parsed.text && parsed.text !== parser?.cumulative()) options.onText(parsed.text);
     return { result, parsed, modelName };
   };
