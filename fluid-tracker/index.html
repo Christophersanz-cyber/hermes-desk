@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Fluids">
+<meta name="theme-color" content="#f4f7fb">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Fluid Diary</title>
+<style>
+  :root {
+    --bg: #f4f7fb; --card: #ffffff; --ink: #1c2430; --muted: #6b7686; --line: #e3e8ef;
+    --in: #2b7de9; --in-soft: #e6f0fd; --out: #d98a0b; --out-soft: #fdf3e1;
+    --danger: #d64545; --radius: 16px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f141b; --card: #19212c; --ink: #e9eef5; --muted: #95a1b2; --line: #2a3442;
+      --in: #5aa0ff; --in-soft: #1b2b42; --out: #f0a83a; --out-soft: #3a2c14; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom)); }
+  header { padding: 14px 18px 4px; display: flex; align-items: center; justify-content: space-between; }
+  header h1 { font-size: 28px; margin: 0; letter-spacing: -0.02em; }
+  .daynav { display: flex; align-items: center; gap: 6px; }
+  .daynav button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--card);
+    color: var(--ink); font-size: 18px; }
+  .daynav button:disabled { opacity: .35; }
+  .daylabel { font-weight: 600; min-width: 92px; text-align: center; font-size: 15px; }
+  main { padding: 8px 14px; max-width: 640px; margin: 0 auto; }
+  .card { background: var(--card); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; }
+  .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .total { border-radius: var(--radius); padding: 14px 16px; }
+  .total.in { background: var(--in-soft); } .total.out { background: var(--out-soft); }
+  .total .lbl { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .total.in .lbl { color: var(--in); } .total.out .lbl { color: var(--out); }
+  .total .num { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .total .unit { font-size: 15px; font-weight: 500; color: var(--muted); }
+  .total .sub { font-size: 13px; color: var(--muted); }
+  .bigbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .bigbtn { border: 0; border-radius: var(--radius); padding: 18px 10px; font-size: 18px; font-weight: 700;
+    color: #fff; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .bigbtn span.ic { font-size: 30px; line-height: 1; }
+  .bigbtn.in { background: var(--in); } .bigbtn.out { background: var(--out); }
+  .bigbtn:active { transform: scale(.97); }
+  h2 { font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 18px 4px 8px; }
+  .entry { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  .entry:first-child { border-top: 0; }
+  .entry .time { font-variant-numeric: tabular-nums; font-weight: 600; width: 74px; flex: none; font-size: 15px; }
+  .entry .dot { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 17px; }
+  .entry.drink .dot { background: var(--in-soft); } .entry.void .dot { background: var(--out-soft); }
+  .entry .body { flex: 1; min-width: 0; }
+  .entry .main { font-weight: 600; }
+  .entry .meta { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .entry .chev { color: var(--muted); }
+  .empty { color: var(--muted); text-align: center; padding: 18px 0; }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+    display: flex; padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+  .tabbar button { flex: 1; border: 0; background: none; padding: 9px 0 7px; color: var(--muted); font-size: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .tabbar button .ic { font-size: 22px; }
+  .tabbar button.on { color: var(--in); font-weight: 600; }
+  .view { display: none; } .view.on { display: block; }
+
+  /* sheet */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 10; }
+  .scrim.on { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 92vh; overflow-y: auto; background: var(--bg);
+    border-radius: 20px 20px 0 0; transform: translateY(105%); transition: transform .25s ease; z-index: 11;
+    padding: 8px 16px calc(20px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+  .sheet.on { transform: translateY(0); }
+  .sheet:not(.on) { visibility: hidden; transition: transform .25s ease, visibility 0s .25s; }
+  .field > label.toggle { display: flex; margin: 0; color: var(--ink); font-size: 17px; font-weight: 500; }
+  .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 10px; }
+  .sheet .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .sheet .top h3 { margin: 0; font-size: 20px; }
+  .linkbtn { background: none; border: 0; color: var(--in); font-size: 17px; padding: 6px 2px; }
+  .field { margin-bottom: 16px; }
+  .field > label, .field > .lbl { display: block; font-size: 14px; font-weight: 600; color: var(--muted); margin: 0 4px 6px; }
+  input[type=datetime-local], input[type=number], input[type=text], textarea, select {
+    width: 100%; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px 14px; -webkit-appearance: none; appearance: none; min-height: 48px; }
+  textarea { min-height: 70px; resize: vertical; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px;
+    padding: 10px 15px; font-size: 16px; font-weight: 500; }
+  .chip.on { border-color: transparent; color: #fff; }
+  .sheet.drink .chip.on { background: var(--in); } .sheet.void .chip.on { background: var(--out); }
+  .amountrow { display: flex; gap: 8px; align-items: center; }
+  .amountrow input { flex: 1; font-size: 22px; font-weight: 600; }
+  .amountrow .u { font-weight: 600; color: var(--muted); width: 34px; }
+  .urg { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .urg button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 12px;
+    padding: 10px 2px 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 500; }
+  .urg button b { font-size: 20px; }
+  .urg button.on { background: var(--out); color: #fff; border-color: transparent; }
+  .urghelp { font-size: 14px; color: var(--muted); margin: 8px 4px 0; min-height: 20px; }
+  .toggle { display: flex; align-items: center; justify-content: space-between; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .toggle input { width: 24px; height: 24px; accent-color: var(--out); }
+  .save { width: 100%; border: 0; border-radius: 14px; padding: 16px; font-size: 18px; font-weight: 700; color: #fff; margin-top: 4px; }
+  .sheet.drink .save { background: var(--in); } .sheet.void .save { background: var(--out); }
+  .del { width: 100%; border: 0; background: none; color: var(--danger); font-size: 17px; padding: 14px; margin-top: 6px; }
+
+  /* history */
+  .hday { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  .hday:first-child { border-top: 0; }
+  .hday .d { font-weight: 600; } .hday .s { font-size: 14px; color: var(--muted); }
+  .hday .v { text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .hday .v .i { color: var(--in); font-weight: 600; } .hday .v .o { color: var(--out); font-weight: 600; }
+  .bars { display: flex; align-items: flex-end; gap: 6px; height: 120px; padding-top: 8px; }
+  .bars .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+  .bars .pair { display: flex; gap: 2px; align-items: flex-end; height: 100%; width: 100%; justify-content: center; }
+  .bars .b { width: 40%; border-radius: 4px 4px 0 0; min-height: 2px; }
+  .bars .b.i { background: var(--in); } .bars .b.o { background: var(--out); }
+  .bars .x { font-size: 11px; color: var(--muted); }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+  /* settings */
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); gap: 12px; }
+  .row:first-child { border-top: 0; }
+  .seg { display: flex; background: var(--bg); border-radius: 10px; padding: 3px; }
+  .seg button { border: 0; background: none; padding: 7px 16px; border-radius: 8px; font-size: 15px; color: var(--ink); }
+  .seg button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+  .btn { border: 0; background: var(--in-soft); color: var(--in); padding: 10px 14px; border-radius: 10px; font-size: 15px; font-weight: 600; }
+  .btn.danger { background: transparent; color: var(--danger); }
+  .note { font-size: 14px; color: var(--muted); margin: 6px 4px; }
+  .timer { display: flex; align-items: center; gap: 12px; }
+  .timer .ring { font-size: 26px; }
+  .timer .tt { flex: 1; }
+  .timer .tt .big { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .timer .tt .sm { font-size: 14px; color: var(--muted); }
+  .timer.due { background: var(--danger); color: #fff; animation: pulse 1.2s ease-in-out infinite; }
+  .timer.due .sm { color: rgba(255,255,255,.85); }
+  .timer .tbtns { display: flex; flex-direction: column; gap: 6px; }
+  .timer.due .btn { background: rgba(255,255,255,.22); color: #fff; }
+  @keyframes pulse { 50% { opacity: .82; } }
+  .entry.missed .dot { background: var(--line); }
+  .entry.missed .main { color: var(--muted); font-weight: 500; }
+  select { background-image: none; }
+  .row input[type=time], .row select { width: auto; min-height: 38px; padding: 6px 10px; }
+  input[type=time] { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; -webkit-appearance: none; appearance: none; }
+  .switch { width: 26px; height: 26px; accent-color: var(--in); }
+  .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+    background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 15px; opacity: 0;
+    transition: all .2s; pointer-events: none; z-index: 20; }
+  .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- TODAY -->
+<section class="view on" id="v-today">
+  <header>
+    <h1>Fluids</h1>
+    <div class="daynav">
+      <button id="prevDay" aria-label="Previous day">‹</button>
+      <div class="daylabel" id="dayLabel">Today</div>
+      <button id="nextDay" aria-label="Next day">›</button>
+    </div>
+  </header>
+  <main>
+    <div class="bigbtns">
+      <button class="bigbtn in" id="addDrink"><span class="ic">💧</span>Drank</button>
+      <button class="bigbtn out" id="addVoid"><span class="ic">🚽</span>Went</button>
+    </div>
+    <div class="card timer" id="timerCard" style="display:none">
+      <div class="ring">⏰</div>
+      <div class="tt"><div class="big" id="timerBig">--</div><div class="sm" id="timerSm"></div></div>
+      <div class="tbtns"><button class="btn" id="timerDrink">Log drink</button><button class="btn" id="timerSnooze" style="display:none">Snooze 10m</button></div>
+    </div>
+    <div class="totals">
+      <div class="total in"><div class="lbl">In</div><div><span class="num" id="tIn">0</span> <span class="unit u-label">oz</span></div><div class="sub" id="tInSub">0 drinks</div></div>
+      <div class="total out"><div class="lbl">Out</div><div><span class="num" id="tOut">0</span> <span class="unit u-label">oz</span></div><div class="sub" id="tOutSub">0 times</div></div>
+    </div>
+    <h2>Log</h2>
+    <div class="card" id="log"></div>
+  </main>
+</section>
+
+<!-- HISTORY -->
+<section class="view" id="v-history">
+  <header><h1>History</h1></header>
+  <main>
+    <h2>Last 7 days</h2>
+    <div class="card">
+      <div class="bars" id="bars"></div>
+      <div class="legend"><span><i style="background:var(--in)"></i>In</span><span><i style="background:var(--out)"></i>Out</span></div>
+    </div>
+    <h2>By day</h2>
+    <div class="card" id="days"></div>
+  </main>
+</section>
+
+<!-- SETTINGS -->
+<section class="view" id="v-settings">
+  <header><h1>Settings</h1></header>
+  <main>
+    <div class="card">
+      <div class="row"><span>Units</span>
+        <div class="seg" id="unitSeg"><button data-u="oz">oz</button><button data-u="ml">mL</button></div></div>
+    </div>
+    <h2>Drink reminders</h2>
+    <div class="card">
+      <div class="row"><span>Remind me to drink</span><input type="checkbox" class="switch" id="remOn"></div>
+      <div class="row"><span>Every</span><select id="remEvery">
+        <option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option>
+        <option value="90">1½ hours</option><option value="120">2 hours</option><option value="180">3 hours</option></select></div>
+      <div class="row"><span>From</span><input type="time" id="remStart"></div>
+      <div class="row"><span>Until</span><input type="time" id="remEnd"></div>
+      <div class="row"><span>Alerts while app is open</span><button class="btn" id="notifBtn">Allow</button></div>
+      <div class="row"><span>Alerts when app is closed</span><button class="btn" id="icsBtn">Add to Calendar</button></div>
+    </div>
+    <p class="note">The timer restarts every time a drink is logged. If a reminder passes with no drink by the next one, it is recorded as a missed reminder. iPhone can only sound an alert from a web app while it is open, so <b>Add to Calendar</b> puts the reminder times in the iPhone Calendar, which alerts even when the app is closed. Do it again if you change the times.</p>
+    <h2>Share with doctor</h2>
+    <div class="card">
+      <div class="row"><span>Spreadsheet (CSV)</span><button class="btn" id="exportCsv">Export</button></div>
+      <div class="row"><span>Printable diary</span><button class="btn" id="printBtn">Open</button></div>
+    </div>
+    <p class="note">The spreadsheet opens in Numbers, Excel or Google Sheets and can be emailed or AirDropped.</p>
+    <h2>Backup</h2>
+    <div class="card">
+      <div class="row"><span>Save a backup file</span><button class="btn" id="backupBtn">Save</button></div>
+      <div class="row"><span>Restore from backup</span><button class="btn" id="restoreBtn">Restore</button></div>
+      <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+    </div>
+    <p class="note">Everything is stored only on this phone. Nothing is sent anywhere. Save a backup now and then. If the app is deleted from the Home Screen, its data goes with it.</p>
+    <div class="card"><div class="row"><span>Erase all entries</span><button class="btn danger" id="eraseBtn">Erase</button></div></div>
+  </main>
+</section>
+
+<nav class="tabbar">
+  <button class="on" data-v="today"><span class="ic">📋</span>Today</button>
+  <button data-v="history"><span class="ic">📊</span>History</button>
+  <button data-v="settings"><span class="ic">⚙️</span>Settings</button>
+</nav>
+
+<!-- ENTRY SHEET -->
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true">
+  <div class="grab"></div>
+  <div class="top"><button class="linkbtn" id="cancel">Cancel</button><h3 id="sheetTitle">Drink</h3><span style="width:56px"></span></div>
+
+  <div class="field"><label for="fTime">Time</label><input type="datetime-local" id="fTime"></div>
+
+  <div class="field"><label for="fAmount" id="amountLbl">How much</label>
+    <div class="amountrow"><input type="number" id="fAmount" inputmode="decimal" min="0" step="any" placeholder="0"><span class="u u-label">oz</span></div>
+    <div class="chips" id="amountChips" style="margin-top:8px"></div>
+  </div>
+
+  <div class="field only-drink"><div class="lbl">What was it</div>
+    <div class="chips" id="typeChips"></div>
+    <input type="text" id="fTypeOther" placeholder="What did you drink?" style="margin-top:8px; display:none">
+  </div>
+
+  <div class="field only-void"><div class="lbl">Urgency (how strong was the need to go)</div>
+    <div class="urg" id="urgBtns"></div>
+    <div class="urghelp" id="urgHelp">Tap a number.</div>
+  </div>
+
+  <div class="field only-void"><label class="toggle"><span>Leaked / accident</span><input type="checkbox" id="fLeak"></label></div>
+
+  <div class="field"><label for="fNote">Notes (optional)</label><textarea id="fNote" placeholder="Anything else, e.g. burning, pain, woke up to go"></textarea></div>
+
+  <button class="save" id="save">Save</button>
+  <button class="del" id="delete">Delete entry</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const ML_PER_OZ = 29.5735;
+  const KEY = 'fluid-diary-v1';
+  const DRINK_TYPES = ['Water', 'Coffee', 'Tea', 'Juice', 'Milk', 'Soda', 'Sparkling', 'Alcohol', 'Other'];
+  const DRINK_ICON = { Water: '💧', Coffee: '☕', Tea: '🍵', Juice: '🧃', Milk: '🥛', Soda: '🥤', Sparkling: '🫧', Alcohol: '🍷', Other: '🥤' };
+  const URGENCY = [
+    ['None', 'No urgency. Went because it was convenient.'],
+    ['Mild', 'Mild. Could easily wait.'],
+    ['Moderate', 'Moderate. Could wait a short while.'],
+    ['Strong', 'Strong. Had to hurry to the bathroom.'],
+    ['Severe', 'Severe. Could barely make it, or didn’t.'],
+  ];
+  const CHIPS = { oz: { drink: [4, 8, 12, 16, 20, 32], void: [2, 4, 6, 8, 10, 12, 16] },
+                  ml: { drink: [100, 250, 350, 500, 750, 1000], void: [50, 100, 150, 200, 300, 400, 500] } };
+
+  const DEFAULT_REM = { on: false, every: 60, start: '08:00', end: '21:00', since: 0, snoozeUntil: 0 };
+  // ---------- state ----------
+  let db = load();
+  let viewDay = startOfDay(new Date());
+  let editing = null;   // {kind, id|null}
+  let form = {};
+
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(KEY));
+      if (d && Array.isArray(d.entries)) return { unit: d.unit === 'ml' ? 'ml' : 'oz', entries: d.entries, reminder: { ...DEFAULT_REM, ...(d.reminder || {}) } };
+    } catch (e) {}
+    return { unit: 'oz', entries: [], reminder: { ...DEFAULT_REM } };
+  }
+  function persist() { localStorage.setItem(KEY, JSON.stringify(db)); }
+
+  // ---------- helpers ----------
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+  function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function sameDay(a, b) { return startOfDay(a).getTime() === startOfDay(b).getTime(); }
+  function toLocalInput(t) { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+  function fromLocalInput(s) { return new Date(s).getTime(); }
+  function fmtTime(t) { return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function fmtDay(d, long) {
+    const today = startOfDay(new Date());
+    if (sameDay(d, today)) return 'Today';
+    if (sameDay(d, addDays(today, -1))) return 'Yesterday';
+    return d.toLocaleDateString([], long ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' });
+  }
+  function toUnit(ml) { if (ml == null || ml === '') return null; return db.unit === 'oz' ? ml / ML_PER_OZ : ml; }
+  function fromUnit(v) { return db.unit === 'oz' ? v * ML_PER_OZ : v; }
+  function fmtAmt(ml) {
+    const v = toUnit(ml); if (v == null) return '';
+    return (db.unit === 'oz' ? (Math.round(v * 10) / 10) : Math.round(v)).toLocaleString();
+  }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1800); }
+  function entriesOn(day) { return db.entries.filter((e) => sameDay(e.t, day)).sort((a, b) => a.t - b.t); }
+  function totals(list) {
+    let inMl = 0, outMl = 0, drinks = 0, voids = 0, leaks = 0;
+    for (const e of list) {
+      if (e.kind === 'missed') continue;
+      if (e.kind === 'drink') { drinks++; inMl += e.ml || 0; }
+      else { voids++; outMl += e.ml || 0; if (e.leak) leaks++; }
+    }
+    return { inMl, outMl, drinks, voids, leaks };
+  }
+
+  function missedOn(day) { return entriesOn(day).filter((e) => e.kind === 'missed').length; }
+  // ---------- render ----------
+  function render() {
+    document.querySelectorAll('.u-label').forEach((el) => el.textContent = db.unit === 'oz' ? 'oz' : 'mL');
+    document.querySelectorAll('#unitSeg button').forEach((b) => b.classList.toggle('on', b.dataset.u === db.unit));
+    renderToday(); renderHistory(); renderRemSettings(); tick();
+  }
+
+  function renderToday() {
+    const today = startOfDay(new Date());
+    $('#dayLabel').textContent = fmtDay(viewDay, true);
+    $('#nextDay').disabled = viewDay >= today;
+    const list = entriesOn(viewDay);
+    const t = totals(list);
+    $('#tIn').textContent = fmtAmt(t.inMl) || '0';
+    $('#tOut').textContent = fmtAmt(t.outMl) || '0';
+    $('#tInSub').textContent = `${t.drinks} drink${t.drinks === 1 ? '' : 's'}`;
+    $('#tOutSub').textContent = `${t.voids} time${t.voids === 1 ? '' : 's'}` + (t.leaks ? ` · ${t.leaks} leak${t.leaks === 1 ? '' : 's'}` : '');
+    const unit = db.unit === 'oz' ? 'oz' : 'mL';
+    $('#log').innerHTML = list.length ? list.slice().reverse().map((e) => {
+      if (e.kind === 'missed') {
+        return `<div class="entry missed" data-id="${e.id}"><div class="time">${fmtTime(e.t)}</div>
+          <div class="dot">⏰</div><div class="body"><div class="main">Missed drink reminder</div></div><div class="chev">›</div></div>`;
+      }
+      if (e.kind === 'drink') {
+        const amt = e.ml != null ? `${fmtAmt(e.ml)} ${unit}` : 'Amount not noted';
+        return `<div class="entry drink" data-id="${e.id}"><div class="time">${fmtTime(e.t)}</div>
+          <div class="dot">${DRINK_ICON[e.type] || '🥤'}</div>
+          <div class="body"><div class="main">${esc(e.type === 'Other' && e.typeOther ? e.typeOther : e.type)} · ${amt}</div>
+          ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div><div class="chev">›</div></div>`;
+      }
+      const amt = e.ml != null ? `${fmtAmt(e.ml)} ${unit}` : 'Not measured';
+      const urg = e.urgency != null ? `Urgency ${e.urgency} · ${URGENCY[e.urgency][0]}` : 'Urgency not noted';
+      return `<div class="entry void" data-id="${e.id}"><div class="time">${fmtTime(e.t)}</div>
+        <div class="dot">🚽</div>
+        <div class="body"><div class="main">Urine · ${amt}${e.leak ? ' · <span style="color:var(--danger)">Leak</span>' : ''}</div>
+        <div class="meta">${urg}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="chev">›</div></div>`;
+    }).join('') : `<div class="empty">Nothing logged ${sameDay(viewDay, today) ? 'yet today' : 'this day'}.<br>Tap <b>Drank</b> or <b>Went</b> above.</div>`;
+  }
+
+  function renderHistory() {
+    const today = startOfDay(new Date());
+    const unit = db.unit === 'oz' ? 'oz' : 'mL';
+    // bars: last 7 days
+    const week = [];
+    for (let i = 6; i >= 0; i--) { const d = addDays(today, -i); week.push({ d, ...totals(entriesOn(d)) }); }
+    const max = Math.max(1, ...week.map((w) => Math.max(w.inMl, w.outMl)));
+    $('#bars').innerHTML = week.map((w) => `<div class="col"><div class="pair">
+      <div class="b i" style="height:${(w.inMl / max) * 100}%"></div><div class="b o" style="height:${(w.outMl / max) * 100}%"></div></div>
+      <div class="x">${w.d.toLocaleDateString([], { weekday: 'narrow' })}</div></div>`).join('');
+    // day list
+    const dayKeys = [...new Set(db.entries.map((e) => startOfDay(e.t).getTime()))].sort((a, b) => b - a);
+    $('#days').innerHTML = dayKeys.length ? dayKeys.map((k) => {
+      const d = new Date(k); const t = totals(entriesOn(d));
+      return `<div class="hday" data-day="${k}"><div><div class="d">${fmtDay(d, true)}</div>
+        <div class="s">${t.drinks} drinks · ${t.voids} bathroom${t.leaks ? ` · ${t.leaks} leak${t.leaks === 1 ? '' : 's'}` : ''}${missedOn(d) ? ` · ${missedOn(d)} missed` : ''}</div></div>
+        <div class="v"><span class="i">${fmtAmt(t.inMl) || 0}</span> in<br><span class="o">${fmtAmt(t.outMl) || 0}</span> out <span style="color:var(--muted)">${unit}</span></div></div>`;
+    }).join('') : '<div class="empty">No entries yet.</div>';
+  }
+
+  // ---------- sheet ----------
+  function openSheet(kind, entry) {
+    editing = { kind, id: entry ? entry.id : null };
+    form = entry ? { ...entry } : { kind, t: Date.now(), ml: null, type: 'Water', typeOther: '', urgency: null, leak: false, note: '' };
+    if (!entry && kind === 'drink') {
+      const lastDrink = db.entries.filter((e) => e.kind === 'drink').sort((a, b) => b.t - a.t)[0];
+      if (lastDrink) { form.type = lastDrink.type; form.typeOther = lastDrink.typeOther || ''; }
+    }
+    const sheet = $('#sheet');
+    sheet.className = 'sheet ' + kind;
+    $('#sheetTitle').textContent = (entry ? 'Edit ' : '') + (kind === 'drink' ? 'Drink' : 'Bathroom');
+    $('#amountLbl').textContent = kind === 'drink' ? 'How much did you drink' : 'How much urine (if measured)';
+    document.querySelectorAll('.only-drink').forEach((el) => el.style.display = kind === 'drink' ? '' : 'none');
+    document.querySelectorAll('.only-void').forEach((el) => el.style.display = kind === 'void' ? '' : 'none');
+    $('#fTime').value = toLocalInput(form.t);
+    const v = toUnit(form.ml);
+    $('#fAmount').value = v == null ? '' : (db.unit === 'oz' ? Math.round(v * 10) / 10 : Math.round(v));
+    $('#fNote').value = form.note || '';
+    $('#fLeak').checked = !!form.leak;
+    $('#fTypeOther').value = form.typeOther || '';
+    $('#delete').style.display = entry ? '' : 'none';
+    drawChips(); drawTypes(); drawUrg();
+    sheet.classList.add('on'); $('#scrim').classList.add('on');
+  }
+  function closeSheet() { $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on'); editing = null; }
+
+  function drawChips() {
+    const list = CHIPS[db.unit][editing.kind];
+    const cur = parseFloat($('#fAmount').value);
+    $('#amountChips').innerHTML = list.map((n) => `<button type="button" class="chip${cur === n ? ' on' : ''}" data-n="${n}">${n}</button>`).join('');
+  }
+  function drawTypes() {
+    $('#typeChips').innerHTML = DRINK_TYPES.map((t) => `<button type="button" class="chip${form.type === t ? ' on' : ''}" data-t="${t}">${DRINK_ICON[t]} ${t}</button>`).join('');
+    $('#fTypeOther').style.display = form.type === 'Other' ? '' : 'none';
+  }
+  function drawUrg() {
+    $('#urgBtns').innerHTML = URGENCY.map(([name], i) => `<button type="button" class="${form.urgency === i ? 'on' : ''}" data-u="${i}"><b>${i}</b>${name}</button>`).join('');
+    $('#urgHelp').textContent = form.urgency != null ? URGENCY[form.urgency][1] : 'Tap a number. 0 = none, 4 = severe.';
+  }
+
+  function save() {
+    const t = fromLocalInput($('#fTime').value);
+    if (!t || isNaN(t)) { toast('Please set a time'); return; }
+    const raw = $('#fAmount').value.trim();
+    const ml = raw === '' ? null : fromUnit(parseFloat(raw));
+    if (ml != null && (isNaN(ml) || ml < 0)) { toast('Amount looks wrong'); return; }
+    const e = { id: editing.id || uid(), kind: editing.kind, t, ml, note: $('#fNote').value.trim() };
+    if (e.kind === 'drink') {
+      if (ml == null) { toast('Enter how much'); return; }
+      e.type = form.type; e.typeOther = form.type === 'Other' ? $('#fTypeOther').value.trim() : '';
+    } else {
+      e.urgency = form.urgency; e.leak = $('#fLeak').checked;
+    }
+    const idx = db.entries.findIndex((x) => x.id === e.id);
+    if (idx >= 0) db.entries[idx] = e; else db.entries.push(e);
+    if (e.kind === 'drink') db.reminder.snoozeUntil = 0;
+    persist();
+    viewDay = startOfDay(t);
+    closeSheet(); render();
+    toast(idx >= 0 ? 'Updated' : 'Saved');
+  }
+
+  // ---------- export ----------
+  function download(name, text, type) {
+    const blob = new Blob([text], { type });
+    const file = new File([blob], name, { type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).catch(() => {});
+      return;
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function csvCell(v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function exportCsv() {
+    if (!db.entries.length) { toast('Nothing to export yet'); return; }
+    const u = db.unit === 'oz' ? 'oz' : 'mL';
+    const rows = [['Date', 'Time', 'Type', 'Drink', `Amount (${u})`, 'Amount (mL)', 'Urgency (0-4)', 'Urgency', 'Leak', 'Notes']];
+    for (const e of db.entries.slice().sort((a, b) => a.t - b.t)) {
+      const d = new Date(e.t);
+      rows.push([
+        d.toLocaleDateString(), fmtTime(e.t), e.kind === 'drink' ? 'Intake' : e.kind === 'missed' ? 'Missed drink reminder' : 'Urine',
+        e.kind === 'drink' ? (e.type === 'Other' && e.typeOther ? e.typeOther : e.type) : '',
+        e.ml == null ? '' : fmtAmt(e.ml).replace(/,/g, ''), e.ml == null ? '' : Math.round(e.ml),
+        e.kind === 'void' && e.urgency != null ? e.urgency : '', e.kind === 'void' && e.urgency != null ? URGENCY[e.urgency][0] : '',
+        e.kind === 'void' ? (e.leak ? 'Yes' : 'No') : '', e.note || '',
+      ]);
+    }
+    download(`fluid-diary-${new Date().toISOString().slice(0, 10)}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv');
+  }
+  function printable() {
+    if (!db.entries.length) { toast('Nothing to print yet'); return; }
+    const u = db.unit === 'oz' ? 'oz' : 'mL';
+    const days = [...new Set(db.entries.map((e) => startOfDay(e.t).getTime()))].sort((a, b) => a - b);
+    let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fluid diary</title>
+      <style>body{font:14px -apple-system,system-ui,sans-serif;margin:20px;color:#111}h1{font-size:22px}h2{font-size:16px;margin:22px 0 6px}
+      table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:5px 7px;text-align:left}th{background:#f2f2f2}
+      .sum{margin:4px 0 0;color:#444}.close{position:fixed;top:12px;right:12px;font-size:16px;padding:8px 14px}@media print{.close{display:none}}</style></head><body>
+      <button class="close" onclick="window.close();history.back()">Close</button>
+      <h1>Fluid intake &amp; urine diary</h1><p>Urgency scale: 0 none · 1 mild · 2 moderate · 3 strong · 4 severe</p>`;
+    for (const k of days) {
+      const d = new Date(k); const list = entriesOn(d); const t = totals(list);
+      html += `<h2>${d.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</h2>
+        <table><tr><th>Time</th><th>Intake</th><th>Urine</th><th>Urgency</th><th>Leak</th><th>Notes</th></tr>` +
+        list.map((e) => e.kind === 'missed' ? `<tr><td>${fmtTime(e.t)}</td><td colspan="5" style="color:#888">Missed drink reminder</td></tr>` : `<tr><td>${fmtTime(e.t)}</td>
+          <td>${e.kind === 'drink' ? `${fmtAmt(e.ml)} ${u} ${esc(e.type === 'Other' && e.typeOther ? e.typeOther : e.type)}` : ''}</td>
+          <td>${e.kind === 'void' ? (e.ml != null ? `${fmtAmt(e.ml)} ${u}` : '✓') : ''}</td>
+          <td>${e.kind === 'void' && e.urgency != null ? e.urgency : ''}</td>
+          <td>${e.kind === 'void' && e.leak ? 'Yes' : ''}</td><td>${esc(e.note)}</td></tr>`).join('') +
+        `</table><p class="sum">Total in: <b>${fmtAmt(t.inMl) || 0} ${u}</b> · Total out: <b>${fmtAmt(t.outMl) || 0} ${u}</b> · Bathroom trips: <b>${t.voids}</b>${t.leaks ? ` · Leaks: <b>${t.leaks}</b>` : ''}${missedOn(d) ? ` · Missed reminders: <b>${missedOn(d)}</b>` : ''}</p>`;
+    }
+    html += '</body></html>';
+    const w = window.open('', '_blank');
+    if (w) { w.document.write(html); w.document.close(); }
+    else download('fluid-diary.html', html, 'text/html');
+  }
+
+  // ---------- reminders ----------
+  function atTime(day, hhmm) { const [h, m] = hhmm.split(':').map(Number); const d = startOfDay(day); d.setHours(h, m || 0, 0, 0); return d.getTime(); }
+  function windowFor(day) { const s = atTime(day, db.reminder.start); let e = atTime(day, db.reminder.end); if (e <= s) e += 86400000; return [s, e]; }
+  // The next reminder time after `anchor`, kept inside awake hours.
+  function nextDue(anchor) {
+    const every = db.reminder.every * 60000;
+    let day = startOfDay(anchor);
+    for (let i = 0; i < 3; i++, day = addDays(day, 1)) {
+      const [s, e] = windowFor(day);
+      const base = Math.max(anchor, s);
+      const due = base + every;
+      if (due <= e) return due;
+      if (anchor < s && s + every <= e) return s + every;
+    }
+    return anchor + every;
+  }
+  // Works out the current reminder, recording any reminder that went a full interval with no drink.
+  function reminderState() {
+    const r = db.reminder; if (!r.on) return null;
+    const every = r.every * 60000, now = Date.now();
+    const lastAnchor = () => Math.max(r.since, ...db.entries.filter((e) => e.kind === 'drink' || e.kind === 'missed').map((e) => e.t), 0);
+    let changed = false, due;
+    for (let guard = 0; guard < 200; guard++) {
+      due = nextDue(lastAnchor());
+      if (now < due + every) break;
+      // Never back-fill more than the last 24 hours.
+      if (due < now - 86400000) { r.since = now - 86400000; changed = true; continue; }
+      db.entries.push({ id: uid(), kind: 'missed', t: due });
+      changed = true;
+    }
+    if (changed) { persist(); renderToday(); renderHistory(); }
+    const snoozed = r.snoozeUntil > now;
+    return { due, overdue: now >= due && !snoozed, snoozed, snoozeUntil: r.snoozeUntil };
+  }
+  function fmtDur(ms) {
+    const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
+  }
+  let wasOverdue = null;
+  function tick() {
+    const card = $('#timerCard');
+    const st = reminderState();
+    if (!st) { card.style.display = 'none'; wasOverdue = null; return; }
+    card.style.display = '';
+    const now = Date.now();
+    card.classList.toggle('due', st.overdue);
+    $('#timerSnooze').style.display = st.overdue ? '' : 'none';
+    if (st.overdue) {
+      $('#timerBig').textContent = 'Time to drink!';
+      $('#timerSm').textContent = `Due at ${fmtTime(st.due)} · ${fmtDur(now - st.due)} ago`;
+    } else if (st.snoozed) {
+      $('#timerBig').textContent = fmtDur(st.snoozeUntil - now);
+      $('#timerSm').textContent = 'Snoozed';
+    } else {
+      $('#timerBig').textContent = fmtDur(st.due - now);
+      $('#timerSm').textContent = `Next drink at ${fmtTime(st.due)}${sameDay(st.due, new Date()) ? '' : ' tomorrow'}`;
+    }
+    if (st.overdue && wasOverdue === false) alarm();
+    wasOverdue = st.overdue;
+  }
+  let audioCtx;
+  function unlockAudio() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {} }
+  function alarm() {
+    try {
+      unlockAudio();
+      const t0 = audioCtx.currentTime;
+      for (let i = 0; i < 3; i++) {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+        g.gain.setValueAtTime(0.0001, t0 + i * 0.5); g.gain.exponentialRampToValueAtTime(0.4, t0 + i * 0.5 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.5 + 0.35);
+        o.start(t0 + i * 0.5); o.stop(t0 + i * 0.5 + 0.4);
+      }
+    } catch (e) {}
+    if ('Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
+      navigator.serviceWorker.ready.then((reg) => reg.showNotification('Time to drink 💧', { body: 'Tap to log a drink.', tag: 'drink', renotify: true })).catch(() => {});
+    }
+  }
+  function renderRemSettings() {
+    const r = db.reminder;
+    $('#remOn').checked = r.on; $('#remEvery').value = String(r.every); $('#remStart').value = r.start; $('#remEnd').value = r.end;
+    const nb = $('#notifBtn');
+    if (!('Notification' in window)) { nb.textContent = 'Add to Home Screen first'; nb.disabled = true; }
+    else if (Notification.permission === 'granted') { nb.textContent = 'On'; nb.disabled = true; }
+    else if (Notification.permission === 'denied') { nb.textContent = 'Blocked in Settings'; nb.disabled = true; }
+  }
+  function remChanged() {
+    const r = db.reminder, wasOn = r.on;
+    r.on = $('#remOn').checked; r.every = +$('#remEvery').value || 60;
+    r.start = $('#remStart').value || '08:00'; r.end = $('#remEnd').value || '21:00';
+    if (r.on && !wasOn) { r.since = Date.now(); r.snoozeUntil = 0; unlockAudio(); }
+    persist(); wasOverdue = null; tick();
+  }
+  function reminderTimes() {
+    const out = [], every = db.reminder.every * 60000, [s, e] = windowFor(new Date());
+    for (let t = s + every; t <= e && out.length < 48; t += every) out.push(new Date(t));
+    return out;
+  }
+  function makeIcs() {
+    const pad = (n) => String(n).padStart(2, '0');
+    const local = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Fluid Diary//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Drink reminders'];
+    reminderTimes().forEach((d, i) => {
+      const end = new Date(d.getTime() + 5 * 60000);
+      lines.push('BEGIN:VEVENT', `UID:fluid-drink-${i}-${local(d)}@fluid-diary`, `DTSTAMP:${stamp}`,
+        `DTSTART:${local(d)}`, `DTEND:${local(end)}`, 'RRULE:FREQ=DAILY', 'SUMMARY:💧 Time to drink',
+        'DESCRIPTION:Open the Fluids app to log it.', 'TRANSP:TRANSPARENT',
+        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Time to drink', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+    });
+    lines.push('END:VCALENDAR');
+    return lines.join('\r\n');
+  }
+
+  // ---------- events ----------
+  $('#timerDrink').onclick = () => openSheet('drink');
+  $('#timerSnooze').onclick = () => { db.reminder.snoozeUntil = Date.now() + 10 * 60000; persist(); wasOverdue = null; tick(); toast('Snoozed 10 minutes'); };
+  ['#remOn', '#remEvery', '#remStart', '#remEnd'].forEach((id) => $(id).onchange = remChanged);
+  $('#notifBtn').onclick = async () => { unlockAudio(); try { await Notification.requestPermission(); } catch (e) {} renderRemSettings(); };
+  $('#icsBtn').onclick = () => {
+    const times = reminderTimes();
+    if (!times.length) { toast('Check the reminder hours'); return; }
+    const blob = new Blob([makeIcs()], { type: 'text/calendar' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'drink-reminders.ics';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    toast(`${times.length} daily reminders`);
+  };
+  document.addEventListener('pointerdown', unlockAudio, { once: true });
+  setInterval(tick, 1000);
+  $('#addDrink').onclick = () => openSheet('drink');
+  $('#addVoid').onclick = () => openSheet('void');
+  $('#cancel').onclick = closeSheet;
+  $('#scrim').onclick = closeSheet;
+  $('#save').onclick = save;
+  $('#delete').onclick = () => {
+    if (!confirm('Delete this entry?')) return;
+    db.entries = db.entries.filter((e) => e.id !== editing.id); persist(); closeSheet(); render(); toast('Deleted');
+  };
+  $('#prevDay').onclick = () => { viewDay = addDays(viewDay, -1); renderToday(); };
+  $('#nextDay').onclick = () => { viewDay = addDays(viewDay, 1); renderToday(); };
+  $('#log').onclick = (ev) => { const row = ev.target.closest('.entry'); if (!row) return; const e = db.entries.find((x) => x.id === row.dataset.id); if (!e) return;
+    if (e.kind === 'missed') { if (confirm('Remove this missed reminder?')) { db.entries = db.entries.filter((x) => x !== e); persist(); render(); } return; }
+    openSheet(e.kind, e); };
+  $('#amountChips').onclick = (ev) => { const b = ev.target.closest('.chip'); if (!b) return; $('#fAmount').value = b.dataset.n; drawChips(); };
+  $('#fAmount').oninput = drawChips;
+  $('#typeChips').onclick = (ev) => { const b = ev.target.closest('.chip'); if (!b) return; form.type = b.dataset.t; drawTypes(); if (form.type === 'Other') $('#fTypeOther').focus(); };
+  $('#urgBtns').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; const u = +b.dataset.u; form.urgency = form.urgency === u ? null : u; drawUrg(); };
+  document.querySelectorAll('.tabbar button').forEach((b) => b.onclick = () => {
+    document.querySelectorAll('.tabbar button').forEach((x) => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + b.dataset.v));
+    window.scrollTo(0, 0);
+  });
+  $('#days').onclick = (ev) => { const r = ev.target.closest('.hday'); if (!r) return; viewDay = new Date(+r.dataset.day); document.querySelector('.tabbar button[data-v=today]').click(); renderToday(); };
+  $('#unitSeg').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; db.unit = b.dataset.u; persist(); render(); };
+  $('#exportCsv').onclick = exportCsv;
+  $('#printBtn').onclick = printable;
+  $('#backupBtn').onclick = () => download(`fluid-diary-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(db, null, 1), 'application/json');
+  $('#restoreBtn').onclick = () => $('#restoreFile').click();
+  $('#restoreFile').onchange = async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!d || !Array.isArray(d.entries)) throw new Error();
+      const ids = new Set(db.entries.map((e) => e.id)); let added = 0;
+      for (const e of d.entries) if (e && e.id && e.kind && e.t && !ids.has(e.id)) { db.entries.push(e); added++; }
+      persist(); render(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`);
+    } catch (e) { toast('That file is not a backup'); }
+    ev.target.value = '';
+  };
+  $('#eraseBtn').onclick = () => {
+    if (!confirm('Erase ALL entries? This cannot be undone.')) return;
+    if (!confirm('Are you sure? Consider saving a backup first.')) return;
+    db.entries = []; persist(); render(); toast('Erased');
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { db = load(); render(); } });
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  render();
+})();
+</script>
+</body>
+</html>
