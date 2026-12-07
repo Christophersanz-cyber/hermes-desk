@@ -7,7 +7,7 @@ A small iPhone web app (PWA) for keeping a bladder diary: what she drinks, when 
 2. Tap **Share**, then **Add to Home Screen**. It opens full screen like an app and works with no internet.
 
 ## What it does
-- **Drank:** time (defaults to now, can be changed), amount with quick buttons, and the type of drink.
+- **Drank:** time (defaults to now, can be changed), amount in cc (or oz) with quick buttons, and the type of drink.
 - **Went:** time, amount if measured, urgency 0 to 4 (none, mild, moderate, strong, severe), leak yes/no, notes.
 - **Today:** totals in and out, plus a timeline. Tap an entry to edit or delete it.
 - **History:** a 7-day chart and daily totals.

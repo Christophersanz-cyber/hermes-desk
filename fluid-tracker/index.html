@@ -177,8 +177,8 @@
       <div class="tbtns"><button class="btn" id="timerDrink">Log drink</button><button class="btn" id="timerSnooze" style="display:none">Snooze 10m</button></div>
     </div>
     <div class="totals">
-      <div class="total in"><div class="lbl">In</div><div><span class="num" id="tIn">0</span> <span class="unit u-label">oz</span></div><div class="sub" id="tInSub">0 drinks</div></div>
-      <div class="total out"><div class="lbl">Out</div><div><span class="num" id="tOut">0</span> <span class="unit u-label">oz</span></div><div class="sub" id="tOutSub">0 times</div></div>
+      <div class="total in"><div class="lbl">In</div><div><span class="num" id="tIn">0</span> <span class="unit u-label">cc</span></div><div class="sub" id="tInSub">0 drinks</div></div>
+      <div class="total out"><div class="lbl">Out</div><div><span class="num" id="tOut">0</span> <span class="unit u-label">cc</span></div><div class="sub" id="tOutSub">0 times</div></div>
     </div>
     <h2>Log</h2>
     <div class="card" id="log"></div>
@@ -205,7 +205,7 @@
   <main>
     <div class="card">
       <div class="row"><span>Units</span>
-        <div class="seg" id="unitSeg"><button data-u="oz">oz</button><button data-u="ml">mL</button></div></div>
+        <div class="seg" id="unitSeg"><button data-u="ml">cc</button><button data-u="oz">oz</button></div></div>
     </div>
     <h2>Drink reminders</h2>
     <div class="card">
@@ -251,7 +251,7 @@
   <div class="field"><label for="fTime">Time</label><input type="datetime-local" id="fTime"></div>
 
   <div class="field"><label for="fAmount" id="amountLbl">How much</label>
-    <div class="amountrow"><input type="number" id="fAmount" inputmode="decimal" min="0" step="any" placeholder="0"><span class="u u-label">oz</span></div>
+    <div class="amountrow"><input type="number" id="fAmount" inputmode="decimal" min="0" step="any" placeholder="0"><span class="u u-label">cc</span></div>
     <div class="chips" id="amountChips" style="margin-top:8px"></div>
   </div>
 
@@ -289,7 +289,7 @@
     ['Severe', 'Severe. Could barely make it, or didn’t.'],
   ];
   const CHIPS = { oz: { drink: [4, 8, 12, 16, 20, 32], void: [2, 4, 6, 8, 10, 12, 16] },
-                  ml: { drink: [100, 250, 350, 500, 750, 1000], void: [50, 100, 150, 200, 300, 400, 500] } };
+                  ml: { drink: [60, 120, 180, 240, 350, 500], void: [50, 100, 150, 200, 250, 300, 400, 500] } };
 
   const DEFAULT_REM = { on: false, every: 60, start: '08:00', end: '21:00', since: 0, snoozeUntil: 0 };
   // ---------- state ----------
@@ -301,9 +301,9 @@
   function load() {
     try {
       const d = JSON.parse(localStorage.getItem(KEY));
-      if (d && Array.isArray(d.entries)) return { unit: d.unit === 'ml' ? 'ml' : 'oz', entries: d.entries, reminder: { ...DEFAULT_REM, ...(d.reminder || {}) } };
+      if (d && Array.isArray(d.entries)) return { unit: d.unit === 'oz' ? 'oz' : 'ml', entries: d.entries, reminder: { ...DEFAULT_REM, ...(d.reminder || {}) } };
     } catch (e) {}
-    return { unit: 'oz', entries: [], reminder: { ...DEFAULT_REM } };
+    return { unit: 'ml', entries: [], reminder: { ...DEFAULT_REM } };
   }
   function persist() { localStorage.setItem(KEY, JSON.stringify(db)); }
 
@@ -344,7 +344,7 @@
   function missedOn(day) { return entriesOn(day).filter((e) => e.kind === 'missed').length; }
   // ---------- render ----------
   function render() {
-    document.querySelectorAll('.u-label').forEach((el) => el.textContent = db.unit === 'oz' ? 'oz' : 'mL');
+    document.querySelectorAll('.u-label').forEach((el) => el.textContent = db.unit === 'oz' ? 'oz' : 'cc');
     document.querySelectorAll('#unitSeg button').forEach((b) => b.classList.toggle('on', b.dataset.u === db.unit));
     renderToday(); renderHistory(); renderRemSettings(); tick();
   }
@@ -359,7 +359,7 @@
     $('#tOut').textContent = fmtAmt(t.outMl) || '0';
     $('#tInSub').textContent = `${t.drinks} drink${t.drinks === 1 ? '' : 's'}`;
     $('#tOutSub').textContent = `${t.voids} time${t.voids === 1 ? '' : 's'}` + (t.leaks ? ` · ${t.leaks} leak${t.leaks === 1 ? '' : 's'}` : '');
-    const unit = db.unit === 'oz' ? 'oz' : 'mL';
+    const unit = db.unit === 'oz' ? 'oz' : 'cc';
     $('#log').innerHTML = list.length ? list.slice().reverse().map((e) => {
       if (e.kind === 'missed') {
         return `<div class="entry missed" data-id="${e.id}"><div class="time">${fmtTime(e.t)}</div>
@@ -383,7 +383,7 @@
 
   function renderHistory() {
     const today = startOfDay(new Date());
-    const unit = db.unit === 'oz' ? 'oz' : 'mL';
+    const unit = db.unit === 'oz' ? 'oz' : 'cc';
     // bars: last 7 days
     const week = [];
     for (let i = 6; i >= 0; i--) { const d = addDays(today, -i); week.push({ d, ...totals(entriesOn(d)) }); }
@@ -477,14 +477,14 @@
   function csvCell(v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
   function exportCsv() {
     if (!db.entries.length) { toast('Nothing to export yet'); return; }
-    const u = db.unit === 'oz' ? 'oz' : 'mL';
-    const rows = [['Date', 'Time', 'Type', 'Drink', `Amount (${u})`, 'Amount (mL)', 'Urgency (0-4)', 'Urgency', 'Leak', 'Notes']];
+    const u = db.unit === 'oz' ? 'oz' : 'cc';
+    const rows = [['Date', 'Time', 'Type', 'Drink', `Amount (${u})`, ...(u === 'oz' ? ['Amount (cc)'] : []), 'Urgency (0-4)', 'Urgency', 'Leak', 'Notes']];
     for (const e of db.entries.slice().sort((a, b) => a.t - b.t)) {
       const d = new Date(e.t);
       rows.push([
         d.toLocaleDateString(), fmtTime(e.t), e.kind === 'drink' ? 'Intake' : e.kind === 'missed' ? 'Missed drink reminder' : 'Urine',
         e.kind === 'drink' ? (e.type === 'Other' && e.typeOther ? e.typeOther : e.type) : '',
-        e.ml == null ? '' : fmtAmt(e.ml).replace(/,/g, ''), e.ml == null ? '' : Math.round(e.ml),
+        e.ml == null ? '' : fmtAmt(e.ml).replace(/,/g, ''), ...(u === 'oz' ? [e.ml == null ? '' : Math.round(e.ml)] : []),
         e.kind === 'void' && e.urgency != null ? e.urgency : '', e.kind === 'void' && e.urgency != null ? URGENCY[e.urgency][0] : '',
         e.kind === 'void' ? (e.leak ? 'Yes' : 'No') : '', e.note || '',
       ]);
@@ -493,7 +493,7 @@
   }
   function printable() {
     if (!db.entries.length) { toast('Nothing to print yet'); return; }
-    const u = db.unit === 'oz' ? 'oz' : 'mL';
+    const u = db.unit === 'oz' ? 'oz' : 'cc';
     const days = [...new Set(db.entries.map((e) => startOfDay(e.t).getTime()))].sort((a, b) => a - b);
     let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fluid diary</title>
       <style>body{font:14px -apple-system,system-ui,sans-serif;margin:20px;color:#111}h1{font-size:22px}h2{font-size:16px;margin:22px 0 6px}
