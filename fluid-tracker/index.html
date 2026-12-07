@@ -95,7 +95,11 @@
   .amountrow { display: flex; gap: 8px; align-items: center; }
   .amountrow input { flex: 1; font-size: 22px; font-weight: 600; }
   .amountrow .u { font-weight: 600; color: var(--muted); width: 34px; }
-  .urg { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .urg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .row input[type=text], .row input[type=number] { width: 150px; min-height: 38px; padding: 6px 10px; text-align: right; }
+  .goal { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .goal span { font-size: 14px; padding: 6px 10px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+  .goal span.ok { background: var(--in-soft); color: var(--in); font-weight: 600; }
   .urg button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 12px;
     padding: 10px 2px 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 500; }
   .urg button b { font-size: 20px; }
@@ -180,6 +184,12 @@
       <div class="total in"><div class="lbl">In</div><div><span class="num" id="tIn">0</span> <span class="unit u-label">cc</span></div><div class="sub" id="tInSub">0 drinks</div></div>
       <div class="total out"><div class="lbl">Out</div><div><span class="num" id="tOut">0</span> <span class="unit u-label">cc</span></div><div class="sub" id="tOutSub">0 times</div></div>
     </div>
+    <h2>Daily summary</h2>
+    <div class="card">
+      <div class="row"><span>Woke up</span><input type="time" id="dWake"></div>
+      <div class="row"><span>Bedtime</span><input type="time" id="dBed"></div>
+      <div class="row"><span>Pads used</span><input type="number" id="dPads" inputmode="numeric" min="0" placeholder="0"></div>
+    </div>
     <h2>Log</h2>
     <div class="card" id="log"></div>
   </main>
@@ -189,6 +199,12 @@
 <section class="view" id="v-history">
   <header><h1>History</h1></header>
   <main>
+    <h2>Doctor's diary</h2>
+    <div class="card">
+      <div><b id="diaryCount">0 of 3 days</b> logged</div>
+      <div class="note" style="margin:4px 0 0">Record 3 typical days, including at least one weekday and one weekend day.</div>
+      <div class="goal" id="diaryGoal"></div>
+    </div>
     <h2>Last 7 days</h2>
     <div class="card">
       <div class="bars" id="bars"></div>
@@ -221,6 +237,7 @@
     <p class="note">The timer restarts every time a drink is logged. If a reminder passes with no drink by the next one, it is recorded as a missed reminder. iPhone can only sound an alert from a web app while it is open, so <b>Add to Calendar</b> puts the reminder times in the iPhone Calendar, which alerts even when the app is closed. Do it again if you change the times.</p>
     <h2>Share with doctor</h2>
     <div class="card">
+      <div class="row"><span>Name on diary</span><input type="text" id="patName" placeholder="Her name" autocomplete="name"></div>
       <div class="row"><span>Spreadsheet (CSV)</span><button class="btn" id="exportCsv">Export</button></div>
       <div class="row"><span>Printable diary</span><button class="btn" id="printBtn">Open</button></div>
     </div>
@@ -260,14 +277,17 @@
     <input type="text" id="fTypeOther" placeholder="What did you drink?" style="margin-top:8px; display:none">
   </div>
 
-  <div class="field only-void"><div class="lbl">Urgency (how strong was the need to go)</div>
+  <div class="field only-void"><div class="lbl">Level of urge (how strong was the need to urinate)</div>
     <div class="urg" id="urgBtns"></div>
     <div class="urghelp" id="urgHelp">Tap a number.</div>
   </div>
 
-  <div class="field only-void"><label class="toggle"><span>Leaked / accident</span><input type="checkbox" id="fLeak"></label></div>
+  <div class="field only-void"><div class="lbl">Leakage amount (if any leaked)</div>
+    <div class="urg" id="leakBtns"></div>
+    <div class="urghelp" id="leakHelp"></div>
+  </div>
 
-  <div class="field"><label for="fNote">Notes (optional)</label><textarea id="fNote" placeholder="Anything else, e.g. burning, pain, woke up to go"></textarea></div>
+  <div class="field"><label for="fNote" id="noteLbl">Notes (optional)</label><textarea id="fNote"></textarea></div>
 
   <button class="save" id="save">Save</button>
   <button class="del" id="delete">Delete entry</button>
@@ -281,12 +301,18 @@
   const KEY = 'fluid-diary-v1';
   const DRINK_TYPES = ['Water', 'Coffee', 'Tea', 'Juice', 'Milk', 'Soda', 'Sparkling', 'Alcohol', 'Other'];
   const DRINK_ICON = { Water: '💧', Coffee: '☕', Tea: '🍵', Juice: '🧃', Milk: '🥛', Soda: '🥤', Sparkling: '🫧', Alcohol: '🍷', Other: '🥤' };
+  // Scales match the doctor's bladder diary form.
   const URGENCY = [
-    ['None', 'No urgency. Went because it was convenient.'],
-    ['Mild', 'Mild. Could easily wait.'],
-    ['Moderate', 'Moderate. Could wait a short while.'],
-    ['Strong', 'Strong. Had to hurry to the bathroom.'],
-    ['Severe', 'Severe. Could barely make it, or didn’t.'],
+    ['None', 'No sensation.'],
+    ['Mild', 'Mild sensation, but can wait.'],
+    ['Now', 'Need to urinate now or very soon.'],
+    ['Emergency', 'Emergency, no waiting possible.'],
+  ];
+  const LEAK = [
+    ['None', 'No leakage.'],
+    ['Drops', 'Small drops or moisture only.'],
+    ['Wet', 'Wet underwear or pad, not soaked through.'],
+    ['Soaked', 'Major accident (soaked through).'],
   ];
   const CHIPS = { oz: { drink: [4, 8, 12, 16, 20, 32], void: [2, 4, 6, 8, 10, 12, 16] },
                   ml: { drink: [60, 120, 180, 240, 350, 500], void: [50, 100, 150, 200, 250, 300, 400, 500] } };
@@ -301,9 +327,17 @@
   function load() {
     try {
       const d = JSON.parse(localStorage.getItem(KEY));
-      if (d && Array.isArray(d.entries)) return { unit: d.unit === 'oz' ? 'oz' : 'ml', entries: d.entries, reminder: { ...DEFAULT_REM, ...(d.reminder || {}) } };
+      if (d && Array.isArray(d.entries)) {
+        if (!d.v) for (const e of d.entries) {   // old 0-4 urgency + yes/no leak -> doctor's scales
+          if (e.kind !== 'void') continue;
+          if (e.urgency === 4) e.urgency = 3;
+          if (e.leakAmt == null) e.leakAmt = e.leak ? 1 : 0;
+          delete e.leak;
+        }
+        return { v: 2, unit: d.unit === 'oz' ? 'oz' : 'ml', name: d.name || '', days: d.days || {}, entries: d.entries, reminder: { ...DEFAULT_REM, ...(d.reminder || {}) } };
+      }
     } catch (e) {}
-    return { unit: 'ml', entries: [], reminder: { ...DEFAULT_REM } };
+    return { v: 2, unit: 'ml', name: '', days: {}, entries: [], reminder: { ...DEFAULT_REM } };
   }
   function persist() { localStorage.setItem(KEY, JSON.stringify(db)); }
 
@@ -336,16 +370,21 @@
     for (const e of list) {
       if (e.kind === 'missed') continue;
       if (e.kind === 'drink') { drinks++; inMl += e.ml || 0; }
-      else { voids++; outMl += e.ml || 0; if (e.leak) leaks++; }
+      else { if (e.ml != null || !e.leakAmt) voids++; outMl += e.ml || 0; if (e.leakAmt) leaks++; }
     }
     return { inMl, outMl, drinks, voids, leaks };
   }
 
+  function dayKey(d) { d = new Date(d); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  function daySum(d) { return db.days[dayKey(d)] || {}; }
+  function fmtClock(hhmm) { if (!hhmm) return ''; const [h, m] = hhmm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return fmtTime(d); }
+  function diaryDays() { return [...new Set(db.entries.filter((e) => e.kind !== 'missed').map((e) => startOfDay(e.t).getTime()))].sort((a, b) => a - b); }
   function missedOn(day) { return entriesOn(day).filter((e) => e.kind === 'missed').length; }
   // ---------- render ----------
   function render() {
     document.querySelectorAll('.u-label').forEach((el) => el.textContent = db.unit === 'oz' ? 'oz' : 'cc');
     document.querySelectorAll('#unitSeg button').forEach((b) => b.classList.toggle('on', b.dataset.u === db.unit));
+    $('#patName').value = db.name || '';
     renderToday(); renderHistory(); renderRemSettings(); tick();
   }
 
@@ -359,6 +398,8 @@
     $('#tOut').textContent = fmtAmt(t.outMl) || '0';
     $('#tInSub').textContent = `${t.drinks} drink${t.drinks === 1 ? '' : 's'}`;
     $('#tOutSub').textContent = `${t.voids} time${t.voids === 1 ? '' : 's'}` + (t.leaks ? ` · ${t.leaks} leak${t.leaks === 1 ? '' : 's'}` : '');
+    const ds = daySum(viewDay);
+    $('#dWake').value = ds.wake || ''; $('#dBed').value = ds.bed || ''; $('#dPads').value = ds.pads ?? '';
     const unit = db.unit === 'oz' ? 'oz' : 'cc';
     $('#log').innerHTML = list.length ? list.slice().reverse().map((e) => {
       if (e.kind === 'missed') {
@@ -372,11 +413,13 @@
           <div class="body"><div class="main">${esc(e.type === 'Other' && e.typeOther ? e.typeOther : e.type)} · ${amt}</div>
           ${e.note ? `<div class="meta">${esc(e.note)}</div>` : ''}</div><div class="chev">›</div></div>`;
       }
+      const leakOnly = e.leakAmt && e.ml == null;
       const amt = e.ml != null ? `${fmtAmt(e.ml)} ${unit}` : 'Not measured';
-      const urg = e.urgency != null ? `Urgency ${e.urgency} · ${URGENCY[e.urgency][0]}` : 'Urgency not noted';
+      const leak = e.leakAmt ? `<span style="color:var(--danger)">Leak ${e.leakAmt} · ${LEAK[e.leakAmt][0]}</span>` : '';
+      const urg = e.urgency != null ? `Urge ${e.urgency} · ${URGENCY[e.urgency][0]}` : 'Urge not noted';
       return `<div class="entry void" data-id="${e.id}"><div class="time">${fmtTime(e.t)}</div>
-        <div class="dot">🚽</div>
-        <div class="body"><div class="main">Urine · ${amt}${e.leak ? ' · <span style="color:var(--danger)">Leak</span>' : ''}</div>
+        <div class="dot">${leakOnly ? '💦' : '🚽'}</div>
+        <div class="body"><div class="main">${leakOnly ? leak : `Urine · ${amt}${leak ? ' · ' + leak : ''}`}</div>
         <div class="meta">${urg}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="chev">›</div></div>`;
     }).join('') : `<div class="empty">Nothing logged ${sameDay(viewDay, today) ? 'yet today' : 'this day'}.<br>Tap <b>Drank</b> or <b>Went</b> above.</div>`;
   }
@@ -391,6 +434,12 @@
     $('#bars').innerHTML = week.map((w) => `<div class="col"><div class="pair">
       <div class="b i" style="height:${(w.inMl / max) * 100}%"></div><div class="b o" style="height:${(w.outMl / max) * 100}%"></div></div>
       <div class="x">${w.d.toLocaleDateString([], { weekday: 'narrow' })}</div></div>`).join('');
+    // doctor's 3-day diary progress
+    const dd = diaryDays().map((k) => new Date(k));
+    const wk = dd.some((d) => d.getDay() % 6 !== 0), we = dd.some((d) => d.getDay() % 6 === 0);
+    $('#diaryCount').textContent = `${Math.min(dd.length, 99)} of 3 days`;
+    $('#diaryGoal').innerHTML = `<span class="${dd.length >= 3 ? 'ok' : ''}">${dd.length >= 3 ? '✓' : '○'} 3 days</span>
+      <span class="${wk ? 'ok' : ''}">${wk ? '✓' : '○'} A weekday</span><span class="${we ? 'ok' : ''}">${we ? '✓' : '○'} A weekend day</span>`;
     // day list
     const dayKeys = [...new Set(db.entries.map((e) => startOfDay(e.t).getTime()))].sort((a, b) => b - a);
     $('#days').innerHTML = dayKeys.length ? dayKeys.map((k) => {
@@ -404,25 +453,26 @@
   // ---------- sheet ----------
   function openSheet(kind, entry) {
     editing = { kind, id: entry ? entry.id : null };
-    form = entry ? { ...entry } : { kind, t: Date.now(), ml: null, type: 'Water', typeOther: '', urgency: null, leak: false, note: '' };
+    form = entry ? { ...entry } : { kind, t: Date.now(), ml: null, type: 'Water', typeOther: '', urgency: null, leakAmt: 0, note: '' };
     if (!entry && kind === 'drink') {
       const lastDrink = db.entries.filter((e) => e.kind === 'drink').sort((a, b) => b.t - a.t)[0];
       if (lastDrink) { form.type = lastDrink.type; form.typeOther = lastDrink.typeOther || ''; }
     }
     const sheet = $('#sheet');
     sheet.className = 'sheet ' + kind;
-    $('#sheetTitle').textContent = (entry ? 'Edit ' : '') + (kind === 'drink' ? 'Drink' : 'Bathroom');
-    $('#amountLbl').textContent = kind === 'drink' ? 'How much did you drink' : 'How much urine (if measured)';
+    $('#sheetTitle').textContent = (entry ? 'Edit ' : '') + (kind === 'drink' ? 'Drink' : 'Bathroom or leak');
+    $('#amountLbl').textContent = kind === 'drink' ? 'How much did you drink' : 'Voided volume (leave blank if only a leak)';
+    $('#noteLbl').textContent = kind === 'drink' ? 'Notes (optional)' : 'Comments (optional)';
+    $('#fNote').placeholder = kind === 'drink' ? 'Anything else' : 'Reason for leakage, activities, triggers, medications';
     document.querySelectorAll('.only-drink').forEach((el) => el.style.display = kind === 'drink' ? '' : 'none');
     document.querySelectorAll('.only-void').forEach((el) => el.style.display = kind === 'void' ? '' : 'none');
     $('#fTime').value = toLocalInput(form.t);
     const v = toUnit(form.ml);
     $('#fAmount').value = v == null ? '' : (db.unit === 'oz' ? Math.round(v * 10) / 10 : Math.round(v));
     $('#fNote').value = form.note || '';
-    $('#fLeak').checked = !!form.leak;
     $('#fTypeOther').value = form.typeOther || '';
     $('#delete').style.display = entry ? '' : 'none';
-    drawChips(); drawTypes(); drawUrg();
+    drawChips(); drawTypes(); drawUrg(); drawLeak();
     sheet.classList.add('on'); $('#scrim').classList.add('on');
   }
   function closeSheet() { $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on'); editing = null; }
@@ -438,7 +488,11 @@
   }
   function drawUrg() {
     $('#urgBtns').innerHTML = URGENCY.map(([name], i) => `<button type="button" class="${form.urgency === i ? 'on' : ''}" data-u="${i}"><b>${i}</b>${name}</button>`).join('');
-    $('#urgHelp').textContent = form.urgency != null ? URGENCY[form.urgency][1] : 'Tap a number. 0 = none, 4 = severe.';
+    $('#urgHelp').textContent = form.urgency != null ? URGENCY[form.urgency][1] : 'Tap a number. 0 = none, 3 = emergency.';
+  }
+  function drawLeak() {
+    $('#leakBtns').innerHTML = LEAK.map(([name], i) => `<button type="button" class="${(form.leakAmt || 0) === i ? 'on' : ''}" data-l="${i}"><b>${i ? i : '–'}</b>${name}</button>`).join('');
+    $('#leakHelp').textContent = LEAK[form.leakAmt || 0][1];
   }
 
   function save() {
@@ -452,7 +506,8 @@
       if (ml == null) { toast('Enter how much'); return; }
       e.type = form.type; e.typeOther = form.type === 'Other' ? $('#fTypeOther').value.trim() : '';
     } else {
-      e.urgency = form.urgency; e.leak = $('#fLeak').checked;
+      e.urgency = form.urgency; e.leakAmt = form.leakAmt || 0;
+      if (ml == null && !e.leakAmt && !confirm('No voided volume entered. Save without an amount?')) return;
     }
     const idx = db.entries.findIndex((x) => x.id === e.id);
     if (idx >= 0) db.entries[idx] = e; else db.entries.push(e);
@@ -478,44 +533,66 @@
   function exportCsv() {
     if (!db.entries.length) { toast('Nothing to export yet'); return; }
     const u = db.unit === 'oz' ? 'oz' : 'cc';
-    const rows = [['Date', 'Time', 'Type', 'Drink', `Amount (${u})`, ...(u === 'oz' ? ['Amount (cc)'] : []), 'Urgency (0-4)', 'Urgency', 'Leak', 'Notes']];
+    const rows = [['Name', db.name || ''], [], ['Date', 'Time', 'Type', 'Fluid type', `Volume (${u})`, ...(u === 'oz' ? ['Volume (cc)'] : []), 'Urge (0-3)', 'Urge', 'Leakage (1-3)', 'Leakage', 'Comments']];
     for (const e of db.entries.slice().sort((a, b) => a.t - b.t)) {
       const d = new Date(e.t);
       rows.push([
-        d.toLocaleDateString(), fmtTime(e.t), e.kind === 'drink' ? 'Intake' : e.kind === 'missed' ? 'Missed drink reminder' : 'Urine',
+        d.toLocaleDateString(), fmtTime(e.t), e.kind === 'drink' ? 'Intake' : e.kind === 'missed' ? 'Missed drink reminder' : (e.ml == null && e.leakAmt ? 'Leakage' : 'Urination'),
         e.kind === 'drink' ? (e.type === 'Other' && e.typeOther ? e.typeOther : e.type) : '',
         e.ml == null ? '' : fmtAmt(e.ml).replace(/,/g, ''), ...(u === 'oz' ? [e.ml == null ? '' : Math.round(e.ml)] : []),
         e.kind === 'void' && e.urgency != null ? e.urgency : '', e.kind === 'void' && e.urgency != null ? URGENCY[e.urgency][0] : '',
-        e.kind === 'void' ? (e.leak ? 'Yes' : 'No') : '', e.note || '',
+        e.kind === 'void' && e.leakAmt ? e.leakAmt : '', e.kind === 'void' && e.leakAmt ? LEAK[e.leakAmt][0] : '', e.note || '',
       ]);
+    }
+    rows.push([], ['Daily summary'], ['Date', 'Time of awakening', 'Bedtime', 'Pads used', `Total intake (${u})`, `Total voided (${u})`, 'Urinations', 'Leaks']);
+    for (const k of diaryDays()) {
+      const d = new Date(k), ds = daySum(d), t = totals(entriesOn(d));
+      rows.push([d.toLocaleDateString(), fmtClock(ds.wake), fmtClock(ds.bed), ds.pads ?? '', fmtAmt(t.inMl).replace(/,/g, '') || 0, fmtAmt(t.outMl).replace(/,/g, '') || 0, t.voids, t.leaks]);
     }
     download(`fluid-diary-${new Date().toISOString().slice(0, 10)}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv');
   }
   function printable() {
     if (!db.entries.length) { toast('Nothing to print yet'); return; }
     const u = db.unit === 'oz' ? 'oz' : 'cc';
-    const days = [...new Set(db.entries.map((e) => startOfDay(e.t).getTime()))].sort((a, b) => a - b);
-    let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fluid diary</title>
-      <style>body{font:14px -apple-system,system-ui,sans-serif;margin:20px;color:#111}h1{font-size:22px}h2{font-size:16px;margin:22px 0 6px}
-      table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:5px 7px;text-align:left}th{background:#f2f2f2}
-      .sum{margin:4px 0 0;color:#444}.close{position:fixed;top:12px;right:12px;font-size:16px;padding:8px 14px}@media print{.close{display:none}}</style></head><body>
+    // Volume in her chosen unit, with the other unit beside it (the paper form uses oz).
+    const vol = (ml) => ml == null ? '' : (u === 'oz' ? `${fmtAmt(ml)} oz <small>(${Math.round(ml)} cc)</small>`
+      : `${Math.round(ml)} cc <small>(${Math.round(ml / ML_PER_OZ * 10) / 10} oz)</small>`);
+    const days = diaryDays();
+    const range = days.length ? `${new Date(days[0]).toLocaleDateString()} – ${new Date(days[days.length - 1]).toLocaleDateString()}` : '';
+    let html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bladder diary</title>
+      <style>@page{size:landscape;margin:12mm}body{font:13px -apple-system,system-ui,sans-serif;margin:18px;color:#111}
+      h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 8px}.head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;border-bottom:2px solid #333;padding:0 96px 8px 0;margin-bottom:14px}td:first-child{white-space:nowrap}@media print{.head{padding-right:0}}
+      .day{page-break-after:always;margin-bottom:28px}.day:last-of-type{page-break-after:auto}
+      .cols{display:flex;gap:14px;flex-wrap:wrap}.cols>div{flex:1;min-width:300px}
+      .ttl{background:#555;color:#fff;font-weight:700;text-align:center;padding:5px;letter-spacing:.06em;font-size:12px}
+      table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:5px 6px;text-align:left;vertical-align:top}th{background:#eee;font-size:12px}
+      small{color:#777}.c{text-align:center}.sum{display:flex;gap:22px;flex-wrap:wrap;margin-top:10px;padding:8px 10px;border:1px solid #bbb;border-radius:6px}
+      .keys{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px}.keys div{flex:1;min-width:220px;border:1px solid #bbb;border-radius:6px;padding:8px 10px}
+      .close{position:fixed;top:12px;right:12px;font-size:16px;padding:8px 14px}@media print{.close{display:none}}</style></head><body>
       <button class="close" onclick="window.close();history.back()">Close</button>
-      <h1>Fluid intake &amp; urine diary</h1><p>Urgency scale: 0 none · 1 mild · 2 moderate · 3 strong · 4 severe</p>`;
+      <div class="head"><div><h1>Bladder Diary</h1><div>Record for 3 typical days, including at least one weekday and one weekend day.</div></div>
+      <div>Name: <b>${esc(db.name) || '________________'}</b><br>Date(s) of diary: <b>${range}</b></div></div>`;
+    const keys = `<div class="keys"><div><b>Urge scale</b> (how strong is the need to urinate?)<br>${URGENCY.map(([, d], i) => `${i} = ${d.replace(/\.$/, '')}`).join('<br>')}</div>
+      <div><b>Leakage scale</b> (if leakage occurred)<br>${LEAK.slice(1).map(([, d], i) => `${i + 1} = ${d.replace(/\.$/, '')}`).join('<br>')}</div></div>`;
     for (const k of days) {
-      const d = new Date(k); const list = entriesOn(d); const t = totals(list);
-      html += `<h2>${d.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</h2>
-        <table><tr><th>Time</th><th>Intake</th><th>Urine</th><th>Urgency</th><th>Leak</th><th>Notes</th></tr>` +
-        list.map((e) => e.kind === 'missed' ? `<tr><td>${fmtTime(e.t)}</td><td colspan="5" style="color:#888">Missed drink reminder</td></tr>` : `<tr><td>${fmtTime(e.t)}</td>
-          <td>${e.kind === 'drink' ? `${fmtAmt(e.ml)} ${u} ${esc(e.type === 'Other' && e.typeOther ? e.typeOther : e.type)}` : ''}</td>
-          <td>${e.kind === 'void' ? (e.ml != null ? `${fmtAmt(e.ml)} ${u}` : '✓') : ''}</td>
-          <td>${e.kind === 'void' && e.urgency != null ? e.urgency : ''}</td>
-          <td>${e.kind === 'void' && e.leak ? 'Yes' : ''}</td><td>${esc(e.note)}</td></tr>`).join('') +
-        `</table><p class="sum">Total in: <b>${fmtAmt(t.inMl) || 0} ${u}</b> · Total out: <b>${fmtAmt(t.outMl) || 0} ${u}</b> · Bathroom trips: <b>${t.voids}</b>${t.leaks ? ` · Leaks: <b>${t.leaks}</b>` : ''}${missedOn(d) ? ` · Missed reminders: <b>${missedOn(d)}</b>` : ''}</p>`;
+      const d = new Date(k), list = entriesOn(d), t = totals(list), ds = daySum(d);
+      const drinks = list.filter((e) => e.kind === 'drink'), voids = list.filter((e) => e.kind === 'void');
+      const rowsN = (n) => Array.from({ length: Math.max(0, n) }, () => '<tr><td>&nbsp;</td><td></td><td></td></tr>').join('');
+      html += `<div class="day"><h2>${d.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</h2><div class="cols">
+        <div><div class="ttl">FLUID INTAKE</div><table><tr><th>Time</th><th>Type of fluid</th><th>Volume</th></tr>
+          ${drinks.map((e) => `<tr><td>${fmtTime(e.t)}</td><td>${esc(e.type === 'Other' && e.typeOther ? e.typeOther : e.type)}</td><td>${vol(e.ml)}</td></tr>`).join('')}${rowsN(4 - drinks.length)}</table></div>
+        <div style="flex:1.6"><div class="ttl">URINATION or URINE LOSS (LEAKAGE)</div><table><tr><th>Time</th><th class="c">Level of urge 0–3</th><th>Voided volume</th><th class="c">Leakage amount 1–3</th><th>Comments</th></tr>
+          ${voids.map((e) => `<tr><td>${fmtTime(e.t)}</td><td class="c">${e.urgency ?? ''}</td><td>${vol(e.ml)}</td><td class="c">${e.leakAmt || ''}</td><td>${esc(e.note)}</td></tr>`).join('')}
+          ${Array.from({ length: Math.max(0, 4 - voids.length) }, () => '<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>').join('')}</table></div></div>
+        <div class="sum"><span>Time of awakening: <b>${fmtClock(ds.wake) || '______'}</b></span><span>Bedtime: <b>${fmtClock(ds.bed) || '______'}</b></span>
+          <span>Pads used: <b>${ds.pads ?? '__'}</b></span><span>Total intake: <b>${vol(t.inMl) || 0}</b></span><span>Total voided: <b>${vol(t.outMl) || 0}</b></span>
+          <span>Urinations: <b>${t.voids}</b></span><span>Leaks: <b>${t.leaks}</b></span>${missedOn(d) ? `<span>Missed drink reminders: <b>${missedOn(d)}</b></span>` : ''}</div>
+        ${keys}</div>`;
     }
     html += '</body></html>';
     const w = window.open('', '_blank');
     if (w) { w.document.write(html); w.document.close(); }
-    else download('fluid-diary.html', html, 'text/html');
+    else download('bladder-diary.html', html, 'text/html');
   }
 
   // ---------- reminders ----------
@@ -664,6 +741,14 @@
   $('#amountChips').onclick = (ev) => { const b = ev.target.closest('.chip'); if (!b) return; $('#fAmount').value = b.dataset.n; drawChips(); };
   $('#fAmount').oninput = drawChips;
   $('#typeChips').onclick = (ev) => { const b = ev.target.closest('.chip'); if (!b) return; form.type = b.dataset.t; drawTypes(); if (form.type === 'Other') $('#fTypeOther').focus(); };
+  $('#leakBtns').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; form.leakAmt = +b.dataset.l; drawLeak(); };
+  const saveDay = () => {
+    const k = dayKey(viewDay), pads = $('#dPads').value.trim();
+    db.days[k] = { wake: $('#dWake').value, bed: $('#dBed').value, pads: pads === '' ? null : Math.max(0, parseInt(pads, 10) || 0) };
+    persist(); renderHistory();
+  };
+  ['#dWake', '#dBed', '#dPads'].forEach((id) => $(id).onchange = saveDay);
+  $('#patName').onchange = () => { db.name = $('#patName').value.trim(); persist(); };
   $('#urgBtns').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; const u = +b.dataset.u; form.urgency = form.urgency === u ? null : u; drawUrg(); };
   document.querySelectorAll('.tabbar button').forEach((b) => b.onclick = () => {
     document.querySelectorAll('.tabbar button').forEach((x) => x.classList.toggle('on', x === b));
@@ -682,7 +767,10 @@
       const d = JSON.parse(await f.text());
       if (!d || !Array.isArray(d.entries)) throw new Error();
       const ids = new Set(db.entries.map((e) => e.id)); let added = 0;
-      for (const e of d.entries) if (e && e.id && e.kind && e.t && !ids.has(e.id)) { db.entries.push(e); added++; }
+      for (const e of d.entries) if (e && e.id && e.kind && e.t && !ids.has(e.id)) {
+        if (e.kind === 'void' && !d.v) { if (e.urgency === 4) e.urgency = 3; if (e.leakAmt == null) e.leakAmt = e.leak ? 1 : 0; delete e.leak; }
+        db.entries.push(e); added++; }
+      db.days = { ...(d.days || {}), ...db.days }; if (!db.name && d.name) db.name = d.name;
       persist(); render(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`);
     } catch (e) { toast('That file is not a backup'); }
     ev.target.value = '';
