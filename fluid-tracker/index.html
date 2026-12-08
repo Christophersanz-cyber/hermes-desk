@@ -152,6 +152,8 @@
   .row input[type=time], .row select { width: auto; min-height: 38px; padding: 6px 10px; }
   input[type=time] { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; -webkit-appearance: none; appearance: none; }
   .switch { width: 26px; height: 26px; accent-color: var(--in); }
+  .warn { background: #fdecec; color: #8a1f1f; border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; font-size: 15px; line-height: 1.35; }
+  @media (prefers-color-scheme: dark) { .warn { background: #3a1a1a; color: #ffb4b4; } }
   .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
     background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px; font-size: 15px; opacity: 0;
     transition: all .2s; pointer-events: none; z-index: 20; }
@@ -171,6 +173,8 @@
     </div>
   </header>
   <main>
+    <div class="warn" id="safariWarn" style="display:none"><b>You're in Safari, not the Fluids app.</b> Entries saved here are kept separately and won't show in the Fluids icon on your Home Screen. Close this and open the <b>Fluids</b> icon instead. No icon yet? Tap Share, then <b>Add to Home Screen</b>.</div>
+    <div class="warn" id="saveWarn" style="display:none"><b>Your last entry could not be saved.</b> Please close the app completely and open it again, then check the entry.</div>
     <div class="bigbtns">
       <button class="bigbtn in" id="addDrink"><span class="ic">💧</span>Drank</button>
       <button class="bigbtn out" id="addVoid"><span class="ic">🚽</span>Went</button>
@@ -244,11 +248,12 @@
     <p class="note">The spreadsheet opens in Numbers, Excel or Google Sheets and can be emailed or AirDropped.</p>
     <h2>Backup</h2>
     <div class="card">
+      <div class="row"><span>Automatic copy<br><small id="mirrorInfo" style="color:var(--muted)">Checking…</small></span><button class="btn" id="mirrorBtn">Recover</button></div>
       <div class="row"><span>Save a backup file</span><button class="btn" id="backupBtn">Save</button></div>
       <div class="row"><span>Restore from backup</span><button class="btn" id="restoreBtn">Restore</button></div>
       <input type="file" id="restoreFile" accept=".json,application/json" hidden>
     </div>
-    <p class="note">Everything is stored only on this phone. Nothing is sent anywhere. Save a backup now and then. If the app is deleted from the Home Screen, its data goes with it.</p>
+    <p class="note">Everything is stored only on this phone. Nothing is sent anywhere. The app keeps a second, automatic copy on the phone and uses it if the main copy is ever lost. <b>Recover</b> adds back any entries that are in the automatic copy but missing from the diary. Deleting the Fluids icon from the Home Screen deletes both copies, so save a backup file if you ever need to remove it.</p>
     <div class="card"><div class="row"><span>Erase all entries</span><button class="btn danger" id="eraseBtn">Erase</button></div></div>
   </main>
 </section>
@@ -339,7 +344,64 @@
     } catch (e) {}
     return { v: 2, unit: 'ml', name: '', days: {}, entries: [], reminder: { ...DEFAULT_REM } };
   }
-  function persist() { localStorage.setItem(KEY, JSON.stringify(db)); }
+  function persist() {
+    const json = JSON.stringify(db);
+    let ok = false;
+    try { localStorage.setItem(KEY, json); ok = localStorage.getItem(KEY) === json; } catch (e) {}
+    mirrorPut(json);
+    const w = document.getElementById('saveWarn');
+    if (w) w.style.display = ok ? 'none' : '';
+    if (!ok) alert('This entry could not be saved on the phone. Please close the app completely, open it again, and check your entries.');
+    return ok;
+  }
+  // Second copy in IndexedDB, used if the main copy is ever lost.
+  function idb() {
+    return new Promise((res, rej) => {
+      if (!('indexedDB' in window)) return rej(new Error('no idb'));
+      const r = indexedDB.open('fluid-diary', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  }
+  async function mirrorPut(json) {
+    try { const d = await idb(); d.transaction('kv', 'readwrite').objectStore('kv').put({ json, at: Date.now() }, 'data'); renderMirror(); } catch (e) {}
+  }
+  async function mirrorGet() {
+    try {
+      const d = await idb();
+      return await new Promise((res) => { const r = d.transaction('kv').objectStore('kv').get('data'); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); });
+    } catch (e) { return null; }
+  }
+  async function renderMirror() {
+    const el = document.getElementById('mirrorInfo'); if (!el) return;
+    const m = await mirrorGet();
+    if (!m) { el.textContent = 'Not available'; return; }
+    let n = 0; try { n = JSON.parse(m.json).entries.filter((e) => e.kind !== 'missed').length; } catch (e) {}
+    el.textContent = `${n} entr${n === 1 ? 'y' : 'ies'} · ${new Date(m.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+  }
+  function mergeIn(d) {
+    const ids = new Set(db.entries.map((e) => e.id)); let added = 0;
+    for (const e of d.entries || []) if (e && e.id && e.kind && e.t && !ids.has(e.id)) {
+      if (e.kind === 'void' && !d.v) { if (e.urgency === 4) e.urgency = 3; if (e.leakAmt == null) e.leakAmt = e.leak ? 1 : 0; delete e.leak; }
+      db.entries.push(e); added++;
+    }
+    db.days = { ...(d.days || {}), ...db.days };
+    if (!db.name && d.name) db.name = d.name;
+    return added;
+  }
+  async function startupRecover() {
+    // If the main copy is missing but the automatic copy exists, bring it back.
+    const m = await mirrorGet();
+    if (localStorage.getItem(KEY)) { if (!m) mirrorPut(localStorage.getItem(KEY)); return; }   // first run: create the copy
+    if (!m) return;
+    try {
+      const d = JSON.parse(m.json);
+      if (d && Array.isArray(d.entries) && d.entries.length) {
+        localStorage.setItem(KEY, m.json); db = load(); persist(); render();
+        toast(`Recovered ${d.entries.length} entries`);
+      }
+    } catch (e) {}
+  }
 
   // ---------- helpers ----------
   const $ = (s) => document.querySelector(s);
@@ -385,7 +447,7 @@
     document.querySelectorAll('.u-label').forEach((el) => el.textContent = db.unit === 'oz' ? 'oz' : 'cc');
     document.querySelectorAll('#unitSeg button').forEach((b) => b.classList.toggle('on', b.dataset.u === db.unit));
     $('#patName').value = db.name || '';
-    renderToday(); renderHistory(); renderRemSettings(); tick();
+    renderToday(); renderHistory(); renderRemSettings(); renderMirror(); tick();
   }
 
   function renderToday() {
@@ -766,11 +828,7 @@
     try {
       const d = JSON.parse(await f.text());
       if (!d || !Array.isArray(d.entries)) throw new Error();
-      const ids = new Set(db.entries.map((e) => e.id)); let added = 0;
-      for (const e of d.entries) if (e && e.id && e.kind && e.t && !ids.has(e.id)) {
-        if (e.kind === 'void' && !d.v) { if (e.urgency === 4) e.urgency = 3; if (e.leakAmt == null) e.leakAmt = e.leak ? 1 : 0; delete e.leak; }
-        db.entries.push(e); added++; }
-      db.days = { ...(d.days || {}), ...db.days }; if (!db.name && d.name) db.name = d.name;
+      const added = mergeIn(d);
       persist(); render(); toast(`Restored ${added} entr${added === 1 ? 'y' : 'ies'}`);
     } catch (e) { toast('That file is not a backup'); }
     ev.target.value = '';
@@ -782,6 +840,16 @@
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { db = load(); render(); } });
 
+  $('#mirrorBtn').onclick = async () => {
+    const m = await mirrorGet(); if (!m) { toast('No automatic copy found'); return; }
+    try { const added = mergeIn(JSON.parse(m.json)); persist(); render(); toast(added ? `Recovered ${added} entr${added === 1 ? 'y' : 'ies'}` : 'Nothing missing'); }
+    catch (e) { toast('Automatic copy could not be read'); }
+  };
+  const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && !standalone) $('#safariWarn').style.display = '';
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  startupRecover();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
 })();

@@ -17,3 +17,10 @@ A small iPhone web app (PWA) for keeping a bladder diary: what she drinks, when 
 - **Backup / restore** as a JSON file. Data stays on the phone only.
 
 After changing any file, bump `VERSION` in `sw.js` so phones pick up the update.
+
+## Keeping her entries safe
+- A red banner appears when the app is opened in Safari instead of the Home Screen icon (they keep separate data on iPhone).
+- Every save is checked. If the phone refuses it, she gets an alert right away.
+- A second copy of the diary is kept in IndexedDB. If the main copy is ever empty, it is restored automatically; Settings → Backup → **Recover** adds back anything missing.
+- The service worker keeps opening the saved app if the site ever answers with an error, a redirect or a sign-in page.
+- The Vercel project must stay public (Deployment Protection off), or the app is blocked behind a Vercel login.
