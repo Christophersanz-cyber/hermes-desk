@@ -152,6 +152,13 @@
   .row input[type=time], .row select { width: auto; min-height: 38px; padding: 6px 10px; }
   input[type=time] { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; -webkit-appearance: none; appearance: none; }
   .switch { width: 26px; height: 26px; accent-color: var(--in); }
+  .nudge { background: var(--in-soft); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; font-size: 15px; }
+  .nudge span { flex: 1; }
+  .cloudline { text-align: center; font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+  .stack { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+  .stack .btns { display: flex; gap: 10px; } .stack .btns button { flex: 1; padding: 12px; }
+  .btn.solid { background: var(--in); color: #fff; }
+  .err { color: var(--danger); font-size: 14px; min-height: 18px; }
   .warn { background: #fdecec; color: #8a1f1f; border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; font-size: 15px; line-height: 1.35; }
   @media (prefers-color-scheme: dark) { .warn { background: #3a1a1a; color: #ffb4b4; } }
   .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
@@ -175,6 +182,7 @@
   <main>
     <div class="warn" id="safariWarn" style="display:none"><b>You're in <span id="browserName">a web browser</span>, not the Fluids app.</b> Entries saved here are kept separately and won't show in the Fluids icon on your Home Screen. Close this and open the <b>Fluids</b> icon instead. No icon yet? Tap Share, then <b>Add to Home Screen</b>.</div>
     <div class="warn" id="saveWarn" style="display:none"><b>Your last entry could not be saved.</b> Please close the app completely and open it again, then check the entry.</div>
+    <div class="nudge" id="cloudNudge" style="display:none"><span>☁️ <b>Turn on online backup</b> so the diary is saved to your account and can't be lost.</span><button class="btn solid" id="cloudNudgeBtn">Set up</button></div>
     <div class="bigbtns">
       <button class="bigbtn in" id="addDrink"><span class="ic">💧</span>Drank</button>
       <button class="bigbtn out" id="addVoid"><span class="ic">🚽</span>Went</button>
@@ -188,6 +196,7 @@
       <div class="total in"><div class="lbl">In</div><div><span class="num" id="tIn">0</span> <span class="unit u-label">cc</span></div><div class="sub" id="tInSub">0 drinks</div></div>
       <div class="total out"><div class="lbl">Out</div><div><span class="num" id="tOut">0</span> <span class="unit u-label">cc</span></div><div class="sub" id="tOutSub">0 times</div></div>
     </div>
+    <div class="cloudline" id="todayCloud"></div>
     <h2>Daily summary</h2>
     <div class="card">
       <div class="row"><span>Woke up</span><input type="time" id="dWake"></div>
@@ -227,6 +236,20 @@
       <div class="row"><span>Units</span>
         <div class="seg" id="unitSeg"><button data-u="ml">cc</button><button data-u="oz">oz</button></div></div>
     </div>
+    <h2>Online backup</h2>
+    <div class="card" id="cloudOut">
+      <div class="stack">
+        <input type="email" id="cEmail" placeholder="Email (her Gmail)" autocomplete="username" autocapitalize="off" spellcheck="false">
+        <input type="password" id="cPass" placeholder="Password (at least 6 characters)" autocomplete="current-password">
+        <div class="err" id="cErr"></div>
+        <div class="btns"><button class="btn solid" id="cSignIn">Sign in</button><button class="btn" id="cSignUp">Create account</button></div>
+      </div>
+    </div>
+    <div class="card" id="cloudIn" style="display:none">
+      <div class="row"><span>Signed in as<br><b id="cWho"></b></span><button class="btn danger" id="cSignOut">Sign out</button></div>
+      <div class="row"><span id="cStatus" style="font-size:15px;color:var(--muted)"></span><button class="btn" id="cSyncNow">Sync now</button></div>
+    </div>
+    <p class="note">Each entry is saved to the phone and to your own private online account as you go. Sign in with the same email and password on any phone or browser to see the same diary. Only your account can read it. The first time, tap <b>Create account</b>; after that, <b>Sign in</b>.</p>
     <h2>Drink reminders</h2>
     <div class="card">
       <div class="row"><span>Remind me to drink</span><input type="checkbox" class="switch" id="remOn"></div>
@@ -341,12 +364,13 @@
           if (e.leakAmt == null) e.leakAmt = e.leak ? 1 : 0;
           delete e.leak;
         }
-        return { v: 2, unit: d.unit === 'oz' ? 'oz' : 'ml', name: d.name || '', days: d.days || {}, entries: d.entries, reminder: { ...DEFAULT_REM, ...(d.reminder || {}) } };
+        return { v: 2, unit: d.unit === 'oz' ? 'oz' : 'ml', name: d.name || '', su: d.su || 0, days: d.days || {}, deleted: d.deleted || {}, entries: d.entries, reminder: { ...DEFAULT_REM, ...(d.reminder || {}) } };
       }
     } catch (e) {}
-    return { v: 2, unit: 'ml', name: '', days: {}, entries: [], reminder: { ...DEFAULT_REM } };
+    return { v: 2, unit: 'ml', name: '', su: 0, days: {}, deleted: {}, entries: [], reminder: { ...DEFAULT_REM } };
   }
-  function persist() {
+  function persist() { const ok = saveLocal(); scheduleSync(); return ok; }
+  function saveLocal() {
     const json = JSON.stringify(db);
     let ok = false;
     try { localStorage.setItem(KEY, json); ok = localStorage.getItem(KEY) === json; } catch (e) {}
@@ -449,7 +473,7 @@
     document.querySelectorAll('.u-label').forEach((el) => el.textContent = db.unit === 'oz' ? 'oz' : 'cc');
     document.querySelectorAll('#unitSeg button').forEach((b) => b.classList.toggle('on', b.dataset.u === db.unit));
     $('#patName').value = db.name || '';
-    renderToday(); renderHistory(); renderRemSettings(); renderMirror(); tick();
+    renderToday(); renderHistory(); renderRemSettings(); renderMirror(); renderCloud(); tick();
   }
 
   function renderToday() {
@@ -574,6 +598,7 @@
       if (ml == null && !e.leakAmt && !confirm('No voided volume entered. Save without an amount?')) return;
     }
     const idx = db.entries.findIndex((x) => x.id === e.id);
+    e.u = Date.now();
     if (idx >= 0) db.entries[idx] = e; else db.entries.push(e);
     if (e.kind === 'drink') db.reminder.snoozeUntil = 0;
     persist();
@@ -773,7 +798,138 @@
     return lines.join('\r\n');
   }
 
+  // ---------- online backup (Supabase) ----------
+  const SB_URL = 'https://qdhwccrisinjclgixiym.supabase.co';
+  const SB_KEY = 'sb_publishable_tbvKp6eaLtA2K0FdLP25Ow_SctENcs2';   // public "publishable" key; the database only lets each account see its own diary
+  const AUTH_KEY = 'fluid-auth';
+  let auth = null, syncTimer = null, syncing = false, syncAgain = false, refreshing = null;
+  let cloud = { state: 'off', at: 0, msg: '' };
+  try { auth = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) {}
+  function saveAuth() {
+    try { if (auth) localStorage.setItem(AUTH_KEY, JSON.stringify(auth)); else localStorage.removeItem(AUTH_KEY); } catch (e) {}
+    idb().then((d) => { const st = d.transaction('kv', 'readwrite').objectStore('kv'); auth ? st.put(auth, 'auth') : st.delete('auth'); }).catch(() => {});
+  }
+  async function restoreAuth() {
+    if (auth) return;
+    try { const d = await idb(); auth = await new Promise((res) => { const r = d.transaction('kv').objectStore('kv').get('auth'); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) {}
+    if (auth) saveAuth();
+  }
+  async function sbAuth(path, body) {
+    const r = await fetch(`${SB_URL}/auth/v1/${path}`, { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.msg || j.error_description || j.message || 'Something went wrong'); e.status = r.status; e.code = j.error_code || j.code; throw e; }
+    return j;
+  }
+  function setSession(j) {
+    auth = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in || 3600) * 1000, email: j.user && j.user.email, user_id: j.user && j.user.id };
+    saveAuth();
+  }
+  async function accessToken() {
+    if (auth.expires_at - 60000 > Date.now()) return auth.access_token;
+    if (!refreshing) refreshing = sbAuth('token?grant_type=refresh_token', { refresh_token: auth.refresh_token })
+      .then((j) => { setSession(j); return auth.access_token; })
+      .catch((e) => { if (e.status === 400 || e.status === 401) { auth = null; saveAuth(); e.signedOut = true; } throw e; })
+      .finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  // Combine two copies of the diary: keep every entry from both, newest edit wins, deletions stick.
+  function mergeDiary(a, b) {
+    const deleted = { ...(a.deleted || {}) };
+    for (const [k, t] of Object.entries(b.deleted || {})) deleted[k] = Math.max(deleted[k] || 0, t);
+    const byId = new Map();
+    for (const e of [...(a.entries || []), ...(b.entries || [])]) {
+      if (!e || !e.id || deleted[e.id]) continue;
+      const cur = byId.get(e.id);
+      if (!cur || (e.u || 0) > (cur.u || 0)) byId.set(e.id, e);
+    }
+    const days = { ...(b.days || {}) };
+    for (const [k, v] of Object.entries(a.days || {})) if (!days[k] || (v.u || 0) >= (days[k].u || 0)) days[k] = v;
+    const newer = (b.su || 0) > (a.su || 0) ? b : a;
+    return { ...a, entries: [...byId.values()], days, deleted, unit: newer.unit === 'oz' ? 'oz' : 'ml', name: newer.name || a.name || '', su: Math.max(a.su || 0, b.su || 0) };
+  }
+  function scheduleSync(ms = 1500) {
+    if (!auth) return;
+    clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms);
+  }
+  async function syncNow() {
+    if (!auth) { renderCloud(); return; }
+    if (syncing) { syncAgain = true; return; }
+    syncing = true; cloud.state = 'busy'; renderCloud();
+    try {
+      let tok = await accessToken();
+      const h = () => ({ apikey: SB_KEY, Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' });
+      const r = await fetch(`${SB_URL}/rest/v1/diaries?select=data`, { headers: h() });
+      if (!r.ok) throw Object.assign(new Error(`Download failed (${r.status})`), { status: r.status });
+      const rows = await r.json();
+      const before = JSON.stringify(db);
+      if (rows[0] && rows[0].data) db = mergeDiary(db, rows[0].data);
+      if (JSON.stringify(db) !== before) { saveLocal(); render(); }
+      const { reminder, ...shared } = db;
+      tok = await accessToken();
+      const w = await fetch(`${SB_URL}/rest/v1/diaries?on_conflict=user_id`, { method: 'POST',
+        headers: { ...h(), Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ user_id: auth.user_id, data: shared, updated_at: new Date().toISOString() }) });
+      if (!w.ok) throw Object.assign(new Error(`Upload failed (${w.status})`), { status: w.status });
+      cloud = { state: 'ok', at: Date.now(), msg: '' };
+    } catch (e) {
+      if (e.signedOut) cloud = { state: 'out', at: 0, msg: 'Signed out. Please sign in again.' };
+      else if (e instanceof TypeError || !navigator.onLine) cloud = { state: 'offline', at: cloud.at, msg: '' };
+      else cloud = { state: 'error', at: cloud.at, msg: e.message };
+    } finally {
+      syncing = false; renderCloud();
+      if (syncAgain) { syncAgain = false; scheduleSync(500); }
+    }
+  }
+  function renderCloud() {
+    const signedIn = !!auth;
+    $('#cloudOut').style.display = signedIn ? 'none' : '';
+    $('#cloudIn').style.display = signedIn ? '' : 'none';
+    $('#cloudNudge').style.display = signedIn ? 'none' : '';
+    if (signedIn) $('#cWho').textContent = auth.email || '';
+    const t = cloud.at ? fmtTime(cloud.at) : '';
+    const txt = !signedIn ? (cloud.state === 'out' ? '⚠️ ' + cloud.msg : '')
+      : cloud.state === 'busy' ? 'Saving online…'
+      : cloud.state === 'ok' ? `☁️ Saved online · ${t}`
+      : cloud.state === 'offline' ? `No internet. Saved on this phone; it will save online when connected.${t ? ' Last online save ' + t + '.' : ''}`
+      : cloud.state === 'error' ? `⚠️ Couldn't save online: ${cloud.msg}. Saved on this phone.`
+      : 'Connecting…';
+    $('#cStatus').textContent = txt;
+    $('#todayCloud').textContent = txt;
+    if (!signedIn && cloud.state === 'out') $('#cErr').textContent = cloud.msg;
+  }
+  async function doAuth(kind) {
+    const email = $('#cEmail').value.trim().toLowerCase(), password = $('#cPass').value;
+    $('#cErr').textContent = '';
+    if (!/^\S+@\S+\.\S+$/.test(email)) { $('#cErr').textContent = 'Enter the email address.'; return; }
+    if (password.length < 6) { $('#cErr').textContent = 'The password needs at least 6 characters.'; return; }
+    const btn = kind === 'up' ? $('#cSignUp') : $('#cSignIn'); const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Please wait…';
+    try {
+      const j = kind === 'up' ? await sbAuth('signup', { email, password }) : await sbAuth('token?grant_type=password', { email, password });
+      if (!j.access_token) throw new Error('The account was created but could not sign in. Tap Sign in.');
+      setSession(j); $('#cPass').value = '';
+      cloud = { state: 'busy', at: 0, msg: '' }; renderCloud();
+      await syncNow();
+      toast(kind === 'up' ? 'Account created. Online backup is on.' : 'Signed in. Online backup is on.');
+    } catch (e) {
+      const m = (e.message || '').toLowerCase();
+      $('#cErr').textContent = e instanceof TypeError ? 'No internet connection. Try again when online.'
+        : m.includes('already') ? 'That email already has an account. Tap Sign in.'
+        : m.includes('invalid login') ? 'Email or password is wrong.'
+        : e.message;
+    } finally { btn.disabled = false; btn.textContent = label; }
+  }
+
   // ---------- events ----------
+  $('#cSignIn').onclick = () => doAuth('in');
+  $('#cSignUp').onclick = () => doAuth('up');
+  $('#cSyncNow').onclick = () => syncNow();
+  $('#cSignOut').onclick = () => {
+    if (!confirm('Sign out? The diary stays on this phone and in your online account, but new entries will only be saved on this phone.')) return;
+    const tok = auth && auth.access_token; auth = null; saveAuth(); cloud = { state: 'off', at: 0, msg: '' }; renderCloud();
+    if (tok) fetch(`${SB_URL}/auth/v1/logout`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${tok}` } }).catch(() => {});
+  };
+  $('#cloudNudgeBtn').onclick = () => { document.querySelector('.tabbar button[data-v=settings]').click(); setTimeout(() => $('#cEmail').focus(), 200); };
   $('#timerDrink').onclick = () => openSheet('drink');
   $('#timerSnooze').onclick = () => { db.reminder.snoozeUntil = Date.now() + 10 * 60000; persist(); wasOverdue = null; tick(); toast('Snoozed 10 minutes'); };
   ['#remOn', '#remEvery', '#remStart', '#remEnd'].forEach((id) => $(id).onchange = remChanged);
@@ -795,12 +951,12 @@
   $('#save').onclick = save;
   $('#delete').onclick = () => {
     if (!confirm('Delete this entry?')) return;
-    db.entries = db.entries.filter((e) => e.id !== editing.id); persist(); closeSheet(); render(); toast('Deleted');
+    db.deleted[editing.id] = Date.now(); db.entries = db.entries.filter((e) => e.id !== editing.id); persist(); closeSheet(); render(); toast('Deleted');
   };
   $('#prevDay').onclick = () => { viewDay = addDays(viewDay, -1); renderToday(); };
   $('#nextDay').onclick = () => { viewDay = addDays(viewDay, 1); renderToday(); };
   $('#log').onclick = (ev) => { const row = ev.target.closest('.entry'); if (!row) return; const e = db.entries.find((x) => x.id === row.dataset.id); if (!e) return;
-    if (e.kind === 'missed') { if (confirm('Remove this missed reminder?')) { db.entries = db.entries.filter((x) => x !== e); persist(); render(); } return; }
+    if (e.kind === 'missed') { if (confirm('Remove this missed reminder?')) { db.deleted[e.id] = Date.now(); db.entries = db.entries.filter((x) => x !== e); persist(); render(); } return; }
     openSheet(e.kind, e); };
   $('#amountChips').onclick = (ev) => { const b = ev.target.closest('.chip'); if (!b) return; $('#fAmount').value = b.dataset.n; drawChips(); };
   $('#fAmount').oninput = drawChips;
@@ -808,11 +964,11 @@
   $('#leakBtns').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; form.leakAmt = +b.dataset.l; drawLeak(); };
   const saveDay = () => {
     const k = dayKey(viewDay), pads = $('#dPads').value.trim();
-    db.days[k] = { wake: $('#dWake').value, bed: $('#dBed').value, pads: pads === '' ? null : Math.max(0, parseInt(pads, 10) || 0) };
+    db.days[k] = { wake: $('#dWake').value, bed: $('#dBed').value, pads: pads === '' ? null : Math.max(0, parseInt(pads, 10) || 0), u: Date.now() };
     persist(); renderHistory();
   };
   ['#dWake', '#dBed', '#dPads'].forEach((id) => $(id).onchange = saveDay);
-  $('#patName').onchange = () => { db.name = $('#patName').value.trim(); persist(); };
+  $('#patName').onchange = () => { db.name = $('#patName').value.trim(); db.su = Date.now(); persist(); };
   $('#urgBtns').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; const u = +b.dataset.u; form.urgency = form.urgency === u ? null : u; drawUrg(); };
   document.querySelectorAll('.tabbar button').forEach((b) => b.onclick = () => {
     document.querySelectorAll('.tabbar button').forEach((x) => x.classList.toggle('on', x === b));
@@ -820,7 +976,7 @@
     window.scrollTo(0, 0);
   });
   $('#days').onclick = (ev) => { const r = ev.target.closest('.hday'); if (!r) return; viewDay = new Date(+r.dataset.day); document.querySelector('.tabbar button[data-v=today]').click(); renderToday(); };
-  $('#unitSeg').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; db.unit = b.dataset.u; persist(); render(); };
+  $('#unitSeg').onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; db.unit = b.dataset.u; db.su = Date.now(); persist(); render(); };
   $('#exportCsv').onclick = exportCsv;
   $('#printBtn').onclick = printable;
   $('#backupBtn').onclick = () => download(`fluid-diary-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(db, null, 1), 'application/json');
@@ -838,9 +994,12 @@
   $('#eraseBtn').onclick = () => {
     if (!confirm('Erase ALL entries? This cannot be undone.')) return;
     if (!confirm('Are you sure? Consider saving a backup first.')) return;
+    const now = Date.now(); for (const e of db.entries) db.deleted[e.id] = now;
     db.entries = []; persist(); render(); toast('Erased');
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { db = load(); render(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { db = load(); render(); scheduleSync(0); } });
+  window.addEventListener('online', () => scheduleSync(0));
+  setInterval(() => { if (!document.hidden) scheduleSync(0); }, 120000);
 
   $('#mirrorBtn').onclick = async () => {
     const m = await mirrorGet(); if (!m) { toast('No automatic copy found'); return; }
@@ -856,7 +1015,7 @@
   if (mobile && !standalone) { $('#browserName').textContent = browser; $('#safariWarn').style.display = ''; }
   $('#appWhere').textContent = `${location.host} · ${standalone ? 'Home Screen app' : browser}`;
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  startupRecover();
+  startupRecover().then(restoreAuth).then(() => { renderCloud(); scheduleSync(0); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
 })();

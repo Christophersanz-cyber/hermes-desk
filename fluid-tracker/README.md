@@ -24,3 +24,9 @@ After changing any file, bump `VERSION` in `sw.js` so phones pick up the update.
 - A second copy of the diary is kept in IndexedDB. If the main copy is ever empty, it is restored automatically; Settings → Backup → **Recover** adds back anything missing.
 - The service worker keeps opening the saved app if the site ever answers with an error, a redirect or a sign-in page.
 - The Vercel project must stay public (Deployment Protection off), or the app is blocked behind a Vercel login.
+
+## Online backup (Supabase)
+- Supabase project `fluid-diary` (ref `qdhwccrisinjclgixiym`), separate from the business project.
+- Sign-in is email + password (no email is sent; Supabase's built-in mailer only reaches team members). The publishable key in `index.html` is public by design.
+- Table `public.diaries`: one row per account (`user_id`, `data` jsonb, `updated_at`). Row Level Security allows each signed-in account to read, add and change only its own row; anonymous visitors get nothing.
+- The app syncs a few seconds after each change, on open, when back online and every 2 minutes. Merging keeps every entry from both sides, the newest edit wins, and deletions are kept as tombstones so they don't come back.
