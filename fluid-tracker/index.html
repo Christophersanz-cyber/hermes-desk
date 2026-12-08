@@ -173,7 +173,7 @@
     </div>
   </header>
   <main>
-    <div class="warn" id="safariWarn" style="display:none"><b>You're in Safari, not the Fluids app.</b> Entries saved here are kept separately and won't show in the Fluids icon on your Home Screen. Close this and open the <b>Fluids</b> icon instead. No icon yet? Tap Share, then <b>Add to Home Screen</b>.</div>
+    <div class="warn" id="safariWarn" style="display:none"><b>You're in <span id="browserName">a web browser</span>, not the Fluids app.</b> Entries saved here are kept separately and won't show in the Fluids icon on your Home Screen. Close this and open the <b>Fluids</b> icon instead. No icon yet? Tap Share, then <b>Add to Home Screen</b>.</div>
     <div class="warn" id="saveWarn" style="display:none"><b>Your last entry could not be saved.</b> Please close the app completely and open it again, then check the entry.</div>
     <div class="bigbtns">
       <button class="bigbtn in" id="addDrink"><span class="ic">💧</span>Drank</button>
@@ -254,6 +254,8 @@
       <input type="file" id="restoreFile" accept=".json,application/json" hidden>
     </div>
     <p class="note">Everything is stored only on this phone. Nothing is sent anywhere. The app keeps a second, automatic copy on the phone and uses it if the main copy is ever lost. <b>Recover</b> adds back any entries that are in the automatic copy but missing from the diary. Deleting the Fluids icon from the Home Screen deletes both copies, so save a backup file if you ever need to remove it.</p>
+    <h2>About</h2>
+    <div class="card"><div class="row"><span>App address</span><span id="appWhere" style="color:var(--muted);font-size:15px;text-align:right"></span></div></div>
     <div class="card"><div class="row"><span>Erase all entries</span><button class="btn danger" id="eraseBtn">Erase</button></div></div>
   </main>
 </section>
@@ -846,8 +848,13 @@
     catch (e) { toast('Automatic copy could not be read'); }
   };
   const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (ios && !standalone) $('#safariWarn').style.display = '';
+  // Any browser tab (Safari, Chrome, Gmail, Facebook...) keeps its own separate copy of the diary.
+  const ua = navigator.userAgent;
+  const browser = /CriOS/.test(ua) ? 'Chrome' : /FxiOS/.test(ua) ? 'Firefox' : /EdgiOS/.test(ua) ? 'Edge'
+    : /GSA\//.test(ua) ? 'the Google app' : /FBAN|FBAV|Instagram/.test(ua) ? 'an app\u2019s built-in browser' : /Safari/.test(ua) ? 'Safari' : 'a web browser';
+  const mobile = /iPhone|iPad|iPod|Android/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (mobile && !standalone) { $('#browserName').textContent = browser; $('#safariWarn').style.display = ''; }
+  $('#appWhere').textContent = `${location.host} · ${standalone ? 'Home Screen app' : browser}`;
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   startupRecover();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
