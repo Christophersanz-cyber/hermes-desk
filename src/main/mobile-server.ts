@@ -915,7 +915,7 @@ export class Companion {
     }
     const real = file ? servableAttachment(this.options.dataDir, file.path) : null;
     if (!file || !real) { missing(); return; }
-    let size = 0;
+    let size: number;
     try {
       size = statSync(real).size;
     } catch {
