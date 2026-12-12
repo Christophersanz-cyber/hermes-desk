@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -26,7 +27,10 @@ import kotlinx.coroutines.launch
 import app.mybot.android.data.ATTACHMENT_MIME
 import app.mybot.android.data.attachmentMime
 import app.mybot.android.data.newCameraUri
+import app.mybot.android.sms.SmsRuntime
 import app.mybot.android.ui.DeskRoot
+import app.mybot.android.ui.SmsConfirmCard
+import app.mybot.android.ui.SmsConfirmDialog
 import app.mybot.android.ui.LocalReplyFiles
 import app.mybot.android.ui.ReplyFileActions
 import app.mybot.android.ui.MyBotTheme
@@ -138,6 +142,18 @@ class MainActivity : ComponentActivity() {
                         model.awaitUnknownAppsReturn()
                         startActivity(unknownAppsIntent(this@MainActivity))
                     },
+                    onTextsEnabled = { on ->
+                        model.setTextsEnabled(on)
+                        if (on) requestTextPermissions()
+                    },
+                    onAllowTexts = { requestTextPermissions() },
+                    onNotificationAccess = { openNotificationAccess() },
+                )
+                val waiting by SmsRuntime.pending.collectAsState()
+                SmsConfirmDialog(
+                    card = waiting.firstOrNull()?.let { SmsConfirmCard(it.id, it.name, it.number, it.body) },
+                    onSend = { SmsRuntime.confirm(it) },
+                    onCancel = { SmsRuntime.cancel(it) },
                 )
               }
             }
@@ -203,6 +219,25 @@ class MainActivity : ComponentActivity() {
         if (prefs.getBoolean("asked-notifications", false)) return
         prefs.edit().putBoolean("asked-notifications", true).apply()
         askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private val askTexts = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        model.refreshTextAccess()
+    }
+
+    /** Contacts, read texts and send texts: one prompt each for whatever is still missing. */
+    private fun requestTextPermissions() {
+        val missing = model.missingTextPermissions().map { "android.permission.$it" }
+        if (missing.isNotEmpty()) askTexts.launch(missing.toTypedArray())
+    }
+
+    /** Notification access is not a runtime permission. Android only grants it from its own settings page. */
+    private fun openNotificationAccess() {
+        try {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            model.showNotice("Open Settings, then Notifications, then Notification access, and turn on My Bot.")
+        }
     }
 
     private fun requestPhoto() {

@@ -1,5 +1,8 @@
 package app.mybot.android.data
 
+import app.mybot.android.sms.ToolCall
+import app.mybot.android.sms.parseToolCalls
+import app.mybot.android.sms.toolResultBody
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
@@ -217,6 +220,28 @@ class CompanionClient(
                 }
             }
         }
+    }
+
+    /**
+     * Long poll: the computer holds this request until the brain wants a phone tool run
+     * (or [waitSeconds] pass with nothing, which answers an empty list).
+     */
+    suspend fun phoneCalls(baseUrl: String, token: String, waitSeconds: Int = 20): List<ToolCall> = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url(baseUrl, "/api/phone/calls?wait=$waitSeconds"))
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        val caller = http.newBuilder()
+            .callTimeout((waitSeconds + 15).toLong(), TimeUnit.SECONDS)
+            .readTimeout((waitSeconds + 10).toLong(), TimeUnit.SECONDS)
+            .build()
+        parseToolCalls(caller.newCall(request).execute().use { it.requireJson(token) })
+    }
+
+    /** The phone's answer to one tool_call. */
+    suspend fun phoneResult(baseUrl: String, token: String, id: String, result: JSONObject) {
+        authedPost(baseUrl, token, "/api/phone/result", toolResultBody(id, result))
     }
 
     suspend fun stop(baseUrl: String, token: String, slug: String) {

@@ -203,6 +203,9 @@ fun DeskRoot(
     onPairBackup: (scanned: String, host: String, code: String) -> Unit = { _, _, _ -> },
     onScanBackup: () -> Unit = {},
     onRemoveBackup: () -> Unit = {},
+    onTextsEnabled: (Boolean) -> Unit = {},
+    onAllowTexts: () -> Unit = {},
+    onNotificationAccess: () -> Unit = {},
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings && !state.showPageList -> Screen.Pair
@@ -266,7 +269,7 @@ fun DeskRoot(
                 when (target) {
                     Screen.Settings -> {
                         BackHandler { onOpenSettings(false) }
-                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors, onCheckUpdates, onApplyUpdate, onPairBackup, onScanBackup, onRemoveBackup)
+                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors, onCheckUpdates, onApplyUpdate, onPairBackup, onScanBackup, onRemoveBackup, onTextsEnabled, onAllowTexts, onNotificationAccess)
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
@@ -1806,6 +1809,9 @@ fun SettingsScreen(
     onPairBackup: (String, String, String) -> Unit = { _, _, _ -> },
     onScanBackup: () -> Unit = {},
     onRemoveBackup: () -> Unit = {},
+    onTextsEnabled: (Boolean) -> Unit = {},
+    onAllowTexts: () -> Unit = {},
+    onNotificationAccess: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1871,6 +1877,7 @@ fun SettingsScreen(
             PillButton("Open Tailscale", onOpenTailscale, Modifier.fillMaxWidth(), primary = false)
         }
         BackupComputerCard(state, onPairBackup, onScanBackup, onRemoveBackup)
+        TextsCard(state, onTextsEnabled, onAllowTexts, onNotificationAccess)
         SettingsCard("Theme colors") {
             val current = ThemeColors.from(state.themeColors)
             ThemeColors.entries.forEachIndexed { index, option ->
@@ -1945,6 +1952,64 @@ private fun ThemeOption(option: ThemeColors, selected: Boolean, onClick: () -> U
             Text(if (option == ThemeColors.MyBot) "Periwinkle accent, deep black" else "Same colours as My Bot on the laptop", color = FgSoft, fontSize = 13.sp)
         }
         if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Accent, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Settings > Texts. The switch turns the tools on. Each permission is its own row and works alone. */
+@Composable
+fun TextsCard(
+    state: DeskUiState,
+    onTextsEnabled: (Boolean) -> Unit,
+    onAllowTexts: () -> Unit,
+    onNotificationAccess: () -> Unit,
+) {
+    val access = state.textAccess
+    SettingsCard("Texts") {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Let My Bot use texts", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Find contacts, read texts and send one when you tap Send", color = FgSoft, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            Switch(
+                checked = state.textsOn,
+                onCheckedChange = onTextsEnabled,
+                modifier = Modifier.semantics { contentDescription = "Let My Bot use texts" },
+                colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = Accent, uncheckedTrackColor = Hover, uncheckedBorderColor = Line),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        TextAccessRow("Contacts", "Find a person's number by name", access.contacts)
+        TextAccessRow("Read texts", "Look through the inbox", access.readSms)
+        TextAccessRow("Send texts", "Only after you tap Send on a card", access.sendSms)
+        TextAccessRow("Notification access", "See new texts as they arrive", access.notificationAccess)
+        if (access.missingRuntime().isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            PillButton("Allow contacts and texts", onAllowTexts, Modifier.fillMaxWidth().semantics { contentDescription = "Allow contacts and texts" }, primary = false)
+        }
+        if (!access.notificationAccess) {
+            Spacer(Modifier.height(10.dp))
+            PillButton("Open notification access", onNotificationAccess, Modifier.fillMaxWidth().semantics { contentDescription = "Open notification access" }, primary = false)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "If Android says a setting is restricted, open My Bot in the phone's app info, tap the three dots and choose Allow restricted settings.",
+            color = FgFaint,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+        )
+    }
+}
+
+@Composable
+private fun TextAccessRow(label: String, detail: String, granted: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (granted) Good else Warn))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Fg, fontSize = 15.sp)
+            Text(detail, color = FgSoft, fontSize = 12.sp)
+        }
+        Text(if (granted) "Allowed" else "Off", color = if (granted) Fg else FgSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
