@@ -13,6 +13,7 @@ import type { FallbackSettings } from "../shared/fallback";
 import { readAvatarDataUrl } from "../hermes/avatars";
 import { attachmentTooLarge, savePhoneAttachments } from "../hermes/attachments";
 import { attachmentContentType, isReplyImage, servableAttachment } from "../hermes/reply-files";
+import { PhoneBridge, PHONE_POLL_MAX_MS } from "../hermes/phone-bridge";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
 export type CompanionDesk = {
@@ -285,6 +286,8 @@ export class Companion {
   private serveOff: string[][] = [];
   private readonly gate = new RateGate();
   readonly store: MobileStore;
+  /** Tool calls for the paired phone (texts). The brain calls it, the phone long-polls it. */
+  readonly phone = new PhoneBridge();
 
   constructor(private readonly options: {
     dataDir: string;
@@ -348,6 +351,7 @@ export class Companion {
   }
 
   async shutdown(): Promise<void> {
+    this.phone.close();
     this.pairing = null;
     this.qrDataUrl = null;
     this.tailscaleUrl = null;
@@ -630,6 +634,19 @@ export class Companion {
     }
     if (req.method === "PUT" && pathname === "/api/skill") {
       await this.saveSkill(req, res);
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/phone/calls") {
+      const wait = Math.max(0, Math.min(Number(query.get("wait") ?? 0) || 0, PHONE_POLL_MAX_MS / 1000)) * 1000;
+      send(res, 200, { calls: await this.phone.poll(wait) });
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/phone/result") {
+      const body = await this.jsonBody(req, res, 200_000);
+      if (!body) return;
+      const id = String(body.id ?? "");
+      if (!/^[a-z0-9-]{8,80}$/i.test(id)) { send(res, 400, { error: "That call is not waiting." }); return; }
+      send(res, 200, { ok: this.phone.resolve(id, body.result) });
       return;
     }
     if (req.method === "POST" && pathname === "/api/stop") {

@@ -1,3 +1,4 @@
+import { PHONE_TOOLS, PHONE_TOOL_RULES, phoneMcpName, phoneToolFromMcpName, type PhoneToolName } from "../shared/phone-tools";
 import { APP_VERSION } from "../shared/types";
 
 export type ExposedTool = {
@@ -29,6 +30,11 @@ function failure(id: unknown, message: string) {
 export async function handleMcp(message: unknown, ctx: {
   tools: () => ExposedTool[];
   call: (toolId: string, task: string) => Promise<string>;
+  /** The paired phone's tools (texts). Listed only while the phone is connected. */
+  phone?: {
+    connected: () => boolean;
+    call: (tool: PhoneToolName, args: Record<string, unknown>) => Promise<string>;
+  };
 }): Promise<unknown | null> {
   if (!message || typeof message !== "object") return failure(null, "My Bot could not read that request.");
   const body = message as { id?: unknown; method?: unknown; params?: unknown };
@@ -40,6 +46,7 @@ export async function handleMcp(message: unknown, ctx: {
       protocolVersion: PROTOCOL,
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: "My Bot", version: APP_VERSION },
+      ...(ctx.phone ? { instructions: PHONE_TOOL_RULES } : {}),
     });
   }
   if (method === "ping") return result(body.id, {});
@@ -53,11 +60,25 @@ export async function handleMcp(message: unknown, ctx: {
         required: ["task"],
       },
     }));
-    return result(body.id, { tools });
+    const phone = ctx.phone?.connected()
+      ? PHONE_TOOLS.map((tool) => ({ name: phoneMcpName(tool.name), description: tool.description, inputSchema: tool.inputSchema }))
+      : [];
+    return result(body.id, { tools: [...tools, ...phone] });
   }
   if (method === "tools/call") {
     const params = body.params && typeof body.params === "object" ? body.params as { name?: unknown; arguments?: unknown } : {};
     const name = typeof params.name === "string" ? params.name : "";
+    const phoneTool = phoneToolFromMcpName(name);
+    if (phoneTool) {
+      if (!ctx.phone?.connected()) {
+        return result(body.id, { content: [{ type: "text", text: "The phone is not connected." }], isError: true });
+      }
+      const given = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments)
+        ? params.arguments as Record<string, unknown>
+        : {};
+      const text = await ctx.phone.call(phoneTool, given);
+      return result(body.id, { content: [{ type: "text", text }], isError: text.includes('"ok":false') });
+    }
     const args = params.arguments && typeof params.arguments === "object" ? params.arguments as { task?: unknown } : {};
     const task = typeof args.task === "string" ? args.task : "";
     const toolId = toolIdFromMcpName(name);

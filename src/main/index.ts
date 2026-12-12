@@ -1403,6 +1403,10 @@ app.whenReady().then(async () => {
         toolId: tool.id,
       })),
       call: (toolId, task) => desk.externalCall(toolId, task),
+      phone: {
+        connected: () => companion?.phone.connected() ?? false,
+        call: (tool, args) => companion?.phone.callText(tool, args) ?? Promise.resolve('{"ok":false,"error":"phone_not_connected"}'),
+      },
     }),
   });
   const sessionFile = path.join(dataDir, "mcp-session.json");
