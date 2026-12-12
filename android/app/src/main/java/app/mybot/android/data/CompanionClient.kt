@@ -133,6 +133,40 @@ class CompanionClient(
         }
     }
 
+    /**
+     * Bytes of one attachment on one chat message (an image a bot made, for example). The
+     * computer only serves files My Bot stored itself. Refuses anything over [REPLY_FILE_MAX_BYTES].
+     */
+    suspend fun attachment(baseUrl: String, token: String, slug: String, messageId: String, index: Int): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url(baseUrl, attachmentQuery(slug, messageId, index)))
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        http.newBuilder().callTimeout(90, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+            .newCall(request).execute().use { response ->
+                if (response.code == 401) throw CompanionException("This phone is not paired.", 401)
+                if (!response.isSuccessful) {
+                    val error = runCatching { response.body?.string().orEmpty() }.getOrDefault("")
+                    throw CompanionException(errorMessage(error, "That file could not be downloaded."), response.code)
+                }
+                val body = response.body ?: throw CompanionException("That file could not be downloaded.")
+                val declared = body.contentLength()
+                if (declared > REPLY_FILE_MAX_BYTES) throw CompanionException("That file is too large to download to the phone.")
+                val bytes = body.source().use { source ->
+                    val buffer = okio.Buffer()
+                    while (true) {
+                        val read = source.read(buffer, 64 * 1024)
+                        if (read == -1L) break
+                        if (buffer.size > REPLY_FILE_MAX_BYTES) throw CompanionException("That file is too large to download to the phone.")
+                    }
+                    buffer.readByteArray()
+                }
+                if (bytes.isEmpty()) throw CompanionException("That file is empty.")
+                bytes
+            }
+    }
+
     suspend fun sendChat(
         baseUrl: String,
         token: String,

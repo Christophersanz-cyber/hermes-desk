@@ -9,7 +9,9 @@ import app.mybot.android.data.applyBannerTick
 import app.mybot.android.data.bannerOffersRetry
 import app.mybot.android.data.failureStatus
 import app.mybot.android.data.failureWait
+import app.mybot.android.data.backupBadgeLabel
 import app.mybot.android.data.backupComputerNote
+import app.mybot.android.data.headerStatusDetail
 import app.mybot.android.data.chatLaptopOfflineBanner
 import app.mybot.android.data.chooseComputer
 import app.mybot.android.data.computerLabel
@@ -287,5 +289,15 @@ class ReconnectTest {
         assertTrue(chatLaptopOfflineBanner(true).contains("backup computer is not connected"))
         assertFalse(homeLaptopOfflineBanner(false).contains("backup"))
         assertTrue(homeLaptopOfflineBanner(true).contains("backup computer"))
+    }
+
+    @Test
+    fun theHeaderShowsAShortBackupLabelAndTheFullLineOnTap() {
+        assertEquals("Backup", backupBadgeLabel(true, oracle.baseUrl))
+        assertNull(backupBadgeLabel(false, oracle.baseUrl))
+        assertNull(backupBadgeLabel(true, ""))
+        assertTrue(headerStatusDetail(LinkStatus.Connected, true, oracle.baseUrl).startsWith("On your backup computer"))
+        assertEquals("Connected to your laptop.", headerStatusDetail(LinkStatus.Connected, false, oracle.baseUrl))
+        assertEquals("Laptop offline.", headerStatusDetail(LinkStatus.LaptopOffline, false, ""))
     }
 }

@@ -151,7 +151,9 @@ import app.mybot.android.data.LinkBannerKind
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.formatAttachmentSize
 import app.mybot.android.data.label
+import app.mybot.android.data.backupBadgeLabel
 import app.mybot.android.data.backupComputerNote
+import app.mybot.android.data.headerStatusDetail
 import app.mybot.android.data.chatLaptopOfflineBanner
 import app.mybot.android.data.computerLabel
 import app.mybot.android.data.homeLaptopOfflineBanner
@@ -832,6 +834,7 @@ private fun ChatBody(
                                 is ChatRow.Message -> MessageRow(row.message, onApproval, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onOpenBot)
                                 is ChatRow.Streaming -> AssistantText(row.text, showActions = false)
                                 is ChatRow.Live -> ShimmerStatus(row.text, startedAt = row.startedAt)
+                                is ChatRow.Steps -> StepsLine(row)
                             }
                         }
                     }
@@ -894,7 +897,7 @@ private fun ChatBody(
             LinkBannerKind.Reconnecting -> Banner("Reconnecting…") { RetryAction(onRetry) }
             null -> Unit
         }
-        backupComputerNote(state.usingBackup, state.backupUrl)?.let { Banner(it, tone = Good) }
+        // Which computer answers is in the header now (a "Backup" label beside the dot).
         state.notice?.let { Banner(it, tone = Danger) }
         if (state.openPage == null) {
             Composer(bot, state, onDraft, onSend, onStop, onTalk, onAttachFiles, onTakePhoto, onRemoveAttachment)
@@ -914,12 +917,51 @@ private fun ChatTopBar(bot: Bot, state: DeskUiState, onSelect: (Bot?) -> Unit, o
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Avatar(bot, 28.dp)
             Spacer(Modifier.width(8.dp))
-            Text(bot.displayName, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
+            Text(bot.displayName, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 120.dp))
             Spacer(Modifier.width(8.dp))
             BrainChip(state.modelLabel.ifBlank { "Auto" }) { onOpenModels(!state.showModelPicker) }
         }
-        Box(Modifier.size(48.dp).semantics { contentDescription = state.status.label() }, contentAlignment = Alignment.Center) {
+        HeaderStatus(state)
+    }
+}
+
+/**
+ * The status dot at the right of the chat header. While the backup computer answers, a small
+ * "Backup" label sits beside it. Tapping shows the full line, which used to be a card above the
+ * message box.
+ */
+@Composable
+private fun HeaderStatus(state: DeskUiState) {
+    var open by remember { mutableStateOf(false) }
+    val badge = backupBadgeLabel(state.usingBackup, state.backupUrl)
+    val detail = headerStatusDetail(state.status, state.usingBackup, state.backupUrl)
+    Box {
+        Row(
+            Modifier
+                .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
+                .clip(CircleShape)
+                .clickable { open = true }
+                .padding(horizontal = if (badge != null) 10.dp else 0.dp)
+                .testTag("header-status")
+                .semantics { contentDescription = detail },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
             Box(Modifier.size(9.dp).clip(CircleShape).background(statusColor(state.status)))
+            if (badge != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(badge, color = FgSoft, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text(
+                detail,
+                color = Fg,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 10.dp).testTag("header-status-detail"),
+            )
         }
     }
 }
@@ -979,7 +1021,8 @@ private fun MessageRow(
         "status" -> if (message.fallback) FallbackNote(message.text)
             else Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
         else -> Column(Modifier.fillMaxWidth()) {
-            if (message.clarify?.state != "pending") AssistantText(message.text)
+            if (message.clarify?.state != "pending" && message.text.isNotBlank()) AssistantText(message.text)
+            ReplyAttachments(message.id, message.attachments)
             message.page?.let { PageCard(it.title) { onOpenPage(it.id) } }
             message.bot?.let { NewBotCard(it.displayName) { onOpenBot(it.slug) } }
             message.clarify?.let { if (it.state == "pending") ClarifyCard(message.id, it, onClarify) }
@@ -1089,6 +1132,40 @@ private fun AssistantText(text: String, showActions: Boolean = true) {
                 ) {
                     Icon(if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy, contentDescription = null, tint = FgFaint, modifier = Modifier.size(16.dp))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * A run of tool steps as one quiet line ("Working on terminal." while it runs, "Used
+ * image_generate, vision_analyze and terminal" after). Tap to list every step.
+ */
+@Composable
+private fun StepsLine(row: ChatRow.Steps) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = stepsLabel(row.names, row.active)
+    val unique = row.names.distinct()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = unique.size > 1) { expanded = !expanded }
+            .padding(vertical = 4.dp)
+            .testTag("steps-line")
+            .semantics { contentDescription = label },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Build, contentDescription = null, tint = FgFaint, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(label, color = FgSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (unique.size > 1) {
+                Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = FgFaint, modifier = Modifier.size(16.dp).alpha(if (expanded) 0.5f else 1f))
+            }
+        }
+        if (expanded) {
+            unique.forEach { name ->
+                Text(name, color = FgSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 21.dp, top = 4.dp))
             }
         }
     }

@@ -60,6 +60,7 @@ import app.mybot.android.data.failureWait
 import app.mybot.android.data.chooseComputer
 import app.mybot.android.data.fallbackHost
 import app.mybot.android.data.hostUrlKey
+import app.mybot.android.data.shareFileName
 import app.mybot.android.data.removeExtraPairing
 import app.mybot.android.data.shouldClearStoredPairing
 import app.mybot.android.data.storeExtraPairing
@@ -773,6 +774,44 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     fun setDraft(value: String) { _state.update { it.copy(draft = value) } }
 
     fun showNotice(message: String) { _state.update { it.copy(notice = message) } }
+
+    /** Downloaded reply files, by computer, chat, message and position. Bounded by total bytes. */
+    private val attachmentCache = object : android.util.LruCache<String, ByteArray>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
+
+    /**
+     * Bytes of one attachment in the open chat, from the computer that holds the chat. Null when
+     * the phone is offline or the computer no longer has the file.
+     */
+    suspend fun attachmentBytes(messageId: String, index: Int): ByteArray? {
+        val slug = _state.value.selected?.slug ?: return null
+        val base = baseUrl() ?: return null
+        val token = authToken() ?: return null
+        val key = "${hostUrlKey(base)}|$slug|$messageId|$index"
+        attachmentCache.get(key)?.let { return it }
+        val bytes = try {
+            client.attachment(base, token, slug, messageId, index)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return null
+        }
+        attachmentCache.put(key, bytes)
+        return bytes
+    }
+
+    /** Writes one attachment into the phone's share folder so another app can open or keep it. */
+    suspend fun attachmentFile(messageId: String, index: Int, name: String): File? {
+        val bytes = attachmentBytes(messageId, index) ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(getApplication<Application>().cacheDir, "shared").apply { mkdirs() }
+                dir.listFiles()?.forEach { old -> if (System.currentTimeMillis() - old.lastModified() > 86_400_000L) old.delete() }
+                File(dir, shareFileName(name)).apply { writeBytes(bytes) }
+            }.getOrNull()
+        }
+    }
 
     fun addAttachments(uris: List<Uri>) {
         if (uris.isEmpty()) return
