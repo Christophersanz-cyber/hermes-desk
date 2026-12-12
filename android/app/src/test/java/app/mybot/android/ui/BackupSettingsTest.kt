@@ -22,7 +22,7 @@ class BackupSettingsTest {
         compose.setContent {
             MyBotTheme(darkTheme = true) {
                 SettingsScreen(
-                    DeskUiState(status = LinkStatus.Connected, version = "1.0.19"),
+                    DeskUiState(status = LinkStatus.Connected, version = "1.0.20"),
                     onOpenSettings = {}, onVoiceSpeed = {}, onSpeakReplies = {}, onForget = {}, onOpenTailscale = {},
                 )
             }
@@ -40,7 +40,7 @@ class BackupSettingsTest {
                     DeskUiState(
                         status = LinkStatus.Connected,
                         laptopStatus = LinkStatus.LaptopOffline,
-                        version = "1.0.19",
+                        version = "1.0.20",
                         backupUrl = "http://mybot-node.taila78c8c.ts.net:18791/",
                         backupReachable = false,
                         usingBackup = false,
@@ -63,7 +63,7 @@ class BackupSettingsTest {
                     DeskUiState(
                         status = LinkStatus.Connected,
                         laptopStatus = LinkStatus.LaptopOffline,
-                        version = "1.0.19",
+                        version = "1.0.20",
                         backupUrl = "http://mybot-node.taila78c8c.ts.net:18791/",
                         backupReachable = true,
                         usingBackup = true,
