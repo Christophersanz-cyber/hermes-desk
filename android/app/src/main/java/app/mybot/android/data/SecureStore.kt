@@ -56,6 +56,11 @@ class SecureStore(context: Context) {
         get() = prefs.getBoolean("speakReplies", true)
         set(value) { prefs.edit().putBoolean("speakReplies", value).apply() }
 
+    /** Whether My Bot may use this phone's texts. Off until the owner turns it on in Settings. */
+    var textsEnabled: Boolean
+        get() = prefs.getBoolean("textsEnabled", false)
+        set(value) { prefs.edit().putBoolean("textsEnabled", value).apply() }
+
     /** Wall clock of the last automatic or manual update check. 0 means never. */
     var lastUpdateCheckMs: Long
         get() = prefs.getLong("lastUpdateCheckMs", 0L)

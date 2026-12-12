@@ -71,6 +71,10 @@ import app.mybot.android.data.shouldReconnectForNetwork
 import app.mybot.android.data.vpnCountsAsOn
 import app.mybot.android.data.reduceStream
 import app.mybot.android.data.sameOpenChat
+import app.mybot.android.sms.AndroidTextPermissions
+import app.mybot.android.sms.SmsRuntime
+import app.mybot.android.sms.TextAccess
+import app.mybot.android.sms.textAccessOf
 import app.mybot.android.voice.ReplySpeech
 import app.mybot.android.voice.TalkInput
 import java.io.File
@@ -139,6 +143,9 @@ data class DeskUiState(
     val backupReachable: Boolean? = null,
     val usingBackup: Boolean = false,
     val backupNotice: String? = null,
+    /** Settings > Texts: the master switch, and which pieces the phone has allowed. */
+    val textsOn: Boolean = false,
+    val textAccess: TextAccess = TextAccess(),
 )
 
 private fun initialBackupUrl(store: SecureStore): String {
@@ -167,6 +174,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             queued = store.loadQueue().size,
             version = packageVersion(application),
             backupUrl = initialBackupUrl(store),
+            textsOn = store.textsEnabled,
+            textAccess = textAccessOf(AndroidTextPermissions(application)),
         )
     )
     val state: StateFlow<DeskUiState> = _state
@@ -193,6 +202,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
     private var activityJob: Job? = null
     private var pagePoll: Job? = null
+    private var phoneJob: Job? = null
 
     init {
         speech.speed = store.voiceSpeed
@@ -205,6 +215,51 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { pollActivity() }
             }
         }
+        phoneJob = viewModelScope.launch { phoneToolLoop() }
+    }
+
+    /**
+     * Text tools. While Texts is on and the computer answers, hold a long poll open. When the brain
+     * wants a phone tool run, run it here and post the answer back. sendSms only ever shows the
+     * confirm card; the owner's tap is what sends.
+     */
+    private suspend fun phoneToolLoop() {
+        while (true) {
+            val url = baseUrl()
+            val token = authToken()
+            if (!store.textsEnabled || !store.isPaired() || _state.value.status != LinkStatus.Connected || url == null || token == null) {
+                delay(3_000)
+                continue
+            }
+            try {
+                val calls = client.phoneCalls(url, token)
+                for (call in calls) {
+                    viewModelScope.launch {
+                        val result = SmsRuntime.tools(getApplication()).run(call.tool, call.args)
+                        runCatching { client.phoneResult(url, token, call.id, result) }
+                    }
+                }
+                if (calls.isEmpty()) delay(200)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                delay(3_000)
+            }
+        }
+    }
+
+    fun setTextsEnabled(on: Boolean) {
+        store.textsEnabled = on
+        _state.update { it.copy(textsOn = on) }
+        refreshTextAccess()
+    }
+
+    /** The runtime permissions still missing, by short name. */
+    fun missingTextPermissions(): List<String> = textAccessOf(AndroidTextPermissions(getApplication())).missingRuntime()
+
+    /** Re-reads what the phone has allowed. Called when the app comes back from a permission screen. */
+    fun refreshTextAccess() {
+        _state.update { it.copy(textAccess = textAccessOf(AndroidTextPermissions(getApplication()))) }
     }
 
     private var sendJob: Job? = null
@@ -234,6 +289,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun onForeground() {
         AppVisibility.foreground = true
+        refreshTextAccess()
         reconnectNow()
         viewModelScope.launch {
             runCatching { catchUp() }
@@ -1311,6 +1367,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
         reconnectJob?.cancel()
         pagePoll?.cancel()
+        phoneJob?.cancel()
     }
 }
 
