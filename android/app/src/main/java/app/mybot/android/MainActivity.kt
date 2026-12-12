@@ -1,6 +1,7 @@
 package app.mybot.android
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,9 +20,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import app.mybot.android.data.ATTACHMENT_MIME
+import app.mybot.android.data.attachmentMime
 import app.mybot.android.data.newCameraUri
 import app.mybot.android.ui.DeskRoot
+import app.mybot.android.ui.LocalReplyFiles
+import app.mybot.android.ui.ReplyFileActions
 import app.mybot.android.ui.MyBotTheme
 import app.mybot.android.ui.ThemeColors
 import app.mybot.android.watch.ReplyWatchWorker
@@ -65,6 +73,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.state.collectAsState()
             MyBotTheme(colors = ThemeColors.from(state.themeColors)) {
+              CompositionLocalProvider(LocalReplyFiles provides replyFiles) {
                 var handledInstall by remember { mutableIntStateOf(0) }
                 LaunchedEffect(state.updateInstallRequest) {
                     val request = state.updateInstallRequest
@@ -130,6 +139,35 @@ class MainActivity : ComponentActivity() {
                         startActivity(unknownAppsIntent(this@MainActivity))
                     },
                 )
+              }
+            }
+        }
+    }
+
+    /** Reply files: download from the computer that holds the chat, then open or share. */
+    private val replyFiles = object : ReplyFileActions {
+        override suspend fun load(messageId: String, index: Int): ByteArray? = model.attachmentBytes(messageId, index)
+        override fun open(messageId: String, index: Int, name: String, share: Boolean) {
+            lifecycleScope.launch {
+                val file = model.attachmentFile(messageId, index, name)
+                if (file == null) {
+                    model.showNotice("$name could not be downloaded from your computer.")
+                    return@launch
+                }
+                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file)
+                val mime = attachmentMime(name)
+                val intent = if (share) {
+                    Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+                } else {
+                    Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                }
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val chooser = Intent.createChooser(intent, if (share) "Share $name" else "Open $name")
+                try {
+                    startActivity(chooser)
+                } catch (_: ActivityNotFoundException) {
+                    model.showNotice("No app on this phone can open $name.")
+                }
             }
         }
     }

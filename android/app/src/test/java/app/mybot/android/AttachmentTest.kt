@@ -11,6 +11,10 @@ import app.mybot.android.data.attachmentFileName
 import app.mybot.android.data.attachmentTooLarge
 import app.mybot.android.data.formatAttachmentSize
 import app.mybot.android.data.parseAttachments
+import app.mybot.android.data.attachmentMime
+import app.mybot.android.data.attachmentQuery
+import app.mybot.android.data.isImageName
+import app.mybot.android.data.shareFileName
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -45,5 +49,23 @@ class AttachmentTest {
         val files = parseAttachments(array)
         assertEquals(listOf(ChatAttachment("FAKE-invoice.pdf", 18432)), files)
         assertTrue(files.none { it.name.contains("/") })
+    }
+
+    @Test
+    fun replyFilesCarryImageAndServedFlags() {
+        val array = JSONArray()
+            .put(JSONObject().put("name", "test.png").put("bytes", 2048).put("image", true).put("served", true))
+            .put(JSONObject().put("name", "old.jpg").put("bytes", 10))
+        val files = parseAttachments(array)
+        assertEquals(ChatAttachment("test.png", 2048, image = true, served = true), files[0])
+        // An older computer sends no flags: the image kind comes from the name, and nothing is served.
+        assertEquals(ChatAttachment("old.jpg", 10, image = true, served = false), files[1])
+        assertTrue(isImageName("A.WEBP"))
+        assertEquals(false, isImageName("scan.heic"))
+        assertEquals("/api/attachment?slug=hermes&id=reply+1&index=0", attachmentQuery("hermes", "reply 1", 0))
+        assertEquals("test image_.png", shareFileName("../test image?.png"))
+        assertEquals("file", shareFileName("..."))
+        assertEquals("image/png", attachmentMime("x.png"))
+        assertEquals("application/octet-stream", attachmentMime("x.bin"))
     }
 }

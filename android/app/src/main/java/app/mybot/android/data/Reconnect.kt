@@ -298,6 +298,18 @@ fun backupComputerNote(usingBackup: Boolean, backupUrl: String): String? {
     return "On your backup computer · $label. The laptop takes over when it is back."
 }
 
+/** The short label beside the chat header's status dot while the backup computer answers. */
+fun backupBadgeLabel(usingBackup: Boolean, backupUrl: String): String? =
+    if (backupComputerNote(usingBackup, backupUrl) != null) "Backup" else null
+
+/** The full line the chat header shows when its status dot or label is tapped. */
+fun headerStatusDetail(status: LinkStatus, usingBackup: Boolean, backupUrl: String): String =
+    backupComputerNote(usingBackup, backupUrl) ?: when (status) {
+        LinkStatus.Connected -> "Connected to your laptop."
+        LinkStatus.Reconnecting -> "Reconnecting to your laptop."
+        else -> "${status.label()}."
+    }
+
 fun chatLaptopOfflineBanner(backupConfigured: Boolean): String =
     if (backupConfigured) {
         "Laptop offline. The backup computer is not connected. Messages will wait and send when a computer is back."

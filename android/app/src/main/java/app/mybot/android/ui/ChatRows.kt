@@ -15,6 +15,39 @@ sealed interface ChatRow {
     data class Streaming(val text: String) : ChatRow { override val key: String get() = "stream" }
     /** The live status line (shimmer). Its text is a real step from the laptop, or "Thinking…". */
     data class Live(val text: String, val startedAt: String? = null) : ChatRow { override val key: String get() = "live" }
+    /**
+     * A run of tool steps ("Working on image_generate.", then vision_analyze, then terminal) folded
+     * into one line. [names] are in the order they ran. The key is the run's first message, so the
+     * line updates in place as steps arrive instead of stacking new lines.
+     */
+    data class Steps(val names: List<String>, val active: Boolean, override val key: String) : ChatRow
+}
+
+private val WORKING_ON = Regex("^Working on (.+?)\\.?$")
+private val IS_WORKING = Regex("^(.{1,60}?) is working\\.(?:\\s|$)")
+
+/** The tool a progress message is about, or null when the message is something else. */
+fun stepName(message: ChatMessage): String? = when {
+    message.role == "tool" -> message.text.trim().ifBlank { "a tool" }
+    message.role == "status" && !message.fallback -> {
+        val text = message.text.trim()
+        WORKING_ON.find(text)?.groupValues?.get(1)?.trim()?.ifBlank { null }
+            ?: IS_WORKING.find(text)?.groupValues?.get(1)
+    }
+    else -> null
+}
+
+/** One line for a run of steps: the current step while working, a short summary after. */
+fun stepsLabel(names: List<String>, active: Boolean): String {
+    if (names.isEmpty()) return ""
+    if (active) return "Working on ${names.last()}."
+    val unique = names.distinct()
+    return when (unique.size) {
+        1 -> "Used ${unique[0]}"
+        2 -> "Used ${unique[0]} and ${unique[1]}"
+        3 -> "Used ${unique[0]}, ${unique[1]} and ${unique[2]}"
+        else -> "Used ${unique[0]}, ${unique[1]} and ${unique.size - 2} more"
+    }
 }
 
 /**
@@ -33,13 +66,35 @@ fun chatRows(
     if (sending || remoteBusy) rows += ChatRow.Live(liveStatusText(activity), startedAt?.ifBlank { null })
     if (streaming.isNotBlank()) rows += ChatRow.Streaming(streaming)
     val seen = HashSet<String>()
+    // Steps are gathered newest first while walking back, then flushed as one row.
+    val run = ArrayList<String>()
+    var runKey = ""
+    var newest = true
+    val working = sending || remoteBusy
+    fun flush() {
+        if (run.isEmpty()) return
+        var key = "steps-$runKey"
+        if (!seen.add(key)) key = "$key-${rows.size}".also { seen.add(it) }
+        rows += ChatRow.Steps(run.reversed(), active = working && newest, key = key)
+        run.clear()
+        newest = false
+    }
     for (index in messages.indices.reversed()) {
         val message = messages[index]
+        val step = stepName(message)
+        if (step != null) {
+            run += step
+            runKey = message.id.ifBlank { "i$index" }
+            continue
+        }
+        flush()
+        newest = false
         var key = "m-${message.id}"
         // LazyColumn crashes on duplicate keys; a history with a repeated id must still render.
         if (!seen.add(key)) key = "m-${message.id}-$index".also { seen.add(it) }
         rows += ChatRow.Message(message, key)
     }
+    flush()
     return rows
 }
 

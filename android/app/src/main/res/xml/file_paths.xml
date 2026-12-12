@@ -2,4 +2,6 @@
 <paths>
     <cache-path name="camera" path="camera/" />
     <cache-path name="updates" path="updates/" />
+    <!-- Files a bot made (images, PDFs), shared from the chat to another app. -->
+    <cache-path name="shared" path="shared/" />
 </paths>

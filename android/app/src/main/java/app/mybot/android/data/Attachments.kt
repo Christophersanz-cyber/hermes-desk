@@ -35,7 +35,12 @@ val ATTACHMENT_MIME = arrayOf(
 
 private val ALLOWED = setOf("pdf", "docx", "txt", "csv", "xlsx", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif")
 
-data class ChatAttachment(val name: String, val bytes: Long = 0)
+/**
+ * A file on a chat message. [served] is true when the computer will hand the file to this phone
+ * (GET /api/attachment), which is the case for files My Bot stored itself: phone uploads and
+ * files a bot made during a reply, such as an image from image_generate.
+ */
+data class ChatAttachment(val name: String, val bytes: Long = 0, val image: Boolean = false, val served: Boolean = false)
 
 /** A file chosen on the phone, held until Send. base64 goes to the laptop and is not shown. */
 data class PendingAttachment(
@@ -104,7 +109,14 @@ fun parseAttachments(array: org.json.JSONArray?): List<ChatAttachment> {
             val item = array.optJSONObject(i) ?: continue
             val name = item.optString("name").trim()
             if (name.isBlank()) continue
-            add(ChatAttachment(name, item.optLong("bytes").coerceAtLeast(0)))
+            add(
+                ChatAttachment(
+                    name = name,
+                    bytes = item.optLong("bytes").coerceAtLeast(0),
+                    image = item.optBoolean("image", isImageName(name)),
+                    served = item.optBoolean("served"),
+                ),
+            )
         }
     }
 }
@@ -182,4 +194,52 @@ private fun queryMeta(resolver: ContentResolver, uri: Uri): Meta {
         }
     }
     return Meta(name, bytes)
+}
+
+/** The phone draws these kinds inline. HEIC is left to a viewer app, since older phones cannot decode it. */
+private val INLINE_IMAGES = setOf("png", "jpg", "jpeg", "gif", "webp")
+
+fun isImageName(name: String): Boolean = extensionOf(name) in INLINE_IMAGES
+
+/** Largest file the phone downloads from the computer for a chat message. */
+const val REPLY_FILE_MAX_BYTES: Long = 25_000_000
+
+/** URL path for one attachment of one message. */
+fun attachmentQuery(slug: String, messageId: String, index: Int): String {
+    fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8")
+    return "/api/attachment?slug=${enc(slug)}&id=${enc(messageId)}&index=$index"
+}
+
+/** A file name that is safe to write in the phone's share folder, keeping the extension. */
+fun shareFileName(name: String): String {
+    val leaf = name.replace('\\', '/').substringAfterLast('/')
+    val cleaned = leaf.replace(Regex("[^A-Za-z0-9._\\- ()]+"), "_").trimStart('.').trim()
+    if (cleaned.isEmpty()) return "file"
+    if (cleaned.length <= 80) return cleaned
+    val ext = extensionOf(cleaned)
+    return if (ext.isEmpty()) cleaned.take(80) else cleaned.take(79 - ext.length) + "." + ext
+}
+
+/** MIME type for a downloaded attachment, for the share sheet and viewer apps. */
+fun attachmentMime(name: String): String = when (extensionOf(name)) {
+    "png" -> "image/png"
+    "jpg", "jpeg" -> "image/jpeg"
+    "gif" -> "image/gif"
+    "webp" -> "image/webp"
+    "heic" -> "image/heic"
+    "heif" -> "image/heif"
+    "pdf" -> "application/pdf"
+    "mp3" -> "audio/mpeg"
+    "wav" -> "audio/wav"
+    "ogg" -> "audio/ogg"
+    "m4a" -> "audio/mp4"
+    "mp4" -> "video/mp4"
+    "webm" -> "video/webm"
+    "mov" -> "video/quicktime"
+    "csv" -> "text/csv"
+    "txt" -> "text/plain"
+    "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    else -> "application/octet-stream"
 }

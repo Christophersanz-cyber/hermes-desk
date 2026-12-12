@@ -49,4 +49,63 @@ class ChatRowsTest {
         assertFalse(isAtLatest(0, 400))
         assertFalse(isAtLatest(3, 0))
     }
+
+    private fun status(id: String, text: String, fallback: Boolean = false) = ChatMessage(id, "status", text, fallback = fallback)
+
+    @Test
+    fun toolStepsFoldIntoOneLineThatUpdatesInPlace() {
+        val first = listOf(
+            ChatMessage("u", "user", "Make a test image"),
+            status("s1", "Working on image_generate."),
+        )
+        val more = first + listOf(
+            ChatMessage("t1", "tool", "image_generate"),
+            status("s2", "Working on vision_analyze."),
+            status("s3", "Working on terminal."),
+        )
+        val early = chatRows(first, "", sending = true).filterIsInstance<ChatRow.Steps>().single()
+        val later = chatRows(more, "", sending = true).filterIsInstance<ChatRow.Steps>().single()
+        // Same key, so the list updates the one line instead of adding new ones.
+        assertEquals(early.key, later.key)
+        assertEquals(listOf("image_generate", "image_generate", "vision_analyze", "terminal"), later.names)
+        assertTrue(later.active)
+        assertEquals("Working on terminal.", stepsLabel(later.names, later.active))
+        // Live line, then the folded steps, then the user's message.
+        val rows = chatRows(more, "", sending = true)
+        assertEquals(3, rows.size)
+        assertTrue(rows[0] is ChatRow.Live)
+        assertTrue(rows[1] is ChatRow.Steps)
+    }
+
+    @Test
+    fun finishedStepsReadAsASummaryAndOtherNoticesStay() {
+        val messages = listOf(
+            ChatMessage("u", "user", "Make a test image"),
+            status("s1", "Working on image_generate."),
+            status("s2", "Working on vision_analyze."),
+            status("s3", "Working on terminal."),
+            status("f", "Claude hit its limit. Switched to ChatGPT.", fallback = true),
+            status("n", "Grok Build is not installed."),
+            ChatMessage("a", "assistant", "Here it is."),
+        )
+        val rows = chatRows(messages, "", sending = false)
+        val steps = rows.filterIsInstance<ChatRow.Steps>().single()
+        assertFalse(steps.active)
+        assertEquals("Used image_generate, vision_analyze and terminal", stepsLabel(steps.names, steps.active))
+        val kept = rows.filterIsInstance<ChatRow.Message>().map { it.message.id }
+        assertEquals(listOf("a", "n", "f", "u"), kept)
+        assertEquals("Used terminal", stepsLabel(listOf("terminal", "terminal"), false))
+        assertEquals("Used a, b and 3 more", stepsLabel(listOf("a", "b", "c", "d", "e"), false))
+    }
+
+    @Test
+    fun stepNamesComeFromProgressLinesOnly() {
+        assertEquals("terminal", stepName(status("x", "Working on terminal.")))
+        assertEquals("web_search", stepName(status("x", "web_search is working. query: weather")))
+        assertEquals("Google Calendar", stepName(status("x", "Google Calendar is working.")))
+        assertEquals("image_generate", stepName(ChatMessage("t", "tool", "image_generate")))
+        assertEquals(null, stepName(status("x", "Grok Build is not installed.")))
+        assertEquals(null, stepName(status("x", "Working on terminal.", fallback = true)))
+        assertEquals(null, stepName(ChatMessage("a", "assistant", "Working on terminal.")))
+    }
 }

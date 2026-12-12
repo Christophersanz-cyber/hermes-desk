@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -12,6 +12,7 @@ import { meterLines, meterPercent, type MeterSnapshot } from "../shared/usage-me
 import type { FallbackSettings } from "../shared/fallback";
 import { readAvatarDataUrl } from "../hermes/avatars";
 import { attachmentTooLarge, savePhoneAttachments } from "../hermes/attachments";
+import { attachmentContentType, isReplyImage, servableAttachment } from "../hermes/reply-files";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
 export type CompanionDesk = {
@@ -212,7 +213,7 @@ function publicMessage(error: unknown): string {
   return message;
 }
 
-function phoneMessage(message: DeskMessage): Record<string, unknown> {
+function phoneMessage(message: DeskMessage, dataDir?: string): Record<string, unknown> {
   return {
     id: message.id,
     role: message.role,
@@ -222,6 +223,9 @@ function phoneMessage(message: DeskMessage): Record<string, unknown> {
     attachments: message.attachments.map((file) => ({
       name: file.name,
       bytes: typeof file.bytes === "number" && Number.isFinite(file.bytes) ? Math.max(0, Math.round(file.bytes)) : 0,
+      image: isReplyImage(file.name),
+      // Only files My Bot stored itself can be downloaded by the phone (GET /api/attachment).
+      served: dataDir ? servableAttachment(dataDir, file.path) !== null : false,
     })),
     fallback: message.fallback === true,
     ...(message.worked ? { worked: { startedAt: message.worked.startedAt, finishedAt: message.worked.finishedAt } } : {}),
@@ -572,12 +576,16 @@ export class Companion {
           const index = rows.findIndex((message) => message.id === since);
           if (index >= 0) rows = rows.slice(index + 1);
         }
-        const messages = rows.map((message) => phoneMessage(message));
+        const messages = rows.map((message) => phoneMessage(message, this.options.dataDir));
         this.options.desk.markRead(slug);
         send(res, 200, { messages });
       } catch (error) {
         send(res, 400, { error: publicMessage(error) });
       }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/attachment") {
+      this.serveAttachment(res, query.get("slug") ?? "", query.get("id") ?? "", query.get("index") ?? "");
       return;
     }
     if (req.method === "GET" && pathname === "/api/skills") {
@@ -891,6 +899,42 @@ export class Companion {
     } catch (error) {
       send(res, 400, { error: publicMessage(error) });
     }
+  }
+
+  /** Streams one attachment of one chat message, only from My Bot's own attachments folder. */
+  private serveAttachment(res: http.ServerResponse, slug: string, id: string, rawIndex: string): void {
+    const missing = () => send(res, 404, { error: "That file is not on this computer any more." });
+    if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+    const index = Number(rawIndex);
+    if (!id || id.length > 200 || !Number.isInteger(index) || index < 0 || index > 64) { missing(); return; }
+    let file: { name: string; path: string } | undefined;
+    try {
+      file = this.options.desk.messages(slug).find((message) => message.id === id)?.attachments[index];
+    } catch {
+      file = undefined;
+    }
+    const real = file ? servableAttachment(this.options.dataDir, file.path) : null;
+    if (!file || !real) { missing(); return; }
+    let size = 0;
+    try {
+      size = statSync(real).size;
+    } catch {
+      missing();
+      return;
+    }
+    const ascii = file.name.replace(/[^\w.\- ()]+/g, "_").slice(0, 120) || "file";
+    res.writeHead(200, {
+      "content-type": attachmentContentType(file.name),
+      "content-length": size,
+      "content-disposition": `inline; filename="${ascii}"`,
+      "cache-control": "private, max-age=86400",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    });
+    const stream = createReadStream(real);
+    stream.on("error", () => res.destroy());
+    stream.pipe(res);
   }
 
   private visibleBot(slug: string): { slug: string; protected: boolean } | null {

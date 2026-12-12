@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type {
   BotSummary,
@@ -21,6 +22,7 @@ import type {
   SkillSummary,
   UsageReport,
   WorkedSpan,
+  AttachmentRef,
 } from "../shared/types";
 import { accessDecision, cleanBrainAccess, extraReadRoots, hermesAccessHint, looksLikeShell } from "../shared/brain-access";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel, type BrainId } from "../shared/brain";
@@ -41,6 +43,7 @@ import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyLive, emptyProbe, type HostProbe, type LiveLinks, type RegistryTool } from "../shared/registry";
 import { programBase } from "../shared/subscription-auth";
 import { attachmentNote, earlierAttachmentNote, prepareAttachments } from "./attachments";
+import { collectReplyFiles, isImageTool } from "./reply-files";
 import { claudeWithFallbackModel } from "./claude";
 import { ollamaChat, ollamaModels } from "./ollama";
 import { openaiChat } from "./openai";
@@ -302,6 +305,20 @@ export function createDesk(options: {
     const directory = profileDirectory(settings.hermesHome, slug);
     if (!directory) throw new Error("That bot is not a Hermes profile on this computer.");
     return directory;
+  };
+
+  /** Files the bot made this turn, copied next to the chat's attachments. See reply-files.ts. */
+  const replyFilesFor = (slug: string, text: string, since: number, tools: string[]) => {
+    const home = settings.hermesHome;
+    const profile = profileDirectory(home, slug);
+    const cacheDirs = [path.join(home, "cache"), ...(profile && profile !== home ? [path.join(profile, "cache")] : [])];
+    return collectReplyFiles(options.dataDir, slug, {
+      text,
+      since: Number.isFinite(since) ? since : Date.now(),
+      roots: [home, tmpdir()],
+      cacheDirs,
+      imageToolRan: tools.some(isImageTool),
+    });
   };
 
   const groupChat = (slug: string) => groupIdFromSlug(slug);
@@ -1947,16 +1964,30 @@ export function createDesk(options: {
       let waiting: ((value: ChatEvent | null) => void) | null = null;
       let ended = false;
       const startedAt = userMessage.createdAt;
-      /** Stamp a finished reply with its real start and end, on the event and in the saved chat. */
+      const toolsUsed: string[] = [];
+      /**
+       * Stamp a finished reply with its real start and end, and carry any file the bot made this
+       * turn (an image, a PDF) as an attachment, so the phone gets the file and not just its path
+       * on this computer.
+       */
       const stampWorked = (event: Extract<ChatEvent, { type: "done" }>): ChatEvent => {
         const worked: WorkedSpan = { startedAt, finishedAt: new Date().toISOString() };
+        let attachments: AttachmentRef[] = [];
+        let text = event.text;
         if (live()) {
           try {
             const stored = loadMessages(options.dataDir, slug);
             for (let index = stored.length - 1; index >= 0; index -= 1) {
               const message = stored[index];
               if (message.role === "assistant" && message.parentId === userMessage.id && !message.worked) {
-                stored[index] = { ...message, worked };
+                const files = replyFilesFor(slug, message.text || event.text, Date.parse(startedAt), toolsUsed);
+                attachments = files.attachments;
+                if (attachments.length) text = files.text;
+                stored[index] = {
+                  ...message,
+                  worked,
+                  ...(attachments.length ? { text: files.text, attachments: [...message.attachments, ...attachments] } : {}),
+                };
                 saveMessages(options.dataDir, slug, stored);
                 break;
               }
@@ -1965,9 +1996,11 @@ export function createDesk(options: {
             /* The stamp never breaks a reply. */
           }
         }
-        return { ...event, worked };
+        return { ...event, text, worked };
       };
       const push = (raw: ChatEvent) => {
+        if (raw.type === "tool" && raw.name) toolsUsed.push(raw.name);
+        if (raw.type === "step" && raw.tool && raw.state === "running") toolsUsed.push(raw.tool);
         const event = raw.type === "done" ? stampWorked(raw) : raw;
         if (waiting) {
           const resolve = waiting;
