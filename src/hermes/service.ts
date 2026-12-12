@@ -1972,7 +1972,6 @@ export function createDesk(options: {
        */
       const stampWorked = (event: Extract<ChatEvent, { type: "done" }>): ChatEvent => {
         const worked: WorkedSpan = { startedAt, finishedAt: new Date().toISOString() };
-        let attachments: AttachmentRef[] = [];
         let text = event.text;
         if (live()) {
           try {
@@ -1981,7 +1980,7 @@ export function createDesk(options: {
               const message = stored[index];
               if (message.role === "assistant" && message.parentId === userMessage.id && !message.worked) {
                 const files = replyFilesFor(slug, message.text || event.text, Date.parse(startedAt), toolsUsed);
-                attachments = files.attachments;
+                const attachments: AttachmentRef[] = files.attachments;
                 if (attachments.length) text = files.text;
                 stored[index] = {
                   ...message,
