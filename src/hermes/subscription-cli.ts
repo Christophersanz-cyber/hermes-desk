@@ -22,6 +22,7 @@ import {
   type BrainAccessLevel,
 } from "../shared/brain-access";
 import { cliActivityStream } from "./activity";
+import { MYBOT_MCP_NAME } from "../shared/session-mcp";
 import { authFromProbe, isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
 
 export { authStatusLabel, loginTerminalPlans, readAuthState, type AuthView } from "../shared/subscription-auth";
@@ -83,8 +84,13 @@ export function claudePrintArgs(
   if (sessionId && persist) args.push("--resume", sessionId);
   if (options.partial !== false) args.push("--include-partial-messages");
   if (!persist) args.push("--no-session-persistence");
-  if (options.mcpConfig && !options.mcpConfig.includes("\0")) args.push("--mcp-config", options.mcpConfig);
+  const mcp = Boolean(options.mcpConfig && !options.mcpConfig.includes("\0"));
+  if (mcp) args.push("--mcp-config", options.mcpConfig as string);
   args.push(...claudeAccessArgs(cleanBrainAccess(access), extraDirs));
+  // Standard and Read-only list the allowed tools, and headless `claude -p` refuses anything else
+  // without asking. My Bot's phone tools must be on that list, or texting fails at the first call.
+  // (sendSms still only sends after the owner taps Send on the phone.)
+  if (mcp) args.push("--allowedTools", `mcp__${MYBOT_MCP_NAME}`);
   return args;
 }
 
@@ -107,9 +113,39 @@ export function grokPrintArgs(model: string, sessionId: string | null, prompt: s
   return args;
 }
 
-export function subscriptionInput(prompt: string, history: string, resume: boolean): string {
-  if (resume || !history.trim()) return prompt;
+/**
+ * What a brain CLI receives. A new session gets the chat's recent messages. A resumed session already
+ * holds its own turns, so it gets only `missed`: what was said since it last answered (turns another
+ * model answered in the meantime, which its session never saw).
+ */
+export function subscriptionInput(prompt: string, history: string, resume: boolean, missed = ""): string {
+  if (resume) {
+    if (!missed.trim()) return prompt;
+    return `Messages in this chat since your last reply (another model answered them):\n${missed.trim()}\n\n${prompt}`;
+  }
+  if (!history.trim()) return prompt;
   return `Earlier messages:\n${history.trim()}\n\n${prompt}`;
+}
+
+/**
+ * The chat turns after this brain's last reply, without the new message (the last one). `routes` are
+ * the labels My Bot saved on this brain's replies (for example "Claude, your subscription"). When the
+ * brain never answered in this chat, the recent messages are returned, as for a new session.
+ */
+export function missedTranscript(messages: { role: string; text: string; model?: string | null }[], routes: readonly string[]): string {
+  const turns = messages.filter((message) => (message.role === "user" || message.role === "assistant") && message.text.trim()).slice(0, -1);
+  let since = 0;
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index];
+    if (turn.role === "assistant" && turn.model && routes.includes(turn.model)) {
+      since = index + 1;
+      break;
+    }
+  }
+  return turns.slice(since).slice(-8).map((message) => {
+    const who = message.role === "user" ? "User" : "My Bot";
+    return `${who}: ${message.text.trim().slice(0, 2000)}`;
+  }).join("\n");
 }
 
 export function earlierTranscript(messages: { role: string; text: string }[]): string {
@@ -360,6 +396,8 @@ export async function runSubscriptionTurn(options: {
   model: string;
   prompt: string;
   history: string;
+  /** Turns since this brain last answered, sent only when its session is resumed. See missedTranscript. */
+  missed?: string;
   sessionId: string | null;
   signal?: AbortSignal;
   run: CliRun;
@@ -399,7 +437,7 @@ export async function runSubscriptionTurn(options: {
     }
   }
   const once = async (sessionId: string | null, modelName: string, partialFlag: boolean) => {
-    const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId && persist));
+    const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId && persist), options.missed ?? "");
     const args = options.provider === "claude"
       ? claudePrintArgs(modelName, sessionId, access, dirs, { partial: partialFlag, persist, mcpConfig: options.mcp?.claudeConfig })
       : options.provider === "grok"

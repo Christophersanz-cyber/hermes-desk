@@ -9,6 +9,25 @@ export function removeMcpSession(sessionPath: string): void {
   }
 }
 
+/** My Bot's local MCP host, from mcp-session.json. Null when My Bot is not running (no file, or a bad one). */
+function readSession(sessionPath: string): { port: number; token: string } | null {
+  try {
+    if (!existsSync(sessionPath)) return null;
+    const session = JSON.parse(readFileSync(sessionPath, "utf8")) as { port?: unknown; token?: unknown };
+    const port = typeof session.port === "number" ? session.port : 0;
+    const token = typeof session.token === "string" ? session.token : "";
+    return port && token ? { port, token } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Forwards MCP messages from stdin to My Bot's local host and writes the answers to stdout.
+ * It stays up until stdin ends. When My Bot is not open it answers each request with an error
+ * instead of exiting, because a bridge that exits shows up in Claude only as "CONNECTION_CLOSED".
+ * The session file is read for every message, so a restart of My Bot (new port and token) is picked up.
+ */
 export async function runStdioBridge(options: {
   sessionPath: string;
   stdin: NodeJS.ReadableStream;
@@ -17,42 +36,32 @@ export async function runStdioBridge(options: {
   /** "brain" when a brain CLI launched the bridge: the host then lists only the phone tools. */
   client?: "brain";
 }): Promise<void> {
-  const fail = (id: unknown) => {
+  const fail = (id: unknown, message = "Open My Bot first.") => {
     options.stdout.write(encodeFrame(JSON.stringify({
       jsonrpc: "2.0",
       id: id ?? null,
-      error: { code: -32000, message: "Open My Bot first." },
+      error: { code: -32000, message },
     })));
   };
-  if (!existsSync(options.sessionPath)) {
-    fail(null);
-    return;
-  }
-  let session: { port?: unknown; token?: unknown };
-  try {
-    session = JSON.parse(readFileSync(options.sessionPath, "utf8")) as { port?: unknown; token?: unknown };
-  } catch {
-    fail(null);
-    return;
-  }
-  const port = typeof session.port === "number" ? session.port : 0;
-  const token = typeof session.token === "string" ? session.token : "";
-  if (!port || !token) {
-    fail(null);
-    return;
-  }
   const fetchImpl = options.fetchImpl ?? fetch;
   const state: FrameState = { buffer: Buffer.alloc(0) };
   for await (const chunk of options.stdin) {
     const messages = pushFrames(state, Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
     for (const message of messages) {
-      const id = message && typeof message === "object" && "id" in message ? (message as { id?: unknown }).id : null;
+      const hasId = Boolean(message && typeof message === "object" && "id" in message);
+      const id = hasId ? (message as { id?: unknown }).id : null;
+      const session = readSession(options.sessionPath);
+      if (!session) {
+        // Notifications get no answer in JSON-RPC.
+        if (hasId || message === null) fail(id, "My Bot is not open on this computer. Open My Bot, then try again.");
+        continue;
+      }
       try {
-        const response = await fetchImpl(`http://127.0.0.1:${port}/mcp${options.client === "brain" ? "?client=brain" : ""}`, {
+        const response = await fetchImpl(`http://127.0.0.1:${session.port}/mcp${options.client === "brain" ? "?client=brain" : ""}`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: `Bearer ${token}`,
+            authorization: `Bearer ${session.token}`,
           },
           body: JSON.stringify(message),
         });
@@ -64,7 +73,7 @@ export async function runStdioBridge(options: {
         }
         options.stdout.write(encodeFrame(text));
       } catch {
-        fail(id);
+        fail(id, "My Bot did not answer. Make sure it is open, then try again.");
       }
     }
   }

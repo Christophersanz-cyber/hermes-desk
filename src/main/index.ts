@@ -53,6 +53,7 @@ import { claudeDesktopConfigPath, claudeDesktopLaunch, writeClaudeDesktopConfig 
 import { ConnectorVault } from "../hermes/connector-store";
 import { handleMcp, mcpToolName } from "../hermes/mcp-server";
 import { removeMcpSession } from "../hermes/stdio-bridge";
+import { desktopBridgeLaunch } from "../hermes/node-bridge";
 import { startMcpHttp } from "../hermes/mcp-host";
 import { googleOAuthServer, microsoftOAuthServer, packToken, revokeAccessToken, tokenFromResponse, unpackToken, type SavedToken } from "../hermes/oauth-flow";
 import { redact } from "../hermes/redact";
@@ -1363,7 +1364,7 @@ app.whenReady().then(async () => {
     mcpServers: () => sessionMcpServers(),
     phoneTools: {
       connected: () => companion?.phone.connected() ?? false,
-      launch: () => claudeDesktopLaunch(process.execPath, app.getAppPath(), app.isPackaged),
+      launch: () => desktopBridgeLaunch({ execPath: process.execPath, mainDir: __dirname, dataDir }),
     },
     onExternalApproval: (pending) => { appContents?.send("approval:pending", pending); },
     cipher: safeStorage.isEncryptionAvailable() ? electronCipher(safeStorage) : undefined,
