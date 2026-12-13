@@ -87,6 +87,38 @@ export function looksLikeTexting(text: string): boolean {
   return false;
 }
 
+/**
+ * How long after a texting turn the chat's next messages stay on the texting route. The rules
+ * above make the brain show a draft and wait, so the owner's "yes" or "change it to…" comes in a
+ * later turn that does not look like texting on its own.
+ */
+export const TEXTING_FOLLOW_UP_MS = 10 * 60_000;
+
+/** Chats that are in the middle of texting, so a follow-up reaches the brain that holds the phone tools. */
+export class TextingChats {
+  private readonly last = new Map<string, number>();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** This chat just had a texting turn (or a follow-up to one). */
+  mark(slug: string): void {
+    this.last.set(slug, this.now());
+  }
+
+  /** True while the chat's last texting turn was inside the follow-up window. */
+  active(slug: string): boolean {
+    const at = this.last.get(slug);
+    if (at === undefined) return false;
+    if (this.now() - at < TEXTING_FOLLOW_UP_MS) return true;
+    this.last.delete(slug);
+    return false;
+  }
+
+  clear(slug: string): void {
+    this.last.delete(slug);
+  }
+}
+
 /** Brains My Bot hands the phone tools to: Claude and Codex (CLI flags) and Hermes (config.yaml mcp_servers). Grok Build has no MCP wiring here. */
 export function brainHasPhoneTools(brain: string | null | undefined): boolean {
   return brain === "claude" || brain === "chatgpt" || brain === "nous";

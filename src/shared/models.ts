@@ -226,6 +226,8 @@ export function chooseModel(
   userOrder?: readonly ModelProvider[],
   /** True while the paired phone is connected: texting then needs a tool-capable brain (Claude, then ChatGPT). */
   phoneConnected = false,
+  /** True when this chat drafted a text a moment ago: the owner's "yes" must reach the same tool-capable brain. */
+  textingFollowUp = false,
 ): ModelDecision {
   if (selection.mode === "manual") {
     if (!connected(selection.provider, availability)) {
@@ -255,7 +257,7 @@ export function chooseModel(
     const model = modelFor("ollama", "local", availability);
     return { provider: "ollama", model, label: choiceLabel("ollama", model), reason: kind.reason, order: ["ollama"] };
   }
-  if (phoneConnected && looksLikeTexting(text)) {
+  if (phoneConnected && (textingFollowUp || looksLikeTexting(text))) {
     const capable = (["claude", "chatgpt"] as const).filter((provider) => connected(provider, availability));
     const first = capable[0];
     if (!first) return { provider: null, model: "", label: "Auto", reason: TEXTING_NEEDS_BRAIN, order: [] };

@@ -34,7 +34,7 @@ import { UsageMeterService } from "./usage-meter";
 import { brainForHermesProvider, syncHermesFallback, type FallbackSyncRow } from "./fallback-config";
 import { answerRoute, chooseModel, choiceLabel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
 import { claudeBrainMcpConfig, codexLocalMcpArgs, type LocalMcpLaunch, type SessionMcpServer } from "../shared/session-mcp";
-import { looksLikeTexting, PHONE_TOOL_RULES, phoneToolsState, type PhoneToolsState } from "../shared/phone-tools";
+import { looksLikeTexting, PHONE_TOOL_RULES, phoneToolsState, TextingChats, type PhoneToolsState } from "../shared/phone-tools";
 import { syncHermesMcp, type HermesMcpRow } from "./hermes-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, needsPlanner, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
@@ -772,6 +772,8 @@ export function createDesk(options: {
     cleanModelChoice(settings.chatModels?.[slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
 
   const phoneConnected = (): boolean => options.phoneTools?.connected() ?? false;
+  /** Chats that drafted a text a moment ago: the owner's "yes" goes back to the brain with the phone tools. */
+  const textingChats = new TextingChats();
 
   /**
    * My Bot's phone tools for one Claude or Codex turn, only while the phone is connected (so ordinary
@@ -2435,11 +2437,15 @@ export function createDesk(options: {
           const state = phoneToolsFor(slug);
           if (!state.available) notices.get(slug)?.(state.reason);
         }
+        // The brain drafts first and sends only after the owner says yes, in a later turn ("yes", "send it",
+        // "make it shorter"). That reply does not look like texting, so it follows the chat's last texting turn.
+        const textingFollowUp = !texting && slug !== "mail" && phoneOn && textingChats.active(slug);
+        if ((texting || textingFollowUp) && phoneOn) textingChats.mark(slug);
         // A bot on Auto would answer through its own Hermes model, often a free one that cannot use tools.
-        const textingAuto = texting && phoneOn && selection.mode === "auto" && !groupChat(slug);
+        const textingAuto = (texting || textingFollowUp) && phoneOn && selection.mode === "auto" && !groupChat(slug);
         if (!useOrchestrator && slug !== "mail" && (selection.mode === "manual" || textingAuto)) {
           try {
-            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain, cleanFallback(settings.fallback).order, phoneConnected());
+            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain, cleanFallback(settings.fallback).order, phoneConnected(), textingFollowUp);
             if (!decision.provider) throw new Error(decision.reason);
             const reply = await askWithFallback(decision.provider, decision.model, modelNote, controller.signal, slug, gate);
             if (!reply.ok) throw new Error(reply.error);
@@ -2477,7 +2483,7 @@ export function createDesk(options: {
         if (useOrchestrator) {
           try {
             const known = await availability();
-            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), known, settings.brain, cleanFallback(settings.fallback).order, phoneConnected());
+            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), known, settings.brain, cleanFallback(settings.fallback).order, phoneConnected(), textingFollowUp);
             if (!decision.provider || !decision.order.length) {
               const offline = decision.reason.includes("computer");
               const textOut = offline

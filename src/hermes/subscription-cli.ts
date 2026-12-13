@@ -22,6 +22,7 @@ import {
   type BrainAccessLevel,
 } from "../shared/brain-access";
 import { cliActivityStream } from "./activity";
+import { MYBOT_MCP_NAME } from "../shared/session-mcp";
 import { authFromProbe, isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
 
 export { authStatusLabel, loginTerminalPlans, readAuthState, type AuthView } from "../shared/subscription-auth";
@@ -83,8 +84,13 @@ export function claudePrintArgs(
   if (sessionId && persist) args.push("--resume", sessionId);
   if (options.partial !== false) args.push("--include-partial-messages");
   if (!persist) args.push("--no-session-persistence");
-  if (options.mcpConfig && !options.mcpConfig.includes("\0")) args.push("--mcp-config", options.mcpConfig);
+  const mcp = Boolean(options.mcpConfig && !options.mcpConfig.includes("\0"));
+  if (mcp) args.push("--mcp-config", options.mcpConfig as string);
   args.push(...claudeAccessArgs(cleanBrainAccess(access), extraDirs));
+  // Standard and Read-only list the allowed tools, and headless `claude -p` refuses anything else
+  // without asking. My Bot's phone tools must be on that list, or texting fails at the first call.
+  // (sendSms still only sends after the owner taps Send on the phone.)
+  if (mcp) args.push("--allowedTools", `mcp__${MYBOT_MCP_NAME}`);
   return args;
 }
 

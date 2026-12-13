@@ -11,7 +11,7 @@ import { claudePrintArgs, codexExecArgs } from "../src/hermes/subscription-cli";
 import { runStdioBridge } from "../src/hermes/stdio-bridge";
 import { DEFAULT_CLAUDE_MODEL } from "../src/shared/brain";
 import { chooseModel, DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, type ModelAvailability } from "../src/shared/models";
-import { looksLikeTexting, phoneToolsState, TEXTING_NEEDS_BRAIN } from "../src/shared/phone-tools";
+import { looksLikeTexting, phoneToolsState, TEXTING_FOLLOW_UP_MS, TEXTING_NEEDS_BRAIN, TextingChats } from "../src/shared/phone-tools";
 import { BRAIN_CLIENT_FLAG, brainBridgeLaunch, claudeBrainMcpConfig, codexLocalMcpArgs } from "../src/shared/session-mcp";
 
 const LAUNCH = claudeDesktopLaunch("C:\\My Bot\\My Bot.exe", "app", true);
@@ -54,6 +54,31 @@ describe("texting router", () => {
     expect(chooseModel("text Aleyda hi", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, free, "nous", order, false).provider).toBe("nous");
   });
 
+  it("keeps the owner's yes on the texting brain after a draft", () => {
+    // The rules make the brain draft first and wait. "yes, send it" must not fall to the free Hermes model.
+    const order = ["nous", "claude"] as const;
+    expect(looksLikeTexting("yes, send it")).toBe(false);
+    expect(chooseModel("yes, send it", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, { ...withClaude, nous: true }, "nous", order, true, true).provider).toBe("claude");
+    expect(chooseModel("yes", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, withChatgpt, "nous", order, true, true).provider).toBe("chatgpt");
+    // Phone gone: the follow-up flag alone changes nothing.
+    expect(chooseModel("yes", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, free, "nous", order, false, true).provider).toBe("nous");
+  });
+
+  it("remembers a texting chat only inside the follow-up window", () => {
+    let now = 1_000_000;
+    const chats = new TextingChats(() => now);
+    expect(chats.active("bot")).toBe(false);
+    chats.mark("bot");
+    now += TEXTING_FOLLOW_UP_MS - 1;
+    expect(chats.active("bot")).toBe(true);
+    expect(chats.active("other")).toBe(false);
+    now += 1;
+    expect(chats.active("bot")).toBe(false);
+    chats.mark("bot");
+    chats.clear("bot");
+    expect(chats.active("bot")).toBe(false);
+  });
+
   it("reports why the tools are unavailable", () => {
     expect(phoneToolsState({ connected: false, brain: "claude" }).available).toBe(false);
     expect(phoneToolsState({ connected: false, brain: "claude" }).reason).toMatch(/phone is not connected/);
@@ -81,6 +106,10 @@ describe("My Bot MCP for brains", () => {
   it("builds Claude and Codex arguments with the entry", () => {
     expect(claudePrintArgs("m", null, undefined, [], { mcpConfig: "/tmp/brain-mcp.json" })).toContain("--mcp-config");
     expect(claudePrintArgs("m", null, undefined, [])).not.toContain("--mcp-config");
+    // Standard access lists allowed tools; headless Claude refuses anything else, so the phone tools must be listed.
+    const standard = claudePrintArgs("m", null, "standard", [], { mcpConfig: "/tmp/brain-mcp.json" });
+    expect(standard.join(" ")).toContain("--allowedTools mcp__my-bot");
+    expect(claudePrintArgs("m", null, "standard", []).join(" ")).not.toContain("mcp__my-bot");
     const mcp = codexLocalMcpArgs(LAUNCH);
     expect(mcp).toEqual([
       "-c", `mcp_servers.my_bot.command=${JSON.stringify(LAUNCH.command)}`,
