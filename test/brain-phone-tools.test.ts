@@ -34,6 +34,32 @@ describe("texting router", () => {
     expect(looksLikeTexting("what is a text file")).toBe(false);
   });
 
+  it("finds a texting request anywhere in the message, not only at the start", () => {
+    // Sent from the phone on 12/13; it went to the free model because "text" was not the first word.
+    for (const yes of [
+      "lets try this again, please text Aleyda Sanz at 772-418-0355, and the message is: 143",
+      "ok now text Aleyda 143",
+      "I need you to text Aleyda",
+      "text 772-418-0355 hello",
+      "Can you please text (772) 418-0355 hi",
+      "send 143 to 772-418-0355",
+      "message Aleyda saying hi",
+    ]) expect(looksLikeTexting(yes), yes).toBe(true);
+    for (const no of [
+      "put the text in bold",
+      "copy this text to the clipboard",
+      "summarize the text of this pdf",
+      "translate text from spanish",
+      "make the text bigger",
+      "text me when it's done",
+      "convert text to speech",
+      "add alt text to the images",
+      "replace text in the file",
+      "call me at 772-418-0355",
+      "my number is 772-418-0355",
+    ]) expect(looksLikeTexting(no), no).toBe(false);
+  });
+
   it("prefers Claude, then ChatGPT, for texting when the phone is connected", () => {
     const order = ["nous", "chatgpt", "claude"] as const;
     const both = chooseModel("text Aleyda hi", DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, { ...withClaude, chatgpt: true, chatgptModels: ["gpt-5.5"] }, "nous", order, true);
