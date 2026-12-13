@@ -39,11 +39,12 @@ export function syncHermesMcp(options: { hermesHome: string; launch: LocalMcpLau
       }
       doc.deleteIn(["mcp_servers", MYBOT_MCP_NAME]);
     } else {
-      if (current && JSON.stringify(current) === JSON.stringify({ command: want.command, args: want.args })) {
+      const entry = { command: want.command, args: want.args, ...(want.env ? { env: want.env } : {}) };
+      if (current && JSON.stringify(current) === JSON.stringify(entry)) {
         rows.push({ slug: profile.slug, written: false });
         continue;
       }
-      doc.setIn(["mcp_servers", MYBOT_MCP_NAME], { command: want.command, args: want.args });
+      doc.setIn(["mcp_servers", MYBOT_MCP_NAME], entry);
     }
     if (existsSync(file)) backupFile(profile.directory, "config.yaml", file);
     const next = doc.toString();

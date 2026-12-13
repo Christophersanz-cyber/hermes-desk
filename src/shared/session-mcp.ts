@@ -7,7 +7,15 @@ export type SessionMcpServer = {
 };
 
 /** My Bot's own MCP server, reached through the stable stdio bridge (`MyBot.exe --mcp-stdio`). */
-export type LocalMcpLaunch = { command: string; args: string[] };
+export type LocalMcpLaunch = {
+  command: string;
+  args: string[];
+  /**
+   * Extra environment for the bridge. The desktop sets ELECTRON_RUN_AS_NODE=1 so MyBot.exe runs the
+   * small bridge script as plain Node instead of starting a second copy of the whole app.
+   */
+  env?: Record<string, string>;
+};
 
 /** The server name every brain sees for My Bot's own tools. */
 export const MYBOT_MCP_NAME = "my-bot";
@@ -65,7 +73,11 @@ export function codexMcpLaunch(servers: readonly SessionMcpServer[]): CodexLaunc
 
 /** The bridge launch for a brain client. The HTTP token is never here: the bridge reads it from mcp-session.json. */
 export function brainBridgeLaunch(launch: LocalMcpLaunch): LocalMcpLaunch {
-  return { command: launch.command, args: launch.args.includes(BRAIN_CLIENT_FLAG) ? [...launch.args] : [...launch.args, BRAIN_CLIENT_FLAG] };
+  return {
+    command: launch.command,
+    args: launch.args.includes(BRAIN_CLIENT_FLAG) ? [...launch.args] : [...launch.args, BRAIN_CLIENT_FLAG],
+    ...(launch.env && Object.keys(launch.env).length ? { env: { ...launch.env } } : {}),
+  };
 }
 
 /** `--mcp-config` JSON for Claude: the https vault servers plus, when given, My Bot's stdio entry. */
@@ -73,7 +85,7 @@ export function claudeBrainMcpConfig(servers: readonly SessionMcpServer[], local
   const parsed = JSON.parse(claudeMcpConfig(servers)) as { mcpServers: Record<string, unknown> };
   if (local) {
     const bridge = brainBridgeLaunch(local);
-    parsed.mcpServers[MYBOT_MCP_NAME] = { type: "stdio", command: bridge.command, args: bridge.args };
+    parsed.mcpServers[MYBOT_MCP_NAME] = { type: "stdio", command: bridge.command, args: bridge.args, ...(bridge.env ? { env: bridge.env } : {}) };
   }
   return `${JSON.stringify(parsed, null, 2)}\n`;
 }
@@ -82,8 +94,12 @@ export function claudeBrainMcpConfig(servers: readonly SessionMcpServer[], local
 export function codexLocalMcpArgs(local: LocalMcpLaunch): string[] {
   const bridge = brainBridgeLaunch(local);
   const name = MYBOT_MCP_NAME.replace(/-/g, "_");
-  return [
+  const args = [
     "-c", `mcp_servers.${name}.command=${JSON.stringify(bridge.command)}`,
     "-c", `mcp_servers.${name}.args=${JSON.stringify(bridge.args)}`,
   ];
+  // TOML inline table: {ELECTRON_RUN_AS_NODE="1"}
+  const env = Object.entries(bridge.env ?? {}).filter(([key]) => /^[A-Z_][A-Z0-9_]*$/.test(key));
+  if (env.length) args.push("-c", `mcp_servers.${name}.env={${env.map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(",")}}`);
+  return args;
 }

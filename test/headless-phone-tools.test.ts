@@ -5,11 +5,11 @@ import { PassThrough } from "node:stream";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { syncHermesMcp } from "../src/hermes/hermes-mcp";
-import { bridgeDataDir, nodeBridgeLaunch } from "../src/hermes/node-bridge";
+import { bridgeDataDir, desktopBridgeLaunch, nodeBridgeLaunch } from "../src/hermes/node-bridge";
 import { runStdioBridge } from "../src/hermes/stdio-bridge";
 import { headlessBridgeLaunch, startHeadlessMcp } from "../src/main/headless-mcp";
 import { PHONE_TOOLS, phoneMcpName } from "../src/shared/phone-tools";
-import { claudeBrainMcpConfig } from "../src/shared/session-mcp";
+import { claudeBrainMcpConfig, codexLocalMcpArgs } from "../src/shared/session-mcp";
 
 const headless = readFileSync("src/main/headless.ts", "utf8");
 
@@ -65,6 +65,44 @@ describe("headless phone tools", () => {
     expect(nodeBridgeLaunch({ nodePath: "node", scriptPath: "/a/b.js", dataDir: "/d" }).args[0]).toBe("/a/b.js");
     expect(bridgeDataDir(["--mcp-stdio", "--data", "/x", "--brain"], {})).toBe("/x");
     expect(bridgeDataDir(["--mcp-stdio"], { HERMES_DESK_DATA: "/env" })).toBe("/env");
+  });
+
+  it("launches the desktop bridge as plain Node inside MyBot.exe, with the env in every brain's config", () => {
+    const launch = desktopBridgeLaunch({ execPath: "C:\\Apps\\MyBot.exe", mainDir: "C:\\Apps\\resources\\app.asar\\dist\\main", dataDir: "C:\\Users\\c\\AppData\\Roaming\\My Bot" });
+    expect(launch.command).toBe("C:\\Apps\\MyBot.exe");
+    expect(launch.args[0]).toMatch(/mcp-stdio\.js$/);
+    expect(launch.args).toContain("--data");
+    expect(launch.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
+    const claude = JSON.parse(claudeBrainMcpConfig([], launch)) as { mcpServers: Record<string, { env?: Record<string, string>; args: string[] }> };
+    expect(claude.mcpServers["my-bot"].env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
+    expect(claude.mcpServers["my-bot"].args.at(-1)).toBe("--brain");
+    expect(codexLocalMcpArgs(launch)).toContain('mcp_servers.my_bot.env={ELECTRON_RUN_AS_NODE="1"}');
+    const home = mkdtempSync(path.join(tmpdir(), "mybot-hermes-env-"));
+    mkdirSync(path.join(home, "profiles", "scout"), { recursive: true });
+    writeFileSync(path.join(home, "profiles", "scout", "config.yaml"), "model: x\n");
+    syncHermesMcp({ hermesHome: home, launch });
+    const entry = (parse(readFileSync(path.join(home, "profiles", "scout", "config.yaml"), "utf8")) as { mcp_servers: Record<string, { env?: Record<string, string> }> }).mcp_servers["my-bot"];
+    expect(entry.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
+    // A second sync with the same launch writes nothing.
+    expect(syncHermesMcp({ hermesHome: home, launch }).every((row) => !row.written)).toBe(true);
+  });
+
+  it("keeps the bridge up and answers each request when My Bot is not open", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-closed-"));
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const out: Buffer[] = [];
+    stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    const done = runStdioBridge({ sessionPath: path.join(dir, "mcp-session.json"), client: "brain", stdin, stdout });
+    stdin.end([
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    ].join("\n") + "\n");
+    await done;
+    const lines = Buffer.concat(out).toString("utf8").trim().split("\n").map((line) => JSON.parse(line) as { id: number; error: { message: string } });
+    expect(lines.map((line) => line.id)).toEqual([1, 2]);
+    expect(lines[0].error.message).toMatch(/My Bot is not open/);
   });
 
   it("runs the stdio bridge with client=brain against the node host", async () => {
