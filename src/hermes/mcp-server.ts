@@ -30,6 +30,8 @@ function failure(id: unknown, message: string) {
 export async function handleMcp(message: unknown, ctx: {
   tools: () => ExposedTool[];
   call: (toolId: string, task: string) => Promise<string>;
+  /** "brain" = a brain CLI or Hermes: only the phone tools are listed or callable, so a brain can never call a brain. */
+  client?: "brain" | "desktop";
   /** The paired phone's tools (texts). Listed only while the phone is connected. */
   phone?: {
     connected: () => boolean;
@@ -51,7 +53,7 @@ export async function handleMcp(message: unknown, ctx: {
   }
   if (method === "ping") return result(body.id, {});
   if (method === "tools/list") {
-    const tools = ctx.tools().map((tool) => ({
+    const tools = (ctx.client === "brain" ? [] : ctx.tools()).map((tool) => ({
       name: tool.name,
       description: tool.description,
       inputSchema: {
@@ -79,6 +81,7 @@ export async function handleMcp(message: unknown, ctx: {
       const text = await ctx.phone.call(phoneTool, given);
       return result(body.id, { content: [{ type: "text", text }], isError: text.includes('"ok":false') });
     }
+    if (ctx.client === "brain") return result(body.id, { content: [{ type: "text", text: "Only the phone tools are available here." }], isError: true });
     const args = params.arguments && typeof params.arguments === "object" ? params.arguments as { task?: unknown } : {};
     const task = typeof args.task === "string" ? args.task : "";
     const toolId = toolIdFromMcpName(name);

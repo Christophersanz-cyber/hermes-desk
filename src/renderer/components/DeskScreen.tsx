@@ -28,6 +28,7 @@ import { PageCard, PageWorkspace } from "./PageView";
 import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { UsageMeter } from "./UsageMeter";
+import { PhoneToolsChip } from "./PhoneToolsChip";
 import { LiveStatus, WorkedStamp } from "./LiveStatus";
 import { SignInNotice } from "./SignInNotice";
 import { signInProvider } from "../../shared/fallback";
@@ -1266,7 +1267,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 />
                 {bot.slug !== "mail" && (() => {
                   const chosen = cleanModelChoice(settings.chatModels?.[bot.slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
-                  return <UsageMeter slug={bot.slug} timezone={settings.timezone} refreshKey={meterTick} brainKey={`${chosen.mode}:${chosen.provider}`} />;
+                  return (<><PhoneToolsChip slug={bot.slug} brainKey={`${chosen.mode}:${chosen.provider}`} /><UsageMeter slug={bot.slug} timezone={settings.timezone} refreshKey={meterTick} brainKey={`${chosen.mode}:${chosen.provider}`} /></>);
                 })()}
                 {bot.slug !== "mail" && (
                   <ModelPicker

@@ -2,7 +2,7 @@ import http from "node:http";
 
 export function startMcpHttp(options: {
   token: string;
-  handle: (message: unknown) => Promise<unknown | null>;
+  handle: (message: unknown, info: { client: "brain" | "desktop" }) => Promise<unknown | null>;
 }): Promise<{ port: number; close: () => Promise<void> }> {
   const server = http.createServer((req, res) => {
     const remote = req.socket.remoteAddress ?? "";
@@ -31,7 +31,8 @@ export function startMcpHttp(options: {
           res.end();
           return;
         }
-        const body = await options.handle(message);
+        const client = new URLSearchParams(req.url?.split("?")[1] ?? "").get("client") === "brain" ? "brain" : "desktop";
+        const body = await options.handle(message, { client });
         if (body === null) {
           res.statusCode = 202;
           res.end();

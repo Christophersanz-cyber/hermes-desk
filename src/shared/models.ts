@@ -1,4 +1,5 @@
 import { brainAllowed, DEFAULT_CLAUDE_MODEL, fallbackOrder, modelLabel } from "./brain";
+import { looksLikeTexting, TEXTING_NEEDS_BRAIN } from "./phone-tools";
 
 export const MODEL_PROVIDERS = ["claude", "chatgpt", "grok", "nous", "ollama"] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
@@ -223,6 +224,8 @@ export function chooseModel(
   availability: ModelAvailability,
   brain?: ModelProvider,
   userOrder?: readonly ModelProvider[],
+  /** True while the paired phone is connected: texting then needs a tool-capable brain (Claude, then ChatGPT). */
+  phoneConnected = false,
 ): ModelDecision {
   if (selection.mode === "manual") {
     if (!connected(selection.provider, availability)) {
@@ -251,6 +254,13 @@ export function chooseModel(
     }
     const model = modelFor("ollama", "local", availability);
     return { provider: "ollama", model, label: choiceLabel("ollama", model), reason: kind.reason, order: ["ollama"] };
+  }
+  if (phoneConnected && looksLikeTexting(text)) {
+    const capable = (["claude", "chatgpt"] as const).filter((provider) => connected(provider, availability));
+    const first = capable[0];
+    if (!first) return { provider: null, model: "", label: "Auto", reason: TEXTING_NEEDS_BRAIN, order: [] };
+    const model = modelFor(first, first === target.provider ? target.model : first === "claude" ? "fast" : "", availability);
+    return { provider: first, model, label: choiceLabel(first, model), reason: "Texting needs a model that can use the phone's tools.", order: [...capable] };
   }
   const tail = userOrder?.length ? [...userOrder] : brain && brainAllowed(brain) ? fallbackOrder(brain) : FALLBACK;
   const order = [target.provider, ...tail.filter((provider) => provider !== target.provider)].filter((provider) => connected(provider, availability));

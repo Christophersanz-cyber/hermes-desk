@@ -1563,6 +1563,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 
 /* Plan usage ring in the chat bar */
+.phone-tools-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border, rgba(127, 127, 127, 0.35)); white-space: nowrap; }
+.phone-tools-chip.off { opacity: 0.6; }
 .usage-meter { position: relative; display: inline-flex; align-items: center; }
 .usage-meter-btn { display: inline-flex; align-items: center; justify-content: center; }
 .usage-ring-track { stroke: var(--border, rgba(127, 127, 127, 0.35)); }

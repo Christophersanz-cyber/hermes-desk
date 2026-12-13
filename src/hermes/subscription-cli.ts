@@ -73,7 +73,7 @@ export function claudePrintArgs(
   sessionId: string | null,
   access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS,
   extraDirs: string[] = extraReadRoots(process.env),
-  options: { partial?: boolean; persist?: boolean } = {},
+  options: { partial?: boolean; persist?: boolean; /** Path to a JSON file for `--mcp-config` (no secrets in it). */ mcpConfig?: string } = {},
 ): string[] {
   const args = ["-p", "--output-format", "stream-json", "--verbose"];
   // The subscription CLI uses the chosen id. canonicalClaudeModel stays on the API-key route.
@@ -83,17 +83,18 @@ export function claudePrintArgs(
   if (sessionId && persist) args.push("--resume", sessionId);
   if (options.partial !== false) args.push("--include-partial-messages");
   if (!persist) args.push("--no-session-persistence");
+  if (options.mcpConfig && !options.mcpConfig.includes("\0")) args.push("--mcp-config", options.mcpConfig);
   args.push(...claudeAccessArgs(cleanBrainAccess(access), extraDirs));
   return args;
 }
 
-export function codexExecArgs(model: string, sessionId: string | null, access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS, extraDirs: string[] = extraReadRoots(process.env)): string[] {
+export function codexExecArgs(model: string, sessionId: string | null, access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS, extraDirs: string[] = extraReadRoots(process.env), mcpArgs: string[] = []): string[] {
   const args = sessionId
     ? ["exec", "resume", sessionId, "--json", "--skip-git-repo-check", "--color", "never"]
     : ["exec", "--json", "--skip-git-repo-check", "--color", "never"];
   const name = model.trim();
   if (name && name !== "chatgpt") args.push("--model", name);
-  args.push(...codexAccessArgs(cleanBrainAccess(access), extraDirs));
+  args.push(...codexAccessArgs(cleanBrainAccess(access), extraDirs), ...mcpArgs);
   return args;
 }
 
@@ -376,6 +377,8 @@ export async function runSubscriptionTurn(options: {
   partial?: boolean;
   /** Planner and summary calls do not resume or persist the user's session. */
   persist?: boolean;
+  /** My Bot's own MCP bridge for this turn (the phone tools). Claude reads the file, Codex the `-c` args; Grok has no MCP wiring. */
+  mcp?: { claudeConfig: string; codexArgs: string[] };
 }): Promise<SubscriptionTurn> {
   const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
   const access = cleanBrainAccess(options.access);
@@ -398,10 +401,10 @@ export async function runSubscriptionTurn(options: {
   const once = async (sessionId: string | null, modelName: string, partialFlag: boolean) => {
     const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId && persist));
     const args = options.provider === "claude"
-      ? claudePrintArgs(modelName, sessionId, access, dirs, { partial: partialFlag, persist })
+      ? claudePrintArgs(modelName, sessionId, access, dirs, { partial: partialFlag, persist, mcpConfig: options.mcp?.claudeConfig })
       : options.provider === "grok"
         ? grokPrintArgs(modelName, persist ? sessionId : null, input, access)
-        : codexExecArgs(modelName, persist ? sessionId : null, access, dirs);
+        : codexExecArgs(modelName, persist ? sessionId : null, access, dirs, options.mcp?.codexArgs ?? []);
     const parser = options.onText
       ? options.provider === "claude"
         ? new ClaudeStreamParser()

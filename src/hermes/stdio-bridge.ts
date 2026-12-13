@@ -14,6 +14,8 @@ export async function runStdioBridge(options: {
   stdin: NodeJS.ReadableStream;
   stdout: NodeJS.WritableStream;
   fetchImpl?: typeof fetch;
+  /** "brain" when a brain CLI launched the bridge: the host then lists only the phone tools. */
+  client?: "brain";
 }): Promise<void> {
   const fail = (id: unknown) => {
     options.stdout.write(encodeFrame(JSON.stringify({
@@ -46,7 +48,7 @@ export async function runStdioBridge(options: {
     for (const message of messages) {
       const id = message && typeof message === "object" && "id" in message ? (message as { id?: unknown }).id : null;
       try {
-        const response = await fetchImpl(`http://127.0.0.1:${port}/mcp`, {
+        const response = await fetchImpl(`http://127.0.0.1:${port}/mcp${options.client === "brain" ? "?client=brain" : ""}`, {
           method: "POST",
           headers: {
             "content-type": "application/json",

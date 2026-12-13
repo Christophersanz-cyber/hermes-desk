@@ -25,7 +25,7 @@ import { commandTool, dropToolView, hideToolViews, rememberTool, resetToolSessio
 import { AccountStore } from "../hermes/account-store";
 import { DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL } from "../shared/brain";
 import { modelAllowed, modelGroups, type ModelAvailability } from "../shared/models";
-import type { SessionMcpServer } from "../shared/session-mcp";
+import { BRAIN_CLIENT_FLAG, type SessionMcpServer } from "../shared/session-mcp";
 import { listClaudeModels } from "../hermes/claude";
 import { listOpenAIModels } from "../hermes/openai";
 import { containerName, spawnCommand } from "../hermes/computer";
@@ -816,6 +816,7 @@ function wireIpc(): void {
   ipcMain.handle("gateway:status", wrap(() => desk.gateway()));
   ipcMain.handle("usage:get", wrap(() => desk.usage()));
   ipcMain.handle("usage:meter", wrap((slug, refresh) => desk.usageMeter(String(slug ?? ""), refresh === true)));
+  ipcMain.handle("phone:tools", wrap((slug) => desk.phoneTools(String(slug ?? ""))));
   ipcMain.handle("fallback:status", wrap(() => desk.fallbackStatus()));
   ipcMain.handle("fallback:sync", wrap(() => desk.syncFallbackConfig()));
   ipcMain.handle("memory:shared", wrap(() => desk.sharedMemories()));
@@ -1280,6 +1281,7 @@ app.whenReady().then(async () => {
     const { runStdioBridge } = await import("../hermes/stdio-bridge");
     await runStdioBridge({
       sessionPath: path.join(dataDir, "mcp-session.json"),
+      client: process.argv.includes(BRAIN_CLIENT_FLAG) ? "brain" : undefined,
       stdin: process.stdin,
       stdout: process.stdout,
     });
@@ -1359,6 +1361,10 @@ app.whenReady().then(async () => {
     },
     modelAvailability: () => currentModels(),
     mcpServers: () => sessionMcpServers(),
+    phoneTools: {
+      connected: () => companion?.phone.connected() ?? false,
+      launch: () => claudeDesktopLaunch(process.execPath, app.getAppPath(), app.isPackaged),
+    },
     onExternalApproval: (pending) => { appContents?.send("approval:pending", pending); },
     cipher: safeStorage.isEncryptionAvailable() ? electronCipher(safeStorage) : undefined,
     vaultPlatform: process.platform,
@@ -1396,7 +1402,8 @@ app.whenReady().then(async () => {
   const sessionToken = randomBytes(32).toString("hex");
   const mcpHost = await startMcpHttp({
     token: sessionToken,
-    handle: (message) => handleMcp(message, {
+    handle: (message, info) => handleMcp(message, {
+      client: info.client,
       tools: () => desk.capabilities().filter((tool) => tool.enabled && tool.runnable && tool.id !== "t3").map((tool) => ({
         name: mcpToolName(tool.id),
         description: `${tool.name}. ${tool.kind}.`,

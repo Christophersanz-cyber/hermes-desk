@@ -138,6 +138,7 @@ const api: DeskApi = {
   gateway: () => ipcRenderer.invoke("gateway:status"),
   usage: () => ipcRenderer.invoke("usage:get"),
   usageMeter: (slug, refresh) => ipcRenderer.invoke("usage:meter", slug, refresh === true),
+  phoneTools: (slug) => ipcRenderer.invoke("phone:tools", slug),
   onUsageMeter: (listener) => {
     const wrapped = (_event: unknown, snapshot: MeterSnapshot) => listener(snapshot);
     ipcRenderer.on("usage:meter-changed", wrapped);
