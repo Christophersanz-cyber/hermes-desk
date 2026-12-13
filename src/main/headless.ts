@@ -18,6 +18,7 @@ import path from "node:path";
 import { createDesk } from "../hermes/service";
 import { PAID_KEY_ENV } from "../hermes/subscription-cli";
 import { UsageMeterService } from "../hermes/usage-meter";
+import { headlessBridgeLaunch, startHeadlessMcp } from "./headless-mcp";
 import { Companion } from "./mobile-server";
 
 function version(): string {
@@ -59,6 +60,10 @@ async function main(): Promise<void> {
     readOpenAIKey: async () => null,
     readCursorKey: async () => null,
     vaultPlatform: "linux-headless",
+    phoneTools: {
+      connected: () => companion.phone.connected() ?? false,
+      launch: () => headlessBridgeLaunch(dataDir),
+    },
   });
 
   const companion = new Companion({
@@ -70,6 +75,14 @@ async function main(): Promise<void> {
     tools: () => [],
   });
 
+  const mcpHost = await startHeadlessMcp({ dataDir, phone: () => companion.phone });
+  // Hermes reads mcp_servers when its gateway starts. This writes only the My Bot entry (mail profile skipped, backups kept).
+  try {
+    desk.syncPhoneMcp();
+  } catch (error) {
+    console.warn(`[mybot] Hermes MCP sync skipped: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   const status = await companion.setEnabled(true);
   console.info(`[mybot] Headless node ${version()} listening on 127.0.0.1:${status.port}${status.tailscaleUrl ? ` and ${status.tailscaleUrl}` : ""}`);
   logPairing(status);
@@ -79,7 +92,7 @@ async function main(): Promise<void> {
   });
   const stop = () => {
     desk.releaseWarm();
-    void companion.shutdown().finally(() => process.exit(0));
+    void Promise.allSettled([mcpHost.close(), companion.shutdown()]).finally(() => process.exit(0));
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
