@@ -35,7 +35,7 @@ import { brainForHermesProvider, syncHermesFallback, type FallbackSyncRow } from
 import { answerRoute, chooseModel, choiceLabel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
 import { claudeBrainMcpConfig, codexLocalMcpArgs, type LocalMcpLaunch, type SessionMcpServer } from "../shared/session-mcp";
 import { looksLikeTexting, PHONE_TOOL_RULES, phoneToolsState, type PhoneToolsState } from "../shared/phone-tools";
-import { syncHermesMcp } from "./hermes-mcp";
+import { syncHermesMcp, type HermesMcpRow } from "./hermes-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, needsPlanner, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
 import { outgoingMail, outgoingRoute } from "../shared/outgoing";
@@ -1183,6 +1183,8 @@ export function createDesk(options: {
       return { settings: cleanFallback(settings.fallback), cooldowns: cooldowns.snapshot(), lastSync: fallbackSync };
     },
     syncFallbackConfig,
+    /** Only the My Bot MCP entry in each Hermes profile (the headless node uses this; fallback_providers stays alone). */
+    syncPhoneMcp: (): HermesMcpRow[] => syncHermesMcp({ hermesHome: settings.hermesHome, launch: options.phoneTools ? options.phoneTools.launch() : null }),
     /** Whether the phone's text tools can reach this chat's brain right now (for the chat status line). */
     phoneTools: (slug: string): PhoneToolsState => phoneToolsFor(slug),
     chatModel(slug: string): ModelChoice {
