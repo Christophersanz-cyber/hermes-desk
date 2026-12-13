@@ -6,6 +6,14 @@ export type SessionMcpServer = {
   token: string;
 };
 
+/** My Bot's own MCP server, reached through the stable stdio bridge (`MyBot.exe --mcp-stdio`). */
+export type LocalMcpLaunch = { command: string; args: string[] };
+
+/** The server name every brain sees for My Bot's own tools. */
+export const MYBOT_MCP_NAME = "my-bot";
+/** Added to the bridge's arguments for brains: it then lists only the phone tools, so a brain can never call a brain. */
+export const BRAIN_CLIENT_FLAG = "--brain";
+
 export type CodexLaunch = {
   args: string[];
   env: Record<string, string>;
@@ -53,4 +61,29 @@ export function codexMcpLaunch(servers: readonly SessionMcpServer[]): CodexLaunc
     env[envName] = server.token;
   }
   return { args, env };
+}
+
+/** The bridge launch for a brain client. The HTTP token is never here: the bridge reads it from mcp-session.json. */
+export function brainBridgeLaunch(launch: LocalMcpLaunch): LocalMcpLaunch {
+  return { command: launch.command, args: launch.args.includes(BRAIN_CLIENT_FLAG) ? [...launch.args] : [...launch.args, BRAIN_CLIENT_FLAG] };
+}
+
+/** `--mcp-config` JSON for Claude: the https vault servers plus, when given, My Bot's stdio entry. */
+export function claudeBrainMcpConfig(servers: readonly SessionMcpServer[], local?: LocalMcpLaunch): string {
+  const parsed = JSON.parse(claudeMcpConfig(servers)) as { mcpServers: Record<string, unknown> };
+  if (local) {
+    const bridge = brainBridgeLaunch(local);
+    parsed.mcpServers[MYBOT_MCP_NAME] = { type: "stdio", command: bridge.command, args: bridge.args };
+  }
+  return `${JSON.stringify(parsed, null, 2)}\n`;
+}
+
+/** `-c` overrides that give Codex My Bot's stdio entry. */
+export function codexLocalMcpArgs(local: LocalMcpLaunch): string[] {
+  const bridge = brainBridgeLaunch(local);
+  const name = MYBOT_MCP_NAME.replace(/-/g, "_");
+  return [
+    "-c", `mcp_servers.${name}.command=${JSON.stringify(bridge.command)}`,
+    "-c", `mcp_servers.${name}.args=${JSON.stringify(bridge.args)}`,
+  ];
 }

@@ -244,6 +244,8 @@ export type DeskApi = {
   gateway: () => Promise<GatewaySnapshot>;
   usage: () => Promise<UsageReport>;
   usageMeter: (slug: string, refresh?: boolean) => Promise<UsageMeterView>;
+  /** Whether the phone's text tools can reach this chat's brain right now. `reason` says why not. */
+  phoneTools: (slug: string) => Promise<{ available: boolean; reason: string }>;
   onUsageMeter: (listener: (snapshot: MeterSnapshot) => void) => () => void;
   fallbackStatus: () => Promise<FallbackStatus>;
   syncFallback: () => Promise<FallbackSync>;

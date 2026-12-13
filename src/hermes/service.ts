@@ -32,8 +32,10 @@ import { cleanFallback, Cooldowns, fallbackChain, fallbackNote, parseResetHint, 
 import { limitedWindow, parseClaudeRateLimit, unknownMeter, parseHermesPlanGauge, type MeterSnapshot } from "../shared/usage-meter";
 import { UsageMeterService } from "./usage-meter";
 import { brainForHermesProvider, syncHermesFallback, type FallbackSyncRow } from "./fallback-config";
-import { answerRoute, chooseModel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
-import type { SessionMcpServer } from "../shared/session-mcp";
+import { answerRoute, chooseModel, choiceLabel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
+import { claudeBrainMcpConfig, codexLocalMcpArgs, type LocalMcpLaunch, type SessionMcpServer } from "../shared/session-mcp";
+import { looksLikeTexting, PHONE_TOOL_RULES, phoneToolsState, type PhoneToolsState } from "../shared/phone-tools";
+import { syncHermesMcp } from "./hermes-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, needsPlanner, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
 import { outgoingMail, outgoingRoute } from "../shared/outgoing";
@@ -233,6 +235,8 @@ export function createDesk(options: {
   vaultPlatform?: string;
   modelAvailability?: () => Promise<ModelAvailability>;
   mcpServers?: () => Promise<SessionMcpServer[]>;
+  /** The paired phone: whether it is connected, and the stdio bridge launch brains use to reach My Bot's phone tools. */
+  phoneTools?: { connected: () => boolean; launch: () => LocalMcpLaunch };
   usageMeter?: UsageMeterService;
   t3?: { status: () => Promise<T3Status>; run: (job: T3Job) => Promise<string> };
 }) {
@@ -767,6 +771,33 @@ export function createDesk(options: {
   const chatChoice = (slug: string): ModelChoice =>
     cleanModelChoice(settings.chatModels?.[slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
 
+  const phoneConnected = (): boolean => options.phoneTools?.connected() ?? false;
+
+  /**
+   * My Bot's phone tools for one Claude or Codex turn, only while the phone is connected (so ordinary
+   * chats start no extra process). The bridge entry holds a command and arguments, never the token.
+   */
+  const brainMcp = (): { claudeConfig: string; codexArgs: string[] } | undefined => {
+    if (!options.phoneTools || !phoneConnected()) return undefined;
+    try {
+      const launch = options.phoneTools.launch();
+      const file = path.join(options.dataDir, "brain-mcp.json");
+      writeFileSync(file, claudeBrainMcpConfig([], launch), { mode: 0o600 });
+      return { claudeConfig: file, codexArgs: codexLocalMcpArgs(launch) };
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Phone-tools state for the chat status line: connected now, and the chat's brain can use MCP. */
+  const phoneToolsFor = (slug: string): PhoneToolsState => {
+    // Auto picks a tool-capable brain for texting, and Hermes loads the tools for whatever model it runs.
+    // Only a manual pick of a brain without MCP wiring (Grok Build, Ollama) loses them.
+    const selection = chatChoice(slug);
+    const brain = slug !== "mail" && selection.mode === "manual" ? selection.provider : null;
+    return phoneToolsState({ connected: phoneConnected(), brain, brainName: brain ? choiceLabel(brain, "") : undefined });
+  };
+
   const availability = (force = false): Promise<ModelAvailability> => modelCache.get(async () => {
     if (options.modelAvailability) return options.modelAvailability();
     const listed = await ollamaModels();
@@ -846,7 +877,7 @@ export function createDesk(options: {
       const preferred = claudeModelForCli(requested, readResolvedClaudeModels(options.dataDir)) || DEFAULT_CLAUDE_MODEL;
       const sessionKey = planning ? `${slug}:claude:plan` : `${slug}:claude`;
       if (settings.useClaudeSubscription !== false) {
-        if (!planning && settings.keepClaudeWarm === true) {
+        if (!planning && settings.keepClaudeWarm === true && !phoneConnected()) {
           const saved = readSubscriptionSession(options.dataDir, sessionKey);
           const warm = await claudeWarm.run({
             slug,
@@ -882,6 +913,7 @@ export function createDesk(options: {
           onText,
           dataDir: options.dataDir,
           persist: !planning,
+          mcp: planning ? undefined : brainMcp(),
         });
         meter.observe(parseClaudeRateLimit(ran.raw));
         if (signal.aborted) return stopped();
@@ -920,6 +952,7 @@ export function createDesk(options: {
           onActivity: (text) => activities.get(slug)?.(text),
           onText,
           persist: !planning,
+          mcp: planning ? undefined : brainMcp(),
         });
         meter.afterCodexTurn();
         if (signal.aborted) return stopped();
@@ -1083,6 +1116,8 @@ export function createDesk(options: {
         claudeModel: settings.claudeModel || DEFAULT_CLAUDE_MODEL,
         ollamaModel: local.installed ? local.models[0]?.name ?? null : null,
       });
+      // Hermes loads mcp_servers when its gateway starts; a running gateway picks the entry up at its next start.
+      syncHermesMcp({ hermesHome: settings.hermesHome, launch: options.phoneTools ? options.phoneTools.launch() : null });
       fallbackSync = { at: new Date().toISOString(), rows };
     } catch (error) {
       fallbackSync = { at: new Date().toISOString(), rows: [], error: error instanceof Error ? error.message : "Hermes fallback was not updated." };
@@ -1148,6 +1183,8 @@ export function createDesk(options: {
       return { settings: cleanFallback(settings.fallback), cooldowns: cooldowns.snapshot(), lastSync: fallbackSync };
     },
     syncFallbackConfig,
+    /** Whether the phone's text tools can reach this chat's brain right now (for the chat status line). */
+    phoneTools: (slug: string): PhoneToolsState => phoneToolsFor(slug),
     chatModel(slug: string): ModelChoice {
       return chatChoice(slug);
     },
@@ -2386,13 +2423,21 @@ export function createDesk(options: {
             notice: true,
           });
         }
-        const modelNote = [shared, routine, note, hints].filter(Boolean).join("\n\n");
+        const phoneOn = slug !== "mail" && phoneConnected();
+        const modelNote = [shared, routine, note, hints, phoneOn ? PHONE_TOOL_RULES : ""].filter(Boolean).join("\n\n");
         const selection = chatChoice(slug);
         const catalog = capabilityList();
         const useOrchestrator = slug === ORCHESTRATOR_ID || wantsConnector(body, catalog);
-        if (!useOrchestrator && slug !== "mail" && selection.mode === "manual") {
+        const texting = slug !== "mail" && looksLikeTexting(body);
+        if (texting) {
+          const state = phoneToolsFor(slug);
+          if (!state.available) notices.get(slug)?.(state.reason);
+        }
+        // A bot on Auto would answer through its own Hermes model, often a free one that cannot use tools.
+        const textingAuto = texting && phoneOn && selection.mode === "auto" && !groupChat(slug);
+        if (!useOrchestrator && slug !== "mail" && (selection.mode === "manual" || textingAuto)) {
           try {
-            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain, cleanFallback(settings.fallback).order);
+            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain, cleanFallback(settings.fallback).order, phoneConnected());
             if (!decision.provider) throw new Error(decision.reason);
             const reply = await askWithFallback(decision.provider, decision.model, modelNote, controller.signal, slug, gate);
             if (!reply.ok) throw new Error(reply.error);
@@ -2430,7 +2475,7 @@ export function createDesk(options: {
         if (useOrchestrator) {
           try {
             const known = await availability();
-            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), known, settings.brain, cleanFallback(settings.fallback).order);
+            const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), known, settings.brain, cleanFallback(settings.fallback).order, phoneConnected());
             if (!decision.provider || !decision.order.length) {
               const offline = decision.reason.includes("computer");
               const textOut = offline
