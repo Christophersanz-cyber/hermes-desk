@@ -51,6 +51,8 @@ import { ollamaChat, ollamaModels } from "./ollama";
 import { openaiChat } from "./openai";
 import {
   earlierTranscript,
+  missedTranscript,
+  subscriptionInput,
   readSubscriptionSession,
   runSubscriptionTurn,
   spawnCli,
@@ -869,8 +871,13 @@ export function createDesk(options: {
     if (signal.aborted) return { ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } };
     const purpose = mode.purpose ?? "answer";
     const planning = purpose !== "answer";
-    const history = planning ? "" : earlierTranscript(loadMessages(options.dataDir, slug));
+    const stored = planning ? [] : loadMessages(options.dataDir, slug);
+    const history = planning ? "" : earlierTranscript(stored);
     const withHistory = history ? `Earlier messages:\n${history}\n\n${prompt}` : prompt;
+    // A resumed CLI session only knows the turns this brain answered. Hand it what other models said since.
+    const missed = planning || (brain !== "claude" && brain !== "chatgpt" && brain !== "grok")
+      ? ""
+      : missedTranscript(stored, [answerRoute(brain, "subscription"), answerRoute(brain, "api")]);
     const cliEnv = mode.fallback ? subscriptionOnlyEnv(env) : undefined;
     const onText = planning ? undefined : (text: string) => deltas.get(slug)?.(text);
     const stopped = (): BrainAnswer => ({ ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } });
@@ -885,7 +892,7 @@ export function createDesk(options: {
             slug,
             model: preferred,
             access: accessLevel(),
-            prompt: saved ? prompt : withHistory,
+            prompt: saved ? subscriptionInput(prompt, "", true, missed) : withHistory,
             sessionId: saved,
             signal,
             env: cliEnv,
@@ -904,6 +911,7 @@ export function createDesk(options: {
           model: preferred,
           prompt,
           history,
+          missed,
           sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
           signal,
           run: options.runCli ?? spawnCli,
@@ -944,6 +952,7 @@ export function createDesk(options: {
           model: preferred,
           prompt,
           history,
+          missed,
           sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
           signal,
           run: options.runCli ?? spawnCli,
@@ -985,6 +994,7 @@ export function createDesk(options: {
         model: preferred,
         prompt,
         history,
+        missed,
         sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
         signal,
         run: options.runCli ?? spawnCli,

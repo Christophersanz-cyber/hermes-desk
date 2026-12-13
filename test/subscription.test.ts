@@ -11,6 +11,7 @@ import {
   codexExecArgs,
   codexStreamText,
   earlierTranscript,
+  missedTranscript,
   failureKind,
   grokPrintArgs,
   grokStreamText,
@@ -471,5 +472,35 @@ describe("subscription CLIs", () => {
     await run;
     expect(calls.map((call) => call.file)).toEqual(["claude"]);
     expect(events.some((event) => event.type === "status" && event.fallback === true)).toBe(false);
+  });
+});
+
+describe("context after a model switch", () => {
+  const CLAUDE = ["Claude, your subscription", "Claude, API key"];
+  const chat = [
+    { role: "user", text: "text Aleyda 143" },
+    { role: "assistant", text: "Draft to Aleyda Sanz: 143. Send it?", model: "Claude, your subscription" },
+    { role: "user", text: "lets try this again" },
+    { role: "assistant", text: "I can't send texts.", model: "stepfun/step-3.7-flash:free" },
+    { role: "status", text: "Routine matched." },
+    { role: "user", text: "yes, send it" },
+  ];
+
+  it("gives a resumed brain only what it missed, never its own turns or the new message", () => {
+    expect(missedTranscript(chat, CLAUDE)).toBe("User: lets try this again\nMy Bot: I can't send texts.");
+    // Nothing missed when this brain answered last.
+    expect(missedTranscript(chat.slice(0, 3), CLAUDE)).toBe("");
+    // A brain that never answered here gets the recent messages.
+    expect(missedTranscript(chat, ["ChatGPT, your subscription"])).toContain("User: text Aleyda 143");
+  });
+
+  it("adds the missed turns to a resumed session's prompt", () => {
+    const missed = missedTranscript(chat, CLAUDE);
+    const input = subscriptionInput("yes, send it", "User: everything", true, missed);
+    expect(input).toContain("since your last reply");
+    expect(input).toContain("I can't send texts.");
+    expect(input).not.toContain("everything");
+    expect(input.endsWith("yes, send it")).toBe(true);
+    expect(subscriptionInput("hi", "User: everything", true, "")).toBe("hi");
   });
 });
