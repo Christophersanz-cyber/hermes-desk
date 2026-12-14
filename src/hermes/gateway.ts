@@ -6,7 +6,7 @@ import { assertLoopbackWs, parseAttach } from "./parse";
 import { tokenCounts } from "./usage-log";
 import { redact } from "./redact";
 import { hermesFallbackText } from "./fallback-config";
-import type { Runner } from "./runner";
+import type { Runner, RunResult } from "./runner";
 import { hermesActivity } from "./activity";
 
 export const GATEWAY_DOWN =
@@ -145,12 +145,22 @@ export function resetGatewayEnsure(): void {
   startInflight = null;
 }
 
+/** A slow Windows laptop can take ~6s for `hermes gateway status` when other Hermes commands run alongside it. */
+export const GATEWAY_STATUS_TIMEOUT_MS = 25000;
+
+/** `gateway status` with a long timeout; one retry when it timed out (code 124). */
+export async function gatewayStatusCheck(runner: Runner): Promise<RunResult> {
+  const first = await runner.run(["gateway", "status"], GATEWAY_STATUS_TIMEOUT_MS);
+  if (first.code !== 124) return first;
+  return runner.run(["gateway", "status"], GATEWAY_STATUS_TIMEOUT_MS);
+}
+
 export async function startGatewayIfNeeded(runner: Runner, alreadyUp: boolean): Promise<{ reachable: boolean; started: boolean }> {
   if (alreadyUp) return { reachable: true, started: false };
   if (!startInflight) {
     startInflight = (async () => {
-      await runner.run(["gateway", "start"], 15000);
-      const again = await runner.run(["gateway", "status"], 5000);
+      await runner.run(["gateway", "start"], 30000);
+      const again = await gatewayStatusCheck(runner);
       return gatewayLooksUp(again.code, again.stdout, again.stderr);
     })().finally(() => {
       startInflight = null;
@@ -160,12 +170,12 @@ export async function startGatewayIfNeeded(runner: Runner, alreadyUp: boolean): 
 }
 
 export async function ensureGatewayRunning(runner: Runner): Promise<{ reachable: boolean; started: boolean }> {
-  const status = await runner.run(["gateway", "status"], 5000);
+  const status = await gatewayStatusCheck(runner);
   return startGatewayIfNeeded(runner, gatewayLooksUp(status.code, status.stdout, status.stderr));
 }
 
 export async function attachGateway(runner: Runner, profile: string): Promise<ReturnType<typeof parseAttach>> {
-  const first = await runner.run(["-p", profile, "gateway", "attach", "--json"], 6000);
+  const first = await runner.run(["-p", profile, "gateway", "attach", "--json"], 20000);
   const info = parseAttach(`${first.stdout}\n${first.stderr}`);
   if (info.url) return info;
   const ensured = await ensureGatewayRunning(runner);

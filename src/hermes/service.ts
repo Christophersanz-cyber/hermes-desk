@@ -79,7 +79,7 @@ import { readCursorSession, writeCursorSession } from "./cursor-session";
 import type { CursorWatch } from "../shared/cursor";
 import { authFromStatus, authPresence, mergeAuth } from "./auth-presence";
 import { HermesGuardError, assertProvider } from "./guard";
-import { gatewayLooksUp, gatewaySessionDropped, gatewayStatusDetail, runGatewayTurn, startGatewayIfNeeded, type Connector } from "./gateway";
+import { gatewayLooksUp, gatewayStatusCheck, gatewaySessionDropped, gatewayStatusDetail, runGatewayTurn, startGatewayIfNeeded, type Connector } from "./gateway";
 import {
   type CommandRunner,
   type ComputerDraft,
@@ -2942,9 +2942,9 @@ export function createDesk(options: {
         if (binaryFound) {
           const run = runner();
           const [version, status, gatewayStatus] = await Promise.all([
-            run.run(["--version"], 4000),
-            run.run(["status"], 6000),
-            run.run(["gateway", "status"], 5000),
+            run.run(["--version"], 10000),
+            run.run(["status"], 20000),
+            gatewayStatusCheck(run),
           ]);
           hermesVersion = redact(version.stdout || version.stderr).split(/\r?\n/)[0] || null;
           statusText = `${status.stdout}\n${status.stderr}`;
@@ -2952,12 +2952,23 @@ export function createDesk(options: {
           provider = parsed.provider;
           model = parsed.model;
           reachable = gatewayLooksUp(gatewayStatus.code, gatewayStatus.stdout, gatewayStatus.stderr);
-          if (!reachable) {
-            const ensured = await startGatewayIfNeeded(run, false);
-            reachable = ensured.reachable;
-            started = ensured.started;
+          if (!reachable && gatewayStatus.code === 124) {
+            // Still timing out after a retry: the status is unknown, so do not start anything.
+            const before = gatewayCache && gatewayCache.bin === settings.hermesBin && gatewayCache.home === settings.hermesHome ? gatewayCache.snapshot : null;
+            if (before?.reachable) {
+              reachable = true;
+              detail = "The Hermes gateway is running (slow to answer).";
+            } else {
+              detail = gatewayStatusDetail(false, false, gatewayStatus.stdout, gatewayStatus.stderr);
+            }
+          } else {
+            if (!reachable) {
+              const ensured = await startGatewayIfNeeded(run, false);
+              reachable = ensured.reachable;
+              started = ensured.started;
+            }
+            detail = gatewayStatusDetail(reachable, started, gatewayStatus.stdout, gatewayStatus.stderr);
           }
-          detail = gatewayStatusDetail(reachable, started, gatewayStatus.stdout, gatewayStatus.stderr);
         } else {
           detail = "Hermes was not found at the path in Settings.";
         }
