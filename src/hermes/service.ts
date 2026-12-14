@@ -64,6 +64,7 @@ import {
 import { orchestrate } from "./orchestrator";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
 import { otherChatDigest } from "./chat-digest";
+import { botContextBlock, contextSinceOwnReply, HISTORY_CHAR_BUDGET, PLANNER_HISTORY_BUDGET } from "./conversation";
 import { createClaudeWarm } from "./claude-warm";
 import { MEMORY_CAP, trimMemoryLines } from "./memory-trim";
 import { callConnector } from "./connector-api";
@@ -446,6 +447,16 @@ export function createDesk(options: {
     return null;
   };
 
+  /** This bot's persona and saved memory for a brain that is not Hermes. See conversation.ts. */
+  const botPreamble = (slug: string, query: string): string => {
+    if (slug === ORCHESTRATOR_ID) return "";
+    try {
+      return botContextBlock(profileDirectory(settings.hermesHome, slug), query, DEFAULT_SOUL);
+    } catch {
+      return "";
+    }
+  };
+
   const turnHints = (slug: string, userText: string): string => {
     const last = lastPageFor(slug);
     const follow = Boolean(last && pageFollowUp(userText));
@@ -557,6 +568,10 @@ export function createDesk(options: {
     sessionSlug: string;
     text: string;
     history?: string;
+    /** Turns since this session last answered. See runGatewayTurn. */
+    missed?: string;
+    /** False for planner calls: a new session each time, never saved over the chat's own. */
+    persist?: boolean;
     provider?: string | null;
     signal?: AbortSignal;
     timeoutMs?: number;
@@ -566,12 +581,14 @@ export function createDesk(options: {
   }) => {
     const provider = input.provider ?? null;
     const key = `${input.sessionSlug}:${provider || "default"}`;
+    const persist = input.persist !== false;
     try {
       const result = await runGatewayTurn({
         profile: input.profile,
         text: input.text,
         history: input.history,
-        sessionId: readGatewaySession(options.dataDir, key),
+        missed: input.missed,
+        sessionId: persist ? readGatewaySession(options.dataDir, key) : null,
         provider,
         runner: runner(),
         connect: options.connect,
@@ -582,10 +599,10 @@ export function createDesk(options: {
         onApproval: (card) => input.gate ? waitApproval(input.gate, card) : externalApproval(card),
         onClarify: (card) => input.gate ? waitClarify(input.gate, card) : Promise.resolve({}),
       });
-      if (result.sessionId) writeGatewaySession(options.dataDir, key, result.sessionId);
+      if (persist && result.sessionId) writeGatewaySession(options.dataDir, key, result.sessionId);
       return result;
     } catch (error) {
-      if (error instanceof Error && gatewaySessionDropped(error)) writeGatewaySession(options.dataDir, key, null);
+      if (persist && error instanceof Error && gatewaySessionDropped(error)) writeGatewaySession(options.dataDir, key, null);
       throw error;
     }
   };
@@ -871,9 +888,14 @@ export function createDesk(options: {
     if (signal.aborted) return { ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } };
     const purpose = mode.purpose ?? "answer";
     const planning = purpose !== "answer";
-    const stored = planning ? [] : loadMessages(options.dataDir, slug);
-    const history = planning ? "" : earlierTranscript(stored);
+    const stored = loadMessages(options.dataDir, slug);
+    // Every call sees the chat so far. Planner and summary calls get a shorter recap: they never
+    // resume a session, and without it "did you do that?" or "yes, send it" has nothing to refer to.
+    const history = earlierTranscript(stored, planning ? PLANNER_HISTORY_BUDGET : HISTORY_CHAR_BUDGET);
     const withHistory = history ? `Earlier messages:\n${history}\n\n${prompt}` : prompt;
+    // Hermes reads its own persona and memory. Every other brain gets this bot's, once per new session.
+    const preamble = planning || brain === "nous" ? "" : botPreamble(slug, prompt);
+    const fresh = preamble ? `${preamble}\n\n${withHistory}` : withHistory;
     // A resumed CLI session only knows the turns this brain answered. Hand it what other models said since.
     // The phone tools for this turn. sendSms waits up to 5 minutes for the owner's tap on the phone,
     // so a turn that has them may run past the usual 2-minute CLI limit.
@@ -895,7 +917,7 @@ export function createDesk(options: {
             slug,
             model: preferred,
             access: accessLevel(),
-            prompt: saved ? subscriptionInput(prompt, "", true, missed) : withHistory,
+            prompt: saved ? subscriptionInput(prompt, "", true, missed) : fresh,
             sessionId: saved,
             signal,
             env: cliEnv,
@@ -915,6 +937,7 @@ export function createDesk(options: {
           prompt,
           history,
           missed,
+          preamble,
           sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
           signal,
           run: options.runCli ?? spawnCli,
@@ -941,7 +964,7 @@ export function createDesk(options: {
       if (mode.fallback) return fail("claude", "signed_out", "Use my Claude subscription is off, and fallback never uses a paid API key.");
       const key = (await options.readKey?.())?.trim() || "";
       if (!key) return fail("claude", "signed_out", "No Anthropic key is saved.");
-      const reply = await claudeWithFallbackModel({ key, preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
+      const reply = await claudeWithFallbackModel({ key, preferred, prompt: fresh, fetchImpl: options.fetchImpl });
       return reply.ok
         ? { ok: true, text: reply.text, model: answerRoute("claude", "api") }
         : classifyError("claude", reply.error);
@@ -957,6 +980,7 @@ export function createDesk(options: {
           prompt,
           history,
           missed,
+          preamble,
           sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
           signal,
           run: options.runCli ?? spawnCli,
@@ -982,7 +1006,7 @@ export function createDesk(options: {
       if (mode.fallback) return fail("chatgpt", "signed_out", "Use my ChatGPT subscription is off, and fallback never uses a paid API key.");
       const key = (await options.readOpenAIKey?.())?.trim() || "";
       if (!key) return fail("chatgpt", "signed_out", "No OpenAI key is saved.");
-      const reply = await openaiChat({ key, model: preferred, prompt: withHistory, fetchImpl: options.fetchImpl });
+      const reply = await openaiChat({ key, model: preferred, prompt: fresh, fetchImpl: options.fetchImpl });
       return reply.ok
         ? { ok: true, text: reply.text, model: answerRoute("chatgpt", "api") }
         : classifyError("chatgpt", reply.error);
@@ -1000,6 +1024,7 @@ export function createDesk(options: {
         prompt,
         history,
         missed,
+        preamble,
         sessionId: planning ? null : readSubscriptionSession(options.dataDir, sessionKey),
         signal,
         run: options.runCli ?? spawnCli,
@@ -1028,7 +1053,13 @@ export function createDesk(options: {
         const reply = await gatewayTurn({
           profile,
           sessionSlug: slug,
-          text: `${withHistory}\n\n${hermesAccessHint(accessLevel())}`,
+          // A resumed Hermes session holds its own turns. It gets the recap only when it starts, and
+          // afterwards only what another brain answered since (before, the whole recap was re-sent
+          // into the same session on every message).
+          text: `${prompt}\n\n${hermesAccessHint(accessLevel())}`,
+          history,
+          missed: planning ? "" : contextSinceOwnReply(stored, (label) => label === answerRoute("nous", "api")),
+          persist: !planning,
           provider: "nous",
           signal,
           timeoutMs: 90_000,
@@ -1048,7 +1079,7 @@ export function createDesk(options: {
     const listed = await ollamaModels();
     const name = model && listed.models.some((item) => item.name === model) ? model : listed.models[0]?.name;
     if (!name) return fail("ollama", "offline", "Ollama is not running on this computer.");
-    const reply = await ollamaChat(name, `${withHistory}\n\n${hermesAccessHint(accessLevel())}`, 8000);
+    const reply = await ollamaChat(name, `${fresh}\n\n${hermesAccessHint(accessLevel())}`, 8000);
     if (signal.aborted) return stopped();
     return reply.ok ? { ok: true, text: reply.text, model: answerRoute("ollama", "api") } : classifyError("ollama", reply.text);
   };
@@ -2691,6 +2722,9 @@ export function createDesk(options: {
               sessionSlug: slug,
               text: modelNote,
               history: earlierTranscript(loadMessages(options.dataDir, slug)),
+              // Replies from Claude, ChatGPT, Grok or Ollama in this chat (texting turns, a manual pick)
+              // never reached this Hermes session. Hermes' own replies carry its model name instead.
+              missed: contextSinceOwnReply(loadMessages(options.dataDir, slug), (label) => !isAnswerRoute(label)),
               provider: providers[attempt],
               signal: controller.signal,
               onUsage: (payload) => {

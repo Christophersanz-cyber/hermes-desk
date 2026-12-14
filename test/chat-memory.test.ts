@@ -503,8 +503,59 @@ describe("Hermes chat memory", () => {
     await collect(nous.streamChat("front-desk", "What is my name?", []));
     const prompts = gateway.frames.filter((frame) => frame.method === "prompt.submit").map((frame) => String(frame.params?.text ?? ""));
     expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain("My name is Zed");
-    expect(prompts[1]).toContain("Earlier messages:");
+    // The second turn resumes the Hermes session that already holds "My name is Zed", and does not
+    // paste the recap into it again (that grew the session on every message).
+    expect(gateway.frames.some((frame) => frame.method === "session.resume")).toBe(true);
+    expect(prompts[1]).not.toContain("Earlier messages:");
+    expect(prompts[1]).toContain("What is my name?");
+    gateway.http.close();
+  });
+
+  it("tells a resumed Hermes session what Claude answered meanwhile, and gives Claude the bot's persona and memory", async () => {
+    const gateway = await openSocket();
+    gateway.wss.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const msg = gateway.track(socket, raw);
+        if (msg.method === "prompt.submit") {
+          socket.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { status: "queued" } }));
+          socket.send(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { type: "message.complete", payload: { text: "Noted." } } }));
+        }
+      });
+    });
+    const { home, data } = tempHome();
+    const dir = writeProfile(home, "front-desk");
+    writeFileSync(path.join(dir, "SOUL.md"), "You are Front Desk, the receptionist bot.\n");
+    mkdirSync(path.join(dir, "memories"), { recursive: true });
+    writeFileSync(path.join(dir, "memories", "MEMORY.md"), "- Favorite color is teal\n");
+    const inputs: string[] = [];
+    const desk = deskOn(home, data, gateway.port, {
+      dataDir: data,
+      modelAvailability: async () => ({ ...claudeOnly, nous: true }),
+      runCli: async (request) => {
+        inputs.push(request.input);
+        return { code: 0, stdout: claudeStream("Stuart is lovely."), stderr: "" };
+      },
+    });
+    desk.updateSettings({ chatModels: { "front-desk": { mode: "manual", provider: "nous", model: "nous" } } });
+    await collect(desk.streamChat("front-desk", "My name is Zed", []));
+    desk.updateSettings({ chatModels: { "front-desk": { mode: "manual", provider: "claude", model: "claude-opus-5-5" } } });
+    await collect(desk.streamChat("front-desk", "I live in Stuart", []));
+    const claudeTurn = inputs.find((input) => input.includes("I live in Stuart")) ?? "";
+    expect(claudeTurn).toContain("You are Front Desk");
+    expect(claudeTurn).toContain("Favorite color is teal");
+    expect(claudeTurn).toContain("User: My name is Zed");
+    desk.updateSettings({ chatModels: { "front-desk": { mode: "manual", provider: "nous", model: "nous" } } });
+    await collect(desk.streamChat("front-desk", "Where do I live?", []));
+    const prompts = gateway.frames.filter((frame) => frame.method === "prompt.submit").map((frame) => String(frame.params?.text ?? ""));
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("since your last reply");
+    expect(prompts[1]).toContain("User: I live in Stuart");
+    expect(prompts[1]).toContain("My Bot: Stuart is lovely.");
+    // Hermes already holds its own first turn; it is not pasted again.
+    expect(prompts[1]).not.toContain("My name is Zed");
+    // Chat history on disk keeps every turn.
+    const saved = JSON.parse(readFileSync(path.join(data, "messages", "front-desk.json"), "utf8")) as { role: string; text: string }[];
+    expect(saved.filter((message) => message.role === "user").map((message) => message.text)).toEqual(["My name is Zed", "I live in Stuart", "Where do I live?"]);
     gateway.http.close();
   });
 

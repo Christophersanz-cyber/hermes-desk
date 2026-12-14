@@ -62,6 +62,11 @@ type TurnOptions = {
   profile: string;
   text: string;
   history?: string;
+  /**
+   * Turns since this Hermes session last answered (another brain answered them). A resumed session
+   * remembers only its own turns, so these are sent ahead of the new message.
+   */
+  missed?: string;
   sessionId?: string | null;
   runner: Runner;
   connect?: Connector;
@@ -515,7 +520,10 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       }
       if (!sessionId) throw new Error("Hermes did not return a session.");
       const prior = options.history?.trim() || "";
-      const text = fresh && prior ? `Earlier messages:\n${prior}\n\n${options.text}` : options.text;
+      const missed = options.missed?.trim() || "";
+      const text = fresh
+        ? (prior ? `Earlier messages:\n${prior}\n\n${options.text}` : options.text)
+        : (missed ? `Messages in this chat since your last reply (another model answered them):\n${missed}\n\n${options.text}` : options.text);
       options.onEvent({ type: "status", text: "Hermes accepted the session." });
       await call("prompt.submit", promptSubmitParams(sessionId, text, submission));
     })().catch((error: Error) => stop(error));
