@@ -4,7 +4,43 @@ const standalone = window.matchMedia("(display-mode: standalone)").matches || wi
 const themeColors = {
   mybot: { label: "My Bot (default)", hint: "Periwinkle accent, deep black", dark: ["#0b0b0c", "#7c9cff", "#232327"], light: ["#ffffff", "#3d63f5", "#f0f0f2"] },
   desktop: { label: "Match desktop", hint: "Same colours as My Bot on the laptop", dark: ["#121212", "#116dd2", "#3c3c3c"], light: ["#f7f7f7", "#116dd2", "#d7d7d7"] },
+  cortana: { label: "Cortana", hint: "Navy glass with a blue halo", dark: ["#0a1730", "#3da5ff", "#1c3f73"], light: ["#f3f8ff", "#0b63c7", "#d6e8ff"] },
 };
+function cleanColors(value) {
+  return value === "desktop" || value === "cortana" ? value : "mybot";
+}
+// Bot colours: the same rule as src/shared/bot-color.ts. The laptop sends "color" (0.13.0 and
+// later); an older laptop does not, so the phone picks the same default itself.
+const MAIN_BOT_COLOR = "#3DA5FF";
+const BOT_COLOR_PALETTE = ["#2DD4BF", "#A78BFA", "#FBBF24", "#F472B6", "#34D399", "#FB923C"];
+function botColorHash(text) {
+  let hash = 0;
+  for (const char of String(text).toLowerCase()) hash = (hash * 31 + (char.codePointAt(0) || 0)) % 1000003;
+  return hash;
+}
+function botColor(bot) {
+  const saved = /^#([0-9a-f]{6})$/i.exec(String((bot && bot.color) || "").trim());
+  if (saved) return `#${saved[1].toUpperCase()}`;
+  const slug = String((bot && bot.slug) || "").trim().toLowerCase();
+  if (!slug || slug === "my-bot" || slug === "hermes" || slug === "default") return MAIN_BOT_COLOR;
+  return BOT_COLOR_PALETTE[botColorHash(slug) % BOT_COLOR_PALETTE.length];
+}
+/** The halo (same markup and classes as the laptop). The delay keeps the sweep moving smoothly across re-renders. */
+function haloHtml(color, size, haloState, inner = "") {
+  const sizeClass = size >= 56 ? "" : size > 30 ? " halo--md" : " halo--sm";
+  const small = sizeClass === " halo--sm";
+  const ripples = small ? "" : `<span class="ripple r1"><span class="ripple-ring"></span></span><span class="ripple r2"><span class="ripple-ring"></span></span><span class="ripple r3"><span class="ripple-ring"></span></span>`;
+  const phase = -(Date.now() % 144000);
+  return `<span class="halo${sizeClass}" style="--size:${size}px;--hc:${color};--t0:${phase}ms" data-state="${haloState || "idle"}" aria-hidden="true">${small ? "" : `<span class="bloom"></span>`}<span class="glass"></span><span class="ring-o"></span>${sizeClass ? "" : `<span class="ring-i"></span>`}<span class="sweep-wrap"><span class="sweep"></span></span>${ripples}${inner ? `<span class="halo-core">${inner}</span>` : ""}</span>`;
+}
+function ringFace(bot, size) {
+  return `<span class="bot-face" style="width:${size}px;height:${size}px">${haloHtml(botColor(bot), size, "idle", face(bot))}</span>`;
+}
+function chatHaloState() {
+  if (state.streaming) return "speaking";
+  if (state.working || (state.remote && state.remote.busy)) return "thinking";
+  return "idle";
+}
 function themeCard() {
   const dark = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   const options = Object.entries(themeColors).map(([id, item]) => {
@@ -15,11 +51,11 @@ function themeCard() {
   return `<div class="card"><strong>Theme colors</strong><div class="theme-options" role="radiogroup" aria-label="Theme colors">${options}</div><p class="note">Light or dark follows the phone setting.</p></div>`;
 }
 function readColors() {
-  try { return localStorage.getItem("mybot-colors") === "desktop" ? "desktop" : "mybot"; } catch { return "mybot"; }
+  try { return cleanColors(localStorage.getItem("mybot-colors")); } catch { return "mybot"; }
 }
 function applyColors(value) {
-  const colors = value === "desktop" ? "desktop" : "mybot";
-  if (colors === "desktop") document.documentElement.dataset.colors = "desktop";
+  const colors = cleanColors(value);
+  if (colors !== "mybot") document.documentElement.dataset.colors = colors;
   else delete document.documentElement.dataset.colors;
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
     const light = (meta.getAttribute("media") || "").includes("light");
@@ -30,7 +66,7 @@ function applyColors(value) {
 function setColors(value) {
   const colors = applyColors(value);
   try {
-    if (colors === "desktop") localStorage.setItem("mybot-colors", "desktop");
+    if (colors !== "mybot") localStorage.setItem("mybot-colors", colors);
     else localStorage.removeItem("mybot-colors");
   } catch { /* storage can be blocked in private mode; the colours still apply for this visit */ }
   state.colors = colors;
@@ -230,12 +266,14 @@ function draw() {
       if (message.role === "user") return `<div class="bubble user">${esc(message.text)}</div>`;
       if (message.role === "tool") return `<div class="tool-line">${icons.tool}<span>${esc(message.text || "Used a tool")}</span></div>`;
       if (message.role === "status") return `<div class="status-line${message.fallback ? " fallback" : ""}">${message.fallback ? "↪ " : ""}${esc(message.text)}</div>`;
-      return `${message.clarify ? "" : `<div class="reply">${md(message.text)}</div>`}${cardHtml(message)}${workedHtml(message.worked)}`;
+      return `${message.clarify ? "" : `<div class="reply bot-bubble">${md(message.text)}</div>`}${cardHtml(message)}${workedHtml(message.worked)}`;
     }).join("");
-    const live = state.streaming ? `<div class="reply">${md(state.streaming)}</div>` : "";
+    const live = state.streaming ? `<div class="reply bot-bubble">${md(state.streaming)}</div>` : "";
     const thinking = liveStatusHtml();
     const bot = state.bots.find((item) => item.slug === state.slug) || { slug: state.slug, displayName: state.title };
-    const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${face(bot)}<h2>${esc(state.title)}</h2><p class="ask">What can I help with?</p><p>Chats sync with My Bot on your laptop.</p></div>`;
+    const color = botColor(bot);
+    const halo = chatHaloState();
+    const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${haloHtml(color, 120, halo)}<h2>${esc(state.title)}</h2><p class="ask">What can I help with?</p><p>Chats sync with My Bot on your laptop.</p></div>`;
     const ids = state.messages.map((message) => message.id);
     const stickNow = !sameChat || wasAtBottom || state.forceBottom;
     if (stickNow) state.pendingNew = 0;
@@ -246,7 +284,7 @@ function draw() {
     }
     state.seenMessageIds = ids;
     const badge = state.pendingNew > 0 ? `<span class="jump-badge">${state.pendingNew > 9 ? "9+" : state.pendingNew}</span>` : "";
-    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${face(bot)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}${badge}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
+    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${haloHtml(color, 34, halo)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages" style="--bot:${color}">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}${badge}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
     const scroller = document.querySelector("#messages");
     const jump = document.querySelector("#jump");
     // Opening or switching a chat always lands on the newest message. While the same chat
@@ -348,7 +386,7 @@ function draw() {
   state.renderedSlug = "";
   const pinned = state.bots.filter((bot) => bot.pinned);
   const tools = state.tools.map((tool) => `<a class="bot" href="${esc(tool.url)}" target="_blank" rel="noopener noreferrer">${face(tool)}<span class="bot-text"><span class="name">${esc(tool.name)}</span><span class="preview">Opens in the phone browser</span></span></a>`).join("");
-  const pins = pinned.map((bot) => `<button class="pin" data-slug="${esc(bot.slug)}"><span class="pin-face">${face(bot)}${Number(bot.unread) > 0 ? `<span class="pin-dot"></span>` : ""}</span><span>${esc(bot.displayName)}</span></button>`).join("");
+  const pins = pinned.map((bot) => `<button class="pin" data-slug="${esc(bot.slug)}"><span class="pin-face">${ringFace(bot, 56)}${Number(bot.unread) > 0 ? `<span class="pin-dot"></span>` : ""}</span><span>${esc(bot.displayName)}</span></button>`).join("");
   app.innerHTML = `<section class="screen home"><header class="top"><span class="mark" aria-hidden="true">${icons.spark}</span><div class="grow"><h1>My Bot</h1></div><button class="icon-btn ghost" id="settings" aria-label="Settings">${icons.gear}</button></header><div class="list"><div class="hello"><h2>${greeting()}</h2><p>Which bot do you want to talk to?</p></div>${pins ? `<div class="label">Pinned</div><div class="pins">${pins}</div>` : ""}<div class="label">Chats</div>${state.bots.map((bot) => botRow(bot)).join("")}${state.bots.length ? "" : `<p class="empty">No Hermes profiles were found on the laptop.</p>`}${tools ? `<div class="label">Tools</div>${tools}` : ""}<p class="version">Version ${esc(version)}</p></div>${installBar()}</section>`;
   document.querySelector("#settings").onclick = () => { state.screen = "settings"; render(); };
   document.querySelectorAll("[data-slug]").forEach((button) => { button.onclick = () => void openBot(button.dataset.slug); });
@@ -381,7 +419,7 @@ function greeting() {
 function botRow(bot, selected = false) {
   const unread = Number(bot.unread) || 0;
   const badge = unread > 1 ? `<span class="badge">${unread > 99 ? "99+" : unread}</span>` : unread === 1 ? `<span class="dot" aria-label="Unread"></span>` : "";
-  return `<button class="bot${selected ? " on" : ""}${unread ? " unread" : ""}" data-slug="${esc(bot.slug)}">${face(bot)}<span class="bot-text"><span class="name">${esc(bot.displayName)}</span><span class="preview">${esc(bot.preview || bot.title || "Start a conversation")}</span></span>${badge}</button>`;
+  return `<button class="bot${selected ? " on" : ""}${unread ? " unread" : ""}" data-slug="${esc(bot.slug)}">${ringFace(bot, 44)}<span class="bot-text"><span class="name">${esc(bot.displayName)}</span><span class="preview">${esc(bot.preview || bot.title || "Start a conversation")}</span></span>${badge}</button>`;
 }
 
 function drawer() {
@@ -1037,7 +1075,7 @@ window.addEventListener("beforeinstallprompt", (event) => {
 });
 
 if (window.__MYBOT_TEST__) {
-  window.__mybot = { boot, face, pairWithCode, openBot, pickModel, loadMeter, md, render, sendChat, pollActivity, liveStatusText, catchUp, notifyReply, formatElapsed, formatWorked, tickTimers, getState: () => state };
+  window.__mybot = { boot, face, botColor, haloHtml, chatHaloState, setColors, pairWithCode, openBot, pickModel, loadMeter, md, render, sendChat, pollActivity, liveStatusText, catchUp, notifyReply, formatElapsed, formatWorked, tickTimers, getState: () => state };
 } else {
   if ("serviceWorker" in navigator) void navigator.serviceWorker.register("sw.js");
   void boot();

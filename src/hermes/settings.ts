@@ -11,6 +11,7 @@ import { cleanChatModels, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOIC
 import type { RegistryTool } from "../shared/registry";
 import { commandAllowed, endpointAllowed } from "../shared/registry";
 import { cleanThemeColors } from "../shared/theme-colors";
+import { cleanBotColor } from "../shared/bot-color";
 import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
@@ -257,6 +258,11 @@ function mergeBots(current: Record<string, BotAppearance>, patch: Record<string,
     if (Array.isArray(value.connectorAccounts)) {
       merged.connectorAccounts = value.connectorAccounts.map(String).filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)).slice(0, 48);
     }
+    if (value.color === null) delete merged.color;
+    else if (typeof value.color === "string") {
+      const color = cleanBotColor(value.color);
+      if (color) merged.color = color;
+    }
     if (value.speakReplies === null) delete merged.speakReplies;
     else if (typeof value.speakReplies === "boolean") merged.speakReplies = value.speakReplies;
     next[slug] = merged;
@@ -271,7 +277,7 @@ export function patchSettings(
 ): DeskSettings {
   const next: DeskSettings = { ...current, schema: SETTINGS_SCHEMA, language: "en", updateChannel: "stable" };
   if (patch.theme === "light" || patch.theme === "dark" || patch.theme === "system") next.theme = patch.theme;
-  if (patch.themeColors === "mybot" || patch.themeColors === "desktop") next.themeColors = patch.themeColors;
+  if (patch.themeColors === "mybot" || patch.themeColors === "desktop" || patch.themeColors === "cortana") next.themeColors = patch.themeColors;
   if (typeof patch.accent === "string") next.accent = patch.accent;
   if (typeof patch.notifications === "boolean") next.notifications = patch.notifications;
   if (patch.headerIcon === "logo" || patch.headerIcon === "bell" || patch.headerIcon === "mic") next.headerIcon = patch.headerIcon;

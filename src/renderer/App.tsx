@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { cleanThemeColors, paletteFor, resolveTheme } from "../shared/theme-colors";
+import { accentFromSet, cleanThemeColors, paletteFor, resolveTheme } from "../shared/theme-colors";
 import type { DeskSettings } from "../shared/types";
 import { DeskScreen } from "./components/DeskScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -18,8 +18,8 @@ export function applyTheme(settings: Pick<DeskSettings, "theme" | "accent" | "th
   const colors = cleanThemeColors(settings.themeColors);
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.colors = colors;
-  if (colors === "mybot") {
-    const palette = paletteFor("mybot", theme);
+  if (accentFromSet(colors)) {
+    const palette = paletteFor(colors, theme);
     document.documentElement.style.setProperty("--accent", palette.accent);
     document.documentElement.style.setProperty("--accent-ink", palette.accentInk);
   } else {

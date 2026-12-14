@@ -726,18 +726,35 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .msg.user { align-self: flex-end; align-items: flex-end; margin-right: 16px; }
 .msg.assistant, .msg.status { align-self: flex-start; margin-left: 16px; }
 .bubble { padding: 7px 12px; border-radius: 16px; }
+/* Your messages: a neutral glassy tint with a visible edge, on the right. */
 .msg.user .bubble {
-  background: var(--bubble-user);
+  background: color-mix(in srgb, var(--text) 10%, var(--chat));
+  border: 1px solid color-mix(in srgb, var(--text) 42%, var(--chat));
   color: var(--text);
-  border-radius: 16px;
+  border-radius: 18px 18px 6px 18px;
+  padding: 8px 14px;
 }
 .msg.user .bubble .meta { color: var(--text); }
-.msg.assistant .bubble, .msg.status .bubble {
+/* Bot replies: tinted with that bot's colour (--bot, set on the chat or on each group reply).
+   Mix ratios match BUBBLE_TINT in src/shared/bot-color.ts, where the contrast is tested. */
+.msg.assistant .bubble {
+  background: color-mix(in srgb, var(--bot, var(--accent)) 16%, var(--chat));
+  border: 1px solid color-mix(in srgb, var(--bot, var(--accent)) 70%, var(--text));
+  border-left-width: 3px;
+  color: var(--text);
+  border-radius: 18px 18px 18px 6px;
+  padding: 8px 14px;
+}
+.msg.status .bubble {
   background: var(--elevated);
   color: var(--text);
   border-radius: 16px;
   padding: 7px 12px;
 }
+/* Links lean toward the text colour so they keep 4.5:1 on every tinted bubble (tested in bubble-contrast.test.ts). */
+.msg.assistant .bubble a { color: color-mix(in srgb, var(--link) 70%, var(--text)); text-decoration: underline; }
+.bot-tag { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; font-weight: 600; }
+.bot-tag i { width: 9px; height: 9px; border-radius: 999px; background: var(--bot, var(--accent)); flex: none; }
 .msg.status .bubble { color: var(--text-soft); font-size: var(--fs-meta); }
 .msg.status.notice .bubble { color: var(--text); background: var(--bg); border: 1px solid var(--text); }
 .stamp { display: flex; gap: var(--space-2); align-items: center; color: var(--text-soft); font-size: 12px; opacity: 0; }
@@ -1469,7 +1486,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .modal-head {
   position: sticky;
-  top: 0;
+  /* .modal-back has 12vh of top padding; without this the header pinned 12vh down and fields scrolled above it. */
+  top: -12vh;
   z-index: 1;
   display: flex;
   align-items: center;
@@ -1609,6 +1627,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   color: var(--text);
 }
 .theme-option[aria-checked="true"] { border-color: var(--accent); }
+.theme-option .grow { flex: 1; min-width: 0; }
 .theme-option .swatch {
   flex: none;
   display: flex;
@@ -1628,3 +1647,55 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .theme-option .tick { color: var(--accent); font-weight: 700; visibility: hidden; flex: none; }
 .theme-option[aria-checked="true"] .tick { visibility: visible; }
 .theme-option[aria-checked="true"] strong { font-weight: 600; }
+
+/* Bot faces: the avatar inside a ring in the bot's colour (BotFace.tsx).
+   The pin grid's label rules style every span, so these selectors are deliberately stronger. */
+.bot-face { position: relative; display: inline-grid; place-items: center; flex: none; }
+.bot-face > .unread {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--sidebar);
+}
+.shell .pin-cell .bot-face.bot-face { display: inline-grid; width: auto; overflow: visible; }
+.shell .pin-cell .bot-face .halo { display: block; width: var(--size); overflow: visible; }
+.shell .pin-cell .bot-face .halo span { display: block; width: auto; overflow: visible; }
+.shell .pin-cell .bot-face .halo .halo-core { display: grid; overflow: hidden; }
+.shell .pin-cell .bot-face .halo-core > .avatar { display: grid; }
+.bot-row .bot-face, .bot-open .bot-face, .orch-row .bot-face { margin: -3px; }
+.space-title { display: flex; align-items: center; justify-content: center; gap: 10px; overflow: visible; }
+.space-title .space-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Empty chat: the large halo as the hero. */
+.chat-hero { margin: auto; display: grid; justify-items: center; gap: 6px; padding: 32px 16px; text-align: center; }
+.chat-hero .halo { margin-bottom: 18px; }
+.chat-hero h2 { margin: 0; font-size: 22px; font-weight: 600; color: var(--text); }
+.chat-hero p { margin: 0; max-width: 420px; color: var(--text-soft); font-size: var(--fs-body); }
+
+/* Bot colour picker (Edit bot). */
+.bot-color { display: grid; gap: 10px; padding: 10px 0; }
+.bot-color-head { display: flex; align-items: center; gap: 12px; }
+.bot-color-head strong { display: block; color: var(--text); }
+.bot-color-head .meta { display: block; }
+.bot-color-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.bot-swatch { width: 30px; height: 30px; padding: 0; border-radius: 999px; border: 2px solid var(--line); }
+.bot-swatch[aria-checked="true"] { border-color: var(--text); box-shadow: 0 0 0 2px var(--chat), 0 0 0 4px var(--text); }
+.bot-color-hex { width: 120px; flex: none; font-family: var(--mono); }
+.bot-color-error { margin: 0; color: var(--danger); font-weight: 600; }
+.bubble > p:only-child { margin: 0; white-space: pre-wrap; }
+.group-thread .composer { padding-left: 16px; }
+
+/* Compact rail: only faces, no labels (the My Bot row and group rows kept their text before). */
+.shell.compact .orch-row > span:not(.bot-face),
+.shell.compact .bot-row:has(.bot-open) > .text-btn { display: none; }
+.shell.compact .orch-row { justify-content: center; padding: 8px 0; }
+@media (max-width: 1119px) {
+  .shell .orch-row > span:not(.bot-face),
+  .shell .bot-row:has(.bot-open) > .text-btn { display: none; }
+  .shell .orch-row { justify-content: center; padding: 8px 0; }
+}

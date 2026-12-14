@@ -1,0 +1,102 @@
+/* My Bot halo: variant A (twin ring, light sweep) with variant D's states.
+   Ported from the approved design (halo.css / halo.md). Colour comes from --hc (the bot's colour),
+   so the halo shows in every colour set. Only transform and opacity animate. */
+.halo {
+  display: block;
+  --hc: #3da5ff;
+  --size: 240px;
+  --h-deep: color-mix(in srgb, var(--hc) 55%, #0a2a8c);
+  --h-light: color-mix(in srgb, var(--hc) 35%, #ffffff);
+  --t: calc(var(--size) * 0.017);
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  flex: none;
+  isolation: isolate;
+  animation: halo-breathe 4s ease-in-out infinite;
+}
+/* On light surfaces a near-white highlight disappears; keep more of the bot colour in it. */
+:root[data-theme="light"] .halo { --h-light: color-mix(in srgb, var(--hc) 70%, #ffffff); --h-deep: color-mix(in srgb, var(--hc) 60%, #06206e); }
+.halo--md { --t: 2.6px; }
+.halo--sm { --t: 2.4px; }
+.halo > * { position: absolute; border-radius: 50%; pointer-events: none; }
+.halo .bloom {
+  inset: -16%;
+  filter: blur(5px);
+  animation: halo-bloom 4s ease-in-out infinite;
+  background: radial-gradient(closest-side, transparent 58%, color-mix(in srgb, var(--hc) 55%, transparent) 75%, color-mix(in srgb, var(--hc) 14%, transparent) 88%, transparent 100%);
+}
+.halo .glass {
+  inset: 1%;
+  background: radial-gradient(closest-side, transparent 60%, color-mix(in srgb, var(--hc) 6%, transparent) 88%, color-mix(in srgb, var(--hc) 17%, transparent) 99%, transparent 100%);
+}
+.halo .ring-o, .halo .ring-i, .halo .sweep, .halo .ripple-ring {
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--rt, var(--t)) - 1px), #000 calc(100% - var(--rt, var(--t))), #000 calc(100% - 1px), transparent 100%);
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--rt, var(--t)) - 1px), #000 calc(100% - var(--rt, var(--t))), #000 calc(100% - 1px), transparent 100%);
+}
+.halo .ring-o { inset: 0; background: conic-gradient(from 210deg, var(--h-deep), var(--h-light), var(--hc), var(--h-deep) 60%, var(--h-light) 85%, var(--h-deep)); }
+.halo .ring-i {
+  inset: 10%;
+  --rt: max(1px, calc(var(--t) * 0.4));
+  opacity: 0.75;
+  animation: halo-spin-rev 16s linear infinite;
+  background: conic-gradient(from 0deg, transparent, var(--h-light) 20%, transparent 45%, var(--hc) 70%, transparent);
+}
+.halo .sweep-wrap { inset: -1%; filter: drop-shadow(0 0 5px var(--h-light)) drop-shadow(0 0 12px var(--hc)); }
+.halo .sweep {
+  position: absolute;
+  border-radius: 50%;
+  inset: 0;
+  --rt: calc(var(--t) * 2.6);
+  animation: halo-spin 4s linear infinite;
+  background: conic-gradient(from 0deg, transparent 0deg 200deg, color-mix(in srgb, var(--hc) 80%, transparent) 290deg, var(--h-light) 338deg, #fff 356deg, transparent 360deg);
+}
+.halo--md .ring-i { display: none; }
+.halo--md .sweep, .halo--sm .sweep { --rt: calc(var(--t) * 1.5); }
+.halo--sm .ring-i, .halo--sm .bloom { display: none; }
+.halo--sm .sweep-wrap { filter: none; }
+.halo--sm { animation: none; }
+
+/* The avatar letter or picture inside the ring. */
+.halo .halo-core {
+  inset: 13%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+.halo .halo-core > .avatar { width: 100%; height: 100%; font-size: calc(var(--size) * 0.36); background: color-mix(in srgb, var(--hc) 14%, var(--elevated)); color: var(--text); }
+
+/* States (variant D): idle breathes, listening ripples outward, thinking sweeps fast, speaking pulses. */
+.halo .ripple { inset: 0; opacity: 0; }
+.halo .ripple-ring { position: absolute; inset: 0; --rt: 1.5px; background: var(--h-light); border-radius: 50%; }
+.halo[data-state="listening"] .ripple { animation: halo-ripple 2.4s ease-out infinite; }
+.halo[data-state="listening"] .ripple.r2 { animation-delay: 0.8s; }
+.halo[data-state="listening"] .ripple.r3 { animation-delay: 1.6s; }
+.halo[data-state="listening"] .sweep { animation-duration: 9s; }
+.halo[data-state="thinking"] { animation-duration: 1.6s; }
+.halo[data-state="thinking"] .sweep { animation-duration: 1.2s; }
+.halo[data-state="thinking"] .ring-i { animation-duration: 5s; }
+.halo[data-state="thinking"] .bloom { animation-duration: 1.6s; }
+.halo[data-state="speaking"] { animation: halo-voice 0.9s ease-in-out infinite; }
+.halo[data-state="speaking"] .bloom { animation: halo-voice-bloom 0.9s ease-in-out infinite; }
+.halo[data-state="speaking"] .sweep { animation-duration: 3s; }
+.halo--sm[data-state="thinking"] .sweep { animation-duration: 1.2s; }
+
+@keyframes halo-spin { to { transform: rotate(360deg); } }
+@keyframes halo-spin-rev { to { transform: rotate(-360deg); } }
+@keyframes halo-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+@keyframes halo-bloom { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
+@keyframes halo-ripple { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(1.6); opacity: 0; } }
+@keyframes halo-voice { 0% { transform: scale(1); } 12% { transform: scale(1.07); } 25% { transform: scale(0.99); } 40% { transform: scale(1.09); } 55% { transform: scale(1.02); } 70% { transform: scale(1.06); } 85% { transform: scale(1); } 100% { transform: scale(1); } }
+@keyframes halo-voice-bloom { 0%, 100% { opacity: 0.6; } 12% { opacity: 1; } 25% { opacity: 0.65; } 40% { opacity: 1; } 55% { opacity: 0.7; } 70% { opacity: 0.95; } }
+@media (prefers-reduced-motion: reduce) {
+  .halo, .halo * { animation: none !important; }
+  /* Still tell the states apart without motion: one still ring outside while listening, a brighter glow while speaking. */
+  .halo[data-state="listening"] .ripple.r1 { opacity: 0.7; transform: scale(1.18); }
+  .halo[data-state="speaking"] .bloom { opacity: 1; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .halo .glass { display: none; }
+}

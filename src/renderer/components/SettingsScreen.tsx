@@ -367,8 +367,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     </select>
                   </Row>
                   ) : (
-                  <Row title="Accent" sub="The accent comes with the My Bot colour set.">
-                    <span className="set-value">Periwinkle</span>
+                  <Row title="Accent" sub={`The accent comes with the ${settings.themeColors === "cortana" ? "Cortana" : "My Bot"} colour set.`}>
+                    <span className="set-value">{settings.themeColors === "cortana" ? "Halo blue" : "Periwinkle"}</span>
                   </Row>
                   )}
                   <Row title="Language" sub="English is the only language in this build.">

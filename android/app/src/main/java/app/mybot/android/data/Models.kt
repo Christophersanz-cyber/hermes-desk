@@ -12,6 +12,8 @@ data class Bot(
     val preview: String = "",
     val protected: Boolean = false,
     val unread: Int = 0,
+    /** "#RRGGBB" from My Bot 0.13.0 and later; blank from an older laptop (the phone then picks the default). */
+    val color: String = "",
 )
 
 data class ChatMessage(

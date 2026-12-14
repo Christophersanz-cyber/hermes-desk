@@ -119,6 +119,7 @@ class CompanionClient(
                         preview = item.optString("preview"),
                         protected = item.optBoolean("protected"),
                         unread = item.optInt("unread"),
+                        color = item.optString("color"),
                     )
                 )
             }

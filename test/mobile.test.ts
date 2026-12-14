@@ -121,6 +121,14 @@ describe("mobile companion", () => {
     expect(bots.status).toBe(200);
     const listed = await bots.json() as { bots: { slug: string }[] };
     expect(listed.bots.map((bot) => bot.slug)).toEqual(["front-desk", "mail"]);
+    // 0.13.0 adds an optional "color"; every earlier field is still there for older phones.
+    const rows = listed.bots as unknown as Record<string, unknown>[];
+    for (const row of rows) {
+      for (const key of ["slug", "displayName", "title", "avatar", "pinned", "preview", "protected", "unread"]) expect(row).toHaveProperty(key);
+      expect(String(row.color)).toMatch(/^#[0-9A-F]{6}$/);
+    }
+    expect(rows.find((row) => row.slug === "mail")?.color).toBe("#FBBF24");
+    expect(rows.find((row) => row.slug === "front-desk")?.color).toBe("#A78BFA");
     expect(JSON.stringify(listed).includes("/secret")).toBe(false);
     const mail = await fetch(`http://127.0.0.1:${port}/api/chat`, {
       method: "POST",

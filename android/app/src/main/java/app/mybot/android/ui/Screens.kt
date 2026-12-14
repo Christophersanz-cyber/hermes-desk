@@ -102,6 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -217,10 +218,12 @@ fun DeskRoot(
     }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val scene = LocalPalette.current.scene
     Box(
         Modifier
             .fillMaxSize()
             .background(Ink)
+            .then(if (scene.size >= 2) Modifier.background(Brush.verticalGradient(scene)) else Modifier)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
@@ -391,7 +394,7 @@ private fun BotRow(bot: Bot, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(bot, 44.dp)
+        BotRing(bot, 44.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -648,7 +651,7 @@ private fun Pin(bot: Bot, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
-            Avatar(bot, 56.dp)
+            BotRing(bot, 56.dp)
             if (bot.unread > 0) Box(Modifier.align(Alignment.TopEnd).size(14.dp).clip(CircleShape).background(Ink).padding(2.dp).clip(CircleShape).background(Accent))
         }
         Spacer(Modifier.height(6.dp))
@@ -789,6 +792,7 @@ private fun ChatBody(
     }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val tint = botColor(bot)
     var stick by remember { mutableStateOf(true) }
     var fresh by remember { mutableStateOf(0) }
     val seenCount = remember { intArrayOf(-1) }
@@ -822,7 +826,7 @@ private fun ChatBody(
             if (state.openPage != null) {
                 PageViewer(state.openPage, onClosePage, onCheckPage, onClearPage)
             } else if (rows.isEmpty()) {
-                EmptyChat(bot)
+                EmptyChat(bot, chatHaloState(state))
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize().testTag("chat-list"),
@@ -834,8 +838,8 @@ private fun ChatBody(
                     items(rows, key = { it.key }, contentType = { it::class }) { row ->
                         Box(Modifier.animateItem(fadeInSpec = tween(220), fadeOutSpec = null)) {
                             when (row) {
-                                is ChatRow.Message -> MessageRow(row.message, onApproval, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onOpenBot)
-                                is ChatRow.Streaming -> AssistantText(row.text, showActions = false)
+                                is ChatRow.Message -> MessageRow(row.message, onApproval, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onOpenBot, tint = tint)
+                                is ChatRow.Streaming -> AssistantText(row.text, showActions = false, tint = tint)
                                 is ChatRow.Live -> ShimmerStatus(row.text, startedAt = row.startedAt)
                                 is ChatRow.Steps -> StepsLine(row)
                             }
@@ -918,7 +922,7 @@ private fun ChatTopBar(bot: Bot, state: DeskUiState, onSelect: (Bot?) -> Unit, o
             IconButton(onClick = { onSelect(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Fg, modifier = Modifier.size(24.dp)) }
         }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Avatar(bot, 28.dp)
+            Halo(botColor(bot), 32.dp, state = chatHaloState(state))
             Spacer(Modifier.width(8.dp))
             Text(bot.displayName, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 120.dp))
             Spacer(Modifier.width(8.dp))
@@ -988,11 +992,15 @@ private fun BrainChip(label: String, onClick: () -> Unit) {
     }
 }
 
+/** The halo's motion for the open chat: listening, a reply streaming in, or waiting for one. */
+fun chatHaloState(state: DeskUiState): HaloState =
+    haloStateFor(listening = state.listening, speaking = false, sending = state.sending || state.remote.busy, streaming = state.streaming)
+
 @Composable
-private fun EmptyChat(bot: Bot) {
+private fun EmptyChat(bot: Bot, haloState: HaloState = HaloState.Idle) {
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(bot, 64.dp)
-        Spacer(Modifier.height(16.dp))
+        Halo(botColor(bot), 120.dp, state = haloState)
+        Spacer(Modifier.height(24.dp))
         Text(bot.displayName, color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
         Text("What can I help with?", color = Fg, fontSize = 16.sp, textAlign = TextAlign.Center)
@@ -1011,6 +1019,7 @@ private fun MessageRow(
     onDiscardDraft: (String) -> Unit = {},
     onOpenPage: (String) -> Unit = {},
     onOpenBot: (String) -> Unit = {},
+    tint: Color? = null,
 ) {
     when (message.role) {
         "user" -> UserBubble(message)
@@ -1024,7 +1033,7 @@ private fun MessageRow(
         "status" -> if (message.fallback) FallbackNote(message.text)
             else Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
         else -> Column(Modifier.fillMaxWidth()) {
-            if (message.clarify?.state != "pending" && message.text.isNotBlank()) AssistantText(message.text)
+            if (message.clarify?.state != "pending" && message.text.isNotBlank()) AssistantText(message.text, tint = tint)
             ReplyAttachments(message.id, message.attachments)
             message.page?.let { PageCard(it.title) { onOpenPage(it.id) } }
             message.bot?.let { NewBotCard(it.displayName) { onOpenBot(it.slug) } }
@@ -1071,12 +1080,15 @@ fun ElapsedTimer(startedAt: String?, nowMs: Long? = null) {
 private fun UserBubble(message: ChatMessage) {
     val showText = message.text.isNotBlank() && !(message.text == "(attachment)" && message.attachments.isNotEmpty())
     if (!showText && message.attachments.isEmpty()) return
+    val palette = LocalPalette.current
+    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Column(
             Modifier
                 .widthIn(max = 300.dp)
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp))
-                .background(UserBubble)
+                .clip(shape)
+                .background(userBubbleFill(palette))
+                .border(1.dp, userBubbleEdge(palette), shape)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1114,11 +1126,29 @@ private fun AttachmentChip(name: String, bytes: Long, onRemove: (() -> Unit)? = 
 }
 
 @Composable
-private fun AssistantText(text: String, showActions: Boolean = true) {
+private fun AssistantText(text: String, showActions: Boolean = true, tint: Color? = null) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        MarkdownText(text)
+        if (tint != null) {
+            // The reply sits in a bubble tinted with the bot's colour (same mix as the laptop).
+            val palette = LocalPalette.current
+            val edge = botBubbleEdge(tint, palette)
+            val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
+            Box(
+                Modifier
+                    .clip(shape)
+                    .background(botBubbleFill(tint, palette))
+                    .drawBehind { drawRect(edge, topLeft = Offset.Zero, size = Size(3.dp.toPx(), size.height)) }
+                    .border(1.dp, edge, shape)
+                    .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
+                    .testTag("bot-bubble"),
+            ) {
+                MarkdownText(text, linkColor = mixColor(palette.link, palette.fg, 0.7f))
+            }
+        } else {
+            MarkdownText(text)
+        }
         if (showActions && text.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Row {
@@ -1949,7 +1979,7 @@ private fun ThemeOption(option: ThemeColors, selected: Boolean, onClick: () -> U
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(option.label + if (option == ThemeColors.MyBot) " (default)" else "", color = Fg, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-            Text(if (option == ThemeColors.MyBot) "Periwinkle accent, deep black" else "Same colours as My Bot on the laptop", color = FgSoft, fontSize = 13.sp)
+            Text(themeHint(option), color = FgSoft, fontSize = 13.sp)
         }
         if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Accent, modifier = Modifier.size(20.dp))
     }

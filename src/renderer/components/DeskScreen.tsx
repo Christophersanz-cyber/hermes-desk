@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { botColor } from "../../shared/bot-color";
+import { haloState } from "../../shared/halo-state";
+import { BotFace } from "./BotFace";
+import { Halo } from "./Halo";
 import type { AccountProfile } from "../../shared/profile";
 import { imagineCard, type ImaginationStatus } from "../../shared/imagination";
 import { isParameterError } from "../../shared/hermes-request";
@@ -788,6 +792,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       });
     },
   });
+  const halo = haloState({ listening: voice.phase === "listening", speaking: voice.speaking, working, streaming });
   const feedReply = voice.feedReply;
   const voiceConversation = voice.conversation;
   useEffect(() => {
@@ -903,7 +908,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           {loadError && <div className="error-list">{loadError}</div>}
           {orchestrator && (
             <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected("my-bot"); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: orchestrator, x: event.clientX, y: event.clientY, row: false }); }}>
-              <AvatarFace value={orchestrator.avatar} name={orchestrator.displayName} />
+              <BotFace bot={orchestrator} size={38} state={selected === "my-bot" && mode === "hermes" ? halo : "idle"} />
               <span>My Bot</span>
             </button>
           )}
@@ -943,7 +948,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               ))}
               {pinned.map((item) => (
                 <button key={item.slug} className={mode === "hermes" && item.slug === selected ? "pin-cell active" : "pin-cell"} onClick={() => { setMode("hermes"); setSelected(item.slug); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: item, x: event.clientX, y: event.clientY, row: false }); }}>
-                  <AvatarFace value={item.avatar} name={item.displayName} />
+                  <BotFace bot={item} size={54} state={mode === "hermes" && item.slug === selected ? halo : "idle"} />
                   <span>{item.displayName}</span>
                 </button>
               ))}
@@ -1041,7 +1046,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <div className="tool-stage" ref={stageRef} />
           </>
         ) : groups.find((group) => selected === `group-${group.id}`) ? (
-          <GroupThread group={groups.find((group) => selected === `group-${group.id}`)!} onDeleted={() => { void refreshBots(); }} />
+          <GroupThread group={groups.find((group) => selected === `group-${group.id}`)!} bots={bots} onDeleted={() => { void refreshBots(); }} />
         ) : bot ? (
           <>
             <ChatHeader
@@ -1069,6 +1074,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               onShare={shareLatest}
               onOpenPages={() => { setPagesOpen(true); setRightOpen(false); }}
               pagesOpen={pagesOpen}
+              haloColor={botColor(bot.slug, bot.color)}
+              haloState={halo}
             />
             {bot.slug !== "my-bot" && !gateway.reachable && (
               <div className="banner">{gateway.detail || (gateway.connecting ? "Connecting to Hermes…" : "The Hermes gateway is not running.")}</div>
@@ -1090,8 +1097,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             )}
             <div className={pagesOpen ? "page-chat" : "chat-flow"}>
             <div className="messages-wrap">
-            <div className="messages" ref={chatScroll.ref}>
-              {!messages.length && !streaming && <div className="empty">{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</div>}
+            <div className="messages" ref={chatScroll.ref} style={{ "--bot": botColor(bot.slug, bot.color) } as CSSProperties}>
+              {!messages.length && !streaming && (
+                <div className="chat-hero">
+                  <Halo size={160} color={botColor(bot.slug, bot.color)} state={halo} />
+                  <h2>{bot.displayName}</h2>
+                  <p>{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</p>
+                </div>
+              )}
               {messages.map((message, index) => (
                 <article id={`message-${message.id}`} key={message.id} className={`msg ${message.role}${message.notice ? " notice" : ""}${message.fallback ? " fallback" : ""}${index > 0 && messages[index - 1].role === message.role ? " tight" : ""}`}>
                   {message.role === "tool" && message.step && imagineCard(message.step.result) && (
@@ -1438,7 +1451,7 @@ function BotRow({
         onClick={() => onSelect(bot.slug)}
         onContextMenu={(event) => { event.preventDefault(); onContext(event.clientX, event.clientY); }}
       >
-        <AvatarFace value={bot.avatar} name={bot.displayName}>{bot.unread > 0 && <span className="unread" aria-label={`${bot.unread} unread`} />}</AvatarFace>
+        <BotFace bot={bot} size={38}>{bot.unread > 0 && <span className="unread" aria-label={`${bot.unread} unread`} />}</BotFace>
         <span className="bot-copy">
           <span className="bot-line">
             <span className="bot-name">{bot.displayName}</span>

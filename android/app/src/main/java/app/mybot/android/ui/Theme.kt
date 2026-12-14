@@ -40,6 +40,8 @@ data class Palette(
     val danger: Color,
     val good: Color,
     val warn: Color,
+    /** A background gradient (top to bottom) for colour sets with one; empty means a flat [ink]. */
+    val scene: List<Color> = emptyList(),
 )
 
 val DeskDarkPalette = Palette(
@@ -123,10 +125,54 @@ val LightPalette = Palette(
     warn = Color(0xFFD97706),
 )
 
+/** Cortana: navy and halo blue, the same values as the laptop's src/shared/theme-colors.ts. */
+val CortanaDarkPalette = Palette(
+    dark = true,
+    ink = Color(0xFF0A1730),
+    sidebar = Color(0xFF081429),
+    raised = Color(0xFF112A52),
+    elevated = Color(0xFF173563),
+    hover = Color(0xFF1B3B6C),
+    line = Color(0xFF2E5A94),
+    fg = Color(0xFFF4F8FF),
+    fgSoft = Color(0xFFC9D8F2),
+    fgFaint = Color(0xFFADC2E2),
+    accent = Color(0xFF3DA5FF),
+    onAccent = Color(0xFF031025),
+    link = Color(0xFF7DC4FF),
+    userBubble = Color(0xFF1C3F73),
+    danger = Color(0xFFFF8A8A),
+    good = Color(0xFF34F5A5),
+    warn = Color(0xFFFFC857),
+    scene = listOf(Color(0xFF0F2547), Color(0xFF0A1730), Color(0xFF050B1A)),
+)
+
+val CortanaLightPalette = Palette(
+    dark = false,
+    ink = Color(0xFFF3F8FF),
+    sidebar = Color(0xFFDFECFC),
+    raised = Color(0xFFFFFFFF),
+    elevated = Color(0xFFE3EEFC),
+    hover = Color(0xFFD3E4FA),
+    line = Color(0xFF8FB3DE),
+    fg = Color(0xFF0A1730),
+    fgSoft = Color(0xFF24406A),
+    fgFaint = Color(0xFF3A5680),
+    accent = Color(0xFF0B63C7),
+    onAccent = Color(0xFFFFFFFF),
+    link = Color(0xFF0A58B5),
+    userBubble = Color(0xFFD6E8FF),
+    danger = Color(0xFFB42318),
+    good = Color(0xFF067A4F),
+    warn = Color(0xFF8A5A00),
+    scene = listOf(Color(0xFFDCEBFD), Color(0xFFF3F8FF), Color(0xFFE2EEFC)),
+)
+
 /** Colour sets the user can pick in Settings. Stored by [id]. */
 enum class ThemeColors(val id: String, val label: String) {
     MyBot("mybot", "My Bot"),
-    Desktop("desktop", "Match desktop");
+    Desktop("desktop", "Match desktop"),
+    Cortana("cortana", "Cortana");
 
     companion object {
         fun from(id: String?): ThemeColors = entries.firstOrNull { it.id == id } ?: MyBot
@@ -136,6 +182,14 @@ enum class ThemeColors(val id: String, val label: String) {
 fun paletteFor(colors: ThemeColors, dark: Boolean): Palette = when (colors) {
     ThemeColors.MyBot -> if (dark) DarkPalette else LightPalette
     ThemeColors.Desktop -> if (dark) DeskDarkPalette else DeskLightPalette
+    ThemeColors.Cortana -> if (dark) CortanaDarkPalette else CortanaLightPalette
+}
+
+/** One line under each colour set in Settings. */
+fun themeHint(colors: ThemeColors): String = when (colors) {
+    ThemeColors.MyBot -> "Periwinkle accent, deep black"
+    ThemeColors.Desktop -> "Same colours as My Bot on the laptop"
+    ThemeColors.Cortana -> "Navy glass with a blue halo"
 }
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }

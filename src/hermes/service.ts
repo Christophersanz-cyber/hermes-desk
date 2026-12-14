@@ -100,6 +100,7 @@ import type { Cipher } from "./secret-box";
 import { addMemory, changeMemory, listMemories } from "./memory";
 import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
 import { clearChecklist, fileRequest, libraryFilePath, listLibrary, listPages, pageRequest, readPage, saveLibraryText, setChecklistItem, upsertPage, writePage } from "./library";
+import { botColor, cleanBotColor } from "../shared/bot-color";
 import { createGroup, groupIdFromSlug, listGroups, removeGroup } from "./groups";
 import { parseTemplate, templateDocument } from "./templates";
 import { createTtlCache, MODEL_CACHE_TTL_MS } from "./model-cache";
@@ -416,6 +417,7 @@ export function createDesk(options: {
       model: chosen.id,
       provider: settings.brain || "claude",
       directory: options.dataDir,
+      color: botColor(ORCHESTRATOR_ID, settings.bots[ORCHESTRATOR_ID]?.color),
     };
   };
 
@@ -1201,6 +1203,7 @@ export function createDesk(options: {
         model: model.model,
         provider: model.provider,
         directory: profile.directory,
+        color: botColor(profile.slug, settings.bots[profile.slug]?.color),
       };
     })];
   };
@@ -1424,7 +1427,7 @@ export function createDesk(options: {
       }
       return slug;
     },
-    setAppearance(slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean; connectorAccounts?: string[] }) {
+    setAppearance(slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean; connectorAccounts?: string[]; color?: string | null }) {
       if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
       const current = { ...settings.bots[slug] };
       if (appearance.displayName !== undefined) {
@@ -1442,6 +1445,13 @@ export function createDesk(options: {
         current.avatar = appearance.avatar;
       }
       if (typeof appearance.notifications === "boolean") current.notifications = appearance.notifications;
+      // null travels through patchSettings, whose merge then drops the stored colour.
+      if (appearance.color === null) current.color = null;
+      else if (appearance.color !== undefined) {
+        const color = cleanBotColor(appearance.color);
+        if (!color) throw new Error("Use a colour like #3DA5FF.");
+        current.color = color;
+      }
       if (Array.isArray(appearance.connectorAccounts)) {
         current.connectorAccounts = appearance.connectorAccounts.filter((id) => /^[a-z0-9][a-z0-9-]{0,40}$/.test(id)).slice(0, 48);
       }

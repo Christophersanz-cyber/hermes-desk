@@ -894,7 +894,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setThemeColors(value: String) {
-        val clean = if (value == "desktop") "desktop" else "mybot"
+        val clean = app.mybot.android.ui.ThemeColors.from(value).id
         store.themeColors = clean
         _state.update { it.copy(themeColors = clean) }
     }
