@@ -199,6 +199,22 @@ export function answerRoute(provider: ModelProvider, via: "subscription" | "api"
   return "Ollama";
 }
 
+/**
+ * The brain a chat will use, worded like the reply stamps ("Claude, your subscription").
+ * Auto follows the preferred brain in Settings; a picked model names its own provider.
+ */
+export function brainRouteLabel(
+  choice: ModelChoice,
+  settings: { brain?: string; useClaudeSubscription?: boolean; useChatgptSubscription?: boolean; useGrokSubscription?: boolean },
+): string {
+  const preferred = settings.brain === "chatgpt" || settings.brain === "grok" || settings.brain === "nous" || settings.brain === "ollama" ? settings.brain : "claude";
+  const provider: ModelProvider = choice.mode === "manual" ? choice.provider : preferred;
+  const subscription = provider === "claude" ? settings.useClaudeSubscription !== false
+    : provider === "chatgpt" ? settings.useChatgptSubscription !== false
+      : settings.useGrokSubscription !== false;
+  return answerRoute(provider, subscription ? "subscription" : "api");
+}
+
 export function isAnswerRoute(text: string | null | undefined): boolean {
   return text === "Claude, your subscription"
     || text === "Claude, API key"

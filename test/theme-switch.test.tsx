@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { act } from "react";
@@ -66,36 +66,55 @@ async function pick(label: string) {
 
 const css = (name: string) => document.documentElement.style.getPropertyValue(name);
 
-describe("Cortana colour set", () => {
-  it("applies from Settings, survives a restart, and switches back to the older sets", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "mybot-theme-switch-"));
-    await boot(dir);
-    expect(document.documentElement.dataset.colors).toBe("mybot");
-    await act(async () => {
-      window.location.hash = "#/settings";
-      window.dispatchEvent(new Event("hashchange"));
-    });
-    for (let i = 0; i < 3; i += 1) await act(async () => { await Promise.resolve(); });
-    expect(document.querySelectorAll('[role="radiogroup"][aria-label="Theme colors"] [role="radio"]')).toHaveLength(3);
+async function openSettings() {
+  await act(async () => {
+    window.location.hash = "#/settings";
+    window.dispatchEvent(new Event("hashchange"));
+  });
+  for (let i = 0; i < 3; i += 1) await act(async () => { await Promise.resolve(); });
+}
 
-    await pick("Cortana");
+async function restart(dir: string) {
+  act(() => { root?.unmount(); });
+  root = null;
+  delete document.documentElement.dataset.colors;
+  window.location.hash = "";
+  await boot(dir);
+}
+
+describe("Cortana colour set", () => {
+  it("is the default on a fresh install, keeps an explicit My Bot pick across restarts, and switches between all sets", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-theme-switch-"));
+    // Fresh install: no settings.json yet.
+    await boot(dir);
+    expect(document.documentElement.dataset.colors).toBe("cortana");
+    expect(css("--accent")).toBe("#3da5ff");
+    await openSettings();
+    expect(document.querySelectorAll('[role="radiogroup"][aria-label="Theme colors"] [role="radio"]')).toHaveLength(3);
+    expect(document.querySelector('[aria-label="Theme colors Cortana (default)"]')?.getAttribute("aria-checked")).toBe("true");
+
+    // The owner picks My Bot. That is recorded as a choice and survives restarts (no second migration).
+    await pick("My Bot");
+    expect(document.documentElement.dataset.colors).toBe("mybot");
+    expect(css("--accent")).toBe("#7c9cff");
+    const stored = JSON.parse(readFileSync(path.join(dir, "settings.json"), "utf8"));
+    expect(stored).toMatchObject({ themeColors: "mybot", themeColorsChosen: true, themeColorsMigrated014: true });
+    await restart(dir);
+    expect(document.documentElement.dataset.colors).toBe("mybot");
+    await restart(dir);
+    expect(document.documentElement.dataset.colors).toBe("mybot");
+
+    // Back to Cortana from Settings.
+    await openSettings();
+    await pick("Cortana (default)");
     expect(document.documentElement.dataset.colors).toBe("cortana");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(css("--accent")).toBe("#3da5ff");
     expect(css("--accent-ink")).toBe("#031025");
-    expect(document.querySelector('[aria-label="Theme colors Cortana"]')?.getAttribute("aria-checked")).toBe("true");
     expect(document.body.textContent).toContain("Halo blue");
-    expect(JSON.parse(readFileSync(path.join(dir, "settings.json"), "utf8")).themeColors).toBe("cortana");
     expect(titleBarColors("dark", "cortana").color).toBe("#0a1730");
-
-    // Restart: a fresh window reads settings.json and comes back in Cortana.
-    act(() => { root?.unmount(); });
-    root = null;
-    delete document.documentElement.dataset.colors;
-    window.location.hash = "";
-    await boot(dir);
+    await restart(dir);
     expect(document.documentElement.dataset.colors).toBe("cortana");
-    expect(css("--accent")).toBe("#3da5ff");
 
     // Light mode keeps Cortana with its light values.
     await act(async () => { await window.hermesDesk.updateSettings({ theme: "light" }); });
@@ -103,18 +122,29 @@ describe("Cortana colour set", () => {
     expect(document.documentElement.dataset.colors).toBe("cortana");
     expect(css("--accent")).toBe("#0b63c7");
 
-    // Back to the existing sets.
-    await act(async () => {
-      window.location.hash = "#/settings";
-      window.dispatchEvent(new Event("hashchange"));
-    });
-    for (let i = 0; i < 3; i += 1) await act(async () => { await Promise.resolve(); });
-    await pick("My Bot (default)");
+    // The older sets still work.
+    await openSettings();
+    await pick("My Bot");
     expect(document.documentElement.dataset.colors).toBe("mybot");
     expect(css("--accent")).toBe("#3d63f5");
     await pick("Laptop");
     expect(document.documentElement.dataset.colors).toBe("desktop");
     expect(css("--accent")).toBe(loadSettings(dir, {}).accent);
     expect(loadSettings(dir, {}).themeColors).toBe("desktop");
+  });
+
+  it("moves an older install that never chose a colour set to Cortana once, and writes the flag", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mybot-theme-migrate-"));
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ schema: 3, theme: "dark", themeColors: "mybot", hidden: ["old-bot"] }));
+    await boot(dir);
+    expect(document.documentElement.dataset.colors).toBe("cortana");
+    const migrated = JSON.parse(readFileSync(path.join(dir, "settings.json"), "utf8"));
+    expect(migrated).toMatchObject({ themeColors: "cortana", themeColorsMigrated014: true, themeColorsChosen: false, hidden: ["old-bot"] });
+    // Once migrated, a later explicit My Bot stays My Bot.
+    await openSettings();
+    await pick("My Bot");
+    await restart(dir);
+    expect(document.documentElement.dataset.colors).toBe("mybot");
+    expect(loadSettings(dir, {}).themeColors).toBe("mybot");
   });
 });

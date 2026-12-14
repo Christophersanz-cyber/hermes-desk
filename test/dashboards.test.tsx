@@ -93,7 +93,7 @@ describe("dashboard tiles", () => {
     for (const name of ["Supabase", "Vercel", "Resend", "Tailscale", "Nous", "Ollama"]) {
       expect(rail?.textContent).not.toContain(name);
     }
-    const cursor = [...document.querySelectorAll(".pin-open")].find((node) => node.textContent?.includes("Cursor"));
+    const cursor = [...document.querySelectorAll(".tool-open")].find((node) => node.textContent?.includes("Cursor"));
     expect(cursor).toBeTruthy();
     await act(async () => { cursor?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await act(async () => { await Promise.resolve(); });
@@ -211,7 +211,7 @@ describe("dashboard tiles", () => {
     await act(async () => { await Promise.resolve(); });
     expect(document.querySelector(".sidebar")?.textContent).toContain("Supabase");
     expect(document.querySelector("[aria-label='Unpin Supabase from the side rail']")?.textContent).toBe("Pinned");
-    const tile = [...document.querySelectorAll(".pin-open")].find((node) => node.textContent?.includes("Supabase"));
+    const tile = [...document.querySelectorAll(".tool-open")].find((node) => node.textContent?.includes("Supabase"));
     expect(tile).toBeTruthy();
     await act(async () => { tile?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await act(async () => { await Promise.resolve(); });

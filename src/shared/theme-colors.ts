@@ -6,7 +6,7 @@ export const THEME_COLOR_SETS = [
     id: "mybot",
     label: "My Bot",
     hint: "Periwinkle accent, deep black",
-    default: true,
+    default: false,
   },
   {
     id: "desktop",
@@ -18,7 +18,7 @@ export const THEME_COLOR_SETS = [
     id: "cortana",
     label: "Cortana",
     hint: "Navy glass with a blue halo",
-    default: false,
+    default: true,
   },
 ] as const;
 
@@ -214,7 +214,8 @@ export const PALETTES: Record<ThemeColorsId, { dark: ThemePalette; light: ThemeP
 };
 
 export function cleanThemeColors(value: unknown): ThemeColorsId {
-  return value === "desktop" || value === "cortana" ? value : "mybot";
+  // Cortana is the default from 0.14.0; anything unknown falls back to it.
+  return value === "desktop" || value === "mybot" ? value : "cortana";
 }
 
 /** Colour sets whose accent is fixed by the set (only Laptop lets the user pick an accent). */

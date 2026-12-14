@@ -646,4 +646,19 @@ button { cursor: pointer; }
 .bot-face .avatar { background: color-mix(in srgb, var(--hc) 30%, var(--card)); color: var(--text); }
 .bot-face .avatar[style*="background"] { color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
 .title-row .halo { flex: none; }
+/* 0.14: My Bot with its live status at the top of the list and the drawer; name + role in the chat header. */
+.brand { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 4px 6px; border: 0; background: transparent; color: var(--text); text-align: left; border-radius: 16px; }
+.brand-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.brand-copy strong { font-size: 19px; font-weight: 700; }
+.brand-status { font-size: 13px; color: var(--soft); }
+.brand-status:not([data-state="idle"]) { color: var(--text); font-weight: 600; }
+.drawer-head .brand { padding: 0; }
+h2.label { font-size: 12px; }
+.title-row { justify-content: flex-start; }
+.title-row .title-stack { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.title-row .title-stack .sub { color: var(--soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+.tool-row .avatar { width: 32px; height: 32px; font-size: 14px; background: var(--card); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.drawer .tool-row { grid-template-columns: 32px minmax(0, 1fr); padding: 8px 12px; }
+.list .tool-row { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 8px 12px; }
+.list .tool-row .avatar { margin: 0 auto; }
 .empty-chat .halo { margin-bottom: 16px; }

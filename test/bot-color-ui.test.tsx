@@ -147,7 +147,7 @@ describe("bot colours in the desk", () => {
     await render(<DeskScreen settings={settings} />);
     await flush();
 
-    const ringOf = (name: string) => [...document.querySelectorAll(".pin-cell")].find((cell) => cell.textContent?.includes(name))?.querySelector(".halo");
+    const ringOf = (name: string) => [...document.querySelectorAll(".bot-row")].find((row) => row.textContent?.includes(name))?.querySelector(".halo");
     expect(hc(ringOf("Mail"))).toBe("#FBBF24");
     expect(hc(ringOf("Scout"))).toBe("#A78BFA");
     expect(ringOf("Mail")?.querySelector(".halo-core .avatar")?.textContent).toBe("M");
@@ -157,14 +157,14 @@ describe("bot colours in the desk", () => {
     expect(messages().style.getPropertyValue("--bot")).toBe("#FBBF24");
     expect(document.querySelector("article.msg.assistant .bubble")?.textContent).toContain("Three new messages.");
     expect(document.querySelector("article.msg.user .bubble")?.textContent).toContain("Any news?");
-    expect(hc(document.querySelector(".space-title .halo"))).toBe("#FBBF24");
+    expect(hc(document.querySelector(".chat-identity-head .halo"))).toBe("#FBBF24");
 
     // Open Scout: its own colour.
-    const scoutTile = [...document.querySelectorAll<HTMLButtonElement>(".pin-cell")].find((cell) => cell.textContent?.includes("Scout"))!;
+    const scoutTile = [...document.querySelectorAll<HTMLButtonElement>(".bot-row")].find((cell) => cell.textContent?.includes("Scout"))!;
     await act(async () => { scoutTile.click(); });
     await flush();
     expect(messages().style.getPropertyValue("--bot")).toBe("#A78BFA");
-    expect(hc(document.querySelector(".space-title .halo"))).toBe("#A78BFA");
+    expect(hc(document.querySelector(".chat-identity-head .halo"))).toBe("#A78BFA");
 
     // Save a colour for Mail (as Edit bot does) and refresh the list.
     await window.hermesDesk.setAppearance("mail", { color: "#F472B6" });

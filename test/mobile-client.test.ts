@@ -234,17 +234,18 @@ describe("phone pairing page", () => {
     expect(window.__mybot?.md("snake_case_name")).toBe("<p>snake_case_name</p>");
   });
 
-  it("uses My Bot colours by default and remembers Match desktop from Settings", async () => {
+  it("uses Cortana by default and remembers Match desktop and My Bot from Settings", async () => {
     window.fetch = async () => new Response("{}", { status: 200 });
     await loadApp("http://127.0.0.1:18791/");
-    expect(document.documentElement.dataset.colors).toBeUndefined();
-    expect(window.__mybot?.getState().colors).toBe("mybot");
+    expect(document.documentElement.dataset.colors).toBe("cortana");
+    expect(window.__mybot?.getState().colors).toBe("cortana");
+    expect(localStorage.getItem("mybot-colors-migrated014")).toBe("1");
     const state = window.__mybot?.getState();
     if (state) state.screen = "settings";
     window.__mybot?.render();
-    const mine = document.querySelector('[aria-label="Theme colors My Bot (default)"]');
+    const cortana = document.querySelector('[aria-label="Theme colors Cortana (default)"]');
     const desk = document.querySelector('[aria-label="Theme colors Match desktop"]') as HTMLButtonElement;
-    expect(mine?.getAttribute("aria-checked")).toBe("true");
+    expect(cortana?.getAttribute("aria-checked")).toBe("true");
     expect(desk.getAttribute("aria-checked")).toBe("false");
     desk.click();
     expect(document.documentElement.dataset.colors).toBe("desktop");
@@ -257,13 +258,31 @@ describe("phone pairing page", () => {
     expect(document.documentElement.dataset.colors).toBe("desktop");
     expect(window.__mybot?.getState().colors).toBe("desktop");
 
-    // Switching back clears it.
+    // An explicit My Bot is stored and kept after reloads (it is never migrated back to Cortana).
     const again = window.__mybot?.getState();
     if (again) again.screen = "settings";
     window.__mybot?.render();
-    (document.querySelector('[aria-label="Theme colors My Bot (default)"]') as HTMLButtonElement).click();
+    (document.querySelector('[aria-label="Theme colors My Bot"]') as HTMLButtonElement).click();
     expect(document.documentElement.dataset.colors).toBeUndefined();
-    expect(localStorage.getItem("mybot-colors")).toBeNull();
+    expect(localStorage.getItem("mybot-colors")).toBe("mybot");
+    await loadApp("http://127.0.0.1:18791/", true);
+    expect(window.__mybot?.getState().colors).toBe("mybot");
+    await loadApp("http://127.0.0.1:18791/", true);
+    expect(window.__mybot?.getState().colors).toBe("mybot");
+  });
+
+  it("moves an older phone that never picked colours to Cortana once", async () => {
+    window.fetch = async () => new Response("{}", { status: 200 });
+    // 0.13 stored nothing for the default.
+    localStorage.clear();
+    await loadApp("http://127.0.0.1:18791/", true);
+    expect(window.__mybot?.getState().colors).toBe("cortana");
+    expect(localStorage.getItem("mybot-colors")).toBe("cortana");
+    // 0.13 with Match desktop picked keeps it.
+    localStorage.clear();
+    localStorage.setItem("mybot-colors", "desktop");
+    await loadApp("http://127.0.0.1:18791/", true);
+    expect(window.__mybot?.getState().colors).toBe("desktop");
   });
 
   it("keeps the periwinkle palette as the default and the desk palette as an option", () => {

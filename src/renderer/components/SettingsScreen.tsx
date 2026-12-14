@@ -220,7 +220,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
       </nav>
       <div className="settings-body">
         <div className="pane" key={page}>
-          <h1>{page === "Usage" ? "Usage & Billing" : page}</h1>
+          {/* The Connectors page has its own header with the halo and the connected count. */}
+          {page !== "Connectors" && <h1>{page === "Usage" ? "Usage & Billing" : page}</h1>}
           {notice && <div className="banner">{notice}</div>}
           {page === "General" && (
             <>
@@ -327,7 +328,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                 <div className="set-card">
                   <div className="theme-options" role="radiogroup" aria-label="Theme colors">
                     {THEME_COLOR_SETS.map((option) => {
-                      const selected = (settings.themeColors ?? "mybot") === option.id;
+                      const selected = (settings.themeColors ?? "cortana") === option.id;
                       const preview = PALETTES[option.id][(settings.theme === "light" ? "light" : "dark")];
                       const label = option.default ? `${option.label} (default)` : option.label;
                       return (
@@ -633,8 +634,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             </>
           )}
           {page === "Vault" && <VaultPage />}
-          {page === "Connectors" && <T3Panel settings={settings} save={save} />}
           {page === "Connectors" && <ConnectorsPage settings={settings} save={save} />}
+          {page === "Connectors" && <T3Panel settings={settings} save={save} />}
           {page === "Imagination" && <ImaginationSettings settings={settings} save={save} />}
           {page === "Tools" && (
             <>

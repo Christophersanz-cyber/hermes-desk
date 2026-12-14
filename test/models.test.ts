@@ -219,6 +219,8 @@ describe("side rail", () => {
     expect(rail).not.toContain("Services");
     expect(settings).toContain("Connectors");
     expect(connectors).not.toContain("They are not on the side rail");
-    expect(connectors).not.toContain("<h2>Connectors</h2>");
+    // One heading only: the Connectors page draws its own (with the halo and the count), Settings skips its h1 there.
+    expect(connectors.match(/<h2>Connectors<\/h2>/g) ?? []).toHaveLength(1);
+    expect(settings).toContain('page !== "Connectors" && <h1>');
   });
 });

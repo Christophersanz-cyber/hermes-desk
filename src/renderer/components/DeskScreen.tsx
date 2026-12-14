@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { botColor } from "../../shared/bot-color";
-import { haloState } from "../../shared/halo-state";
+import { HALO_LABEL, haloState, type HaloState } from "../../shared/halo-state";
 import { BotFace } from "./BotFace";
 import { Halo } from "./Halo";
 import type { AccountProfile } from "../../shared/profile";
@@ -10,7 +10,7 @@ import type { BotSummary, ChatEvent, DeskGroup, DeskMessage, DeskPage, DeskSetti
 import { repliesSpoken } from "../../shared/voice";
 import { formatClock } from "../../shared/time";
 import { AVATAR_CHOICES } from "../../shared/types";
-import { cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
+import { brainRouteLabel, cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
 import { layoutNarrow, NARROW_LAYOUT_PX, sidebarCompact } from "../../shared/layout";
 import { isDashboardTool, onSideRail, type ToolSpec } from "../../shared/tools";
 import { desktopAppForTile, tileOpensDesktop } from "../../shared/desktop-app";
@@ -39,6 +39,17 @@ import { signInProvider } from "../../shared/fallback";
 import { useVoice } from "../use-voice";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
+/** Starter chips on an empty chat. A tap only fills the message box; nothing is sent. */
+const STARTERS = ["What is on my calendar today?", "Draft a text for me", "Summarize my new mail"];
+
+function greeting(hour: number): string {
+  return hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+function firstName(name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? "";
+  return first === "Account" ? "" : first;
+}
 
 function timeLabel(iso: string | null, timezone = "system"): string {
   return formatClock(iso, timezone);
@@ -667,6 +678,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   hiddenRef.current = hiddenIds;
   const botOnRail = (item: BotSummary) => !hiddenIds.has(item.slug);
   const bot = bots.find((item) => item.slug === selected) ?? null;
+  const chosen = (bot && cleanModelChoice(settings.chatModels?.[bot.slug])) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
   const tools = useMemo(() => settings.tools.filter((tool) => !tool.hidden || isDashboardTool(tool.id)).map((tool) => (
     tool.id === "your-imagination" && iconPreview ? { ...tool, iconData: iconPreview, pinned: true } : tool
   )), [settings.tools, iconPreview]);
@@ -908,89 +920,79 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           {loadError && <div className="error-list">{loadError}</div>}
           {orchestrator && (
             <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected("my-bot"); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: orchestrator, x: event.clientX, y: event.clientY, row: false }); }}>
-              <BotFace bot={orchestrator} size={38} state={selected === "my-bot" && mode === "hermes" ? halo : "idle"} />
-              <span>My Bot</span>
+              <BotFace bot={orchestrator} size={46} state={halo} />
+              <span className="orch-copy">
+                <strong>My Bot</strong>
+                <span className="rail-status" role="status" aria-live="polite" data-state={halo}>{HALO_LABEL[halo]}</span>
+              </span>
             </button>
           )}
-          {groups.map((group) => (
-            <div key={group.id} className={mode === "hermes" && selected === `group-${group.id}` ? "bot-row active" : "bot-row"}>
-              <button className="bot-open" title={group.name} onClick={() => { setMode("hermes"); setSelected(`group-${group.id}`); }}>
-                {/* .bot-open is a two-column grid (avatar, text). Without the avatar the name was squeezed into the 32px column. */}
-                <AvatarFace value="" name={group.name} />
-                <span className="bot-copy"><span className="bot-name">{group.name}</span></span>
-              </button>
-              <button className="text-btn danger" type="button" aria-label={`Delete group ${group.name}`} onClick={() => {
-                void window.hermesDesk.deleteGroup(group.id).then(() => refreshBots());
-              }}>Delete</button>
-            </div>
-          ))}
-          {!rail.length && !loadError && (
-            <div className="empty">No Hermes profiles were found in {settings.hermesHome}. My Bot did not invent any bots.</div>
-          )}
-          {(pinned.length > 0 || pinnedToolItems.length > 0) && (
-            <div className="pin-grid">
-              {pinnedToolItems.map((tool) => (
-                <div
-                  key={tool.id}
-                  className={mode === "tool" && tool.id === toolId ? "pin-cell active" : "pin-cell"}
-                  draggable
-                  onDragStart={() => setDragTool(tool.id)}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={() => dropTool(tool.id)}
-                  onContextMenu={(event) => { event.preventDefault(); openToolMenu(tool, event.clientX, event.clientY); }}
-                >
-                  <button className="pin-open" onClick={() => openToolTile(tool)}>
-                    <ToolFace tool={tool} />
-                    <span>{tool.name}</span>
+          <section className="rail-section" aria-label="Bots">
+            <h2 className="section-label rail-label">Bots</h2>
+            {!rail.length && !loadError && (
+              <div className="empty">No Hermes profiles were found in {settings.hermesHome}. My Bot did not invent any bots.</div>
+            )}
+            {[...pinned, ...loose].map((item) => (
+              <BotRow key={item.slug} bot={item} timezone={settings.timezone} state={mode === "hermes" && item.slug === selected ? halo : "idle"} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
+            ))}
+            {folders.map(({ section, members }) => (
+              <div key={section.id} className="rail-folder">
+                <h3 className="section-label rail-folder-label">{section.name}</h3>
+                {members.map((item) => (
+                  <BotRow key={item.slug} bot={item} timezone={settings.timezone} state={mode === "hermes" && item.slug === selected ? halo : "idle"} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
+                ))}
+              </div>
+            ))}
+          </section>
+          {groups.length > 0 && (
+            <section className="rail-section" aria-label="Groups">
+              <h2 className="section-label rail-label">Groups</h2>
+              {groups.map((group) => (
+                <div key={group.id} className={mode === "hermes" && selected === `group-${group.id}` ? "bot-row group-row active" : "bot-row group-row"}>
+                  <button className="bot-open" title={group.name} onClick={() => { setMode("hermes"); setSelected(`group-${group.id}`); }}>
+                    {/* .bot-open is a two-column grid (avatar, text). Without the avatar the name was squeezed into the 32px column. */}
+                    <AvatarFace value="" name={group.name} />
+                    <span className="bot-copy">
+                      <span className="bot-name">{group.name}</span>
+                      <span className="bot-preview">{group.members.length === 1 ? "1 bot" : `${group.members.length} bots`}</span>
+                    </span>
                   </button>
-                  <button className="row-gear" aria-label={`Tool actions for ${tool.name}`} onClick={(event) => { event.stopPropagation(); openToolMenu(tool, event.clientX, event.clientY); }}><GearIcon size={14} /></button>
+                  <button className="text-btn danger" type="button" aria-label={`Delete group ${group.name}`} onClick={() => {
+                    void window.hermesDesk.deleteGroup(group.id).then(() => refreshBots());
+                  }}>Delete</button>
                 </div>
               ))}
-              {pinned.map((item) => (
-                <button key={item.slug} className={mode === "hermes" && item.slug === selected ? "pin-cell active" : "pin-cell"} onClick={() => { setMode("hermes"); setSelected(item.slug); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: item, x: event.clientX, y: event.clientY, row: false }); }}>
-                  <BotFace bot={item} size={54} state={mode === "hermes" && item.slug === selected ? halo : "idle"} />
-                  <span>{item.displayName}</span>
+            </section>
+          )}
+          <section className="rail-section" aria-label="Tools">
+            <h2 className="section-label rail-label">Tools</h2>
+            {/* Same handlers as the old tile grid: openToolTile, openToolMenu, drag to reorder. Pinned tools come first. */}
+            {[...pinnedToolItems, ...looseTools].map((tool) => (
+              <div
+                key={tool.id}
+                className={mode === "tool" && tool.id === toolId ? "tool-row active" : "tool-row"}
+                draggable
+                onDragStart={() => setDragTool(tool.id)}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={() => dropTool(tool.id)}
+                onContextMenu={(event) => { event.preventDefault(); openToolMenu(tool, event.clientX, event.clientY); }}
+              >
+                <button className="tool-open" title={tool.name} onClick={() => openToolTile(tool)}>
+                  <ToolFace tool={tool} small />
+                  <span className="tool-name">{tool.name}</span>
                 </button>
-              ))}
-            </div>
-          )}
-          {looseTools.map((tool) => (
-            <div
-              key={tool.id}
-              className={mode === "tool" && tool.id === toolId ? "bot-row active" : "bot-row"}
-              draggable
-              onDragStart={() => setDragTool(tool.id)}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={() => dropTool(tool.id)}
-              onContextMenu={(event) => { event.preventDefault(); openToolMenu(tool, event.clientX, event.clientY); }}
-            >
-              <button className="bot-open" onClick={() => openToolTile(tool)}>
-                <ToolFace tool={tool} />
-                <span className="bot-copy">
-                  <span className="bot-name">{tool.name}</span>
-                  <span className="bot-preview">{tool.url.replace(/^https:\/\//, "")}</span>
-                </span>
-              </button>
-              <button className="row-gear" aria-label={`Tool actions for ${tool.name}`} onClick={(event) => { event.stopPropagation(); openToolMenu(tool, event.clientX, event.clientY); }}><GearIcon size={14} /></button>
-            </div>
-          ))}
-          {!toolQuery && (
-            <button className="bot-row add-tool" onClick={() => setToolEditor("new")}>
-              <span className="avatar" aria-hidden="true">+</span>
-              <span className="bot-copy"><span className="bot-name">Add tool</span></span>
-            </button>
-          )}
-          {folders.map(({ section, members }) => (
-            <div key={section.id}>
-              <div className="section-label">{section.name}</div>
-              {members.map((item) => (
-                <BotRow key={item.slug} bot={item} timezone={settings.timezone} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
-              ))}
-            </div>
-          ))}
-          {loose.map((item) => (
-            <BotRow key={item.slug} bot={item} timezone={settings.timezone} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
-          ))}
+                <button className="row-gear" aria-label={`Tool actions for ${tool.name}`} onClick={(event) => { event.stopPropagation(); openToolMenu(tool, event.clientX, event.clientY); }}><GearIcon size={14} /></button>
+              </div>
+            ))}
+            {!toolQuery && (
+              <div className="tool-row add-tool">
+                <button className="tool-open" title="Add tool" onClick={() => setToolEditor("new")}>
+                  <span className="avatar sm" aria-hidden="true">+</span>
+                  <span className="tool-name">Add tool</span>
+                </button>
+              </div>
+            )}
+          </section>
         </div>
         <div className="account-wrap">
           {accountOpen && (
@@ -1076,6 +1078,18 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               pagesOpen={pagesOpen}
               haloColor={botColor(bot.slug, bot.color)}
               haloState={halo}
+              subtitle={[bot.title, bot.slug === "mail" ? "" : brainRouteLabel(chosen, settings)].filter(Boolean).join(" · ")}
+              actions={bot.slug !== "mail" ? (
+                <>
+                  <PhoneToolsChip slug={bot.slug} brainKey={`${chosen.mode}:${chosen.provider}`} />
+                  <ModelPicker
+                    choice={chosen}
+                    open={pickerOpen}
+                    onOpenChange={setPickerOpen}
+                    onChange={(next) => { void window.hermesDesk.updateSettings({ chatModels: { [bot.slug]: next } }); }}
+                  />
+                </>
+              ) : undefined}
             />
             {bot.slug !== "my-bot" && !gateway.reachable && (
               <div className="banner">{gateway.detail || (gateway.connecting ? "Connecting to Hermes…" : "The Hermes gateway is not running.")}</div>
@@ -1100,9 +1114,18 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <div className="messages" ref={chatScroll.ref} style={{ "--bot": botColor(bot.slug, bot.color) } as CSSProperties}>
               {!messages.length && !streaming && (
                 <div className="chat-hero">
-                  <Halo size={160} color={botColor(bot.slug, bot.color)} state={halo} />
-                  <h2>{bot.displayName}</h2>
-                  <p>{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : "No messages in this desk yet. A reply appears here after Hermes sends one."}</p>
+                  <Halo size={200} color={botColor(bot.slug, bot.color)} state={halo} />
+                  <h2>{greeting(new Date().getHours())}{firstName(account.displayName || accountName) ? `, ${firstName(account.displayName || accountName)}` : ""}</h2>
+                  <p>{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : `${bot.displayName} is ready. Ask anything, or pick a start.`}</p>
+                  <div className="hero-starts" role="group" aria-label="Starters">
+                    {STARTERS.map((text) => (
+                      <button key={text} type="button" className="hero-chip" onClick={() => {
+                        setDraft(text);
+                        void window.hermesDesk.setDraft(bot.slug, text);
+                        document.querySelector<HTMLTextAreaElement>('.composer textarea[aria-label="Message"]')?.focus();
+                      }}>{text}</button>
+                    ))}
+                  </div>
                 </div>
               )}
               {messages.map((message, index) => (
@@ -1207,7 +1230,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 </article>
               ))}
               {streaming && <article className="msg assistant"><div className="bubble"><MarkdownView text={streaming} /></div></article>}
-              {working && <LiveStatus text={statusLine} startedAt={workStart} />}
+              {working && <LiveStatus text={statusLine} startedAt={workStart} color={botColor(bot.slug, bot.color)} />}
             </div>
             <JumpToLatest visible={chatScroll.away} fresh={chatScroll.fresh} onJump={chatScroll.jump} />
             </div>
@@ -1278,17 +1301,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     if (command && event.key.toLowerCase() === "d") { event.preventDefault(); voice.toggleMic(); }
                   }}
                 />
-                {bot.slug !== "mail" && (() => {
-                  const chosen = cleanModelChoice(settings.chatModels?.[bot.slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE;
-                  return (<><PhoneToolsChip slug={bot.slug} brainKey={`${chosen.mode}:${chosen.provider}`} /><UsageMeter slug={bot.slug} timezone={settings.timezone} refreshKey={meterTick} brainKey={`${chosen.mode}:${chosen.provider}`} /></>);
-                })()}
                 {bot.slug !== "mail" && (
-                  <ModelPicker
-                    choice={cleanModelChoice(settings.chatModels?.[bot.slug]) ?? cleanModelChoice(settings.modelDefault) ?? DEFAULT_MODEL_CHOICE}
-                    open={pickerOpen}
-                    onOpenChange={setPickerOpen}
-                    onChange={(next) => { void window.hermesDesk.updateSettings({ chatModels: { [bot.slug]: next } }); }}
-                  />
+                  <UsageMeter slug={bot.slug} timezone={settings.timezone} refreshKey={meterTick} brainKey={`${chosen.mode}:${chosen.provider}`} />
                 )}
                 <button className="icon-btn" aria-label="Microphone" aria-pressed={voice.phase === "listening"} title="Tap to talk, tap again to stop" onClick={voice.toggleMic}><MicIcon /></button>
                 <button className="icon-btn" aria-label="Voice conversation" aria-pressed={voice.conversation} title="Listen, send, and speak the reply" onClick={voice.toggleConversation}><WaveIcon /></button>
@@ -1435,12 +1449,14 @@ function BotRow({
   bot,
   timezone,
   active,
+  state = "idle",
   onSelect,
   onContext,
 }: {
   bot: BotSummary;
   timezone: string;
   active: boolean;
+  state?: HaloState;
   onSelect: (slug: string) => void;
   onContext: (x: number, y: number) => void;
 }) {
@@ -1448,10 +1464,11 @@ function BotRow({
     <div style={{ position: "relative" }}>
       <button
         className={active ? `bot-row active${bot.unread ? " unread" : ""}` : `bot-row${bot.unread ? " unread" : ""}`}
+        aria-current={active ? "true" : undefined}
         onClick={() => onSelect(bot.slug)}
         onContextMenu={(event) => { event.preventDefault(); onContext(event.clientX, event.clientY); }}
       >
-        <BotFace bot={bot} size={38}>{bot.unread > 0 && <span className="unread" aria-label={`${bot.unread} unread`} />}</BotFace>
+        <BotFace bot={bot} size={38} state={state}>{bot.unread > 0 && <span className="unread" aria-label={`${bot.unread} unread`} />}</BotFace>
         <span className="bot-copy">
           <span className="bot-line">
             <span className="bot-name">{bot.displayName}</span>

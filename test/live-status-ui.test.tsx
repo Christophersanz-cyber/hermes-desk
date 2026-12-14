@@ -43,7 +43,7 @@ describe("desktop live status line", () => {
 
   it("is wired into the desk chat and group chats from activity events", () => {
     const desk = readFileSync("src/renderer/components/DeskScreen.tsx", "utf8");
-    expect(desk).toContain("<LiveStatus text={statusLine} startedAt={workStart} />");
+    expect(desk).toContain("<LiveStatus text={statusLine} startedAt={workStart} color={botColor(bot.slug, bot.color)} />");
     expect(desk).toContain('if (event.type === "activity") setStatusLine(event.text);');
     const group = readFileSync("src/renderer/components/GroupThread.tsx", "utf8");
     expect(group).toContain("<LiveStatus text={live} startedAt={workStart} />");

@@ -6,10 +6,26 @@ import type { ChannelView } from "../../shared/types";
 import { plainError } from "../../shared/errors";
 import { builtinTool, DASHBOARD_TOOL_IDS, type ToolSpec } from "../../shared/tools";
 import { ToolFace } from "./ToolBits";
+import { Halo } from "./Halo";
 
+/** Only two states are ever shown. A failed key or an expired sign-in is Not connected, with the reason. */
 function statusLabel(status: ConnectorView["status"]): string {
   return status === "connected" ? "Connected" : "Not connected";
 }
+
+/** One example request per service, shown on a connected card. */
+const TRY_LINES: Record<string, string> = {
+  gmail: "Find unread mail from the lender",
+  gcalendar: "When am I free Thursday?",
+  gdrive: "Find the signed disclosure PDF",
+  outlook: "Any new mail from the bank?",
+  "outlook-calendar": "What is on my work calendar today?",
+  onedrive: "Find last month's statement",
+  github: "Which PRs are waiting on me?",
+  vercel: "Is the site deployed?",
+  supabase: "List my projects",
+  resend: "Send the weekly update after I approve it",
+};
 
 export function ConnectorsPage({ settings, save }: { settings: DeskSettings; save: (patch: Partial<DeskSettings>) => Promise<void> }) {
   const [items, setItems] = useState<ConnectorView[]>([]);
@@ -26,6 +42,8 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
   const [preview, setPreview] = useState(false);
   const [consentError, setConsentError] = useState("");
   const [consentBusy, setConsentBusy] = useState(false);
+  const [manage, setManage] = useState<string | null>(null);
+  const [signInOpen, setSignInOpen] = useState(false);
 
   function reload() {
     void window.hermesDesk.connectors().then(setItems).catch((error: unknown) => setNotice(plainError(error, "The connector list could not be read.")));
@@ -124,13 +142,15 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
     setConsent(account);
   }
 
-  const connected = items.filter((item) => item.status === "connected");
   const groups = new Map<string, ConnectorView[]>();
   for (const item of items) {
     const list = groups.get(item.connectorId) ?? [];
     list.push(item);
     groups.set(item.connectorId, list);
   }
+  // Connected services first, each keeping the order of the real connector list.
+  const cards = [...groups.entries()].sort((a, b) => Number(b[1].some((row) => row.status === "connected")) - Number(a[1].some((row) => row.status === "connected")));
+  const connectedCount = cards.filter(([, rows]) => rows.some((row) => row.status === "connected")).length;
 
   const dashboards = DASHBOARD_TOOL_IDS.map((id) => settings.tools.find((tool) => tool.id === id) ?? builtinTool(id)).filter((tool): tool is ToolSpec => Boolean(tool));
 
@@ -151,47 +171,54 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
 
   return (
     <section className="connector-page">
-      <CursorConnector />
-      <ChannelCards />
-      <section className="connector-card" aria-label="Dashboards">
-        <h3>Dashboards</h3>
-        <p>These open the same signed-in view. The login stays with that view.</p>
-        <div className="dashboard-grid">
-          {dashboards.map((tool) => (
-            <div key={tool.id} className="dashboard-tile">
-              <button className="dashboard-open" type="button" onClick={() => openDashboard(tool.id)}>
-                <ToolFace tool={tool} />
-                <span>{tool.name}</span>
-              </button>
-              <button
-                className="text-btn dashboard-pin"
-                type="button"
-                aria-pressed={tool.pinned}
-                aria-label={tool.pinned ? `Unpin ${tool.name} from the side rail` : `Pin ${tool.name} to the side rail`}
-                onClick={() => void toggleDashboardPin(tool)}
-              >
-                {tool.pinned ? "Pinned" : "Pin"}
-              </button>
-            </div>
-          ))}
+      <header className="connector-hero">
+        <Halo size={44} color="#3DA5FF" />
+        <div>
+          <h2>Connectors</h2>
+          <p><span className="conn-count">{connectedCount} of {cards.length} connected</span> Every card is a real sign-in. Connect opens the service’s own sign-in, then your bots can use it.</p>
         </div>
-      </section>
-      <div className="connector-card">
-        <h3>Connected accounts</h3>
-        {connected.length === 0 && <p>No accounts are connected yet.</p>}
-        {connected.map((item) => (
-          <p key={item.id}>{item.name} · {item.label || "Account"} · {item.identity || "Signed in"} · {statusLabel(item.status)}</p>
-        ))}
-      </div>
-      {[...groups.entries()].map(([connectorId, accounts]) => {
+      </header>
+      <div className="connector-cards">
+      {[...cards].map(([connectorId, accounts]) => {
         const first = accounts[0];
         const def = connectorById(connectorId);
+        const live = accounts.find((account) => account.status === "connected") ?? null;
+        const problem = accounts.find((account) => account.lastError)?.lastError || (accounts.some((account) => account.status === "needs-sign-in") ? "Signed out. Connect again to sign in." : "");
+        const setup = oauthBlocked(first);
+        const open = manage === connectorId;
         return (
-          <div className="connector-card" key={connectorId}>
-            <h3>{first.name}</h3>
+          <article className={live ? "connector-card connector-tile connected" : "connector-card connector-tile"} key={connectorId} aria-label={first.name}>
+            <header className="tile-head">
+              <span className="tile-mark" aria-hidden="true">{first.name.slice(0, 1)}</span>
+              <h3>{first.name}</h3>
+              <span className={live ? "conn-badge on" : "conn-badge"}>{live ? "Connected" : "Not connected"}</span>
+            </header>
             {preview && connectorId === "gmail" && <p>Preview. These two accounts are examples, not a live sign-in.</p>}
-            <p>{first.blurb}</p>
-            {oauthBlocked(first) && <p className="consent-error" role="status">{oauthBlocked(first)}</p>}
+            {live && <p className="tile-who">{accounts.filter((account) => account.status === "connected").map((account) => account.identity || account.label || "Signed in").join(" · ")}</p>}
+            {!live && problem && <p className="tile-problem">{problem}</p>}
+            <ul className="cap-chips" aria-label={`What bots can do with ${first.name}`}>
+              {(def?.tools ?? first.tools).map((tool) => <li key={tool.id}>{tool.name}</li>)}
+            </ul>
+            <p className="tile-try">{live ? `Try: “${TRY_LINES[connectorId] ?? first.blurb}”` : first.blurb}</p>
+            {setup && !live && (
+              <details className="tile-setup">
+                <summary>Needs setup · Show setup steps</summary>
+                <p className="consent-error" role="status">{setup}</p>
+                <button className="text-btn" type="button" onClick={() => {
+                  setSignInOpen(true);
+                  window.setTimeout(() => document.querySelector<HTMLInputElement>(def?.provider === "microsoft" ? '[aria-label="Microsoft client ID"]' : '[aria-label="Google client ID"]')?.focus(), 0);
+                }}>Enter the sign-in app ID</button>
+              </details>
+            )}
+            <div className="row-actions tile-actions">
+              {!live && <button className="text-btn primary" type="button" onClick={() => openConsent(first)}>Connect</button>}
+              {live && <button className="text-btn" type="button" onClick={() => void window.hermesDesk.testConnector(live.id).then((result) => setTests((current) => ({ ...current, [live.id]: result }))).catch((error: unknown) => setTests((current) => ({ ...current, [live.id]: plainError(error, "The test did not finish.") })))}>Test</button>}
+              {live && <button className="text-btn" type="button" onClick={() => openConsent(live)}>Reconnect</button>}
+              <button className="text-btn" type="button" aria-expanded={open} aria-label={`Manage ${first.name}`} onClick={() => setManage(open ? null : connectorId)}>Manage</button>
+            </div>
+            {live && tests[live.id] && <p className="tile-test" role="status">{tests[live.id]}</p>}
+            {open && (
+              <div className="tile-manage">
             {accounts.map((account) => (
               <div key={account.id} className="connector-account">
                 <strong>{account.label || account.identity || "Account"}</strong>
@@ -225,22 +252,21 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
                   {account.status === "connected" && !account.preferred && <button className="text-btn" type="button" onClick={() => void window.hermesDesk.patchConnector(account.id, { preferred: true }).then(reload)}>Make default</button>}
                   {account.status === "connected" && <button className="text-btn" type="button" onClick={() => setDrop(account)}>Disconnect</button>}
                 </div>
-                {tests[account.id] && <p>{tests[account.id]}</p>}
+                {tests[account.id] && account !== live && <p>{tests[account.id]}</p>}
               </div>
             ))}
-            <p>Tools</p>
-            <ul>
-              {(def?.tools ?? first.tools).map((tool) => <li key={tool.id}>{tool.name}</li>)}
-            </ul>
             <button className="text-btn" type="button" onClick={() => void window.hermesDesk.addConnectorAccount(connectorId, "").then((created) => {
               setConsent({ ...first, id: created.id, label: created.label, status: "not-connected", identity: "" });
               reload();
             }).catch((error: unknown) => setNotice(plainError(error, "The account could not be added.")))}>Add another account</button>
-          </div>
+              </div>
+            )}
+          </article>
         );
       })}
-      <div className="connector-card">
-        <h3>Sign-in apps</h3>
+      </div>
+      <details className="connector-card sign-in-apps" open={signInOpen} onToggle={(event) => setSignInOpen((event.target as HTMLDetailsElement).open)}>
+        <summary><h3>Sign-in apps</h3><span className="meta">Google and Microsoft app IDs. Needed once, before the first Google or Microsoft sign-in.</span></summary>
         <p>Google and Microsoft need a Desktop client ID. The ID is not a secret. Desktop JSON also includes a client secret (GOCSPX-…). Google still labels it a secret, but it is not confidential for installed apps. Paste it if Google signed you in but returned no token. A second Google account keeps the same Client ID; add that Gmail as a Test user if the app is in Testing. For Microsoft, paste the Azure Application (client) ID — a GUID, not the Google client ID. Azure Authentication → Mobile and desktop must list http://localhost and http://localhost/callback (no trailing slash), and Allow public client flows must be on. API-key services do not use this.</p>
         <label className="field"><span>Google client ID</span><input aria-label="Google client ID" value={googleId} onChange={(event) => {
           const raw = event.target.value;
@@ -268,7 +294,32 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
           }
           void save({ googleClientId: google, googleClientSecret: secret, microsoftClientId: microsoft }).then(() => setNotice("Saved the client IDs."));
         }}>Save client IDs</button>
-      </div>
+      </details>
+      <CursorConnector />
+      <section className="connector-card" aria-label="Dashboards">
+        <h3>Dashboards</h3>
+        <p>These open the same signed-in view. The login stays with that view.</p>
+        <div className="dashboard-grid">
+          {dashboards.map((tool) => (
+            <div key={tool.id} className="dashboard-tile">
+              <button className="dashboard-open" type="button" onClick={() => openDashboard(tool.id)}>
+                <ToolFace tool={tool} />
+                <span>{tool.name}</span>
+              </button>
+              <button
+                className="text-btn dashboard-pin"
+                type="button"
+                aria-pressed={tool.pinned}
+                aria-label={tool.pinned ? `Unpin ${tool.name} from the side rail` : `Pin ${tool.name} to the side rail`}
+                onClick={() => void toggleDashboardPin(tool)}
+              >
+                {tool.pinned ? "Pinned" : "Pin"}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+      <ChannelCards />
       {notice && <p role="status">{notice}</p>}
       {consent && <ConsentSheet
         item={consent}

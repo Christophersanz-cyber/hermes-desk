@@ -213,7 +213,7 @@ describe("layout contrast", () => {
     settings.tools = resolveTools(defaultToolsDocument());
     settings.window.rightOpen = false;
     await render(<DeskScreen settings={settings} />);
-    const cursor = [...document.querySelectorAll(".pin-open")].find((node) => node.textContent?.includes("Cursor"));
+    const cursor = [...document.querySelectorAll(".tool-open")].find((node) => node.textContent?.includes("Cursor"));
     await act(async () => { cursor?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await act(async () => { await Promise.resolve(); });
     expect(calls).toContain("show");

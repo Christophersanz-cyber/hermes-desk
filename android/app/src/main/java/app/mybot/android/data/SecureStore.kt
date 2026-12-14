@@ -47,10 +47,26 @@ class SecureStore(context: Context) {
         get() = prefs.getFloat("voiceSpeed", 1.0f)
         set(value) { prefs.edit().putFloat("voiceSpeed", value.coerceIn(0.6f, 1.6f)).apply() }
 
-    /** "mybot" (default) or "desktop". */
+    /**
+     * "cortana" (the default from 1.2.0), "mybot" or "desktop". The first read after updating moves
+     * a phone that never picked a colour set to Cortana, once. A pick in Settings is kept forever.
+     */
     var themeColors: String
-        get() = prefs.getString("themeColors", "mybot") ?: "mybot"
-        set(value) { prefs.edit().putString("themeColors", value).apply() }
+        get() {
+            val stored = prefs.getString("themeColors", null)
+            val migrated = prefs.getBoolean(THEME_MIGRATED_KEY, false)
+            val chosen = prefs.getBoolean(THEME_CHOSEN_KEY, false)
+            val next = themeColorsAfterMigration(stored, migrated, chosen)
+            if (!migrated) prefs.edit().putString("themeColors", next).putBoolean(THEME_MIGRATED_KEY, true).apply()
+            return next
+        }
+        set(value) {
+            prefs.edit()
+                .putString("themeColors", value)
+                .putBoolean(THEME_CHOSEN_KEY, true)
+                .putBoolean(THEME_MIGRATED_KEY, true)
+                .apply()
+        }
 
     var speakReplies: Boolean
         get() = prefs.getBoolean("speakReplies", true)
@@ -128,6 +144,8 @@ class SecureStore(context: Context) {
 
     companion object {
         private const val STORE_NAME = "mybot.secure"
+        private const val THEME_MIGRATED_KEY = "themeColorsMigrated014"
+        private const val THEME_CHOSEN_KEY = "themeColorsChosen"
         private const val EXTRA_PAIRINGS = "extraPairings"
     }
 }
