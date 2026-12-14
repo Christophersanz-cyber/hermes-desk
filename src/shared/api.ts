@@ -41,6 +41,7 @@ import type { MicPrivacy } from "./voice";
 import type { ImaginationStatus } from "./imagination";
 import type { DesktopLaunch } from "./desktop-app";
 import type { T3Status } from "./t3";
+import type { PhoneTextsApi } from "./phone-texts";
 import type { WslMemoryReport } from "./wsl-memory";
 
 export type BootInfo = {
@@ -246,6 +247,8 @@ export type DeskApi = {
   usageMeter: (slug: string, refresh?: boolean) => Promise<UsageMeterView>;
   /** Whether the phone's text tools can reach this chat's brain right now. `reason` says why not. */
   phoneTools: (slug: string) => Promise<{ available: boolean; reason: string }>;
+  /** Texts panel (0.15.0): approve, edit or cancel the texts the phone is holding. Optional so older builds and test doubles keep working. */
+  phoneTexts?: PhoneTextsApi;
   onUsageMeter: (listener: (snapshot: MeterSnapshot) => void) => () => void;
   fallbackStatus: () => Promise<FallbackStatus>;
   syncFallback: () => Promise<FallbackSync>;

@@ -199,7 +199,8 @@ object SmsRuntime {
     private fun onWaiting(app: Context, list: List<PendingSend>) {
         val grew = list.size > lastCount
         lastCount = list.size
-        waiting.value = list
+        // Copies, so an edit from the desktop reaches the phone card (the same objects would compare equal and not refresh it).
+        waiting.value = list.map { it.snapshot() }
         if (grew && !AppVisibility.foreground) notifyWaiting(app, list.last())
     }
 

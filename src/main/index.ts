@@ -38,6 +38,7 @@ import { hostModelCache, invalidateHostModels } from "../hermes/model-cache";
 import { probeHost } from "../hermes/probe";
 import { ToolCatalog } from "../hermes/tool-store";
 import { Companion } from "./mobile-server";
+import { PhoneTexts, phoneTextsHandlers } from "../hermes/phone-texts";
 import { probeCodexAppServer, UsageMeterService } from "../hermes/usage-meter";
 import { fallbackNote } from "../shared/fallback";
 import { synthesizeEdge, synthesizePiper, transcribeLocal, windowsMicPrivacy } from "./voice-engine";
@@ -818,6 +819,9 @@ function wireIpc(): void {
   ipcMain.handle("usage:get", wrap(() => desk.usage()));
   ipcMain.handle("usage:meter", wrap((slug, refresh) => desk.usageMeter(String(slug ?? ""), refresh === true)));
   ipcMain.handle("phone:tools", wrap((slug) => desk.phoneTools(String(slug ?? ""))));
+  // Texts panel: the owner's clicks. Never reachable by a brain (MCP only lists the four brain phone tools).
+  const phoneTexts = phoneTextsHandlers(() => (companion ? new PhoneTexts(companion.phone) : undefined));
+  for (const [channel, handler] of Object.entries(phoneTexts)) ipcMain.handle(channel, wrap(handler));
   ipcMain.handle("fallback:status", wrap(() => desk.fallbackStatus()));
   ipcMain.handle("fallback:sync", wrap(() => desk.syncFallbackConfig()));
   ipcMain.handle("memory:shared", wrap(() => desk.sharedMemories()));

@@ -118,6 +118,9 @@ enum class SendOutcome(val wire: String) {
     Failed("failed"),
 }
 
+/** What [PendingSendStore.confirmIfBody] found: the outcome, or the card as it is now when its words differ. */
+class ConfirmResult(val outcome: SendOutcome?, val current: PendingSend?)
+
 /** Sends a text for real. Only [PendingSendStore.confirm] ever calls it. True when every part was sent. */
 interface SmsDispatcher {
     suspend fun send(number: String, body: String): Boolean
@@ -129,10 +132,23 @@ class PendingSend(
     val id: String,
     val name: String?,
     val number: String,
-    val body: String,
+    body: String,
     val createdAt: Long,
     val expiresAt: Long,
 ) {
+    /** The words that will be sent. Changed only by [PendingSendStore.edit], and never once the send has started. */
+    @Volatile var body: String = body
+        internal set
+
+    /** The words the bot first asked for. */
+    val draft: String = body
+
+    /** True when the owner changed the words before sending. */
+    val edited: Boolean get() = body != draft
+
+    /** A copy for display. Not a new send: it never settles or sends anything. */
+    internal fun snapshot(): PendingSend = PendingSend(id, name, number, body, createdAt, expiresAt)
+
     internal val outcome = CompletableDeferred<SendOutcome>()
     @Volatile internal var dispatching = false
 }
@@ -172,16 +188,56 @@ class PendingSendStore(
 
     fun cancel(id: String): Boolean = settle(id, SendOutcome.Cancelled)
 
-    /** The owner tapped Send. Null when that send is not waiting (settled, unknown or already sending). */
-    suspend fun confirm(id: String): SendOutcome? {
+    /** The waiting send with this id, or null when it is settled, expired or unknown. */
+    fun get(id: String): PendingSend? {
+        expireDue()
+        return synchronized(lock) { pending[id] }
+    }
+
+    /** Milliseconds left before this send is dropped unsent. Never negative. */
+    fun msLeft(item: PendingSend): Long = (item.expiresAt - clock()).coerceAtLeast(0L)
+
+    /**
+     * Replaces the words of a waiting send. Never sends, and keeps the expiry. Null when the send is not waiting
+     * (settled, unknown, expired or already sending).
+     */
+    fun edit(id: String, newBody: String): PendingSend? {
         val item = synchronized(lock) {
             val found = pending[id] ?: return null
-            if (found.dispatching) return null
-            if (clock() >= found.expiresAt) null else found.also { it.dispatching = true }
+            if (found.dispatching || clock() >= found.expiresAt) return null
+            found.body = newBody
+            found
         }
+        changed()
+        return item
+    }
+
+    /** The owner tapped Send. Null when that send is not waiting (settled, unknown or already sending). */
+    suspend fun confirm(id: String): SendOutcome? = confirmIfBody(id, null).outcome
+
+    /**
+     * Like [confirm], but sends only when the stored words are exactly [expectedBody] (checked under the same lock that
+     * starts the send). When they differ nothing is sent and [ConfirmResult.current] holds the card as it is now.
+     */
+    suspend fun confirmIfBody(id: String, expectedBody: String?): ConfirmResult {
+        var mismatch: PendingSend? = null
+        val item = synchronized(lock) {
+            val found = pending[id] ?: return ConfirmResult(null, null)
+            if (found.dispatching) return ConfirmResult(null, null)
+            if (clock() >= found.expiresAt) {
+                null
+            } else if (expectedBody != null && found.body != expectedBody) {
+                mismatch = found
+                null
+            } else {
+                found.also { it.dispatching = true }
+            }
+        }
+        val changedCard = mismatch
+        if (changedCard != null) return ConfirmResult(null, changedCard)
         if (item == null) {
             settle(id, SendOutcome.Expired)
-            return SendOutcome.Expired
+            return ConfirmResult(SendOutcome.Expired, null)
         }
         val ok = try {
             dispatcher.send(item.number, item.body)
@@ -193,7 +249,7 @@ class PendingSendStore(
         }
         val outcome = if (ok) SendOutcome.Sent else SendOutcome.Failed
         settle(id, outcome, force = true)
-        return outcome
+        return ConfirmResult(outcome, null)
     }
 
     /** Waits for the tap (or expiry) and returns what happened. */
@@ -265,6 +321,11 @@ class SmsTools(
             "recentMessages" -> recentMessages(limitOf(args))
             "querySmsInbox" -> querySmsInbox(args.optString("number").trim().ifBlank { null }, limitOf(args))
             "sendSms" -> sendSms(args.optString("number"), args.optString("body"))
+            // Desk tools: only the owner's desktop panel calls these, after a click. The brain's tool list never has them.
+            "listPendingTexts" -> listPendingTexts()
+            "editText" -> editText(args.optString("id"), args.optString("body"))
+            "confirmText" -> confirmText(args.optString("id"), if (args.isNull("body")) null else args.optString("body"))
+            "cancelText" -> cancelText(args.optString("id"))
             else -> failure("unknown_tool")
         }
     } catch (error: kotlinx.coroutines.CancellationException) {
@@ -323,8 +384,46 @@ class SmsTools(
         val name = if (permissions.has("READ_CONTACTS")) contacts.nameFor(to) else null
         val item = store.create(name, matcher.normalize(to).ifBlank { to }, body)
         val outcome = store.await(item)
+        val result = org.json.JSONObject().put("ok", outcome == SendOutcome.Sent).put("status", outcome.wire)
+        if (outcome == SendOutcome.Sent && item.edited) result.put("edited", true).put("sentBody", item.body)
+        return result
+    }
+
+    private fun pendingJson(item: PendingSend): org.json.JSONObject = org.json.JSONObject()
+        .put("id", item.id)
+        .put("name", item.name ?: org.json.JSONObject.NULL)
+        .put("number", item.number)
+        .put("body", item.body)
+        .put("expiresInMs", store.msLeft(item))
+
+    fun listPendingTexts(): org.json.JSONObject {
+        val array = org.json.JSONArray()
+        store.list().forEach { array.put(pendingJson(it)) }
+        return org.json.JSONObject().put("ok", true).put("pending", array)
+    }
+
+    /** Changes the words of a waiting text. Never sends. */
+    fun editText(id: String, body: String): org.json.JSONObject {
+        if (!permissions.has("SEND_SMS")) return failure(missingPermission("SEND_SMS"))
+        if (body.isBlank()) return failure("empty_body")
+        if (body.length > SMS_BODY_MAX) return failure("body_too_long")
+        val item = store.edit(id, body) ?: return failure("not_waiting")
+        return org.json.JSONObject().put("ok", true).put("status", "edited").put("pending", pendingJson(item))
+    }
+
+    /** The owner pressed Send on the desktop. Sends only when [body] is exactly what is stored. */
+    suspend fun confirmText(id: String, body: String?): org.json.JSONObject {
+        if (!permissions.has("SEND_SMS")) return failure(missingPermission("SEND_SMS"))
+        if (body == null) return failure("body_required")
+        val result = store.confirmIfBody(id, body)
+        val current = result.current
+        if (current != null) return failure("body_changed").put("pending", pendingJson(current))
+        val outcome = result.outcome ?: return failure("not_waiting")
         return org.json.JSONObject().put("ok", outcome == SendOutcome.Sent).put("status", outcome.wire)
     }
+
+    fun cancelText(id: String): org.json.JSONObject =
+        if (store.cancel(id)) org.json.JSONObject().put("ok", true).put("status", "cancelled") else failure("not_waiting")
 
     private fun limitOf(args: org.json.JSONObject): Int = args.optInt("limit", DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
 

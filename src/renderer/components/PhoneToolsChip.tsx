@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
  * The laptop decides (phone polled in the last 45 seconds, Texts on, brain supports MCP);
  * this only shows it, and the tooltip says why when they are not available.
  */
-export function PhoneToolsChip({ slug, brainKey = "" }: { slug: string; brainKey?: string }) {
+export function PhoneToolsChip({ slug, brainKey = "", waiting = 0, onOpen }: { slug: string; brainKey?: string; waiting?: number; onOpen?: () => void }) {
   const [state, setState] = useState<{ available: boolean; reason: string } | null>(null);
 
   useEffect(() => {
@@ -23,9 +23,16 @@ export function PhoneToolsChip({ slug, brainKey = "" }: { slug: string; brainKey
   if (!state) return null;
   const label = state.available ? "Texts ready" : "Texts off";
   const title = state.available ? "The phone's text tools are available to this chat's brain." : state.reason;
+  const base = `${label}. ${title}`;
+  const extra = waiting > 0 ? ` · ${waiting} waiting` : "";
+  const aria = waiting > 0 ? `${label}. ${waiting} ${waiting === 1 ? "text is" : "texts are"} waiting for your OK. Open Texts.` : onOpen ? `${base} Open Texts.` : base;
+  const className = `phone-tools-chip ${state.available ? "ready" : "off"}${waiting > 0 ? " waiting" : ""}`;
+  if (!onOpen) {
+    return <span className={className} title={title} aria-label={base} role="status">{label}{extra}</span>;
+  }
   return (
-    <span className={`phone-tools-chip ${state.available ? "ready" : "off"}`} title={title} aria-label={`${label}. ${title}`} role="status">
-      {label}
-    </span>
+    <button type="button" className={className} title={title} aria-label={aria} data-testid="texts-pill" onClick={onOpen}>
+      {label}{extra}
+    </button>
   );
 }

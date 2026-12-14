@@ -139,6 +139,15 @@ const api: DeskApi = {
   usage: () => ipcRenderer.invoke("usage:get"),
   usageMeter: (slug, refresh) => ipcRenderer.invoke("usage:meter", slug, refresh === true),
   phoneTools: (slug) => ipcRenderer.invoke("phone:tools", slug),
+  phoneTexts: {
+    list: () => ipcRenderer.invoke("phone-texts:list"),
+    searchContacts: (query) => ipcRenderer.invoke("phone-texts:contacts", query),
+    conversation: (number) => ipcRenderer.invoke("phone-texts:conversation", number),
+    edit: (id, body) => ipcRenderer.invoke("phone-texts:edit", id, body),
+    confirm: (id, body) => ipcRenderer.invoke("phone-texts:confirm", id, body),
+    cancel: (id) => ipcRenderer.invoke("phone-texts:cancel", id),
+    botSees: (number) => ipcRenderer.invoke("phone-texts:bot-sees", number),
+  },
   onUsageMeter: (listener) => {
     const wrapped = (_event: unknown, snapshot: MeterSnapshot) => listener(snapshot);
     ipcRenderer.on("usage:meter-changed", wrapped);

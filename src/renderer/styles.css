@@ -1760,13 +1760,15 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .group-thread .composer { padding-left: 16px; }
 
 /* Chat header (0.14): halo + name + "role · brain" on the left; Texts ready, model and actions on the right. */
-.chat-top.space-bar.identity-bar { grid-template-columns: minmax(0, 1fr) auto; height: 72px; padding-left: 20px; column-gap: 16px; }
+.chat-top.space-bar.identity-bar { container-type: inline-size; grid-template-columns: minmax(140px, 1fr) auto; height: 72px; padding-left: 20px; column-gap: 16px; }
 .chat-identity-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .title-stack { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .identity-bar .space-title { display: block; justify-self: start; max-width: 100%; text-align: left; font-size: 18px; font-weight: 700; }
 .space-sub { margin: 2px 0 0; font-size: 13px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.header-pills { display: flex; align-items: center; gap: 8px; margin-right: 6px; -webkit-app-region: no-drag; }
+.header-pills { flex: none; min-width: 0; display: flex; align-items: center; gap: 8px; margin-right: 6px; -webkit-app-region: no-drag; }
 .header-pills .phone-tools-chip {
+  white-space: nowrap;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1783,7 +1785,10 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .header-pills .phone-tools-chip.off { opacity: 1; color: var(--text-soft); }
 .header-pills .model-btn {
   min-height: 32px;
-  max-width: 220px;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 0 12px;
   font-size: 13px;
   font-weight: 600;
@@ -1792,6 +1797,13 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .chat-top .model-menu { top: 40px; bottom: auto; }
 .chat-top .narrow-only { display: none; }
+/* A narrower main column (Texts panel open) drops Home/Pages/Share into the More menu. */
+@container (max-width: 940px) {
+  .chat-top .wide-only { display: none; }
+  .chat-top .narrow-only { display: grid; font-size: 20px; line-height: 1; }
+}
+.identity-bar .space-title { min-width: 0; overflow: hidden; }
+.title-stack .space-sub { min-width: 0; }
 .header-more { right: 12px; left: auto; width: 220px; }
 @media (max-width: 1119px) {
   .chat-top .wide-only { display: none; }
@@ -1887,4 +1899,60 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   .shell .orch-row > span:not(.bot-face),
   .shell .bot-row:has(.bot-open) > .text-btn { display: none; }
   .shell .orch-row { justify-content: center; padding: 8px 0; }
+}
+
+/* Texts panel (0.15): approve, edit or cancel a bot's text from the desk. Uses theme tokens; Cortana adds glass below. */
+.phone-tools-chip { font-family: inherit; cursor: default; }
+button.phone-tools-chip { cursor: pointer; color: inherit; background: transparent; }
+button.phone-tools-chip:focus-visible, .texts-btn:focus-visible, .texts-close:focus-visible, .texts-contact:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.header-pills .phone-tools-chip.waiting { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent); animation: texts-glow 2.4s ease-in-out infinite; }
+@keyframes texts-glow { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 22px color-mix(in srgb, var(--accent) 85%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .header-pills .phone-tools-chip.waiting { animation: none; } }
+.texts-panel {
+  width: 430px; flex: none; display: flex; flex-direction: column; min-height: 0; height: 100%;
+  background: var(--bg); color: var(--text); border-left: 1px solid var(--line); overflow: hidden;
+}
+.texts-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.texts-head h2 { margin: 0; font-size: 18px; font-weight: 700; flex: 1; }
+.texts-badge { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--text); }
+.texts-badge i { width: 9px; height: 9px; border-radius: 999px; background: var(--text-soft); }
+.texts-badge.on i { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.texts-badge.off i { background: var(--danger); }
+.texts-close { font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.texts-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.texts-body > * { flex: none; }
+.texts-result { margin: 0; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-size: 14px; font-weight: 600; color: var(--text); }
+.texts-picked { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--elevated); color: var(--text); font-size: 14px; }
+.texts-picked-num { color: var(--text-soft); font-size: 13px; }
+.texts-search { font: inherit; font-size: 14px; color: var(--text); background: var(--elevated); border: 1px solid var(--line); border-radius: 999px; padding: 9px 14px; }
+.texts-search::placeholder { color: var(--text-soft); }
+.texts-empty { margin: 0; font-size: 14px; color: var(--text-soft); }
+.texts-contacts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.texts-contact { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; font: inherit; font-size: 14px; color: var(--text); background: var(--elevated); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; cursor: pointer; }
+.texts-contact span { font-size: 13px; color: var(--text-soft); }
+.texts-contact.active { border-color: var(--accent); }
+.texts-convo { display: flex; flex-direction: column; gap: 6px; }
+.texts-convo h3 { margin: 0; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-soft); }
+.texts-msg { align-self: flex-start; max-width: 85%; font-size: 14px; line-height: 1.4; color: var(--text); background: var(--elevated); border: 1px solid var(--line); border-radius: 14px; padding: 7px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.texts-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; background: var(--elevated); border: 1.5px solid #e0a73a; color: var(--text); }
+.texts-card.expired { opacity: 0.6; border-color: var(--line); }
+.texts-card.legacy { border-style: dashed; }
+.texts-card h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.texts-to { margin: 0; font-size: 14px; }
+.texts-quote { margin: 0; font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.texts-quote::before { content: "\201C"; } .texts-quote::after { content: "\201D"; }
+.texts-edit { font: inherit; font-size: 15px; color: var(--text); background: var(--bg); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px; resize: vertical; }
+.texts-note { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.texts-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.texts-btn { font: inherit; font-size: 14px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; cursor: pointer; }
+.texts-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.texts-btn:disabled { opacity: 0.5; cursor: default; }
+.texts-expiry { margin-left: auto; font-size: 13px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.texts-sees { flex: none; max-height: 240px; display: flex; flex-direction: column; margin: 0; border: 1px dashed var(--text-soft); border-radius: 14px; overflow: hidden; }
+.texts-sees-toggle { font: var(--mono); font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; text-align: left; color: var(--text); background: transparent; border: 0; padding: 10px 14px; cursor: pointer; }
+.texts-sees-box { flex: 1; min-height: 0; overflow: auto; padding: 0 14px 12px; font-family: var(--mono); font-size: 12px; color: var(--text); }
+.texts-sees-box h4 { margin: 8px 0 2px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-soft); }
+.texts-sees-box pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+@media (max-width: 1119px) {
+  .shell .texts-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 36; width: min(430px, calc(100% - var(--sidebar-compact))); box-shadow: var(--shadow); }
 }
