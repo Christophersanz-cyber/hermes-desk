@@ -143,7 +143,7 @@ export type DeskApi = {
   onSettings: (listener: (settings: DeskSettings) => void) => () => void;
   listBots: () => Promise<BotSummary[]>;
   createBot: (input: NewBotInput) => Promise<string>;
-  setAppearance: (slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean; connectorAccounts?: string[] }) => Promise<void>;
+  setAppearance: (slug: string, appearance: { displayName?: string; title?: string; avatar?: string; notifications?: boolean; connectorAccounts?: string[]; color?: string | null }) => Promise<void>;
   setDescription: (slug: string, description: string) => Promise<void>;
   setModel: (slug: string, provider: "nous" | "openai-codex" | "ollama", model: string | null) => Promise<void>;
   getAccount: () => Promise<AccountProfile>;

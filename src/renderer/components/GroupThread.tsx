@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import type { DeskGroup, DeskMessage, DeskPage } from "../../shared/types";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { botColor } from "../../shared/bot-color";
+import type { BotSummary, DeskGroup, DeskMessage, DeskPage } from "../../shared/types";
 import { MarkdownView } from "./MarkdownView";
 import { PageCard, PageView } from "./PageView";
 import { QuestionCard } from "./QuestionCard";
@@ -7,7 +8,14 @@ import { SendIcon } from "../icons";
 import { LiveStatus, WorkedStamp } from "./LiveStatus";
 import { JumpToLatest, useChatFollow } from "./JumpToLatest";
 
-export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?: () => void }) {
+/** The member who wrote a group reply. Group replies carry the member's display name in model. */
+export function groupMember(message: DeskMessage, bots: BotSummary[]): BotSummary | null {
+  const name = (message.model || "").trim().toLowerCase();
+  if (!name) return null;
+  return bots.find((bot) => bot.displayName.trim().toLowerCase() === name || bot.slug === name) ?? null;
+}
+
+export function GroupThread({ group, bots = [], onDeleted }: { group: DeskGroup; bots?: BotSummary[]; onDeleted?: () => void }) {
   const slug = `group-${group.id}`;
   const [messages, setMessages] = useState<DeskMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -83,8 +91,11 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
       <div className="messages-wrap">
       <div className="messages" ref={chatScroll.ref}>
         {!messages.length && <div className="empty">Messages in this group stay on this computer.</div>}
-        {messages.map((message) => (
-          <article key={message.id} className={`msg ${message.role}`}>
+        {messages.map((message) => {
+          const member = message.role === "user" ? null : groupMember(message, bots);
+          const tint = member ? ({ "--bot": botColor(member.slug, member.color) } as CSSProperties) : undefined;
+          return (
+          <article key={message.id} className={`msg ${message.role}`} style={tint}>
             {message.role === "approval" ? (
               <div className="banner">
                 <strong>Approval</strong>
@@ -100,7 +111,9 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
               </div>
             ) : (
               <>
-                {message.role !== "user" && <span className="meta">{message.model || message.role}</span>}
+                {message.role !== "user" && (member
+                  ? <span className="bot-tag"><i aria-hidden="true" />{member.displayName}</span>
+                  : <span className="meta">{message.model || message.role}</span>)}
                 {!message.clarify && (
                   <div className="bubble">{message.role === "assistant" ? <MarkdownView text={message.text} /> : <p>{message.text}</p>}</div>
                 )}
@@ -110,7 +123,8 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
               </>
             )}
           </article>
-        ))}
+          );
+        })}
       </div>
       <JumpToLatest visible={chatScroll.away} fresh={chatScroll.fresh} onJump={chatScroll.jump} />
       </div>
@@ -118,7 +132,7 @@ export function GroupThread({ group, onDeleted }: { group: DeskGroup; onDeleted?
       {notice && <p className="meta" role="status">{notice}</p>}
       <div className="composer-wrap">
         <div className="composer">
-          <textarea aria-label={`Message ${group.name}`} placeholder={`Message ${group.name}`} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {
+          <textarea rows={1} aria-label={`Message ${group.name}`} placeholder={`Message ${group.name}`} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               void send();

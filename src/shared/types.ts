@@ -8,7 +8,7 @@ import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.12.12";
+export const APP_VERSION = "0.13.0";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -23,6 +23,8 @@ export type BotAppearance = {
   speakReplies?: boolean | null;
   privateChats?: boolean;
   connectorAccounts?: string[];
+  /** "#RRGGBB" picked by the owner. Missing means the default from src/shared/bot-color.ts. A patch with null goes back to the default. */
+  color?: string | null;
 };
 
 export type DeskSection = {
@@ -119,6 +121,8 @@ export type BotSummary = {
   model: string | null;
   provider: string | null;
   directory: string;
+  /** The bot's accent colour, always filled in by the desk (saved or default). Optional for older stubs. */
+  color?: string;
 };
 
 export type AttachmentRef = {

@@ -164,10 +164,10 @@ private fun italicEnd(text: String, start: Int): Int {
 }
 
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier) {
+fun MarkdownText(text: String, modifier: Modifier = Modifier, linkColor: Color? = null) {
     val blocks = remember(text) { parseMarkdown(text) }
     val codeBg = Elevated
-    val link = Link
+    val link = linkColor ?: Link
     val fg = Fg
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

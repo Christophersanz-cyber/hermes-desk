@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import type { MobileStatus } from "../shared/api";
+import { botColor } from "../shared/bot-color";
 import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
 import { cleanModelChoice, selectionLabel, type ModelChoice, type ModelGroupView } from "../shared/models";
 import { documentFromLegacy, pageToMarkdown } from "../shared/page";
@@ -17,7 +18,7 @@ import { PhoneBridge, PHONE_POLL_MAX_MS } from "../hermes/phone-bridge";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
 export type CompanionDesk = {
-  listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number }[];
+  listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number; color?: string }[];
   /** Cheap visibility check. When present, slug routes use this instead of listBots(). */
   botVisible?(slug: string): { slug: string; protected: boolean } | null;
   messages(slug: string): DeskMessage[];
@@ -553,6 +554,8 @@ export class Companion {
           preview: bot.preview,
           protected: bot.protected,
           unread: bot.unread,
+          // Optional extra (0.13.0): older phones ignore it, newer phones fall back to their own default without it.
+          color: botColor(bot.slug, bot.color),
         });
       }
       send(res, 200, { bots });

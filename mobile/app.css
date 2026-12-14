@@ -203,8 +203,10 @@ button { cursor: pointer; }
   align-self: flex-end;
   max-width: min(520px, 82%);
   padding: 10px 16px;
-  border-radius: 22px 22px 6px 22px;
-  background: var(--user);
+  border-radius: 20px 20px 6px 20px;
+  /* Same tint as the laptop: neutral glass with a visible edge. */
+  background: color-mix(in srgb, var(--text) 10%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--text) 42%, var(--bg));
   font-size: 16px;
   line-height: 23px;
   white-space: pre-wrap;
@@ -467,3 +469,181 @@ button { cursor: pointer; }
 }
 .usage-tip .tip-title { font-weight: 600; }
 .usage-tip .tip-line { color: var(--soft); }
+
+/* Cortana colour set: same tokens as the laptop (src/renderer/theme.css, cortana.css). */
+:root[data-colors="cortana"] {
+  --bg: #0a1730;
+  --side: #081429;
+  --raised: #112a52;
+  --card: #173563;
+  --hover: #1b3b6c;
+  --line: #2e5a94;
+  --text: #f4f8ff;
+  --soft: #c9d8f2;
+  --faint: #adc2e2;
+  --accent: #3da5ff;
+  --on-accent: #031025;
+  --link: #7dc4ff;
+  --user: #1c3f73;
+  --danger: #ff8a8a;
+  --warn: #ffc857;
+  --good: #34f5a5;
+  --glass-strong: rgba(18, 44, 88, 0.82);
+  --glass-border: rgba(125, 196, 255, 0.38);
+  --glow: 0 0 22px rgba(61, 165, 255, 0.35);
+  --scene: radial-gradient(600px 420px at 85% -10%, rgba(61, 165, 255, 0.26), transparent 60%),
+    radial-gradient(500px 380px at 0% 105%, rgba(122, 92, 255, 0.18), transparent 60%),
+    linear-gradient(160deg, #0a1730, #050b1a 70%);
+}
+@media (prefers-color-scheme: light) {
+  :root[data-colors="cortana"] {
+    --bg: #f3f8ff;
+    --side: #dfecfc;
+    --raised: #ffffff;
+    --card: #e3eefc;
+    --hover: #d3e4fa;
+    --line: #8fb3de;
+    --text: #0a1730;
+    --soft: #24406a;
+    --faint: #3a5680;
+    --accent: #0b63c7;
+    --on-accent: #ffffff;
+    --link: #0a58b5;
+    --user: #d6e8ff;
+    --danger: #b42318;
+    --warn: #8a5a00;
+    --good: #067a4f;
+    --glass-strong: rgba(255, 255, 255, 0.86);
+    --glass-border: rgba(11, 99, 199, 0.34);
+    --glow: 0 0 20px rgba(61, 165, 255, 0.28);
+    --scene: radial-gradient(600px 420px at 85% -10%, rgba(61, 165, 255, 0.22), transparent 60%),
+      radial-gradient(500px 380px at 0% 105%, rgba(122, 92, 255, 0.12), transparent 60%),
+      linear-gradient(160deg, #f3f8ff, #e2eefc 70%);
+  }
+}
+:root[data-colors="cortana"] body,
+:root[data-colors="cortana"] #app { background: var(--scene); background-attachment: fixed; }
+:root[data-colors="cortana"] .composer,
+:root[data-colors="cortana"] .card,
+:root[data-colors="cortana"] .theme-option,
+:root[data-colors="cortana"] .install {
+  background: var(--glass-strong);
+  border-color: var(--glass-border);
+  backdrop-filter: blur(22px) saturate(140%);
+}
+:root[data-colors="cortana"] .composer { box-shadow: var(--glow); }
+:root[data-colors="cortana"] .sheet,
+:root[data-colors="cortana"] .drawer { background: var(--glass-strong); backdrop-filter: blur(22px) saturate(140%); border: 1px solid var(--glass-border); }
+:root[data-colors="cortana"] .bot.on,
+:root[data-colors="cortana"] .bot:active { background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+:root[data-colors="cortana"] .top { border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 60%, transparent); }
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-colors="cortana"] body,
+  :root[data-colors="cortana"] #app { background: var(--bg); }
+  :root[data-colors="cortana"] .composer,
+  :root[data-colors="cortana"] .card,
+  :root[data-colors="cortana"] .theme-option,
+  :root[data-colors="cortana"] .install,
+  :root[data-colors="cortana"] .sheet,
+  :root[data-colors="cortana"] .drawer { background: var(--raised); backdrop-filter: none; box-shadow: none; }
+}
+
+/* Bot replies: tinted with the bot's colour, the same mix as the laptop (src/shared/bot-color.ts). */
+.reply.bot-bubble {
+  align-self: flex-start;
+  max-width: min(560px, 92%);
+  padding: 10px 16px;
+  border-radius: 20px 20px 20px 6px;
+  background: color-mix(in srgb, var(--bot, var(--accent)) 16%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--bot, var(--accent)) 70%, var(--text));
+  border-left-width: 3px;
+}
+.reply.bot-bubble a { color: color-mix(in srgb, var(--link) 70%, var(--text)); }
+.reply.bot-bubble code { background: color-mix(in srgb, var(--bot, var(--accent)) 10%, var(--card)); }
+
+/* The halo: same markup and classes as the laptop (src/renderer/halo.css). --t0 keeps the
+   animation phase steady when the page re-renders while a reply streams in. */
+.halo {
+  display: block;
+  --hc: #3da5ff;
+  --size: 240px;
+  --t0: 0ms;
+  --h-deep: color-mix(in srgb, var(--hc) 55%, #0a2a8c);
+  --h-light: color-mix(in srgb, var(--hc) 35%, #ffffff);
+  --t: calc(var(--size) * 0.017);
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  flex: none;
+  isolation: isolate;
+  animation: halo-breathe 4s ease-in-out var(--t0) infinite;
+}
+@media (prefers-color-scheme: light) {
+  .halo { --h-light: color-mix(in srgb, var(--hc) 70%, #ffffff); --h-deep: color-mix(in srgb, var(--hc) 60%, #06206e); }
+}
+.halo--md { --t: 2.6px; }
+.halo--sm { --t: 2.4px; }
+.halo > * { position: absolute; border-radius: 50%; pointer-events: none; }
+.halo .bloom {
+  inset: -16%;
+  filter: blur(5px);
+  animation: halo-bloom 4s ease-in-out var(--t0) infinite;
+  background: radial-gradient(closest-side, transparent 58%, color-mix(in srgb, var(--hc) 55%, transparent) 75%, color-mix(in srgb, var(--hc) 14%, transparent) 88%, transparent 100%);
+}
+.halo .glass { inset: 1%; background: radial-gradient(closest-side, transparent 60%, color-mix(in srgb, var(--hc) 6%, transparent) 88%, color-mix(in srgb, var(--hc) 17%, transparent) 99%, transparent 100%); }
+.halo .ring-o, .halo .ring-i, .halo .sweep, .halo .ripple-ring {
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--rt, var(--t)) - 1px), #000 calc(100% - var(--rt, var(--t))), #000 calc(100% - 1px), transparent 100%);
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--rt, var(--t)) - 1px), #000 calc(100% - var(--rt, var(--t))), #000 calc(100% - 1px), transparent 100%);
+}
+.halo .ring-o { inset: 0; background: conic-gradient(from 210deg, var(--h-deep), var(--h-light), var(--hc), var(--h-deep) 60%, var(--h-light) 85%, var(--h-deep)); }
+.halo .ring-i {
+  inset: 10%;
+  --rt: max(1px, calc(var(--t) * 0.4));
+  opacity: 0.75;
+  animation: halo-spin-rev 16s linear var(--t0) infinite;
+  background: conic-gradient(from 0deg, transparent, var(--h-light) 20%, transparent 45%, var(--hc) 70%, transparent);
+}
+.halo .sweep-wrap { inset: -1%; filter: drop-shadow(0 0 5px var(--h-light)) drop-shadow(0 0 12px var(--hc)); }
+.halo .sweep {
+  position: absolute;
+  border-radius: 50%;
+  inset: 0;
+  --rt: calc(var(--t) * 2.6);
+  animation: halo-spin 4s linear var(--t0) infinite;
+  background: conic-gradient(from 0deg, transparent 0deg 200deg, color-mix(in srgb, var(--hc) 80%, transparent) 290deg, var(--h-light) 338deg, #fff 356deg, transparent 360deg);
+}
+.halo--md .sweep, .halo--sm .sweep { --rt: calc(var(--t) * 1.5); }
+.halo--sm .sweep-wrap { filter: none; }
+.halo--sm { animation: none; }
+.halo .halo-core { inset: 13%; display: grid; place-items: center; overflow: hidden; z-index: 1; }
+.halo .halo-core > .avatar { width: 100%; height: 100%; font-size: calc(var(--size) * 0.36); }
+.halo .ripple { inset: 0; opacity: 0; }
+.halo .ripple-ring { position: absolute; inset: 0; --rt: 1.5px; background: var(--h-light); border-radius: 50%; }
+.halo[data-state="listening"] .ripple { animation: halo-ripple 2.4s ease-out var(--t0) infinite; }
+.halo[data-state="listening"] .ripple.r2 { animation-delay: calc(var(--t0) + 0.8s); }
+.halo[data-state="listening"] .ripple.r3 { animation-delay: calc(var(--t0) + 1.6s); }
+.halo[data-state="thinking"] { animation-duration: 1.6s; }
+.halo[data-state="thinking"] .sweep { animation-duration: 1.2s; }
+.halo[data-state="thinking"] .bloom { animation-duration: 1.6s; }
+.halo[data-state="speaking"] { animation: halo-voice 0.9s ease-in-out var(--t0) infinite; }
+.halo[data-state="speaking"] .bloom { animation: halo-voice-bloom 0.9s ease-in-out var(--t0) infinite; }
+.halo[data-state="speaking"] .sweep { animation-duration: 3s; }
+@keyframes halo-spin { to { transform: rotate(360deg); } }
+@keyframes halo-spin-rev { to { transform: rotate(-360deg); } }
+@keyframes halo-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+@keyframes halo-bloom { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
+@keyframes halo-ripple { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(1.6); opacity: 0; } }
+@keyframes halo-voice { 0% { transform: scale(1); } 12% { transform: scale(1.07); } 25% { transform: scale(0.99); } 40% { transform: scale(1.09); } 55% { transform: scale(1.02); } 70% { transform: scale(1.06); } 85%, 100% { transform: scale(1); } }
+@keyframes halo-voice-bloom { 0%, 100% { opacity: 0.6; } 12% { opacity: 1; } 25% { opacity: 0.65; } 40% { opacity: 1; } 55% { opacity: 0.7; } 70% { opacity: 0.95; } }
+@media (prefers-reduced-motion: reduce) {
+  .halo, .halo * { animation: none !important; }
+  .halo[data-state="speaking"] .bloom { opacity: 1; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .halo .glass { display: none; }
+}
+.bot-face { position: relative; display: inline-grid; place-items: center; flex: none; }
+.bot-face .avatar { background: color-mix(in srgb, var(--hc) 30%, var(--card)); color: var(--text); }
+.bot-face .avatar[style*="background"] { color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
+.title-row .halo { flex: none; }
+.empty-chat .halo { margin-bottom: 16px; }

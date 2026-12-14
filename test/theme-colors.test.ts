@@ -35,6 +35,8 @@ describe("theme colors", () => {
       "desktop:light": ':root\\[data-theme="light"\\]',
       "mybot:dark": ':root\\[data-colors="mybot"\\]',
       "mybot:light": ':root\\[data-colors="mybot"\\]\\[data-theme="light"\\]',
+      "cortana:dark": ':root\\[data-colors="cortana"\\]',
+      "cortana:light": ':root\\[data-colors="cortana"\\]\\[data-theme="light"\\]',
     };
     for (const [id, modes] of Object.entries(PALETTES)) {
       for (const [mode, palette] of Object.entries(modes)) {
@@ -53,7 +55,7 @@ describe("theme colors", () => {
         expect(contrast(palette.accentInk, palette.accent)).toBeGreaterThanOrEqual(4.5);
       }
     }
-    expect(THEME_COLOR_SETS.map((item) => item.id)).toEqual(["mybot", "desktop"]);
+    expect(THEME_COLOR_SETS.map((item) => item.id)).toEqual(["mybot", "desktop", "cortana"]);
   });
 
   it("does not invert the top-left My Bot bar and puts the sparkle on the brain pill", () => {

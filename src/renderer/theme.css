@@ -151,3 +151,61 @@
   --bubble-bot: #ffffff;
   --code-bg: #ececee;
 }
+
+/* Cortana: navy and halo blue. Glass, gradient and glow live in cortana.css. */
+:root[data-colors="cortana"] {
+  color-scheme: dark;
+  --bg: #050b1a;
+  --sidebar: #081429;
+  --chat: #0a1730;
+  --elevated: #112a52;
+  --hover: #1b3b6c;
+  --selected: #173563;
+  --nav-selected: #173563;
+  --line: #2e5a94;
+  --text: #f4f8ff;
+  --text-soft: #c9d8f2;
+  --text-faint: #adc2e2;
+  --preview: #c9d8f2;
+  --label: #b9cdec;
+  --accent: #3da5ff;
+  --accent-ink: #031025;
+  --link: #7dc4ff;
+  --danger: #ff8a8a;
+  --ok: #34f5a5;
+  --shadow: 0 18px 50px rgba(0, 5, 20, 0.55);
+  --bubble-user: #1c3f73;
+  --bubble-user-ink: #f4f8ff;
+  --bubble-bot: #112a52;
+  --toggle: #3da5ff;
+  --code-bg: #071226;
+  --r-bubble: 20px;
+}
+
+:root[data-colors="cortana"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #eaf3ff;
+  --sidebar: #dfecfc;
+  --chat: #f3f8ff;
+  --elevated: #ffffff;
+  --hover: #d3e4fa;
+  --selected: #cfe2fb;
+  --nav-selected: #cfe2fb;
+  --line: #8fb3de;
+  --text: #0a1730;
+  --text-soft: #24406a;
+  --text-faint: #3a5680;
+  --preview: #24406a;
+  --label: #2c4a75;
+  --accent: #0b63c7;
+  --accent-ink: #ffffff;
+  --link: #0a58b5;
+  --danger: #b42318;
+  --ok: #067a4f;
+  --shadow: 0 16px 40px rgba(10, 40, 90, 0.14);
+  --bubble-user: #d6e8ff;
+  --bubble-user-ink: #0a1730;
+  --bubble-bot: #ffffff;
+  --toggle: #0b63c7;
+  --code-bg: #e2edfb;
+}

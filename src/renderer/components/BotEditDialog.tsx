@@ -5,6 +5,8 @@ import { AVATAR_CHOICES } from "../../shared/types";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../../shared/deadline";
 import { AvatarFace, ColorChoices, avatarForEditor, resizedAvatar } from "./AvatarFace";
 import { CloseIcon } from "../icons";
+import { BOT_COLOR_SWATCHES, botColor, cleanBotColor, defaultBotColor } from "../../shared/bot-color";
+import { Halo } from "./Halo";
 
 export function BotEditDialog({
   bot,
@@ -103,6 +105,12 @@ export function BotEditDialog({
           <button className="text-btn" type="button" onClick={() => void window.hermesDesk.setAppearance(bot.slug, { displayName: name, title }).then(onChanged)}>Save name</button>
           <label className="field"><span>Description</span><textarea aria-label="Description" value={description} readOnly={bot.protected} onChange={(event) => setDescription(event.target.value)} /></label>
           <button className="text-btn" type="button" disabled={bot.protected} onClick={() => void window.hermesDesk.setDescription(bot.slug, description).then(() => { setNotice("Hermes saved the description."); onChanged(); }).catch((error: Error) => setNotice(error.message))}>Save description</button>
+          <BotColorPicker
+            slug={bot.slug}
+            name={bot.displayName}
+            saved={settings.bots[bot.slug]?.color ?? null}
+            onSave={(color) => window.hermesDesk.setAppearance(bot.slug, { color }).then(onChanged)}
+          />
           <label className="choice"><input type="checkbox" checked={notesOn} onChange={(event) => void window.hermesDesk.setAppearance(bot.slug, { notifications: event.target.checked }).then(onChanged)} /> Notifications for this bot</label>
         </section>
         {bot.protected && <div className="lock">Mail is read-only here. The desk name stays on this computer and does not change the Hermes profile.</div>}
@@ -168,6 +176,72 @@ export function BotEditDialog({
         </label>
         <FolderCreate onCreated={onChanged} settings={settings} />
       </div>
+    </div>
+  );
+}
+
+/** The bot's colour: a few swatches, a custom hex value, or back to the default. */
+export function BotColorPicker({
+  slug,
+  name,
+  saved,
+  onSave,
+}: {
+  slug: string;
+  name: string;
+  saved: string | null;
+  onSave: (color: string | null) => Promise<void>;
+}) {
+  const [current, setCurrent] = useState(botColor(slug, saved));
+  const [custom, setCustom] = useState(cleanBotColor(saved) ?? "");
+  const [error, setError] = useState("");
+  const fallback = defaultBotColor(slug);
+  const pick = (color: string | null) => {
+    setError("");
+    setCurrent(color ?? fallback);
+    void onSave(color).catch((failure: unknown) => setError(failure instanceof Error ? failure.message : "That colour was not saved."));
+  };
+  return (
+    <div className="bot-color" role="group" aria-label={`Colour for ${name}`}>
+      <div className="bot-color-head">
+        <Halo size={44} color={current} />
+        <span><strong>Colour</strong><span className="meta">Tints this bot's ring and its replies.</span></span>
+      </div>
+      <div className="bot-color-swatches" role="radiogroup" aria-label="Bot colour">
+        {BOT_COLOR_SWATCHES.map((color) => (
+          <button
+            key={color}
+            type="button"
+            role="radio"
+            aria-checked={current.toUpperCase() === color}
+            aria-label={`Colour ${color}`}
+            className="bot-swatch"
+            style={{ background: color }}
+            onClick={() => pick(color)}
+          />
+        ))}
+      </div>
+      <div className="row-actions">
+        <input
+          aria-label="Custom colour"
+          className="bot-color-hex"
+          placeholder="#3DA5FF"
+          maxLength={7}
+          value={custom}
+          onChange={(event) => setCustom(event.target.value)}
+        />
+        <button className="text-btn" type="button" onClick={() => {
+          const clean = cleanBotColor(custom);
+          if (!clean) {
+            setError("Use six hex digits, like #3DA5FF.");
+            return;
+          }
+          setCustom(clean);
+          pick(clean);
+        }}>Use colour</button>
+        <button className="text-btn" type="button" disabled={!saved} onClick={() => { setCustom(""); pick(null); }}>Default</button>
+      </div>
+      {error && <p className="bot-color-error" role="alert">{error}</p>}
     </div>
   );
 }

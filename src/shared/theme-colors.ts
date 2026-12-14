@@ -14,6 +14,12 @@ export const THEME_COLOR_SETS = [
     hint: "Grey and blue, the earlier laptop look",
     default: false,
   },
+  {
+    id: "cortana",
+    label: "Cortana",
+    hint: "Navy glass with a blue halo",
+    default: false,
+  },
 ] as const;
 
 export type ThemeColorsId = (typeof THEME_COLOR_SETS)[number]["id"];
@@ -151,10 +157,69 @@ export const PALETTES: Record<ThemeColorsId, { dark: ThemePalette; light: ThemeP
       codeBg: "#efefef",
     },
   },
+  /* Navy and halo blue. The glass panels in cortana.css are translucent versions of these
+     surfaces, so text is checked against the solid values here (see test/theme-colors.test.ts). */
+  cortana: {
+    dark: {
+      bg: "#050b1a",
+      sidebar: "#081429",
+      chat: "#0a1730",
+      elevated: "#112a52",
+      hover: "#1b3b6c",
+      selected: "#173563",
+      navSelected: "#173563",
+      line: "#2e5a94",
+      text: "#f4f8ff",
+      textSoft: "#c9d8f2",
+      textFaint: "#adc2e2",
+      preview: "#c9d8f2",
+      label: "#b9cdec",
+      accent: "#3da5ff",
+      accentInk: "#031025",
+      link: "#7dc4ff",
+      danger: "#ff8a8a",
+      ok: "#34f5a5",
+      bubbleUser: "#1c3f73",
+      bubbleUserInk: "#f4f8ff",
+      bubbleBot: "#112a52",
+      toggle: "#3da5ff",
+      codeBg: "#071226",
+    },
+    light: {
+      bg: "#eaf3ff",
+      sidebar: "#dfecfc",
+      chat: "#f3f8ff",
+      elevated: "#ffffff",
+      hover: "#d3e4fa",
+      selected: "#cfe2fb",
+      navSelected: "#cfe2fb",
+      line: "#8fb3de",
+      text: "#0a1730",
+      textSoft: "#24406a",
+      textFaint: "#3a5680",
+      preview: "#24406a",
+      label: "#2c4a75",
+      accent: "#0b63c7",
+      accentInk: "#ffffff",
+      link: "#0a58b5",
+      danger: "#b42318",
+      ok: "#067a4f",
+      bubbleUser: "#d6e8ff",
+      bubbleUserInk: "#0a1730",
+      bubbleBot: "#ffffff",
+      toggle: "#0b63c7",
+      codeBg: "#e2edfb",
+    },
+  },
 };
 
 export function cleanThemeColors(value: unknown): ThemeColorsId {
-  return value === "desktop" ? "desktop" : "mybot";
+  return value === "desktop" || value === "cortana" ? value : "mybot";
+}
+
+/** Colour sets whose accent is fixed by the set (only Laptop lets the user pick an accent). */
+export function accentFromSet(colors: ThemeColorsId): boolean {
+  return colors !== "desktop";
 }
 
 export function resolveTheme(theme: ThemeChoice, systemDark: boolean): "dark" | "light" {
