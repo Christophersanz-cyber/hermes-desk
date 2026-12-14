@@ -417,6 +417,8 @@ export async function runSubscriptionTurn(options: {
   persist?: boolean;
   /** My Bot's own MCP bridge for this turn (the phone tools). Claude reads the file, Codex the `-c` args; Grok has no MCP wiring. */
   mcp?: { claudeConfig: string; codexArgs: string[] };
+  /** How long the CLI may run. Default 2 minutes; a turn with the phone tools waits for the owner's tap on Send. */
+  timeoutMs?: number;
 }): Promise<SubscriptionTurn> {
   const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
   const access = cleanBrainAccess(options.access);
@@ -457,6 +459,7 @@ export async function runSubscriptionTurn(options: {
       args,
       input: options.provider === "grok" ? "" : input,
       signal: options.signal,
+      ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
       ...(options.env ? { env: options.env } : {}),
       ...(cwd ? { cwd } : {}),
       ...(watch ? {
