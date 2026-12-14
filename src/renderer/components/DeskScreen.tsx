@@ -33,6 +33,7 @@ import { QuestionCard } from "./QuestionCard";
 import { ToolFace, ToolForm, ToolInfoPane, ToolMenu } from "./ToolBits";
 import { UsageMeter } from "./UsageMeter";
 import { PhoneToolsChip } from "./PhoneToolsChip";
+import { TextsPanel, usePhoneTexts } from "./TextsPanel";
 import { LiveStatus, WorkedStamp } from "./LiveStatus";
 import { SignInNotice } from "./SignInNotice";
 import { signInProvider } from "../../shared/fallback";
@@ -199,6 +200,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [creating, setCreating] = useState(false);
   const [openPage, setOpenPage] = useState<DeskPage | null>(null);
   const [pagesOpen, setPagesOpen] = useState(false);
+  const [textsOpen, setTextsOpen] = useState(false);
+  const texts = usePhoneTexts(textsOpen, () => setTextsOpen(true));
   const [botPages, setBotPages] = useState<LibraryEntry[]>([]);
   const [pageShareBase, setPageShareBase] = useState("");
   const [groups, setGroups] = useState<DeskGroup[]>([]);
@@ -1081,7 +1084,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               subtitle={[bot.title, bot.slug === "mail" ? "" : brainRouteLabel(chosen, settings)].filter(Boolean).join(" · ")}
               actions={bot.slug !== "mail" ? (
                 <>
-                  <PhoneToolsChip slug={bot.slug} brainKey={`${chosen.mode}:${chosen.provider}`} />
+                  <PhoneToolsChip slug={bot.slug} brainKey={`${chosen.mode}:${chosen.provider}`} waiting={(texts.list?.pending.length ?? 0) + (texts.list?.legacyDrafts.length ?? 0)} onOpen={texts.available ? () => setTextsOpen(true) : undefined} />
                   <ModelPicker
                     choice={chosen}
                     open={pickerOpen}
@@ -1318,7 +1321,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           <div className="empty">Choose a Hermes profile, or create one when Hermes is available.</div>
         )}
       </main>
-      {mode === "hermes" && bot && !pagesOpen && (
+      {textsOpen && texts.available && (
+        <TextsPanel list={texts.list} available={texts.available} botName={bot?.displayName ?? "Your bot"} onClose={() => setTextsOpen(false)} onRefresh={() => void texts.refresh()} />
+      )}
+      {mode === "hermes" && bot && !pagesOpen && !textsOpen && (
         <InfoPane
           className={rightOpen ? "" : "closed"}
           bot={bot}

@@ -99,3 +99,14 @@ html:not([data-platform="win32"])[data-colors="cortana"] .shell:not(:has(.info))
   :root[data-colors="cortana"] .modal { background: var(--bg); backdrop-filter: none; }
   :root[data-colors="cortana"] .composer { background: var(--elevated); backdrop-filter: none; box-shadow: none; }
 }
+
+/* Texts panel: same glass as the other panes. */
+:root[data-colors="cortana"] .texts-panel {
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-panel);
+  box-shadow: var(--panel-shadow);
+}
+:root[data-colors="cortana"] .texts-card { background: color-mix(in srgb, var(--glass-strong) 85%, transparent); }
+:root[data-colors="cortana"] .texts-btn.primary { background: linear-gradient(180deg, #8fd0ff, #3da5ff); border-color: transparent; color: #04122b; box-shadow: var(--glow); }
+:root[data-colors="cortana"] .texts-sees { background: rgba(2, 10, 28, 0.35); }
