@@ -32,7 +32,53 @@ data class ChatMessage(
     /** A bot My Bot created from this chat, with an Open bot button. */
     val bot: BotRef? = null,
     val attachments: List<ChatAttachment> = emptyList(),
+    /** In a group chat: the member who wrote this reply (My Bot 0.14.1 and later), else null. */
+    val speaker: Speaker? = null,
 )
+
+/** One member of a group chat, with the colour the laptop gave that bot. */
+data class Speaker(val slug: String, val displayName: String, val color: String = "")
+
+/** A group chat made on the laptop. Its chat slug is "group-<id>", so it opens like any other chat. */
+data class Group(
+    val id: String,
+    val name: String,
+    val members: List<String> = emptyList(),
+    val preview: String = "",
+) {
+    val slug: String get() = "group-$id"
+}
+
+fun isGroupSlug(slug: String): Boolean = slug.startsWith("group-")
+
+/** A group shown with the bot screens: same list row, same chat, no model picker. */
+fun groupAsBot(group: Group): Bot = Bot(
+    slug = group.slug,
+    displayName = group.name,
+    title = if (group.members.size == 1) "1 bot" else "${group.members.size} bots",
+    preview = group.preview,
+    color = "#3DA5FF",
+)
+
+fun parseSpeaker(json: JSONObject?): Speaker? {
+    if (json == null) return null
+    val slug = json.optString("slug")
+    if (slug.isBlank()) return null
+    return Speaker(slug, json.optString("displayName").ifBlank { slug }, json.optString("color"))
+}
+
+/** GET /api/groups. Every field but id is optional, so a short or odd row never breaks the list. */
+fun parseGroupList(json: JSONObject): List<Group> {
+    val rows = json.optJSONArray("groups") ?: JSONArray()
+    return (0 until rows.length()).mapNotNull { index ->
+        val row = rows.optJSONObject(index) ?: return@mapNotNull null
+        val id = row.optString("id")
+        if (id.isBlank()) return@mapNotNull null
+        val list = row.optJSONArray("members") ?: JSONArray()
+        val members = (0 until list.length()).map { list.optString(it) }.filter { it.isNotBlank() }
+        Group(id, row.optString("name").ifBlank { id }, members, row.optString("preview"))
+    }
+}
 
 data class QuestionPrompt(val prompt: String, val options: List<String> = emptyList(), val picked: String = "")
 
@@ -348,4 +394,5 @@ fun parseChatMessage(item: JSONObject): ChatMessage = ChatMessage(
     page = parsePageRef(item.optJSONObject("page")),
     bot = parseBotRef(item.optJSONObject("bot")),
     attachments = parseAttachments(item.optJSONArray("attachments")),
+    speaker = parseSpeaker(item.optJSONObject("speaker")),
 )

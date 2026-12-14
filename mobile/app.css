@@ -662,3 +662,11 @@ h2.label { font-size: 12px; }
 .list .tool-row { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 8px 12px; }
 .list .tool-row .avatar { margin: 0 auto; }
 .empty-chat .halo { margin-bottom: 16px; }
+
+/* Group chats (0.14.1): each member's reply wears that bot's colour and name, like the laptop. */
+.group-reply { display: grid; gap: 4px; justify-items: start; align-self: flex-start; max-width: 100%; }
+.bot-tag { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; color: var(--text); font-size: 13px; font-weight: 650; }
+.bot-tag i { width: 10px; height: 10px; border-radius: 999px; background: var(--bot, var(--accent)); flex: none; }
+.group-dots { display: inline-grid; grid-template-columns: repeat(2, 14px); gap: 4px; width: 44px; height: 44px; align-content: center; justify-content: center; flex: none; border-radius: 999px; background: var(--card); border: 1px solid var(--faint); }
+.group-dots i { width: 14px; height: 14px; border-radius: 999px; }
+.group-dots:has(i:only-child) { grid-template-columns: 14px; }

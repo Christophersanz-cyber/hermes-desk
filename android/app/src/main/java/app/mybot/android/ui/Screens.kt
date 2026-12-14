@@ -143,6 +143,8 @@ import app.mybot.android.DeskUiState
 import org.json.JSONArray
 import org.json.JSONObject
 import app.mybot.android.data.Bot
+import app.mybot.android.data.groupAsBot
+import app.mybot.android.data.isGroupSlug
 import app.mybot.android.data.PageSummary
 import app.mybot.android.data.checklistCounts
 import app.mybot.android.data.checklistItems
@@ -667,6 +669,13 @@ fun BotListScreen(
         item(key = "chats") { SectionLabel("Bots", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
         // My Bot sits at the top (BrandRow), so the Bots list holds the other bots.
         items(state.bots.filter { it.slug != "my-bot" }, key = { it.slug }) { bot -> BotRow(bot, selected = false) { onSelect(bot) } }
+        if (state.groups.isNotEmpty()) {
+            item(key = "groups-label") { SectionLabel("Groups", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp).testTag("groups-label")) }
+            items(state.groups, key = { "group-row-${it.id}" }) { group ->
+                val asBot = groupAsBot(group)
+                BotRow(asBot, selected = false) { onSelect(asBot) }
+            }
+        }
         if (state.bots.isEmpty() && state.status == LinkStatus.Connected) item(key = "empty") {
             Text("No bots were found on the laptop yet.", color = FgSoft, modifier = Modifier.padding(20.dp))
         }
@@ -728,6 +737,13 @@ fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () ->
         LazyColumn(Modifier.weight(1f)) {
             items(state.bots.filter { it.slug != "my-bot" }, key = { it.slug }) { bot ->
                 BotRow(bot, selected = bot.slug == state.selected?.slug) { onSelect(bot) }
+            }
+            if (state.groups.isNotEmpty()) {
+                item(key = "groups-label") { SectionLabel("Groups", Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp).testTag("drawer-groups-label")) }
+                items(state.groups, key = { "group-row-${it.id}" }) { group ->
+                    val asBot = groupAsBot(group)
+                    BotRow(asBot, selected = asBot.slug == state.selected?.slug) { onSelect(asBot) }
+                }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
@@ -958,7 +974,7 @@ private fun ChatTopBar(bot: Bot, state: DeskUiState, onSelect: (Bot?) -> Unit, o
                 }
             }
             Spacer(Modifier.width(8.dp))
-            BrainChip(state.modelLabel.ifBlank { "Auto" }) { onOpenModels(!state.showModelPicker) }
+            if (!isGroupSlug(bot.slug)) BrainChip(state.modelLabel.ifBlank { "Auto" }) { onOpenModels(!state.showModelPicker) }
         }
         HeaderStatus(state)
     }
@@ -1065,7 +1081,17 @@ private fun MessageRow(
         "status" -> if (message.fallback) FallbackNote(message.text)
             else Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
         else -> Column(Modifier.fillMaxWidth()) {
-            if (message.clarify?.state != "pending" && message.text.isNotBlank()) AssistantText(message.text, tint = tint)
+            // In a group, each reply wears its writer's colour and name (the same look as the laptop).
+            val speaker = message.speaker
+            val replyTint = if (speaker != null) botColor(speaker.slug, speaker.color) else tint
+            if (speaker != null) {
+                Row(Modifier.padding(start = 4.dp, bottom = 4.dp).testTag("speaker-label"), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(replyTint ?: Accent))
+                    Spacer(Modifier.width(6.dp))
+                    Text(speaker.displayName, color = Fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (message.clarify?.state != "pending" && message.text.isNotBlank()) AssistantText(message.text, tint = replyTint)
             ReplyAttachments(message.id, message.attachments)
             message.page?.let { PageCard(it.title) { onOpenPage(it.id) } }
             message.bot?.let { NewBotCard(it.displayName) { onOpenBot(it.slug) } }

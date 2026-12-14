@@ -92,6 +92,8 @@ const state = {
   screen: "boot",
   bots: [],
   tools: [],
+  groups: [],
+  group: null,
   slug: "",
   title: "",
   messages: [],
@@ -281,11 +283,15 @@ function draw() {
       if (message.role === "user") return `<div class="bubble user">${esc(message.text)}</div>`;
       if (message.role === "tool") return `<div class="tool-line">${icons.tool}<span>${esc(message.text || "Used a tool")}</span></div>`;
       if (message.role === "status") return `<div class="status-line${message.fallback ? " fallback" : ""}">${message.fallback ? "↪ " : ""}${esc(message.text)}</div>`;
+      if (state.group && message.role === "error") return `<div class="status-line">${esc(message.text)}</div>`;
+      if (state.group && !message.clarify) return `${groupReply(message)}${cardHtml(message)}${workedHtml(message.worked)}`;
       return `${message.clarify ? "" : `<div class="reply bot-bubble">${md(message.text)}</div>`}${cardHtml(message)}${workedHtml(message.worked)}`;
     }).join("");
     const live = state.streaming ? `<div class="reply bot-bubble">${md(state.streaming)}</div>` : "";
     const thinking = liveStatusHtml();
-    const bot = state.bots.find((item) => item.slug === state.slug) || { slug: state.slug, displayName: state.title };
+    const bot = state.group
+      ? { slug: state.slug, displayName: state.title, title: groupMembers(state.group).length === 1 ? "1 bot" : `${groupMembers(state.group).length} bots`, color: MAIN_BOT_COLOR }
+      : state.bots.find((item) => item.slug === state.slug) || { slug: state.slug, displayName: state.title };
     const color = botColor(bot);
     const halo = chatHaloState();
     const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${haloHtml(color, 120, halo)}<h2>${esc(state.title)}</h2><p class="ask">What can I help with?</p><p>Chats sync with My Bot on your laptop.</p></div>`;
@@ -299,7 +305,7 @@ function draw() {
     }
     state.seenMessageIds = ids;
     const badge = state.pendingNew > 0 ? `<span class="jump-badge">${state.pendingNew > 9 ? "9+" : state.pendingNew}</span>` : "";
-    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${haloHtml(color, 34, halo)}<div class="title-stack"><h1>${esc(state.title)}</h1>${bot.title ? `<span class="sub" id="chat-sub">${esc(bot.title)}</span>` : ""}</div><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages" style="--bot:${color}">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}${badge}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
+    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${haloHtml(color, 34, halo)}<div class="title-stack"><h1>${esc(state.title)}</h1>${bot.title ? `<span class="sub" id="chat-sub">${esc(bot.title)}</span>` : ""}</div>${state.group ? "" : `<button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button>`}</div>${state.group ? "" : `<button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button>`}</header><div class="messages-wrap"><div class="messages" id="messages" style="--bot:${color}">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}${badge}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${state.group ? "" : meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${state.group ? "" : modelSheet()}${drawer()}</section>`;
     const scroller = document.querySelector("#messages");
     const jump = document.querySelector("#jump");
     // Opening or switching a chat always lands on the newest message. While the same chat
@@ -336,7 +342,8 @@ function draw() {
       meterBtn.onclick = () => { state.meterOpen = !state.meterOpen; render(); if (state.meterOpen) void loadMeter(state.slug, true); };
       meterBtn.oncontextmenu = (event) => { event.preventDefault(); state.meterOpen = true; render(); };
     }
-    document.querySelector("#skills").onclick = () => void loadSkills();
+    const skillsBtn = document.querySelector("#skills");
+    if (skillsBtn) skillsBtn.onclick = () => void loadSkills();
     const modelBtn = document.querySelector("#model");
     if (modelBtn) modelBtn.onclick = () => { state.modelOpen = !state.modelOpen; render(); };
     document.querySelectorAll(".sheet [data-mode]").forEach((button) => {
@@ -361,7 +368,9 @@ function draw() {
     };
     document.querySelector("#composer").onsubmit = (event) => { event.preventDefault(); void sendChat(); };
     const stop = document.querySelector("#stop");
-    if (stop) stop.onclick = () => void api("/api/stop", { method: "POST", body: JSON.stringify({ slug: state.slug }) });
+    if (stop) stop.onclick = () => void (state.group
+      ? api("/api/group/stop", { method: "POST", body: JSON.stringify({ id: state.group.id }) })
+      : api("/api/stop", { method: "POST", body: JSON.stringify({ slug: state.slug }) }));
     document.querySelectorAll("[data-once]").forEach((button) => { button.onclick = () => void decide(button.dataset.once, "once"); });
     document.querySelectorAll("[data-deny]").forEach((button) => { button.onclick = () => void decide(button.dataset.deny, "deny"); });
     document.querySelectorAll("[data-option]").forEach((button) => { button.onclick = () => void pickOption(button.dataset.id, button.dataset.option); });
@@ -403,8 +412,10 @@ function draw() {
   const tools = state.tools.map((tool) => `<a class="bot tool-row" href="${esc(tool.url)}" target="_blank" rel="noopener noreferrer">${face(tool)}<span class="bot-text"><span class="name">${esc(tool.name)}</span><span class="preview">Opens in the phone browser</span></span></a>`).join("");
   const pins = pinned.map((bot) => `<button class="pin" data-slug="${esc(bot.slug)}"><span class="pin-face">${ringFace(bot, 56)}${Number(bot.unread) > 0 ? `<span class="pin-dot"></span>` : ""}</span><span>${esc(bot.displayName)}</span></button>`).join("");
   const others = state.bots.filter((bot) => bot.slug !== "my-bot");
-  app.innerHTML = `<section class="screen home"><header class="top brand-top">${brandHtml()}<button class="icon-btn ghost" id="settings" aria-label="Settings">${icons.gear}</button></header><div class="list"><div class="hello"><h2>${greeting()}</h2><p>Which bot do you want to talk to?</p></div>${pins ? `<div class="label">Pinned</div><div class="pins">${pins}</div>` : ""}<h2 class="label" id="bots-label">Bots</h2>${others.map((bot) => botRow(bot)).join("")}${others.length ? "" : `<p class="empty">No Hermes profiles were found on the laptop.</p>`}${tools ? `<h2 class="label" id="tools-label">Tools</h2>${tools}` : ""}<p class="version">Version ${esc(version)}</p></div>${installBar()}</section>`;  document.querySelector("#settings").onclick = () => { state.screen = "settings"; render(); };
+  const groupRows = groupsHtml(false);
+  app.innerHTML = `<section class="screen home"><header class="top brand-top">${brandHtml()}<button class="icon-btn ghost" id="settings" aria-label="Settings">${icons.gear}</button></header><div class="list"><div class="hello"><h2>${greeting()}</h2><p>Which bot do you want to talk to?</p></div>${pins ? `<div class="label">Pinned</div><div class="pins">${pins}</div>` : ""}<h2 class="label" id="bots-label">Bots</h2>${others.map((bot) => botRow(bot)).join("")}${others.length ? "" : `<p class="empty">No Hermes profiles were found on the laptop.</p>`}${groupRows}${tools ? `<h2 class="label" id="tools-label">Tools</h2>${tools}` : ""}<p class="version">Version ${esc(version)}</p></div>${installBar()}</section>`;  document.querySelector("#settings").onclick = () => { state.screen = "settings"; render(); };
   document.querySelectorAll("[data-slug]").forEach((button) => { button.onclick = () => void openBot(button.dataset.slug); });
+  document.querySelectorAll("[data-group]").forEach((button) => { button.onclick = () => void openGroup(button.dataset.group); });
   wireInstall();
 }
 
@@ -439,6 +450,84 @@ function brandHtml(id = "brand") {
   return `<button type="button" class="brand" id="${id}" data-slug="my-bot" aria-label="My Bot, ${label}">${haloHtml(botColor(me), 40, live)}<span class="brand-copy"><strong>My Bot</strong><span class="brand-status" data-state="${live}" role="status">${label}</span></span></button>`;
 }
 
+/** Group chats (0.14.1). An older laptop answers 404 and the list stays empty, so the section never shows. */
+async function loadGroups() {
+  try {
+    const response = await api("/api/groups");
+    if (!response.ok) { state.groups = []; return; }
+    const groups = (await response.json()).groups;
+    state.groups = Array.isArray(groups) ? groups.filter((group) => group && typeof group.id === "string") : [];
+  } catch (error) {
+    if (error instanceof Error && error.message === "pair") throw error;
+    state.groups = [];
+  }
+}
+
+function groupMembers(group) {
+  if (Array.isArray(group.memberBots) && group.memberBots.length) return group.memberBots;
+  return (Array.isArray(group.members) ? group.members : []).map((slug) => state.bots.find((bot) => bot.slug === slug) || { slug, displayName: slug });
+}
+
+function groupRow(group, selected = false) {
+  const members = groupMembers(group);
+  const dots = members.slice(0, 5).map((member) => `<i style="background:${botColor(member)}"></i>`).join("");
+  const count = members.length === 1 ? "1 bot" : `${members.length} bots`;
+  return `<button class="bot group-row${selected ? " on" : ""}" data-group="${esc(group.id)}"><span class="group-dots" aria-hidden="true">${dots}</span><span class="bot-text"><span class="name">${esc(group.name)}</span><span class="preview">${esc(group.preview || count)}</span></span></button>`;
+}
+
+function groupsHtml(inDrawer) {
+  if (!state.groups.length) return "";
+  return `<h2 class="label" id="${inDrawer ? "drawer-groups-label" : "groups-label"}">Groups</h2>${state.groups.map((group) => groupRow(group, inDrawer && !!state.group && state.group.id === group.id)).join("")}`;
+}
+
+/** Each group reply wears the colour and name of the member who wrote it (matches the laptop). */
+function groupReply(message) {
+  const speaker = message.speaker || (message.bot && message.bot.slug ? groupMembers(state.group).find((m) => m.slug === message.bot.slug) : null);
+  const tint = speaker ? ` style="--bot:${botColor(speaker)}"` : "";
+  const tag = `<span class="bot-tag"${tint}><i aria-hidden="true"></i>${esc(speaker ? speaker.displayName : message.model || "Bot")}</span>`;
+  return `<div class="group-reply"${tint}>${tag}<div class="reply bot-bubble">${md(message.text)}</div></div>`;
+}
+
+async function openGroup(id) {
+  const group = state.groups.find((item) => item.id === id);
+  if (!group) return;
+  state.group = group;
+  state.slug = `group-${id}`;
+  state.title = group.name;
+  state.streaming = "";
+  state.working = false;
+  state.activity = "";
+  state.workStart = null;
+  state.remote = { busy: false, text: "", startedAt: null };
+  state.modelOpen = false;
+  state.drawer = false;
+  state.draft = "";
+  try {
+    const response = await api(`/api/group/messages?id=${encodeURIComponent(id)}`);
+    if (!response.ok) throw new Error("offline");
+    const body = await response.json();
+    if (state.slug !== `group-${id}`) return;
+    state.messages = body.messages || [];
+    state.screen = "chat";
+    state.renderedSlug = "";
+    state.meter = null;
+    state.meterOpen = false;
+    render();
+  } catch (error) {
+    if (error instanceof Error && error.message === "pair") { render(); return; }
+    state.screen = "offline";
+    render();
+  }
+}
+
+/** Fresh history for whichever chat is open: a group or a bot. */
+async function fetchHistory(slug) {
+  const url = state.group ? `/api/group/messages?id=${encodeURIComponent(state.group.id)}` : `/api/messages?slug=${encodeURIComponent(slug)}`;
+  const response = await api(url);
+  if (!response.ok) return null;
+  return (await response.json()).messages || [];
+}
+
 function botRow(bot, selected = false) {
   const unread = Number(bot.unread) || 0;
   const badge = unread > 1 ? `<span class="badge">${unread > 99 ? "99+" : unread}</span>` : unread === 1 ? `<span class="dot" aria-label="Unread"></span>` : "";
@@ -449,7 +538,7 @@ function drawer() {
   if (!state.drawer) return "";
   const others = state.bots.filter((bot) => bot.slug !== "my-bot");
   const tools = state.tools.map((tool) => `<a class="bot tool-row" href="${esc(tool.url)}" target="_blank" rel="noopener noreferrer">${face(tool)}<span class="bot-text"><span class="name">${esc(tool.name)}</span></span></a>`).join("");
-  return `<div class="backdrop" id="drawer-close"></div><aside class="drawer" aria-label="Chats"><div class="drawer-head">${brandHtml("drawer-brand")}</div><div class="drawer-list"><h2 class="label">Bots</h2>${others.map((bot) => botRow(bot, bot.slug === state.slug)).join("")}${tools ? `<h2 class="label">Tools</h2>${tools}` : ""}</div><button class="drawer-foot" id="drawer-home">All chats</button></aside>`;
+  return `<div class="backdrop" id="drawer-close"></div><aside class="drawer" aria-label="Chats"><div class="drawer-head">${brandHtml("drawer-brand")}</div><div class="drawer-list"><h2 class="label">Bots</h2>${others.map((bot) => botRow(bot, !state.group && bot.slug === state.slug)).join("")}${groupsHtml(true)}${tools ? `<h2 class="label">Tools</h2>${tools}` : ""}</div><button class="drawer-foot" id="drawer-home">All chats</button></aside>`;
 }
 
 function wireDrawer() {
@@ -459,6 +548,9 @@ function wireDrawer() {
   if (home) home.onclick = () => { state.drawer = false; state.screen = "list"; state.modelOpen = false; render(); };
   document.querySelectorAll(".drawer [data-slug]").forEach((button) => {
     button.onclick = () => { state.drawer = false; void openBot(button.dataset.slug); };
+  });
+  document.querySelectorAll(".drawer [data-group]").forEach((button) => {
+    button.onclick = () => { state.drawer = false; void openGroup(button.dataset.group); };
   });
 }
 
@@ -575,6 +667,7 @@ async function boot() {
     if (!bots.ok) throw new Error("offline");
     state.bots = (await bots.json()).bots || [];
     state.tools = tools.ok ? (await tools.json()).tools || [] : [];
+    await loadGroups();
     state.screen = "list";
     render();
     const wanted = new URLSearchParams(location.hash.slice(1)).get("chat");
@@ -638,6 +731,7 @@ async function openNewBot(slug) {
 }
 
 async function openBot(slug) {
+  state.group = null;
   state.slug = slug;
   state.title = state.bots.find((bot) => bot.slug === slug)?.displayName || slug;
   state.streaming = "";
@@ -751,7 +845,10 @@ async function sendChat() {
   state.forceBottom = true;
   render();
   try {
-    const response = await api("/api/chat", { method: "POST", body: JSON.stringify({ slug, text }), ...(abort ? { signal: abort.signal } : {}) });
+    const group = state.group;
+    const response = await (group
+      ? api("/api/group/chat", { method: "POST", body: JSON.stringify({ id: group.id, text }), ...(abort ? { signal: abort.signal } : {}) })
+      : api("/api/chat", { method: "POST", body: JSON.stringify({ slug, text }), ...(abort ? { signal: abort.signal } : {}) }));
     if (!response.ok || !response.body) {
       const message = await response.json().catch(() => null);
       state.messages.push({ id: `err-${Date.now()}`, role: "status", text: message?.error || "Could not send.", approvalState: null });
@@ -789,7 +886,12 @@ async function sendChat() {
         if (event.type === "tool") state.messages.push({ id: `tool-${Date.now()}`, role: "tool", text: event.name, approvalState: null });
         // The timer counts from the start time the laptop reports.
         if (event.type === "start" && event.startedAt) state.workStart = event.startedAt;
-        if (event.type === "done") {
+        if (event.type === "done" && state.group) {
+          // Every member replies in turn: the laptop's saved thread says who wrote each reply.
+          const fresh = await fetchHistory(slug);
+          if (fresh && state.slug === slug) state.messages = fresh;
+          state.streaming = "";
+        } else if (event.type === "done") {
           const reply = event.text || state.streaming;
           state.messages.push({ id: `done-${Date.now()}`, role: "assistant", text: reply, approvalState: null, ...(event.worked ? { worked: event.worked } : {}), ...(event.page ? { page: event.page } : {}), ...(event.bot ? { bot: event.bot } : {}) });
           if (event.bot) void refreshBotList();
@@ -819,6 +921,12 @@ async function sendChat() {
   state.working = false;
   state.activity = "";
   state.workStart = null;
+  if (state.group && state.slug === slug) {
+    try {
+      const fresh = await fetchHistory(slug);
+      if (fresh && !state.working) state.messages = fresh;
+    } catch { /* the next catch-up loads it */ }
+  }
   render();
   void loadMeter(state.slug);
 }
@@ -855,9 +963,8 @@ function paintLive() {
 }
 
 async function reloadMessages(slug) {
-  const response = await api(`/api/messages?slug=${encodeURIComponent(slug)}`);
-  if (!response.ok) return;
-  const messages = (await response.json()).messages || [];
+  const messages = await fetchHistory(slug);
+  if (!messages) return;
   if (state.slug !== slug || state.working) return;
   state.messages = messages;
   render();
@@ -865,7 +972,7 @@ async function reloadMessages(slug) {
 
 /** Chats started on the laptop: show the same live line the desktop shows, then the reply. */
 async function pollActivity() {
-  if (state.screen !== "chat" || !state.slug || state.working) return;
+  if (state.screen !== "chat" || !state.slug || state.working || state.group) return;
   // In the background, keep checking only while a reply is pending (the browser may slow this down).
   if (typeof document !== "undefined" && document.hidden && !state.remote.busy) return;
   const slug = state.slug;
@@ -971,6 +1078,15 @@ function notifyReply(slug, text) {
  */
 async function catchUp(slug = state.slug) {
   if (state.screen !== "chat" || !slug) return true;
+  if (state.group) {
+    try {
+      const fresh = await fetchHistory(slug);
+      if (fresh && state.slug === slug && !state.working) { state.messages = fresh; render(); }
+      return fresh !== null;
+    } catch {
+      return false;
+    }
+  }
   try {
     const response = await api(`/api/activity?slug=${encodeURIComponent(slug)}`);
     if (!response.ok) return false;

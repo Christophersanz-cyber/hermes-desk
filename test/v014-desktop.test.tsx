@@ -57,7 +57,7 @@ function owner(extra: Record<string, unknown> = {}) {
     deleteGroup: async (id: string) => { calls.push({ name: "deleteGroup", args: [id] }); groups = groups.filter((group) => group.id !== id); },
     messages: async () => [],
     gateway: async () => ({ reachable: true, detail: "", hermesVersion: null, binaryPath: "", binaryFound: true, home: "", homeFound: true, provider: null, model: null, nousAuth: "not-reported", chatgptAuth: "not-reported" }),
-    boot: async () => ({ version: "0.14.0", platform: "win32", hardwareAcceleration: true, capture: false, accountName: "Christopher Sanz", hostname: "desk" }),
+    boot: async () => ({ version: "0.14.1", platform: "win32", hardwareAcceleration: true, capture: false, accountName: "Christopher Sanz", hostname: "desk" }),
     getAccount: async () => ({ schema: 1, displayName: "Christopher Sanz", avatar: "" }),
     markRead: async () => undefined,
     setDraft: record("setDraft"),
