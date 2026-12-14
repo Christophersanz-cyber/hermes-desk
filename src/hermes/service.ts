@@ -34,7 +34,7 @@ import { UsageMeterService } from "./usage-meter";
 import { brainForHermesProvider, syncHermesFallback, type FallbackSyncRow } from "./fallback-config";
 import { answerRoute, chooseModel, choiceLabel, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOICE, isAnswerRoute, modelGroups, type ModelAvailability, type ModelChoice, type ModelGroupView, type ModelProvider } from "../shared/models";
 import { claudeBrainMcpConfig, codexLocalMcpArgs, type LocalMcpLaunch, type SessionMcpServer } from "../shared/session-mcp";
-import { looksLikeTexting, PHONE_TOOL_RULES, phoneToolsState, TextingChats, type PhoneToolsState } from "../shared/phone-tools";
+import { looksLikeTexting, PHONE_TOOL_RULES, PHONE_TURN_TIMEOUT_MS, phoneToolsState, TextingChats, type PhoneToolsState } from "../shared/phone-tools";
 import { syncHermesMcp, type HermesMcpRow } from "./hermes-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, needsPlanner, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
@@ -875,6 +875,9 @@ export function createDesk(options: {
     const history = planning ? "" : earlierTranscript(stored);
     const withHistory = history ? `Earlier messages:\n${history}\n\n${prompt}` : prompt;
     // A resumed CLI session only knows the turns this brain answered. Hand it what other models said since.
+    // The phone tools for this turn. sendSms waits up to 5 minutes for the owner's tap on the phone,
+    // so a turn that has them may run past the usual 2-minute CLI limit.
+    const turnMcp = planning || (brain !== "claude" && brain !== "chatgpt") ? undefined : brainMcp();
     const missed = planning || (brain !== "claude" && brain !== "chatgpt" && brain !== "grok")
       ? ""
       : missedTranscript(stored, [answerRoute(brain, "subscription"), answerRoute(brain, "api")]);
@@ -923,7 +926,8 @@ export function createDesk(options: {
           onText,
           dataDir: options.dataDir,
           persist: !planning,
-          mcp: planning ? undefined : brainMcp(),
+          mcp: turnMcp,
+          ...(turnMcp ? { timeoutMs: PHONE_TURN_TIMEOUT_MS } : {}),
         });
         meter.observe(parseClaudeRateLimit(ran.raw));
         if (signal.aborted) return stopped();
@@ -963,7 +967,8 @@ export function createDesk(options: {
           onActivity: (text) => activities.get(slug)?.(text),
           onText,
           persist: !planning,
-          mcp: planning ? undefined : brainMcp(),
+          mcp: turnMcp,
+          ...(turnMcp ? { timeoutMs: PHONE_TURN_TIMEOUT_MS } : {}),
         });
         meter.afterCodexTurn();
         if (signal.aborted) return stopped();

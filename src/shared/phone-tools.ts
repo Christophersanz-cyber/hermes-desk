@@ -62,6 +62,9 @@ export function phoneToolFromMcpName(name: string): PhoneToolName | null {
 export const PHONE_TOOL_TIMEOUT_MS = 60_000;
 export const SEND_SMS_TIMEOUT_MS = 5 * 60_000 + 15_000;
 
+/** A brain turn that has the phone tools: the whole sendSms wait plus time to look up the contact and answer. */
+export const PHONE_TURN_TIMEOUT_MS = SEND_SMS_TIMEOUT_MS + 3 * 60_000;
+
 export function phoneToolTimeoutMs(tool: PhoneToolName): number {
   return tool === "sendSms" ? SEND_SMS_TIMEOUT_MS : PHONE_TOOL_TIMEOUT_MS;
 }

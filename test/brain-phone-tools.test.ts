@@ -7,11 +7,11 @@ import { claudeDesktopLaunch } from "../src/hermes/claude-desktop";
 import { syncHermesMcp } from "../src/hermes/hermes-mcp";
 import { startMcpHttp } from "../src/hermes/mcp-host";
 import { handleMcp } from "../src/hermes/mcp-server";
-import { claudePrintArgs, codexExecArgs } from "../src/hermes/subscription-cli";
+import { claudePrintArgs, codexExecArgs, runSubscriptionTurn } from "../src/hermes/subscription-cli";
 import { runStdioBridge } from "../src/hermes/stdio-bridge";
 import { DEFAULT_CLAUDE_MODEL } from "../src/shared/brain";
 import { chooseModel, DEFAULT_MODEL_CHOICE, DEFAULT_ROUTE_TABLE, type ModelAvailability } from "../src/shared/models";
-import { looksLikeTexting, phoneToolsState, TEXTING_FOLLOW_UP_MS, TEXTING_NEEDS_BRAIN, TextingChats } from "../src/shared/phone-tools";
+import { looksLikeTexting, PHONE_TURN_TIMEOUT_MS, phoneToolsState, SEND_SMS_TIMEOUT_MS, TEXTING_FOLLOW_UP_MS, TEXTING_NEEDS_BRAIN, TextingChats } from "../src/shared/phone-tools";
 import { BRAIN_CLIENT_FLAG, brainBridgeLaunch, claudeBrainMcpConfig, codexLocalMcpArgs } from "../src/shared/session-mcp";
 
 const LAUNCH = claudeDesktopLaunch("C:\\My Bot\\My Bot.exe", "app", true);
@@ -213,5 +213,22 @@ describe("My Bot MCP for brains", () => {
     ].join("\n");
     expect(configs).not.toContain(TOKEN);
     expect(readFileSync(sessionPath, "utf8")).toContain(TOKEN);
+  });
+});
+
+describe("texting turn length", () => {
+  it("lets a turn with the phone tools outlast the phone's 5-minute confirm window", async () => {
+    const seen: (number | undefined)[] = [];
+    const run = async (request: { args: string[]; timeoutMs?: number }) => {
+      if (request.args[0] === "--help" || request.args[0] === "login" || request.args[0] === "auth") return { code: 0, stdout: "", stderr: "" };
+      seen.push(request.timeoutMs);
+      return { code: 1, stdout: "", stderr: "stop here" };
+    };
+    const base = { provider: "chatgpt" as const, command: "codex", model: "chatgpt", prompt: "yes", history: "", sessionId: null, access: "full" as const, run };
+    await runSubscriptionTurn(base);
+    await runSubscriptionTurn({ ...base, mcp: { claudeConfig: "", codexArgs: [] }, timeoutMs: PHONE_TURN_TIMEOUT_MS });
+    expect(seen[0]).toBeUndefined();
+    expect(seen.at(-1)).toBe(PHONE_TURN_TIMEOUT_MS);
+    expect(PHONE_TURN_TIMEOUT_MS).toBeGreaterThan(SEND_SMS_TIMEOUT_MS);
   });
 });
