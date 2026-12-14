@@ -17,7 +17,7 @@ describe("audit 2026-11-28 regressions", () => {
   });
 
   it("gives group rows an avatar so the name is not squeezed into the 32px avatar column", () => {
-    const group = desk.slice(desk.indexOf("{groups.map((group) => ("), desk.indexOf("{!rail.length && !loadError"));
+    const group = desk.slice(desk.indexOf("{groups.map((group) => ("), desk.indexOf('<section className="rail-section" aria-label="Tools">'));
     expect(group).toContain("<AvatarFace value=\"\" name={group.name} />");
   });
 

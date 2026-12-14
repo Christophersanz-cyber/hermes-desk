@@ -1,5 +1,13 @@
 export type HaloState = "idle" | "listening" | "thinking" | "speaking";
 
+/** The status line under "My Bot" in the rail (and the phone's list header). */
+export const HALO_LABEL: Record<HaloState, string> = {
+  idle: "Idle",
+  listening: "Listening",
+  thinking: "Thinking",
+  speaking: "Speaking",
+};
+
 /**
  * Which way the halo moves. Listening wins (the mic is open), then speaking (a reply is being
  * read aloud or its text is streaming in), then thinking (a reply is pending and no text has

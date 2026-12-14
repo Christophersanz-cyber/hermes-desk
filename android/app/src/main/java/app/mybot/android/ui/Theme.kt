@@ -175,7 +175,7 @@ enum class ThemeColors(val id: String, val label: String) {
     Cortana("cortana", "Cortana");
 
     companion object {
-        fun from(id: String?): ThemeColors = entries.firstOrNull { it.id == id } ?: MyBot
+        fun from(id: String?): ThemeColors = entries.firstOrNull { it.id == id } ?: Cortana
     }
 }
 

@@ -105,7 +105,7 @@ data class DeskUiState(
     val showSettings: Boolean = false,
     val voiceSpeed: Float = 1.0f,
     val speakReplies: Boolean = true,
-    val themeColors: String = "mybot",
+    val themeColors: String = "cortana",
     val queued: Int = 0,
     val accountName: String = "",
     val version: String = "1.0.14",

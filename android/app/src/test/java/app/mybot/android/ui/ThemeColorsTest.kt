@@ -23,9 +23,10 @@ class ThemeColorsTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun myBotColoursAreTheDefault() {
-        assertEquals(ThemeColors.MyBot, ThemeColors.from(null))
-        assertEquals(ThemeColors.MyBot, ThemeColors.from("nonsense"))
+    fun cortanaIsTheDefault() {
+        assertEquals(ThemeColors.Cortana, ThemeColors.from(null))
+        assertEquals(ThemeColors.Cortana, ThemeColors.from("nonsense"))
+        assertEquals(ThemeColors.MyBot, ThemeColors.from("mybot"))
         assertEquals(ThemeColors.Desktop, ThemeColors.from("desktop"))
         assertEquals(ThemeColors.Cortana, ThemeColors.from("cortana"))
         assertEquals(Color(0xFF3DA5FF), paletteFor(ThemeColors.Cortana, dark = true).accent)

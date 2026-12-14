@@ -543,6 +543,36 @@ fun PairScreen(
     }
 }
 
+/** My Bot at the top of the list and the drawer: its halo and the live status (Idle, Listening, Thinking, Speaking). */
+@Composable
+fun BrandRow(state: DeskUiState, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val live = chatHaloState(state)
+    val label = live.label.replaceFirstChar { it.uppercase() }
+    val me = state.bots.firstOrNull { it.slug == "my-bot" }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .semantics { contentDescription = "My Bot, $label" }
+            .testTag("brand-row"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Halo(if (me != null) botColor(me) else MainBotColor, 40.dp, state = live)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text("My Bot", color = Fg, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(
+                label,
+                color = if (live == HaloState.Idle) FgSoft else Fg,
+                fontSize = 13.sp,
+                fontWeight = if (live == HaloState.Idle) FontWeight.Normal else FontWeight.SemiBold,
+                modifier = Modifier.testTag("brand-status"),
+            )
+        }
+    }
+}
+
 @Composable
 fun AppMark(size: Dp) {
     Box(
@@ -578,10 +608,8 @@ fun BotListScreen(
     val pinned = state.bots.filter { it.pinned }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "top") {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppMark(32.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("My Bot", color = Fg, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                BrandRow(state, Modifier.weight(1f)) { state.bots.firstOrNull { it.slug == "my-bot" }?.let(onSelect) }
                 StatusPill(state.status)
                 IconButton(onClick = { onOpenSettings(true) }, modifier = Modifier.semantics { contentDescription = "Settings" }) {
                     Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = FgSoft, modifier = Modifier.size(22.dp))
@@ -636,8 +664,9 @@ fun BotListScreen(
                 PageListRow(page) { onOpenPage(page.id) }
             }
         }
-        item(key = "chats") { SectionLabel("Chats", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
-        items(state.bots, key = { it.slug }) { bot -> BotRow(bot, selected = false) { onSelect(bot) } }
+        item(key = "chats") { SectionLabel("Bots", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
+        // My Bot sits at the top (BrandRow), so the Bots list holds the other bots.
+        items(state.bots.filter { it.slug != "my-bot" }, key = { it.slug }) { bot -> BotRow(bot, selected = false) { onSelect(bot) } }
         if (state.bots.isEmpty() && state.status == LinkStatus.Connected) item(key = "empty") {
             Text("No bots were found on the laptop yet.", color = FgSoft, modifier = Modifier.padding(20.dp))
         }
@@ -662,10 +691,8 @@ private fun Pin(bot: Bot, onClick: () -> Unit) {
 @Composable
 fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () -> Unit, onHome: () -> Unit = {}, onOpenPages: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppMark(30.dp)
-            Spacer(Modifier.width(10.dp))
-            Text("My Bot", color = Fg, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            BrandRow(state, Modifier.weight(1f)) { state.bots.firstOrNull { it.slug == "my-bot" }?.let(onSelect) }
             StatusPill(state.status)
         }
         Row(
@@ -697,9 +724,9 @@ fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () ->
             Spacer(Modifier.width(14.dp))
             Text("Pages", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
-        SectionLabel("Chats", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp))
+        SectionLabel("Bots", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp))
         LazyColumn(Modifier.weight(1f)) {
-            items(state.bots, key = { it.slug }) { bot ->
+            items(state.bots.filter { it.slug != "my-bot" }, key = { it.slug }) { bot ->
                 BotRow(bot, selected = bot.slug == state.selected?.slug) { onSelect(bot) }
             }
         }
@@ -924,7 +951,12 @@ private fun ChatTopBar(bot: Bot, state: DeskUiState, onSelect: (Bot?) -> Unit, o
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Halo(botColor(bot), 32.dp, state = chatHaloState(state))
             Spacer(Modifier.width(8.dp))
-            Text(bot.displayName, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 120.dp))
+            Column(Modifier.weight(1f, fill = false).widthIn(max = 140.dp)) {
+                Text(bot.displayName, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (bot.title.isNotBlank()) {
+                    Text(bot.title, color = FgSoft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chat-subtitle"))
+                }
+            }
             Spacer(Modifier.width(8.dp))
             BrainChip(state.modelLabel.ifBlank { "Auto" }) { onOpenModels(!state.showModelPicker) }
         }
@@ -1978,7 +2010,7 @@ private fun ThemeOption(option: ThemeColors, selected: Boolean, onClick: () -> U
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(option.label + if (option == ThemeColors.MyBot) " (default)" else "", color = Fg, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(option.label + if (option == ThemeColors.Cortana) " (default)" else "", color = Fg, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             Text(themeHint(option), color = FgSoft, fontSize = 13.sp)
         }
         if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Accent, modifier = Modifier.size(20.dp))

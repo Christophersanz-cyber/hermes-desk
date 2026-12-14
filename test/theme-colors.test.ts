@@ -15,15 +15,24 @@ function tokens(css: string, selector: string): Record<string, string> {
 }
 
 describe("theme colors", () => {
-  it("defaults to the phone's My Bot colour set", () => {
-    expect(defaultSettings().themeColors).toBe("mybot");
-    expect(cleanThemeColors(undefined)).toBe("mybot");
+  it("defaults to Cortana from 0.14.0 and keeps an explicit pick", () => {
+    expect(defaultSettings().themeColors).toBe("cortana");
+    expect(defaultSettings().themeColorsMigrated014).toBe(true);
+    expect(cleanThemeColors(undefined)).toBe("cortana");
     expect(cleanThemeColors("desktop")).toBe("desktop");
-    expect(cleanThemeColors("nope")).toBe("mybot");
-    expect(patchSettings(defaultSettings(), { themeColors: "desktop" }).themeColors).toBe("desktop");
+    expect(cleanThemeColors("mybot")).toBe("mybot");
+    expect(cleanThemeColors("nope")).toBe("cortana");
+    expect(THEME_COLOR_SETS.find((set) => set.default)?.id).toBe("cortana");
+    const picked = patchSettings(defaultSettings(), { themeColors: "desktop" });
+    expect(picked.themeColors).toBe("desktop");
+    expect(picked.themeColorsChosen).toBe(true);
     const dir = mkdtempSync(path.join(tmpdir(), "mybot-theme-"));
+    // Before 0.14 an untouched install stored nothing or the old default.
     writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ schema: 1, theme: "dark" }));
-    expect(loadSettings(dir).themeColors).toBe("mybot");
+    expect(loadSettings(dir).themeColors).toBe("cortana");
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ schema: 3, themeColors: "mybot" }));
+    expect(loadSettings(dir).themeColors).toBe("cortana");
+    // A non-default value in an older file was a real pick and stays.
     writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ schema: 1, themeColors: "desktop" }));
     expect(loadSettings(dir).themeColors).toBe("desktop");
   });

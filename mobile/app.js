@@ -2,12 +2,13 @@ const version = document.body.dataset.version || "";
 const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 // Theme colours: "mybot" (default periwinkle) or "desktop" (matches the laptop app).
 const themeColors = {
-  mybot: { label: "My Bot (default)", hint: "Periwinkle accent, deep black", dark: ["#0b0b0c", "#7c9cff", "#232327"], light: ["#ffffff", "#3d63f5", "#f0f0f2"] },
+  mybot: { label: "My Bot", hint: "Periwinkle accent, deep black", dark: ["#0b0b0c", "#7c9cff", "#232327"], light: ["#ffffff", "#3d63f5", "#f0f0f2"] },
   desktop: { label: "Match desktop", hint: "Same colours as My Bot on the laptop", dark: ["#121212", "#116dd2", "#3c3c3c"], light: ["#f7f7f7", "#116dd2", "#d7d7d7"] },
-  cortana: { label: "Cortana", hint: "Navy glass with a blue halo", dark: ["#0a1730", "#3da5ff", "#1c3f73"], light: ["#f3f8ff", "#0b63c7", "#d6e8ff"] },
+  cortana: { label: "Cortana (default)", hint: "Navy glass with a blue halo", dark: ["#0a1730", "#3da5ff", "#1c3f73"], light: ["#f3f8ff", "#0b63c7", "#d6e8ff"] },
 };
 function cleanColors(value) {
-  return value === "desktop" || value === "cortana" ? value : "mybot";
+  // Cortana is the default from 0.14.0.
+  return value === "desktop" || value === "mybot" ? value : "cortana";
 }
 // Bot colours: the same rule as src/shared/bot-color.ts. The laptop sends "color" (0.13.0 and
 // later); an older laptop does not, so the phone picks the same default itself.
@@ -51,7 +52,19 @@ function themeCard() {
   return `<div class="card"><strong>Theme colors</strong><div class="theme-options" role="radiogroup" aria-label="Theme colors">${options}</div><p class="note">Light or dark follows the phone setting.</p></div>`;
 }
 function readColors() {
-  try { return cleanColors(localStorage.getItem("mybot-colors")); } catch { return "mybot"; }
+  try {
+    const stored = localStorage.getItem("mybot-colors");
+    if (localStorage.getItem("mybot-colors-migrated014") !== "1") {
+      // One time: before 0.14 only a real pick (Match desktop or Cortana) was stored, so nothing
+      // stored, or the old default, moves to Cortana. Picks made after this are kept forever.
+      localStorage.setItem("mybot-colors-migrated014", "1");
+      if (stored !== "desktop" && stored !== "cortana") {
+        localStorage.setItem("mybot-colors", "cortana");
+        return "cortana";
+      }
+    }
+    return cleanColors(stored);
+  } catch { return "cortana"; }
 }
 function applyColors(value) {
   const colors = cleanColors(value);
@@ -66,8 +79,10 @@ function applyColors(value) {
 function setColors(value) {
   const colors = applyColors(value);
   try {
-    if (colors !== "mybot") localStorage.setItem("mybot-colors", colors);
-    else localStorage.removeItem("mybot-colors");
+    // Every pick is stored, My Bot included, so it is never migrated again.
+    localStorage.setItem("mybot-colors", colors);
+    localStorage.setItem("mybot-colors-chosen", "1");
+    localStorage.setItem("mybot-colors-migrated014", "1");
   } catch { /* storage can be blocked in private mode; the colours still apply for this visit */ }
   state.colors = colors;
 }
@@ -284,7 +299,7 @@ function draw() {
     }
     state.seenMessageIds = ids;
     const badge = state.pendingNew > 0 ? `<span class="jump-badge">${state.pendingNew > 9 ? "9+" : state.pendingNew}</span>` : "";
-    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${haloHtml(color, 34, halo)}<h1>${esc(state.title)}</h1><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages" style="--bot:${color}">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}${badge}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
+    app.innerHTML = `<section class="screen chat"><header class="top"><button class="icon-btn ghost" id="menu" aria-label="Chats">${icons.menu}</button><div class="grow title-row">${haloHtml(color, 34, halo)}<div class="title-stack"><h1>${esc(state.title)}</h1>${bot.title ? `<span class="sub" id="chat-sub">${esc(bot.title)}</span>` : ""}</div><button class="chip model-btn" id="model" aria-label="Model">${icons.spark}<span>${esc(state.modelLabel || "Auto")}</span>${icons.down}</button></div><button class="icon-btn ghost" id="skills" aria-label="Skills">${icons.skills}</button></header><div class="messages-wrap"><div class="messages" id="messages" style="--bot:${color}">${empty}${bubbles}${live}${thinking}</div><button class="jump" id="jump" aria-label="Jump to latest" hidden>${icons.downArrow}${badge}</button></div><div class="composer-wrap"><form class="composer" id="composer"><textarea id="draft" rows="1" placeholder="Message ${esc(state.title)}" aria-label="Message">${esc(state.draft)}</textarea><div class="composer-row">${meterRing()}${state.working ? `<button class="send" type="button" id="stop" aria-label="Stop">${icons.stop}</button>` : `<button class="send" type="submit" aria-label="Send"${state.draft.trim() ? "" : " data-empty"}>${icons.up}</button>`}</div></form></div>${modelSheet()}${drawer()}</section>`;
     const scroller = document.querySelector("#messages");
     const jump = document.querySelector("#jump");
     // Opening or switching a chat always lands on the newest message. While the same chat
@@ -385,10 +400,10 @@ function draw() {
   }
   state.renderedSlug = "";
   const pinned = state.bots.filter((bot) => bot.pinned);
-  const tools = state.tools.map((tool) => `<a class="bot" href="${esc(tool.url)}" target="_blank" rel="noopener noreferrer">${face(tool)}<span class="bot-text"><span class="name">${esc(tool.name)}</span><span class="preview">Opens in the phone browser</span></span></a>`).join("");
+  const tools = state.tools.map((tool) => `<a class="bot tool-row" href="${esc(tool.url)}" target="_blank" rel="noopener noreferrer">${face(tool)}<span class="bot-text"><span class="name">${esc(tool.name)}</span><span class="preview">Opens in the phone browser</span></span></a>`).join("");
   const pins = pinned.map((bot) => `<button class="pin" data-slug="${esc(bot.slug)}"><span class="pin-face">${ringFace(bot, 56)}${Number(bot.unread) > 0 ? `<span class="pin-dot"></span>` : ""}</span><span>${esc(bot.displayName)}</span></button>`).join("");
-  app.innerHTML = `<section class="screen home"><header class="top"><span class="mark" aria-hidden="true">${icons.spark}</span><div class="grow"><h1>My Bot</h1></div><button class="icon-btn ghost" id="settings" aria-label="Settings">${icons.gear}</button></header><div class="list"><div class="hello"><h2>${greeting()}</h2><p>Which bot do you want to talk to?</p></div>${pins ? `<div class="label">Pinned</div><div class="pins">${pins}</div>` : ""}<div class="label">Chats</div>${state.bots.map((bot) => botRow(bot)).join("")}${state.bots.length ? "" : `<p class="empty">No Hermes profiles were found on the laptop.</p>`}${tools ? `<div class="label">Tools</div>${tools}` : ""}<p class="version">Version ${esc(version)}</p></div>${installBar()}</section>`;
-  document.querySelector("#settings").onclick = () => { state.screen = "settings"; render(); };
+  const others = state.bots.filter((bot) => bot.slug !== "my-bot");
+  app.innerHTML = `<section class="screen home"><header class="top brand-top">${brandHtml()}<button class="icon-btn ghost" id="settings" aria-label="Settings">${icons.gear}</button></header><div class="list"><div class="hello"><h2>${greeting()}</h2><p>Which bot do you want to talk to?</p></div>${pins ? `<div class="label">Pinned</div><div class="pins">${pins}</div>` : ""}<h2 class="label" id="bots-label">Bots</h2>${others.map((bot) => botRow(bot)).join("")}${others.length ? "" : `<p class="empty">No Hermes profiles were found on the laptop.</p>`}${tools ? `<h2 class="label" id="tools-label">Tools</h2>${tools}` : ""}<p class="version">Version ${esc(version)}</p></div>${installBar()}</section>`;  document.querySelector("#settings").onclick = () => { state.screen = "settings"; render(); };
   document.querySelectorAll("[data-slug]").forEach((button) => { button.onclick = () => void openBot(button.dataset.slug); });
   wireInstall();
 }
@@ -416,6 +431,14 @@ function greeting() {
   return hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
 }
 
+/** My Bot at the top: its halo and the live status of the chat (Idle, Thinking, Speaking). */
+function brandHtml(id = "brand") {
+  const me = state.bots.find((bot) => bot.slug === "my-bot") || { slug: "my-bot", displayName: "My Bot" };
+  const live = chatHaloState();
+  const label = live.charAt(0).toUpperCase() + live.slice(1);
+  return `<button type="button" class="brand" id="${id}" data-slug="my-bot" aria-label="My Bot, ${label}">${haloHtml(botColor(me), 40, live)}<span class="brand-copy"><strong>My Bot</strong><span class="brand-status" data-state="${live}" role="status">${label}</span></span></button>`;
+}
+
 function botRow(bot, selected = false) {
   const unread = Number(bot.unread) || 0;
   const badge = unread > 1 ? `<span class="badge">${unread > 99 ? "99+" : unread}</span>` : unread === 1 ? `<span class="dot" aria-label="Unread"></span>` : "";
@@ -424,7 +447,9 @@ function botRow(bot, selected = false) {
 
 function drawer() {
   if (!state.drawer) return "";
-  return `<div class="backdrop" id="drawer-close"></div><aside class="drawer" aria-label="Chats"><div class="drawer-head"><span class="mark" aria-hidden="true">${icons.spark}</span><strong>My Bot</strong></div><div class="label">Chats</div><div class="drawer-list">${state.bots.map((bot) => botRow(bot, bot.slug === state.slug)).join("")}</div><button class="drawer-foot" id="drawer-home">All chats</button></aside>`;
+  const others = state.bots.filter((bot) => bot.slug !== "my-bot");
+  const tools = state.tools.map((tool) => `<a class="bot tool-row" href="${esc(tool.url)}" target="_blank" rel="noopener noreferrer">${face(tool)}<span class="bot-text"><span class="name">${esc(tool.name)}</span></span></a>`).join("");
+  return `<div class="backdrop" id="drawer-close"></div><aside class="drawer" aria-label="Chats"><div class="drawer-head">${brandHtml("drawer-brand")}</div><div class="drawer-list"><h2 class="label">Bots</h2>${others.map((bot) => botRow(bot, bot.slug === state.slug)).join("")}${tools ? `<h2 class="label">Tools</h2>${tools}` : ""}</div><button class="drawer-foot" id="drawer-home">All chats</button></aside>`;
 }
 
 function wireDrawer() {

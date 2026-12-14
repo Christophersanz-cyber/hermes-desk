@@ -8,7 +8,7 @@ import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.13.0";
+export const APP_VERSION = "0.14.0";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -48,6 +48,10 @@ export type DeskSettings = {
   schema: number;
   theme: ThemeChoice;
   themeColors: ThemeColorsId;
+  /** True once the owner picked a colour set in Settings. Never migrated after that. */
+  themeColorsChosen?: boolean;
+  /** Set when the 0.14.0 one-time switch to Cortana has been considered for this file. */
+  themeColorsMigrated014?: boolean;
   accent: string;
   language: "en";
   notifications: boolean;

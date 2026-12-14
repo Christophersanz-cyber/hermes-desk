@@ -1040,6 +1040,74 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .consent-sheet .text-btn:disabled, .connector-card .text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .consent-sheet .consent-error, .connector-card .consent-error { color: var(--danger); }
 .connector-account { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+
+/* Connectors (0.14): glass cards like mock-connectors. Two states only, with a glow when connected. */
+.connector-page { background: transparent; }
+.connector-hero { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; }
+.connector-hero h2 { margin: 0; font-size: 26px; font-weight: 700; color: var(--text); }
+.connector-hero p { margin: 6px 0 0; color: var(--text); font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.conn-count { padding: 4px 14px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
+.connector-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.connector-card.connector-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--elevated);
+}
+.connector-card.connector-tile.connected {
+  border-color: color-mix(in srgb, var(--ok) 70%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 25%, transparent), 0 0 22px color-mix(in srgb, var(--ok) 18%, transparent);
+}
+.tile-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tile-head h3 { margin: 0; flex: 1; min-width: 0; font-size: 17px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.tile-mark {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 18%, var(--elevated));
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.conn-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.conn-badge::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--text-soft); }
+.conn-badge.on { border-color: color-mix(in srgb, var(--ok) 70%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.conn-badge.on::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.connector-card .tile-who, .connector-card .tile-problem { margin: 0; font-size: 14px; color: var(--text-soft); overflow-wrap: anywhere; }
+.connector-card .tile-problem { color: var(--text); }
+.cap-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.connector-card .cap-chips li { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--text) 6%, transparent); font-size: 13px; color: var(--text); }
+.connector-card .tile-try { margin: 0; font-size: 14px; font-style: italic; color: var(--text-soft); }
+.tile-setup summary { cursor: pointer; font-weight: 600; color: var(--text); }
+.tile-setup p { margin: 8px 0; font-size: 14px; }
+.connector-card .tile-actions { margin-top: auto; flex-wrap: wrap; }
+.connector-card.connector-tile button.text-btn { min-height: 34px; padding: 0 13px; font-size: 14px; border-radius: 999px; font-weight: 600; border: 1px solid var(--line); background: transparent; color: var(--text); }
+.connector-card.connector-tile button.text-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.tile-manage { border-top: 1px solid var(--line); padding-top: 8px; }
+.connector-card:not(.connector-tile) { border-radius: 18px; border-color: var(--line); background: var(--elevated); padding: 16px; }
+.sign-in-apps summary { cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.sign-in-apps summary h3 { margin: 0; display: inline; }
+@media (max-width: 1119px) {
+  .connector-cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+}
 .check-row { display: flex; gap: 8px; align-items: center; color: var(--text); }
 .launch-toast {
   position: absolute;
@@ -1335,8 +1403,9 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .settings-modal {
   position: relative;
-  width: min(900px, 100%);
-  height: min(700px, 100%);
+  /* Wide enough for three connector cards side by side at 1440 (two at 960). */
+  width: min(1240px, 100%);
+  height: min(860px, 100%);
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
   background: var(--bg);
@@ -1689,6 +1758,126 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .bot-color-error { margin: 0; color: var(--danger); font-weight: 600; }
 .bubble > p:only-child { margin: 0; white-space: pre-wrap; }
 .group-thread .composer { padding-left: 16px; }
+
+/* Chat header (0.14): halo + name + "role · brain" on the left; Texts ready, model and actions on the right. */
+.chat-top.space-bar.identity-bar { grid-template-columns: minmax(0, 1fr) auto; height: 72px; padding-left: 20px; column-gap: 16px; }
+.chat-identity-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.title-stack { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.identity-bar .space-title { display: block; justify-self: start; max-width: 100%; text-align: left; font-size: 18px; font-weight: 700; }
+.space-sub { margin: 2px 0 0; font-size: 13px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header-pills { display: flex; align-items: center; gap: 8px; margin-right: 6px; -webkit-app-region: no-drag; }
+.header-pills .phone-tools-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.header-pills .phone-tools-chip::before { content: ""; width: 9px; height: 9px; border-radius: 999px; background: var(--text-soft); flex: none; }
+.header-pills .phone-tools-chip.ready::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.header-pills .phone-tools-chip.off { opacity: 1; color: var(--text-soft); }
+.header-pills .model-btn {
+  min-height: 32px;
+  max-width: 220px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.chat-top .model-menu { top: 40px; bottom: auto; }
+.chat-top .narrow-only { display: none; }
+.header-more { right: 12px; left: auto; width: 220px; }
+@media (max-width: 1119px) {
+  .chat-top .wide-only { display: none; }
+  .chat-top .narrow-only { display: grid; font-size: 20px; line-height: 1; }
+  .space-sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .shell .sidebar-top { justify-content: center; gap: 4px; padding: 12px 4px 6px; }
+}
+.shell.compact .sidebar-top { justify-content: center; gap: 4px; padding: 12px 4px 6px; }
+
+/* Messages sit closer: the time/Reply row and reactions float under the bubble on hover instead of
+   holding space under every message. */
+.messages { gap: 26px; }
+.msg { position: relative; }
+.msg > .stamp, .msg > .reactions { position: absolute; top: 100%; margin-top: 1px; pointer-events: none; z-index: 2; white-space: nowrap; }
+.msg > .stamp { left: 0; }
+.msg > .reactions { left: 130px; }
+.msg.user > .stamp { left: auto; right: 40px; }
+.msg.user > .reactions { left: auto; right: 170px; }
+.msg:hover > .stamp, .msg:hover > .reactions, .msg:focus-within > .stamp, .msg:focus-within > .reactions { pointer-events: auto; }
+.msg.tight { margin-top: -14px; }
+.composer textarea:focus-visible { outline: none; }
+.composer:focus-within { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.bot-row .bot-name { font-size: 15px; font-weight: 600; }
+.bot-row.active .bot-name { font-weight: 700; }
+.live-status .live-halo { flex: none; }
+.live-status { align-items: center; }
+
+/* Empty chat hero (mock-hero): halo, greeting, a ready line and starter chips. */
+.chat-hero h2 { font-size: 30px; font-weight: 700; letter-spacing: -0.01em; }
+.chat-hero p { margin-top: 10px; font-size: 17px; color: var(--text-soft); max-width: 560px; }
+.hero-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 18px; }
+.hero-chip {
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text);
+  font-size: 15px;
+}
+.hero-chip:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* Rail (0.14): My Bot with its live status, then BOTS, GROUPS and TOOLS as rows. */
+.orch-row .orch-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.orch-row .orch-copy strong { font-size: 17px; font-weight: 700; color: var(--text); }
+.rail-status { font-size: 13px; color: var(--text-soft); }
+.rail-status[data-state="listening"], .rail-status[data-state="speaking"], .rail-status[data-state="thinking"] { color: var(--text); font-weight: 600; }
+.rail-section { margin: 4px 0 6px; }
+.rail-label {
+  margin: 14px 0 4px;
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-soft);
+}
+.rail-folder-label { margin: 8px 0 2px; padding: 0 16px; font-size: 12px; font-weight: 600; color: var(--text-soft); }
+.tool-row { position: relative; display: flex; align-items: center; gap: 4px; padding-right: 8px; border-radius: 14px; }
+.tool-row:hover { background: var(--hover); }
+.tool-row.active { background: var(--selected); }
+.tool-open {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.tool-open .avatar { width: 32px; height: 32px; font-size: 15px; background: var(--elevated); box-shadow: inset 0 0 0 1px var(--line); }
+.tool-name { font-size: 14px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-row:hover .row-gear, .tool-row:focus-within .row-gear { opacity: 1; }
+.tool-row .row-gear { position: static; flex: none; }
+.group-row .bot-preview { font-size: 12px; }
+.shell.compact .tool-name, .shell.compact .rail-label, .shell.compact .rail-folder-label, .shell.compact .tool-row .row-gear { display: none; }
+.shell.compact .tool-open { grid-template-columns: 32px; justify-content: center; padding: 0; }
+@media (max-width: 1119px) {
+  .shell .tool-name, .shell .rail-label, .shell .rail-folder-label, .shell .tool-row .row-gear { display: none; }
+  .shell .tool-open { grid-template-columns: 32px; justify-content: center; padding: 0; }
+  .shell .rail-section { border-top: 1px solid var(--line); padding-top: 6px; }
+}
 
 /* Compact rail: only faces, no labels (the My Bot row and group rows kept their text before). */
 .shell.compact .orch-row > span:not(.bot-face),

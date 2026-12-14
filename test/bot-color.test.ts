@@ -82,6 +82,9 @@ describe("bot colours", () => {
       schema: SETTINGS_SCHEMA,
       theme: "dark",
       themeColors: "mybot",
+      // Already through the 0.14 colour-set step, so loading has nothing to write.
+      themeColorsMigrated014: true,
+      themeColorsChosen: true,
       bots: { scout: { displayName: "Scout", title: "Research", notifications: true } },
     });
     const { home, data } = fixture(legacy);

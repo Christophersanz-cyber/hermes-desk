@@ -285,7 +285,7 @@ describe("left rail hide and switcher flyout", () => {
     settings.tools = resolveTools(defaultToolsDocument());
     settings.window.rightOpen = false;
     await render(<DeskScreen settings={settings} />);
-    const imagination = [...document.querySelectorAll(".pin-open")].find((node) => node.textContent?.includes("Your Imagination"));
+    const imagination = [...document.querySelectorAll(".tool-open")].find((node) => node.textContent?.includes("Your Imagination"));
     await act(async () => { imagination?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await act(async () => { await Promise.resolve(); });
     expect(calls).toContain("show");

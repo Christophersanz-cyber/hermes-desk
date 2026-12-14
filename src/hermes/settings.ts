@@ -58,7 +58,9 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
   return {
     schema: SETTINGS_SCHEMA,
     theme: "dark",
-    themeColors: "mybot",
+    themeColors: "cortana",
+    themeColorsChosen: false,
+    themeColorsMigrated014: true,
     accent: "#116dd2",
     language: "en",
     notifications: true,
@@ -142,6 +144,19 @@ function settingsPath(dataDir: string): string {
   return path.join(dataDir, "settings.json");
 }
 
+/**
+ * 0.14.0 makes Cortana the default. A settings file from before that switches to Cortana once,
+ * unless its owner had picked a colour set: an explicit choice is recorded (themeColorsChosen)
+ * and always kept. Before 0.14 only the default was ever "mybot", so "desktop" or "cortana"
+ * in an older file was a real pick and stays.
+ */
+export function themeColorsOnLoad(parsed: Partial<DeskSettings>): Pick<DeskSettings, "themeColors" | "themeColorsChosen" | "themeColorsMigrated014"> {
+  const stored = cleanThemeColors(parsed.themeColors);
+  const chosen = parsed.themeColorsChosen === true || (parsed.themeColorsMigrated014 !== true && (parsed.themeColors === "desktop" || parsed.themeColors === "cortana"));
+  if (parsed.themeColorsMigrated014 === true || chosen) return { themeColors: stored, themeColorsChosen: chosen, themeColorsMigrated014: true };
+  return { themeColors: "cortana", themeColorsChosen: false, themeColorsMigrated014: true };
+}
+
 export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.env): DeskSettings {
   const file = settingsPath(dataDir);
   const base = defaultSettings(env);
@@ -198,9 +213,9 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       googleClientId: typeof parsed.googleClientId === "string" ? cleanClientId(parsed.googleClientId) : base.googleClientId,
       googleClientSecret: typeof parsed.googleClientSecret === "string" ? cleanClientSecret(parsed.googleClientSecret) : "",
       microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
-      themeColors: cleanThemeColors(parsed.themeColors),
+      ...themeColorsOnLoad(parsed),
     };
-    if (storedSchema < SETTINGS_SCHEMA) {
+    if (storedSchema < SETTINGS_SCHEMA || parsed.themeColorsMigrated014 !== true) {
       try {
         return saveSettings(dataDir, next);
       } catch {
@@ -277,7 +292,12 @@ export function patchSettings(
 ): DeskSettings {
   const next: DeskSettings = { ...current, schema: SETTINGS_SCHEMA, language: "en", updateChannel: "stable" };
   if (patch.theme === "light" || patch.theme === "dark" || patch.theme === "system") next.theme = patch.theme;
-  if (patch.themeColors === "mybot" || patch.themeColors === "desktop" || patch.themeColors === "cortana") next.themeColors = patch.themeColors;
+  if (patch.themeColors === "mybot" || patch.themeColors === "desktop" || patch.themeColors === "cortana") {
+    next.themeColors = patch.themeColors;
+    // A pick in Settings is the owner's own choice; no later migration may change it.
+    next.themeColorsChosen = true;
+    next.themeColorsMigrated014 = true;
+  }
   if (typeof patch.accent === "string") next.accent = patch.accent;
   if (typeof patch.notifications === "boolean") next.notifications = patch.notifications;
   if (patch.headerIcon === "logo" || patch.headerIcon === "bell" || patch.headerIcon === "mic") next.headerIcon = patch.headerIcon;

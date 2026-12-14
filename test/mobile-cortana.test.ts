@@ -61,7 +61,7 @@ describe("phone web app: bot colours and bubbles", () => {
     const row = (slug: string) => document.querySelector(`.bot[data-slug="${slug}"] .bot-face .halo`);
     expect(hc(row("mail"))).toBe("#2DD4BF");
     expect(hc(row("scout"))).toBe(defaultBotColor("scout"));
-    expect(hc(row("my-bot"))).toBe("#3DA5FF");
+    expect(hc(document.querySelector(".brand .halo"))).toBe("#3DA5FF");
     expect(hc(document.querySelector(".pin .halo"))).toBe("#2DD4BF");
     expect(row("mail")?.querySelector(".halo-core .avatar")?.textContent).toBe("M");
     expect(app.botColor({ slug: "scout" })).toBe(defaultBotColor("scout"));
@@ -114,6 +114,47 @@ describe("phone web app: bot colours and bubbles", () => {
   });
 });
 
+describe("phone web app: layout like the laptop rail (0.14)", () => {
+  it("shows My Bot with its live status, then Bots and Tools, in the list and the drawer", async () => {
+    serve([
+      { slug: "my-bot", displayName: "My Bot", avatar: "", pinned: false, preview: "" },
+      { slug: "hermes", displayName: "Hermes", title: "Chief of staff", avatar: "H", pinned: false, preview: "Done." },
+      { slug: "mail", displayName: "Mail", title: "Inbox helper", avatar: "M", pinned: false, preview: "" },
+    ], { hermes: [] });
+    window.fetch = ((inner) => async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/tools")) return json({ tools: [{ id: "cursor", name: "Cursor", url: "https://cursor.com/agents", icon: "⌘", iconData: null }] });
+      return inner(input, init);
+    })(window.fetch);
+    const app = load();
+    await app.boot();
+    const status = () => document.querySelector<HTMLElement>(".brand-status");
+    expect(document.querySelector(".brand strong")?.textContent).toBe("My Bot");
+    expect(status()?.textContent).toBe("Idle");
+    // Order: My Bot, Bots, Tools. My Bot is not repeated in the Bots list.
+    const order = [...document.querySelectorAll(".brand, h2.label, .bot")].map((node) => node.classList.contains("brand") ? "brand" : node.tagName === "H2" ? node.textContent : (node as HTMLElement).dataset.slug || "tool");
+    expect(order.indexOf("brand")).toBe(0);
+    expect(order.indexOf("Bots")).toBeLessThan(order.indexOf("hermes"));
+    expect(order.indexOf("hermes")).toBeLessThan(order.indexOf("Tools"));
+    expect(order.indexOf("Tools")).toBeLessThan(order.indexOf("tool"));
+    expect(order).not.toContain("my-bot");
+
+    await app.openBot("hermes");
+    expect(document.querySelector("#chat-sub")?.textContent).toBe("Chief of staff");
+    app.getState().working = true;
+    app.render();
+    document.querySelector<HTMLButtonElement>("#menu")?.click();
+    expect(document.querySelector(".drawer .brand-status")?.textContent).toBe("Thinking");
+    expect([...document.querySelectorAll(".drawer h2.label")].map((node) => node.textContent)).toEqual(["Bots", "Tools"]);
+    app.getState().streaming = "Hel";
+    app.render();
+    expect(document.querySelector(".drawer .brand-status")?.textContent).toBe("Speaking");
+    app.getState().streaming = "";
+    app.getState().working = false;
+    app.render();
+    expect(document.querySelector(".drawer .brand-status")?.textContent).toBe("Idle");
+  });
+});
+
 describe("phone web app: Cortana colour set", () => {
   it("offers Cortana in Settings, keeps it after a reload, and switches back", async () => {
     serve([{ slug: "mail", displayName: "Mail", avatar: "M", pinned: false, preview: "" }]);
@@ -135,7 +176,7 @@ describe("phone web app: Cortana colour set", () => {
     document.querySelector<HTMLButtonElement>("#settings")?.click();
     document.querySelector<HTMLButtonElement>('.theme-option[data-colors="mybot"]')?.click();
     expect(document.documentElement.dataset.colors).toBeUndefined();
-    expect(localStorage.getItem("mybot-colors")).toBeNull();
+    expect(localStorage.getItem("mybot-colors")).toBe("mybot");
     document.querySelector<HTMLButtonElement>('.theme-option[data-colors="desktop"]')?.click();
     expect(document.documentElement.dataset.colors).toBe("desktop");
   });

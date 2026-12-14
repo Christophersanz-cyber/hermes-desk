@@ -84,7 +84,16 @@ function stub(extra: Record<string, unknown>): DeskApi {
   }) as unknown as DeskApi;
 }
 
-const headerHalo = () => document.querySelector<HTMLElement>(".space-title .halo");
+const headerHalo = () => document.querySelector<HTMLElement>(".chat-identity-head .halo");
+
+/** The header halo, the My Bot ring in the rail and the rail status line all follow the same state. */
+function expectState(state: string) {
+  expect(headerHalo()?.dataset.state).toBe(state);
+  expect(document.querySelector<HTMLElement>(".orch-row .halo")?.dataset.state).toBe(state);
+  const status = document.querySelector<HTMLElement>(".rail-status");
+  expect(status?.dataset.state).toBe(state);
+  expect(status?.textContent).toBe(state.charAt(0).toUpperCase() + state.slice(1));
+}
 
 describe("halo state mapping", () => {
   it("maps app state to idle, listening, thinking and speaking", () => {
@@ -135,18 +144,18 @@ describe("halo follows the chat", () => {
 
     // Empty chat: the hero halo in the bot's colour, at rest.
     const hero = document.querySelector<HTMLElement>(".chat-hero .halo");
-    expect(hero?.style.getPropertyValue("--size")).toBe("160px");
+    expect(hero?.style.getPropertyValue("--size")).toBe("200px");
     expect(hero?.style.getPropertyValue("--hc")).toBe("#3DA5FF");
-    expect(headerHalo()?.dataset.state).toBe("idle");
-    expect(headerHalo()?.style.getPropertyValue("--size")).toBe("40px");
+    expectState("idle");
+    expect(headerHalo()?.style.getPropertyValue("--size")).toBe("44px");
 
     voice.phase = "listening";
     await render(<DeskScreen settings={{ ...settings }} />);
-    expect(headerHalo()?.dataset.state).toBe("listening");
+    expectState("listening");
     expect(document.querySelector<HTMLElement>(".orch-row .halo")?.dataset.state).toBe("listening");
     voice.phase = "idle";
     await render(<DeskScreen settings={{ ...settings }} />);
-    expect(headerHalo()?.dataset.state).toBe("idle");
+    expectState("idle");
 
     const box = document.querySelector("textarea");
     await act(async () => {
@@ -159,10 +168,10 @@ describe("halo follows the chat", () => {
       await Promise.resolve();
     });
     expect(requestId).not.toBe("");
-    expect(headerHalo()?.dataset.state).toBe("thinking");
+    expectState("thinking");
 
     await act(async () => { emit({ requestId, event: { type: "delta", text: "Two things" } }); });
-    expect(headerHalo()?.dataset.state).toBe("speaking");
+    expectState("speaking");
 
     rows = [{ id: "a1", role: "assistant", text: "Two things today.", createdAt: "2026-12-01T00:00:00.000Z", parentId: null, attachments: [], reactions: [] }];
     await act(async () => {
@@ -170,13 +179,13 @@ describe("halo follows the chat", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(headerHalo()?.dataset.state).toBe("idle");
+    expectState("idle");
 
     voice.speaking = true;
     await render(<DeskScreen settings={{ ...settings }} />);
-    expect(headerHalo()?.dataset.state).toBe("speaking");
+    expectState("speaking");
     voice.speaking = false;
     await render(<DeskScreen settings={{ ...settings }} />);
-    expect(headerHalo()?.dataset.state).toBe("idle");
+    expectState("idle");
   });
 });

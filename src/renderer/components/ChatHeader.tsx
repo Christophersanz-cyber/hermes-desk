@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { BotSummary, DeskMessage, HeaderIconChoice } from "../../shared/types";
 import type { HaloState } from "../../shared/halo-state";
 import { HeaderButtonIcon, HomeIcon, PageIcon, PanelIcon, SearchIcon } from "../icons";
@@ -22,6 +22,8 @@ export function ChatHeader({
   pagesOpen,
   haloColor,
   haloState = "idle",
+  subtitle,
+  actions,
 }: {
   title: string;
   bots: BotSummary[];
@@ -41,8 +43,12 @@ export function ChatHeader({
   /** The bot's colour. With it, the header shows the bot's halo beside the name. */
   haloColor?: string;
   haloState?: HaloState;
+  /** "<role> · <brain>", e.g. "Chief of staff · Claude, your subscription". */
+  subtitle?: string;
+  /** The Texts ready pill and the model picker, moved here from the composer in 0.14. */
+  actions?: ReactNode;
 }) {
-  const [panel, setPanel] = useState<null | "notifications" | "search">(null);
+  const [panel, setPanel] = useState<null | "notifications" | "search" | "more">(null);
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<BotSummary[]>([]);
   const [acked, setAcked] = useState<number | null>(null);
@@ -101,17 +107,21 @@ export function ChatHeader({
   const showBadge = notices.length > 0 && (acked === null || notices.length > acked);
 
   return (
-    <div className="chat-top space-bar">
-      <div className="space-side">
-        <button className="icon-btn" type="button" aria-label="Home" onClick={() => { setPanel(null); onHome(); }}><HomeIcon /></button>
-        {onOpenPages && <button className="icon-btn" type="button" aria-label="Pages" aria-pressed={pagesOpen === true} onClick={() => { setPanel(null); onOpenPages(); }}><PageIcon /></button>}
+    <div className="chat-top space-bar identity-bar">
+      <div className="chat-identity-head">
+        {haloColor && <Halo size={44} color={haloColor} state={haloState} className="header-halo" />}
+        <div className="title-stack">
+          <h1 className="space-title"><span className="space-name">{title}</span></h1>
+          {subtitle && <p className="space-sub">{subtitle}</p>}
+        </div>
       </div>
-      <h1 className="space-title">
-        {haloColor && <Halo size={40} color={haloColor} state={haloState} className="header-halo" />}
-        <span className="space-name">{title}</span>
-      </h1>
       <div className="space-side right header-menu">
-        <button className="share-pill" type="button" aria-label="Share" onClick={onShare}>Share</button>
+        {actions && <div className="header-pills">{actions}</div>}
+        <button className="icon-btn wide-only" type="button" aria-label="Home" onClick={() => { setPanel(null); onHome(); }}><HomeIcon /></button>
+        {onOpenPages && <button className="icon-btn wide-only" type="button" aria-label="Pages" aria-pressed={pagesOpen === true} onClick={() => { setPanel(null); onOpenPages(); }}><PageIcon /></button>}
+        {/* Narrow windows fold Home, Pages and Share into this menu so the name and pills keep their room. */}
+        <button className="icon-btn narrow-only" type="button" aria-label="More actions" aria-expanded={panel === "more"} onClick={() => setPanel((current) => current === "more" ? null : "more")}>⋯</button>
+        <button className="share-pill wide-only" type="button" aria-label="Share" onClick={onShare}>Share</button>
         <button className="icon-btn" type="button" aria-label="Notifications" aria-expanded={panel === "notifications"} onClick={() => toggle("notifications")}>
           <HeaderButtonIcon choice={icon} />
           {showBadge && <span className="badge" aria-label={`${notices.length} unread`} />}
@@ -129,6 +139,13 @@ export function ChatHeader({
             setPanel(null);
           }}
         />
+      )}
+      {panel === "more" && (
+        <div className="header-panel header-more" role="menu" aria-label="More actions">
+          <button className="header-hit" type="button" role="menuitem" onClick={() => { setPanel(null); onHome(); }}><span>Home</span></button>
+          {onOpenPages && <button className="header-hit" type="button" role="menuitem" onClick={() => { setPanel(null); onOpenPages(); }}><span>Pages</span></button>}
+          <button className="header-hit" type="button" role="menuitem" onClick={() => { setPanel(null); onShare(); }}><span>Share this chat</span></button>
+        </div>
       )}
       {panel === "notifications" && (
         <div className="header-panel" role="region" aria-label="Notifications">

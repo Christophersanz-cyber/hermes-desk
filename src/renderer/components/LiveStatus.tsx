@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { formatElapsed, liveStatusText, spanMs, workedLabel } from "../../shared/live-status";
+import { Halo } from "./Halo";
 
 /** A ticking m:ss counter from a real start time; nothing is shown until that time is known. */
 export function ElapsedTimer({ startedAt, now }: { startedAt: string | null | undefined; now?: number }) {
@@ -21,10 +22,11 @@ export function ElapsedTimer({ startedAt, now }: { startedAt: string | null | un
  * when the brain has not reported a step. It never makes one up. The counter beside it counts
  * from the real start of the work (the time My Bot received the message).
  */
-export function LiveStatus({ text, startedAt, now }: { text: string | null | undefined; startedAt?: string | null; now?: number }) {
+export function LiveStatus({ text, startedAt, now, color }: { text: string | null | undefined; startedAt?: string | null; now?: number; color?: string }) {
   const line = liveStatusText(text);
   return (
     <div className="working live-status" role="status" aria-live="polite">
+      {color && <Halo size={28} color={color} state="thinking" className="live-halo" />}
       <span className="shimmer-text" data-testid="live-status" title={line}>{line}</span>
       <ElapsedTimer startedAt={startedAt} now={now} />
     </div>
