@@ -8,7 +8,7 @@ import { botColor } from "../shared/bot-color";
 import { RateGate, formatPairingCode, isTailscaleAddress, normalizePairingCode, preferredMobilePort, serveArgs, serveNotEnabled, serveOffArgs, serveOffFor, tailnetHttpUrl, tailscaleHttpsUrl, usablePort } from "../shared/mobile";
 import { cleanModelChoice, selectionLabel, type ModelChoice, type ModelGroupView } from "../shared/models";
 import { documentFromLegacy, pageToMarkdown } from "../shared/page";
-import type { ChatEvent, DeskMessage, DeskPage, LibraryEntry, SaveResult, SkillSummary } from "../shared/types";
+import type { ChatEvent, DeskGroup, DeskMessage, DeskPage, LibraryEntry, SaveResult, SkillSummary } from "../shared/types";
 import { meterLines, meterPercent, type MeterSnapshot } from "../shared/usage-meter";
 import type { FallbackSettings } from "../shared/fallback";
 import { readAvatarDataUrl } from "../hermes/avatars";
@@ -21,6 +21,8 @@ export type CompanionDesk = {
   listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number; color?: string }[];
   /** Cheap visibility check. When present, slug routes use this instead of listBots(). */
   botVisible?(slug: string): { slug: string; protected: boolean } | null;
+  /** Group chats (0.14.1). Optional so an older desk still works; without it the phone sees no groups. */
+  groups?(): DeskGroup[];
   messages(slug: string): DeskMessage[];
   markRead(slug: string): void;
   streamChat(slug: string, text: string, attachments: { name: string; path: string; bytes?: number }[], parentId: string | null, requestId: string): AsyncGenerator<ChatEvent>;
@@ -575,6 +577,8 @@ export class Companion {
     }
     if (req.method === "GET" && pathname === "/api/messages") {
       const slug = query.get("slug") ?? "";
+      const asGroup = this.groupBySlug(slug);
+      if (asGroup) { this.groupHistory(res, asGroup, query.get("since") ?? ""); return; }
       if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
       try {
         const since = (query.get("since") ?? "").trim().slice(0, 200);
@@ -589,6 +593,29 @@ export class Companion {
       } catch (error) {
         send(res, 400, { error: publicMessage(error) });
       }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/groups") {
+      send(res, 200, { groups: this.groupList() });
+      return;
+    }
+    if (req.method === "GET" && pathname === "/api/group/messages") {
+      const group = this.groupFor(query.get("id") ?? "");
+      if (!group) { send(res, 404, { error: "That group was not found." }); return; }
+      this.groupHistory(res, group, query.get("since") ?? "");
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/group/chat") {
+      await this.groupChat(req, res);
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/group/stop") {
+      const body = await this.jsonBody(req, res);
+      if (!body) return;
+      const group = this.groupFor(String(body.id ?? ""));
+      if (!group) { send(res, 404, { error: "That group was not found." }); return; }
+      this.options.desk.stop(`group-${group.id}`);
+      send(res, 200, { ok: true });
       return;
     }
     if (req.method === "GET" && pathname === "/api/attachment") {
@@ -656,7 +683,7 @@ export class Companion {
       const body = await this.jsonBody(req, res);
       if (!body) return;
       const slug = String(body.slug ?? "");
-      if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+      if (!this.visibleBot(slug) && !this.groupBySlug(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
       this.options.desk.stop(slug);
       send(res, 200, { ok: true });
       return;
@@ -786,7 +813,7 @@ export class Companion {
     }
     if (req.method === "GET" && pathname === "/api/activity") {
       const slug = query.get("slug") ?? "";
-      if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+      if (!this.visibleBot(slug) && !this.groupBySlug(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
       // The same live line the desktop shows, for chats that were started on the laptop.
       const live = this.options.desk.liveActivity?.(slug) ?? { busy: false, text: "" };
       const busy = live.busy === true;
@@ -854,12 +881,87 @@ export class Companion {
     send(res, 200, { token });
   }
 
+  /** The saved thread of one group, each reply tagged with the member who wrote it (replies carry the member's name in model). */
+  private groupHistory(res: http.ServerResponse, group: DeskGroup, rawSince: string): void {
+    try {
+      const slug = `group-${group.id}`;
+      const since = rawSince.trim().slice(0, 200);
+      let rows = this.options.desk.messages(slug);
+      if (since) {
+        const index = rows.findIndex((message) => message.id === since);
+        if (index >= 0) rows = rows.slice(index + 1);
+      }
+      const members = this.memberInfo(group);
+      const messages = rows.map((message) => {
+        const name = (message.model || "").trim().toLowerCase();
+        const speaker = message.role === "user" || !name
+          ? null
+          : members.find((member) => member.displayName.trim().toLowerCase() === name || member.slug === name) ?? null;
+        return { ...phoneMessage(message, this.options.dataDir), speaker };
+      });
+      this.options.desk.markRead(slug);
+      send(res, 200, { messages, members });
+    } catch (error) {
+      send(res, 400, { error: publicMessage(error) });
+    }
+  }
+
+  /** A group named by its chat slug (group-xxxxxxxx), which is how the Android app already addresses a chat. */
+  private groupBySlug(slug: string): DeskGroup | null {
+    const match = /^group-([a-z0-9]{8})$/.exec(slug);
+    return match ? this.groupFor(match[1]) : null;
+  }
+
+  private groupFor(id: string): DeskGroup | null {
+    if (!/^[a-z0-9]{8}$/.test(id) || !this.options.desk.groups) return null;
+    try {
+      return this.options.desk.groups().find((group) => group.id === id) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private memberInfo(group: DeskGroup): { slug: string; displayName: string; color: string }[] {
+    const bots = this.options.desk.listBots();
+    return group.members.map((slug) => {
+      const bot = bots.find((item) => item.slug === slug);
+      return { slug, displayName: bot?.displayName ?? slug, color: botColor(slug, bot?.color) };
+    });
+  }
+
+  private groupList(): Record<string, unknown>[] {
+    if (!this.options.desk.groups) return [];
+    try {
+      return this.options.desk.groups().map((group) => {
+        let preview = "";
+        let previewAt: string | null = null;
+        try {
+          const last = this.options.desk.messages(`group-${group.id}`).filter((message) => message.role === "user" || message.role === "assistant").at(-1);
+          if (last) { preview = last.text.replace(/\s+/g, " ").trim().slice(0, 120); previewAt = last.createdAt; }
+        } catch { /* a group with no history yet has no preview */ }
+        return { id: group.id, name: group.name, members: group.members, memberBots: this.memberInfo(group), preview, previewAt };
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  private async groupChat(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const body = await this.jsonBody(req, res);
+    if (!body) return;
+    const group = this.groupFor(String(body.id ?? ""));
+    if (!group) { send(res, 404, { error: "That group was not found." }); return; }
+    const text = String(body.text ?? "").slice(0, 20_000);
+    if (!text.trim()) { send(res, 400, { error: "Write a message before sending." }); return; }
+    await this.streamTurn(req, res, `group-${group.id}`, text, []);
+  }
+
   private async chat(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const body = await this.jsonBody(req, res, 48 * 1024 * 1024, attachmentTooLarge());
     if (!body) return;
     const slug = String(body.slug ?? "");
     const text = String(body.text ?? "").slice(0, 20_000);
-    const bot = this.visibleBot(slug);
+    const bot = this.groupBySlug(slug) ? { slug, protected: false } : this.visibleBot(slug);
     if (!bot) { send(res, 400, { error: "That bot was not found." }); return; }
     if (bot.protected) { send(res, 403, { error: "The mail profile is read-only." }); return; }
     let stored: { name: string; path: string; bytes: number }[];
@@ -870,6 +972,11 @@ export class Companion {
       return;
     }
     if (!text.trim() && stored.length === 0) { send(res, 400, { error: "Write a message before sending." }); return; }
+    await this.streamTurn(req, res, slug, text, stored);
+  }
+
+  /** Runs one chat turn through the same desk.streamChat the laptop uses and streams its events. */
+  private async streamTurn(req: http.IncomingMessage, res: http.ServerResponse, slug: string, text: string, stored: { name: string; path: string; bytes: number }[]): Promise<void> {
     res.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-store",

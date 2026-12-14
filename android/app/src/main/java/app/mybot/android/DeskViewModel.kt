@@ -19,6 +19,8 @@ import app.mybot.android.data.UpdateCheckException
 import app.mybot.android.data.shouldAutoCheck
 import app.mybot.android.data.ATTACHMENT_OFFLINE
 import app.mybot.android.data.Bot
+import app.mybot.android.data.Group
+import app.mybot.android.data.isGroupSlug
 import app.mybot.android.data.ChatAttachment
 import app.mybot.android.data.ChatMessage
 import app.mybot.android.data.ChatModelCatalog
@@ -96,6 +98,7 @@ data class DeskUiState(
     val status: LinkStatus = LinkStatus.Unpaired,
     val notice: String? = null,
     val bots: List<Bot> = emptyList(),
+    val groups: List<Group> = emptyList(),
     val messages: List<ChatMessage> = emptyList(),
     val streaming: String = "",
     val sending: Boolean = false,
@@ -1191,9 +1194,13 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         val base = baseUrl() ?: return
         val token = authToken() ?: return
         val bots = client.bots(base, token).sortedWith(compareByDescending<Bot> { it.pinned }.thenBy { it.displayName.lowercase() })
+        // Groups are optional: an older computer has no /api/groups and simply shows none.
+        val groups = runCatching { client.groups(base, token) }.getOrDefault(emptyList())
         _state.update { state ->
-            val selected = state.selected?.let { current -> bots.find { it.slug == current.slug } }
-            state.copy(bots = bots, selected = selected)
+            val selected = state.selected?.let { current ->
+                bots.find { it.slug == current.slug } ?: current.takeIf { isGroupSlug(it.slug) }
+            }
+            state.copy(bots = bots, groups = groups, selected = selected)
         }
         pendingOpen?.let { wanted -> bots.find { it.slug == wanted }?.let { pendingOpen = null; select(it) } }
     }
@@ -1313,7 +1320,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (store.speakReplies) speech.speak(leftover)
         }
-        runCatching { refreshMessages(slug) }
+        // A group's replies are re-read in full so each one carries the member who wrote it.
+        runCatching { refreshMessages(slug, full = isGroupSlug(slug)) }
         runCatching { refreshMeter(slug) }
         // A bot created from chat shows in the phone's list right away.
         if (createdBot) runCatching { refreshBots() }

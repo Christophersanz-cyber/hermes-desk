@@ -126,6 +126,11 @@ class CompanionClient(
         }
     }
 
+    /** Group chats (My Bot 0.14.1). An older computer answers 404, which callers treat as no groups. */
+    suspend fun groups(baseUrl: String, token: String): List<Group> = withContext(Dispatchers.IO) {
+        parseGroupList(authed(baseUrl, token, "/api/groups"))
+    }
+
     suspend fun messages(baseUrl: String, token: String, slug: String, since: String? = null): List<ChatMessage> = withContext(Dispatchers.IO) {
         val json = authed(baseUrl, token, messagesQuery(slug, since))
         val array = json.optJSONArray("messages") ?: JSONArray()
