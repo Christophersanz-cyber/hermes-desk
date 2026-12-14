@@ -22,6 +22,7 @@ import {
   type BrainAccessLevel,
 } from "../shared/brain-access";
 import { cliActivityStream } from "./activity";
+import { contextBeforeLatest, contextSinceOwnReply, HISTORY_CHAR_BUDGET } from "./conversation";
 import { MYBOT_MCP_NAME } from "../shared/session-mcp";
 import { authFromProbe, isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
 
@@ -94,13 +95,18 @@ export function claudePrintArgs(
   return args;
 }
 
+/**
+ * `codex exec` flags, then `resume <id>` when the chat already has a Codex session. The sandbox,
+ * --add-dir and --color flags belong to `exec`: `codex exec resume` rejects them after the
+ * subcommand ("unexpected argument"), which used to fail every resumed turn, so each follow-up
+ * started over in a new session (a second, slower run that only saw the pasted recap).
+ */
 export function codexExecArgs(model: string, sessionId: string | null, access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS, extraDirs: string[] = extraReadRoots(process.env), mcpArgs: string[] = []): string[] {
-  const args = sessionId
-    ? ["exec", "resume", sessionId, "--json", "--skip-git-repo-check", "--color", "never"]
-    : ["exec", "--json", "--skip-git-repo-check", "--color", "never"];
+  const args = ["exec", "--json", "--skip-git-repo-check", "--color", "never"];
   const name = model.trim();
   if (name && name !== "chatgpt") args.push("--model", name);
   args.push(...codexAccessArgs(cleanBrainAccess(access), extraDirs), ...mcpArgs);
+  if (sessionId) args.push("resume", sessionId);
   return args;
 }
 
@@ -118,13 +124,17 @@ export function grokPrintArgs(model: string, sessionId: string | null, prompt: s
  * holds its own turns, so it gets only `missed`: what was said since it last answered (turns another
  * model answered in the meantime, which its session never saw).
  */
-export function subscriptionInput(prompt: string, history: string, resume: boolean, missed = ""): string {
+export function subscriptionInput(prompt: string, history: string, resume: boolean, missed = "", preamble = ""): string {
   if (resume) {
     if (!missed.trim()) return prompt;
     return `Messages in this chat since your last reply (another model answered them):\n${missed.trim()}\n\n${prompt}`;
   }
-  if (!history.trim()) return prompt;
-  return `Earlier messages:\n${history.trim()}\n\n${prompt}`;
+  // A new session gets the bot's persona and memory once; a resumed one already has them.
+  return [
+    preamble.trim(),
+    history.trim() ? `Earlier messages:\n${history.trim()}` : "",
+    prompt,
+  ].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -133,27 +143,12 @@ export function subscriptionInput(prompt: string, history: string, resume: boole
  * brain never answered in this chat, the recent messages are returned, as for a new session.
  */
 export function missedTranscript(messages: { role: string; text: string; model?: string | null }[], routes: readonly string[]): string {
-  const turns = messages.filter((message) => (message.role === "user" || message.role === "assistant") && message.text.trim()).slice(0, -1);
-  let since = 0;
-  for (let index = turns.length - 1; index >= 0; index -= 1) {
-    const turn = turns[index];
-    if (turn.role === "assistant" && turn.model && routes.includes(turn.model)) {
-      since = index + 1;
-      break;
-    }
-  }
-  return turns.slice(since).slice(-8).map((message) => {
-    const who = message.role === "user" ? "User" : "My Bot";
-    return `${who}: ${message.text.trim().slice(0, 2000)}`;
-  }).join("\n");
+  return contextSinceOwnReply(messages, (model) => Boolean(model && routes.includes(model)));
 }
 
-export function earlierTranscript(messages: { role: string; text: string }[]): string {
-  const turns = messages.filter((message) => (message.role === "user" || message.role === "assistant") && message.text.trim());
-  return turns.slice(0, -1).slice(-8).map((message) => {
-    const who = message.role === "user" ? "User" : "My Bot";
-    return `${who}: ${message.text.trim().slice(0, 2000)}`;
-  }).join("\n");
+/** The chat before the newest message: recent turns in full, older ones as a short digest. See conversation.ts. */
+export function earlierTranscript(messages: { role: string; text: string }[], budget = HISTORY_CHAR_BUDGET): string {
+  return contextBeforeLatest(messages, budget);
 }
 
 export function subscriptionNotice(provider: "claude" | "chatgpt" | "grok", reason: "missing" | "signed-out" | "limit" | "offline", _hasKey = false): string {
@@ -398,6 +393,8 @@ export async function runSubscriptionTurn(options: {
   history: string;
   /** Turns since this brain last answered, sent only when its session is resumed. See missedTranscript. */
   missed?: string;
+  /** The bot's persona and saved memory, sent only when a new session starts. */
+  preamble?: string;
   sessionId: string | null;
   signal?: AbortSignal;
   run: CliRun;
@@ -439,7 +436,7 @@ export async function runSubscriptionTurn(options: {
     }
   }
   const once = async (sessionId: string | null, modelName: string, partialFlag: boolean) => {
-    const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId && persist), options.missed ?? "");
+    const input = subscriptionInput(options.prompt, options.history, Boolean(sessionId && persist), options.missed ?? "", options.preamble ?? "");
     const args = options.provider === "claude"
       ? claudePrintArgs(modelName, sessionId, access, dirs, { partial: partialFlag, persist, mcpConfig: options.mcp?.claudeConfig })
       : options.provider === "grok"
