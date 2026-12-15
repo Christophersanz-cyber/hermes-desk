@@ -217,7 +217,38 @@ function applyText(current: string, incoming: string, mode: "delta" | "snapshot"
   return current + incoming;
 }
 
-export async function runGatewayTurn(options: TurnOptions): Promise<{ text: string; inputTokens: number | null; outputTokens: number | null; sessionId: string }> {
+export type GatewayTurnResult = { text: string; inputTokens: number | null; outputTokens: number | null; sessionId: string; model: string | null };
+
+/** The model Hermes says it actually ran this turn (its usage block names the live agent's model, after any fallback). */
+export function usageModel(payload: Record<string, unknown>): string | null {
+  const usage = payload.usage && typeof payload.usage === "object" ? payload.usage as Record<string, unknown> : payload;
+  const model = typeof usage.model === "string" ? usage.model.trim() : "";
+  return model && model.length <= 120 && !/\s/.test(model) ? model : null;
+}
+
+/**
+ * What goes to Hermes for one turn. Earlier chat is background, fenced off and labelled, and the new
+ * message comes last under its own heading. Without that, a small model answered the recap instead of
+ * the question (2026-12-15: a question about an image got a summary of other bots' work).
+ */
+export function gatewayTurnText(input: { fresh: boolean; history?: string; missed?: string; text: string }): string {
+  const background = input.fresh ? (input.history?.trim() || "") : (input.missed?.trim() || "");
+  if (!background) return input.text;
+  const label = input.fresh
+    ? "Background: the earlier part of this chat. Do not answer it, summarize it or repeat it. Use it only if the new message refers to it."
+    : "Background: messages in this chat since your last reply, which another model answered. Do not answer or summarize them. Use them only if the new message refers to them.";
+  return [
+    label,
+    "<earlier-chat>",
+    background,
+    "</earlier-chat>",
+    "",
+    "New message from the user. Answer this message, and only this message:",
+    input.text,
+  ].join("\n");
+}
+
+export async function runGatewayTurn(options: TurnOptions): Promise<GatewayTurnResult> {
   const connect = options.connect ?? connectWebSocket;
   const info = await attachGateway(options.runner, options.profile);
   if (!info.url) {
@@ -247,8 +278,9 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
     });
   };
 
-  return new Promise<{ text: string; inputTokens: number | null; outputTokens: number | null; sessionId: string }>((resolve, reject) => {
+  return new Promise<GatewayTurnResult>((resolve, reject) => {
     let inputTokens: number | null = null;
+    let usedModel: string | null = null;
     let outputTokens: number | null = null;
     const idleMs = options.timeoutMs ?? 120_000;
     const turnMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
@@ -287,7 +319,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
       clearIdle();
       pauseTurn();
       socket.close();
-      resolve({ text, inputTokens, outputTokens, sessionId });
+      resolve({ text, inputTokens, outputTokens, sessionId, model: usedModel });
     };
     const stop = (error: Error) => {
       if (settled) return;
@@ -442,12 +474,14 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
           try { options.onUsage?.(payload); } catch { /* the meter never breaks a turn */ }
         }
         if (type === "session.usage") {
+          usedModel = usageModel(payload) ?? usedModel;
           const counted = tokenCounts(payload);
           if (counted.inputTokens !== null) inputTokens = counted.inputTokens;
           if (counted.outputTokens !== null) outputTokens = counted.outputTokens;
           return;
         }
         if (type === "message.complete") {
+          usedModel = usageModel(payload) ?? usedModel;
           const counted = tokenCounts(payload);
           if (counted.inputTokens !== null) inputTokens = counted.inputTokens;
           if (counted.outputTokens !== null) outputTokens = counted.outputTokens;
@@ -529,11 +563,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<{ text: stri
         fresh = true;
       }
       if (!sessionId) throw new Error("Hermes did not return a session.");
-      const prior = options.history?.trim() || "";
-      const missed = options.missed?.trim() || "";
-      const text = fresh
-        ? (prior ? `Earlier messages:\n${prior}\n\n${options.text}` : options.text)
-        : (missed ? `Messages in this chat since your last reply (another model answered them):\n${missed}\n\n${options.text}` : options.text);
+      const text = gatewayTurnText({ fresh, history: options.history, missed: options.missed, text: options.text });
       options.onEvent({ type: "status", text: "Hermes accepted the session." });
       await call("prompt.submit", promptSubmitParams(sessionId, text, submission));
     })().catch((error: Error) => stop(error));

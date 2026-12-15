@@ -63,6 +63,8 @@ import {
   type CliRun,
 } from "./subscription-cli";
 import { orchestrate } from "./orchestrator";
+import { gatewayStamp } from "./model-stamp";
+import { fileCheckNote, foundPaths, KEPT_MEDIA_FOLDER, mentionedFiles } from "./file-lookup";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
 import { otherChatDigest } from "./chat-digest";
 import { botContextBlock, contextSinceOwnReply, HISTORY_CHAR_BUDGET, PLANNER_HISTORY_BUDGET } from "./conversation";
@@ -318,16 +320,17 @@ export function createDesk(options: {
   };
 
   /** Files the bot made this turn, copied next to the chat's attachments. See reply-files.ts. */
-  const replyFilesFor = (slug: string, text: string, since: number, tools: string[]) => {
+  const replyFilesFor = (slug: string, text: string, since: number, tools: string[], extraPaths: string[] = []) => {
     const home = settings.hermesHome;
     const profile = profileDirectory(home, slug);
     const cacheDirs = [path.join(home, "cache"), ...(profile && profile !== home ? [path.join(profile, "cache")] : [])];
     return collectReplyFiles(options.dataDir, slug, {
       text,
       since: Number.isFinite(since) ? since : Date.now(),
-      roots: [home, tmpdir()],
+      roots: [home, tmpdir(), path.join(options.dataDir, KEPT_MEDIA_FOLDER)],
       cacheDirs,
       imageToolRan: tools.some(isImageTool),
+      extraPaths,
     });
   };
 
@@ -2066,6 +2069,10 @@ export function createDesk(options: {
       const attached = await attachmentNote(prepared);
       const earlier = await earlierAttachmentNote(earlierFiles);
       const note = `${quoted}${body}${attached ? `\n\n${attached}` : ""}${earlier ? `\n\n${earlier}` : ""}`;
+      // Files the owner names (a MEDIA: path from another computer, a file Hermes already cleaned out).
+      const mentioned = mentionedFiles(body, { hermesHome: settings.hermesHome, dataDir: options.dataDir });
+      const fileCheck = fileCheckNote(mentioned);
+      const mentionedPaths = foundPaths(mentioned);
       const queue: ChatEvent[] = [];
       let waiting: ((value: ChatEvent | null) => void) | null = null;
       let ended = false;
@@ -2085,7 +2092,7 @@ export function createDesk(options: {
             for (let index = stored.length - 1; index >= 0; index -= 1) {
               const message = stored[index];
               if (message.role === "assistant" && message.parentId === userMessage.id && !message.worked) {
-                const files = replyFilesFor(slug, message.text || event.text, Date.parse(startedAt), toolsUsed);
+                const files = replyFilesFor(slug, message.text || event.text, Date.parse(startedAt), toolsUsed, mentionedPaths);
                 const attachments: AttachmentRef[] = files.attachments;
                 if (attachments.length) text = files.text;
                 stored[index] = {
@@ -2493,7 +2500,7 @@ export function createDesk(options: {
           });
         }
         const phoneOn = slug !== "mail" && phoneConnected();
-        const modelNote = [shared, routine, note, hints, phoneOn ? PHONE_TOOL_RULES : ""].filter(Boolean).join("\n\n");
+        const modelNote = [shared, routine, note, fileCheck, hints, phoneOn ? PHONE_TOOL_RULES : ""].filter(Boolean).join("\n\n");
         const selection = chatChoice(slug);
         const catalog = capabilityList();
         const useOrchestrator = slug === ORCHESTRATOR_ID || wantsConnector(body, catalog);
@@ -2733,6 +2740,7 @@ export function createDesk(options: {
           return;
         }
         let last: Error = new Error("Hermes could not answer. Try again.");
+        let hermesSwitched = false;
         for (let attempt = 0; attempt < providers.length; attempt += 1) {
           assistant = "";
           try {
@@ -2753,6 +2761,7 @@ export function createDesk(options: {
               onEvent: (event) => {
                 if (event.type === "status" && event.fallback) {
                   // Hermes switched brains inside this turn (its own fallback_providers chain).
+                  hermesSwitched = true;
                   notices.get(slug)?.(event.text, { fallback: true });
                   return;
                 }
@@ -2782,7 +2791,8 @@ export function createDesk(options: {
               return;
             }
             const stored = loadMessages(options.dataDir, slug);
-            const spoken = readModelConfig(requireProfile(slug)).model || "";
+            const stamp = gatewayStamp({ configured: readModelConfig(requireProfile(slug)).model || "", actual: result.model, switched: hermesSwitched });
+            const spoken = stamp?.model || "";
             logTurn(slug, providers[attempt] || "hermes", spoken || "hermes", result.inputTokens, result.outputTokens);
             const saved = saveStructuredPage(slug, body, result.text);
             stored.push({
@@ -2794,7 +2804,7 @@ export function createDesk(options: {
               attachments: [],
               reactions: [],
               model: spoken || undefined,
-              modelReason: spoken ? "This bot's model." : undefined,
+              modelReason: stamp?.reason,
               ...(saved.page ? { page: saved.page } : {}),
             });
             saveMessages(options.dataDir, slug, stored);

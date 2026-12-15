@@ -192,7 +192,7 @@ describe("0.14 chat header and composer", () => {
     const { calls, settings } = owner();
     await render(<DeskScreen settings={settings} />);
     expect(document.querySelector(".space-title")?.textContent).toBe("Hermes");
-    expect(document.querySelector(".space-sub")?.textContent).toBe("Chief of staff · Claude, your subscription");
+    expect(document.querySelector(".space-sub")?.textContent).toBe("Chief of staff · Own model");
     const header = document.querySelector<HTMLElement>(".chat-top")!;
     expect(header.querySelector(".phone-tools-chip.ready")?.textContent).toBe("Texts ready");
     const picker = header.querySelector<HTMLButtonElement>('[aria-label="Model"]')!;

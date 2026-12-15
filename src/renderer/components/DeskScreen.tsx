@@ -10,7 +10,8 @@ import type { BotSummary, ChatEvent, DeskGroup, DeskMessage, DeskPage, DeskSetti
 import { repliesSpoken } from "../../shared/voice";
 import { formatClock } from "../../shared/time";
 import { AVATAR_CHOICES } from "../../shared/types";
-import { brainRouteLabel, cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
+import { plainText } from "../../shared/plain-text";
+import { chatRouteLabel, cleanModelChoice, DEFAULT_MODEL_CHOICE } from "../../shared/models";
 import { layoutNarrow, NARROW_LAYOUT_PX, sidebarCompact } from "../../shared/layout";
 import { isDashboardTool, onSideRail, type ToolSpec } from "../../shared/tools";
 import { desktopAppForTile, tileOpensDesktop } from "../../shared/desktop-app";
@@ -1081,7 +1082,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               pagesOpen={pagesOpen}
               haloColor={botColor(bot.slug, bot.color)}
               haloState={halo}
-              subtitle={[bot.title, bot.slug === "mail" ? "" : brainRouteLabel(chosen, settings)].filter(Boolean).join(" · ")}
+              subtitle={[bot.title, bot.slug === "mail" ? "" : chatRouteLabel(chosen, settings, bot)].filter(Boolean).join(" · ")}
               actions={bot.slug !== "mail" ? (
                 <>
                   <PhoneToolsChip slug={bot.slug} brainKey={`${chosen.mode}:${chosen.provider}`} waiting={(texts.list?.pending.length ?? 0) + (texts.list?.legacyDrafts.length ?? 0)} onOpen={texts.available ? () => setTextsOpen(true) : undefined} />
@@ -1330,6 +1331,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           bot={bot}
           settings={settings}
           messages={messages}
+          otherBots={bots.filter((item) => item.slug !== bot.slug).flatMap((item) => [item.slug, item.displayName])}
           tab={tab}
           onTab={setTab}
           onClose={() => setRightOpen(false)}
@@ -1480,7 +1482,7 @@ function BotRow({
             <span className="bot-name">{bot.displayName}</span>
             {bot.previewAt && <span className="bot-time">{timeLabel(bot.previewAt, timezone)}</span>}
           </span>
-          <span className="bot-preview">{bot.preview || "No messages yet"}</span>
+          <span className="bot-preview">{plainText(bot.preview) || "No messages yet"}</span>
         </span>
       </button>
     </div>

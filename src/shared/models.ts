@@ -215,6 +215,22 @@ export function brainRouteLabel(
   return answerRoute(provider, subscription ? "subscription" : "api");
 }
 
+/**
+ * The route line under a chat's name. Auto on an ordinary bot answers through that bot's own Hermes
+ * model (the one in its profile), not through the preferred brain, so it says that. The brain wording
+ * ("Claude, your subscription") is only for a picked model, or for My Bot, which routes by task.
+ */
+export function chatRouteLabel(
+  choice: ModelChoice,
+  settings: Parameters<typeof brainRouteLabel>[1],
+  bot: { slug: string; model?: string | null },
+): string {
+  if (choice.mode === "auto" && bot.slug !== "my-bot") {
+    return "Own model";
+  }
+  return brainRouteLabel(choice, settings);
+}
+
 export function isAnswerRoute(text: string | null | undefined): boolean {
   return text === "Claude, your subscription"
     || text === "Claude, API key"

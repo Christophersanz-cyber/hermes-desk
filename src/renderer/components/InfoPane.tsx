@@ -8,6 +8,7 @@ import { TasksPane } from "./TasksPane";
 import { MemoryPane } from "./MemoryPane";
 import { SkillEditor } from "./SkillEditor";
 import { timezoneLabel } from "../../shared/time";
+import { botActivity } from "../../shared/bot-activity";
 
 type Tab = "activity" | "library" | "skills" | "memory";
 
@@ -20,6 +21,7 @@ export function InfoPane({
   onChanged,
   onClose,
   onOpenPage,
+  otherBots = [],
   className = "",
 }: {
   bot: BotSummary;
@@ -30,6 +32,8 @@ export function InfoPane({
   onChanged: () => void;
   onClose: () => void;
   onOpenPage: (page: DeskPage) => void;
+  /** Names and slugs of the other bots, so their steps stay out of this bot's Activity. */
+  otherBots?: string[];
   className?: string;
 }) {
   const [cron, setCron] = useState<CronSnapshot | null>(null);
@@ -83,6 +87,7 @@ export function InfoPane({
     return () => { cancel = true; };
   }, [messages]);
 
+  const activityRows = botActivity(messages, { slug: bot.slug, displayName: bot.displayName }, otherBots);
   const files = messages.flatMap((message) => message.attachments.map((file) => ({ ...file, at: message.createdAt })));
 
   return (
@@ -124,9 +129,9 @@ export function InfoPane({
             )}
             <h3 className="pane-label">Coding</h3>
             <section className="card">
-              {messages.some((message) => message.role === "tool") ? messages.filter((message) => message.role === "tool").slice(-6).map((message) => (
-                <div key={message.id} className="card-row">
-                  <span className="grow"><strong>{message.text}</strong><span>Tool</span></span>
+              {activityRows.length ? activityRows.map((row) => (
+                <div key={row.id} className="card-row">
+                  <span className="grow"><strong>{row.text}</strong><span>Tool</span></span>
                 </div>
               )) : <p className="meta">No coding sessions from Hermes.</p>}
             </section>
