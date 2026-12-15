@@ -109,6 +109,8 @@ export type ReplyFileOptions = {
   /** Searched for new images when an image tool ran and the reply named no file. */
   cacheDirs?: string[];
   imageToolRan?: boolean;
+  /** Absolute paths already known to exist (files the owner named that My Bot found). Attached like a path in the reply. */
+  extraPaths?: string[];
 };
 
 type Found = { source: string; name: string; bytes: number };
@@ -174,7 +176,7 @@ export function findReplyFiles(options: ReplyFileOptions): { files: Found[]; use
   if (roots.length === 0) return { files, used };
   // Allow a little clock slack: the reply's file may be stamped a moment before the turn record.
   const since = options.since - 5_000;
-  for (const candidate of pathCandidates(options.text)) {
+  for (const candidate of [...pathCandidates(options.text), ...(options.extraPaths ?? [])]) {
     if (files.length >= REPLY_FILE_MAX_COUNT) break;
     const local = toLocalPath(candidate);
     if (!local) continue;

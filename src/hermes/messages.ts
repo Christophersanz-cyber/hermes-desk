@@ -1,3 +1,4 @@
+import { plainText } from "../shared/plain-text";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DeskMessage } from "../shared/types";
@@ -64,5 +65,5 @@ export function saveMessages(dataDir: string, slug: string, messages: DeskMessag
 export function lastPreview(messages: DeskMessage[]): { text: string; at: string | null } {
   const last = [...messages].reverse().find((message) => message.role !== "status" && message.text.trim());
   if (!last) return { text: "", at: null };
-  return { text: last.text.replace(/\s+/g, " ").slice(0, 140), at: last.createdAt };
+  return { text: plainText(last.text, 140), at: last.createdAt };
 }

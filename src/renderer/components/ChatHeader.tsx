@@ -1,3 +1,4 @@
+import { plainText } from "../../shared/plain-text";
 import { useEffect, useState, type ReactNode } from "react";
 import type { BotSummary, DeskMessage, HeaderIconChoice } from "../../shared/types";
 import type { HaloState } from "../../shared/halo-state";
@@ -157,7 +158,7 @@ export function ChatHeader({
           {listed.map((bot) => (
             <button key={bot.slug} className="header-hit" type="button" onClick={() => { setPanel(null); onOpenBot(bot.slug); }}>
               <span>{bot.displayName}</span>
-              <span className="meta">{bot.preview || "New reply"} · {bot.unread} unread</span>
+              <span className="meta">{plainText(bot.preview) || "New reply"} · {bot.unread} unread</span>
             </button>
           ))}
           {!listed.length && <p className="meta">No notifications.</p>}

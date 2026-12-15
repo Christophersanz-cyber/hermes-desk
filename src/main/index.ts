@@ -1580,6 +1580,26 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "0154") {
+    // The data folder is seeded by the capture runner (a Hermes chat, other bots' chats, one bad-looking Activity row).
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const save = async (name: string) => { writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG()); };
+    const click = (selector: string, text = "") => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = ${JSON.stringify(text)} ? nodes.find((item) => (item.textContent || "").trim().includes(${JSON.stringify(text)})) : nodes[0];
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await click(".bot-row", "Hermes");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await save(process.env.HERMES_DESK_FILE === "claude" ? "hermes-0154-claude-selected.png" : "hermes-0154-chat.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "094") {
     desk.saveRoutine("my-bot", {
       name: "Standup",
