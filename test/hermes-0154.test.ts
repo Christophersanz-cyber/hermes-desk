@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function message(role: DeskMessage["role"], text: string, extra: Partial<DeskMessage> = {}): DeskMessage {
-  return { id: `${role}-${text.slice(0, 8)}-${Math.random()}`, role, text, createdAt: "2026-12-15T14:49:00.000Z", parentId: null, attachments: [], reactions: [], ...extra };
+  return { id: `${role}-${text.slice(0, 8)}-${Math.random()}`, role, text, createdAt: new Date().toISOString(), parentId: null, attachments: [], reactions: [], ...extra };
 }
 
 describe("plain text previews", () => {

@@ -64,6 +64,7 @@ import {
 } from "./subscription-cli";
 import { orchestrate } from "./orchestrator";
 import { gatewayStamp } from "./model-stamp";
+import { asksForAudio, AUDIO_RULE } from "./voice-rule";
 import { fileCheckNote, foundPaths, KEPT_MEDIA_FOLDER, mentionedFiles } from "./file-lookup";
 import { addOrchestratorMemory, changeOrchestratorMemory, readOrchestratorMemory, readTasks, writeTasks, type TaskRecord } from "./orchestrator-store";
 import { otherChatDigest } from "./chat-digest";
@@ -320,7 +321,7 @@ export function createDesk(options: {
   };
 
   /** Files the bot made this turn, copied next to the chat's attachments. See reply-files.ts. */
-  const replyFilesFor = (slug: string, text: string, since: number, tools: string[], extraPaths: string[] = []) => {
+  const replyFilesFor = (slug: string, text: string, since: number, tools: string[], extraPaths: string[] = [], skipMadeSpeech = false) => {
     const home = settings.hermesHome;
     const profile = profileDirectory(home, slug);
     const cacheDirs = [path.join(home, "cache"), ...(profile && profile !== home ? [path.join(profile, "cache")] : [])];
@@ -331,6 +332,7 @@ export function createDesk(options: {
       cacheDirs,
       imageToolRan: tools.some(isImageTool),
       extraPaths,
+      skipMadeSpeech,
     });
   };
 
@@ -2092,7 +2094,7 @@ export function createDesk(options: {
             for (let index = stored.length - 1; index >= 0; index -= 1) {
               const message = stored[index];
               if (message.role === "assistant" && message.parentId === userMessage.id && !message.worked) {
-                const files = replyFilesFor(slug, message.text || event.text, Date.parse(startedAt), toolsUsed, mentionedPaths);
+                const files = replyFilesFor(slug, message.text || event.text, Date.parse(startedAt), toolsUsed, mentionedPaths, !asksForAudio(body));
                 const attachments: AttachmentRef[] = files.attachments;
                 if (attachments.length) text = files.text;
                 stored[index] = {
@@ -2500,7 +2502,7 @@ export function createDesk(options: {
           });
         }
         const phoneOn = slug !== "mail" && phoneConnected();
-        const modelNote = [shared, routine, note, fileCheck, hints, phoneOn ? PHONE_TOOL_RULES : ""].filter(Boolean).join("\n\n");
+        const modelNote = [shared, routine, note, fileCheck, hints, asksForAudio(body) ? "" : AUDIO_RULE, phoneOn ? PHONE_TOOL_RULES : ""].filter(Boolean).join("\n\n");
         const selection = chatChoice(slug);
         const catalog = capabilityList();
         const useOrchestrator = slug === ORCHESTRATOR_ID || wantsConnector(body, catalog);
