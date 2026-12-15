@@ -11,6 +11,7 @@ const data = path.join(base, "desk");
 const shots = process.env.HERMES_DESK_SHOTS || path.join(base, "shots");
 const image = process.env.IMAGE || path.join(root, "test", "fixtures", "robot.png");
 const claude = process.env.VARIANT === "claude";
+const live = process.env.VARIANT === "live";
 const mock = path.join(root, "scripts", "mock-hermes.mjs");
 
 function profile(slug, files) {
@@ -41,7 +42,17 @@ writeFileSync(path.join(data, "settings.json"), JSON.stringify({
 }, null, 2));
 
 const row = (id, role, text, createdAt, extra = {}) => ({ id, role, text, createdAt, parentId: null, attachments: [], reactions: [], ...extra });
-writeFileSync(path.join(data, "messages", "default.json"), JSON.stringify([
+const liveRows = [
+  row("l1", "tool", "T3 Code: Waiting for approval.", "2026-12-14T03:27:21.303Z", { step: { tool: "T3 Code", input: "", result: "x", state: "running" } }),
+  row("l2", "tool", "GitHub: Running in Tasks.", "2026-12-14T03:27:44.491Z", { step: { tool: "GitHub", input: "", result: "x", state: "running" } }),
+  row("l3", "tool", "Mail: Waiting for approval.", "2026-12-14T12:44:38.239Z", { step: { tool: "Mail", input: "", result: "x", state: "running" } }),
+  row("l4", "user", "a couple of days ago you generated an image and stored it here: MEDIA:/home/mybot/.hermes/cache/scratch/test_image.png, where can I find it?", new Date(Date.now() - 60000).toISOString()),
+  row("l5", "assistant", "The image is attached to this reply. To open it from disk, paste this path into File Explorer's address bar:\n\nC:\\Users\\chris\\AppData\\Roaming\\My Bot\\kept-media\\test_image.png", new Date().toISOString(), {
+    parentId: "l4", model: "gpt-6.2-sol", modelReason: "This bot's model.",
+    attachments: [{ name: "test_image.png", path: attached, bytes: 304909 }],
+  }),
+];
+writeFileSync(path.join(data, "messages", "default.json"), JSON.stringify(live ? liveRows : [
   row("t1", "tool", "Mail: I located Greg’s **“SFWD connect w/Chris and Carlos”** invites in the filing logs, but the approval prompt timed out.", "2026-12-14T13:12:31.320Z", { step: { tool: "Mail", input: "", result: "x", state: "done" } }),
   row("t2", "tool", "Mail: Waiting for approval.", "2026-12-14T13:12:32.000Z", { step: { tool: "Mail", input: "", result: "x", state: "done" } }),
   row("a1", "assistant", "Yes, and I just checked that they're still in place.", "2026-12-14T13:24:12.631Z", { model: "Claude, your subscription", modelReason: "Selected for this chat." }),
@@ -64,7 +75,7 @@ writeFileSync(path.join(data, "messages", "mail.json"), JSON.stringify([row("x1"
 mkdirSync(shots, { recursive: true });
 const child = spawn(path.join(root, "node_modules", ".bin", "electron"), ["--no-sandbox", "."], {
   cwd: root,
-  env: { ...process.env, HERMES_DESK_CAPTURE: "1", HERMES_DESK_CAPTURE_ONLY: "0154", HERMES_DESK_DATA: data, HERMES_DESK_SHOTS: shots, HERMES_DESK_FILE: claude ? "claude" : "auto", HERMES_DESK_ACCOUNT: "Christopher", HERMES_HOME: home, HERMES_BIN: mock },
+  env: { ...process.env, HERMES_DESK_CAPTURE: "1", HERMES_DESK_CAPTURE_ONLY: "0154", HERMES_DESK_DATA: data, HERMES_DESK_SHOTS: shots, HERMES_DESK_FILE: claude ? "claude" : live ? "live" : "auto", HERMES_DESK_ACCOUNT: "Christopher", HERMES_HOME: home, HERMES_BIN: mock },
   stdio: "inherit",
 });
 child.on("exit", (code) => process.exit(code ?? 1));

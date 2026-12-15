@@ -1595,7 +1595,7 @@ async function captureShots(contents: WebContents): Promise<void> {
     })()`);
     await click(".bot-row", "Hermes");
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    await save(process.env.HERMES_DESK_FILE === "claude" ? "hermes-0154-claude-selected.png" : "hermes-0154-chat.png");
+    await save(process.env.HERMES_DESK_FILE === "claude" ? "hermes-0154-claude-selected.png" : process.env.HERMES_DESK_FILE === "live" ? "hermes-0155-live.png" : "hermes-0154-chat.png");
     quitting = true;
     app.quit();
     return;
