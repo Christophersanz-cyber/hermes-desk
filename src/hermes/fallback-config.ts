@@ -30,6 +30,22 @@ const DEFAULT_MODELS: Record<string, string> = {
   "xai-oauth": "grok-4.6",
 };
 
+/**
+ * The models Hermes last listed for a provider (provider_models_cache.json, newest first). A model not in
+ * this list is not offered to this account: 2026-12-15 the saved default gpt-5.5 was rejected as "not
+ * supported" by this ChatGPT login, so every fallback to it failed and a tiny local model answered.
+ */
+export function cachedProviderModels(hermesHome: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const store = readJson(path.join(hermesHome, "provider_models_cache.json"));
+  if (!store) return out;
+  for (const [provider, value] of Object.entries(store)) {
+    const models = value && typeof value === "object" ? (value as { models?: unknown }).models : null;
+    if (Array.isArray(models)) out[provider.toLowerCase()] = models.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  }
+  return out;
+}
+
 export type HermesFallbackEntry = { provider: string; model: string; base_url?: string };
 
 export function brainForHermesProvider(provider: string | null | undefined, baseUrl = ""): BrainId | null {
@@ -129,9 +145,19 @@ export function hermesFallbackEntries(options: {
   models: Record<string, string>;
   claudeModel: string;
   ollamaModel: string | null;
+  /** Models Hermes lists per provider. Used to avoid a saved model this account cannot run. */
+  cached?: Record<string, string[]>;
+  primaryModel?: string | null;
 }): HermesFallbackEntry[] {
   const primary = String(options.primaryProvider || "").toLowerCase();
   const entries: HermesFallbackEntry[] = [];
+  const cached = options.cached ?? {};
+  // A second model on the same subscription comes before anything small and local.
+  const sameProvider = cached[primary] ?? [];
+  if (OAUTH_ONLY.has(primary) && options.logins.has(primary)) {
+    const other = sameProvider.find((name) => name !== options.primaryModel);
+    if (other) entries.push({ provider: primary, model: other });
+  }
   for (const brain of cleanFallbackOrder(options.order)) {
     if (brain === "ollama") {
       if (!options.ollamaModel || primary === "custom" || primary === "ollama") continue;
@@ -140,9 +166,12 @@ export function hermesFallbackEntries(options: {
     }
     const provider = SUBSCRIPTION_PROVIDERS[brain];
     if (provider === primary || !options.logins.has(provider)) continue;
+    const listed = cached[provider] ?? [];
+    const known = options.models[provider] || "";
+    const usable = known && (!listed.length || listed.includes(known)) ? known : "";
     const model = provider === "anthropic"
-      ? options.models[provider] || options.claudeModel
-      : options.models[provider] || DEFAULT_MODELS[provider] || "";
+      ? known || options.claudeModel
+      : usable || listed[0] || DEFAULT_MODELS[provider] || "";
     if (!model) continue;
     entries.push({ provider, model });
   }
@@ -194,6 +223,8 @@ export function syncHermesFallback(options: {
         models,
         claudeModel: options.claudeModel,
         ollamaModel: options.ollamaModel,
+        cached: cachedProviderModels(home),
+        primaryModel: readModelConfig(profile.directory).model,
       })
       : [];
     const current = JSON.stringify(doc.get("fallback_providers") ? (doc.toJS() as Record<string, unknown>).fallback_providers : null);

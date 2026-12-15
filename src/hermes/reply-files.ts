@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AttachmentRef } from "../shared/types";
 import { extensionOf } from "./attachments";
+import { isMadeSpeech } from "./voice-rule";
 
 /**
  * Files a bot made during a turn (an image from image_generate, a PDF it wrote) live on the
@@ -111,6 +112,8 @@ export type ReplyFileOptions = {
   imageToolRan?: boolean;
   /** Absolute paths already known to exist (files the owner named that My Bot found). Attached like a path in the reply. */
   extraPaths?: string[];
+  /** Leave out audio Hermes's text_to_speech tool made (the owner did not ask for audio). */
+  skipMadeSpeech?: boolean;
 };
 
 type Found = { source: string; name: string; bytes: number };
@@ -237,7 +240,11 @@ export function collectReplyFiles(dataDir: string, slug: string, options: ReplyF
   } catch {
     return { attachments: [], text: options.text };
   }
-  if (!found.files.length) return { attachments: [], text: options.text };
+  if (options.skipMadeSpeech) {
+    const kept = found.files.filter((file) => !isMadeSpeech(file.name));
+    if (kept.length !== found.files.length) found = { files: kept, used: found.used };
+  }
+  if (!found.files.length) return { attachments: [], text: options.skipMadeSpeech ? stripDeliveredMedia(options.text, found.used) : options.text };
   const dir = path.join(dataDir, "attachments", slug.replace(/[^a-z0-9_-]/gi, ""), REPLY_FILE_FOLDER);
   const attachments: AttachmentRef[] = [];
   try {

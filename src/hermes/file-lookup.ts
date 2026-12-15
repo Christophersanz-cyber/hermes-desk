@@ -57,7 +57,7 @@ export function fileCheckNote(files: readonly MentionedFile[]): string {
   const lines = files.map((file) => {
     if (file.found) {
       const kind = REPLY_IMAGE_EXTENSIONS.has(extensionOf(file.found)) ? "image" : "file";
-      return `- ${file.mentioned}: this ${kind} exists on this computer and is attached to your reply automatically. Say it is attached; do not invent what it shows.`;
+      return `- ${file.mentioned}: this ${kind} exists on this computer at ${file.found}, and it is attached to your reply automatically. Answer where it is: give that location and say it is attached. Do not invent what it shows.`;
     }
     return `- ${file.mentioned}: this file no longer exists on this computer or on the backup copy (Hermes clears its scratch folder). Tell the owner it is gone, and offer to make a new one. Do not guess what it contained.`;
   });

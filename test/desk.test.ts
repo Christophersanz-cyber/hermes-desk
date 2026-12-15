@@ -9,6 +9,7 @@ import { saveMessages } from "../src/hermes/messages";
 import { createDesk } from "../src/hermes/service";
 import type { Runner } from "../src/hermes/runner";
 import { closeFromDescribe, connectWebSocket, interruptFromDescribe } from "../src/hermes/gateway";
+import { AUDIO_RULE } from "../src/hermes/voice-rule";
 import { accentAllowed } from "../src/hermes/settings";
 import { validateSkillMarkdown } from "../src/hermes/frontmatter";
 
@@ -304,7 +305,7 @@ describe("chat stream", () => {
     });
     expect(submitted?.params).toEqual({
       session_id: "sess-1",
-      text: "Ping",
+      text: "Ping\n\n" + AUDIO_RULE,
       submission_id: expect.any(String),
     });
     expect(JSON.stringify(frames)).not.toContain("desktop");
