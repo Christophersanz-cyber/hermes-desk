@@ -276,6 +276,32 @@ fun PreviewChatWorkingDesktop() = Chat(true, sampleWorking, colors = ThemeColors
 @Composable
 fun PreviewChatThinking() = Chat(true, sampleWorking.copy(activity = ""))
 
+private fun speakingChat(level: Float) = sampleChat.copy(speaking = true, speechLevel = level)
+
+@Preview(name = "Speaking, quiet", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatSpeakingLow() = Chat(true, speakingChat(0.15f))
+
+@Preview(name = "Speaking, mid", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatSpeakingMid() = Chat(true, speakingChat(0.55f))
+
+@Preview(name = "Speaking, loud", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatSpeakingHigh() = Chat(true, speakingChat(1f))
+
+@Preview(name = "Speaking, light", showBackground = true, widthDp = 360, heightDp = 780)
+@Composable
+fun PreviewChatSpeakingLight() = Chat(false, speakingChat(0.7f))
+
+@Preview(name = "Listening", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatListening() = Chat(true, sampleChat.copy(listening = true))
+
+@Preview(name = "Thinking (voice)", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatThinkingVoice() = Chat(true, sampleChat.copy(sending = true))
+
 private fun isoAgo(seconds: Long): String = java.time.Instant.now().minusSeconds(seconds).toString()
 
 internal val sampleTimer = sampleWorking.copy(

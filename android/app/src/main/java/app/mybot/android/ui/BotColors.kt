@@ -3,10 +3,13 @@ package app.mybot.android.ui
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -23,6 +26,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
@@ -98,6 +103,10 @@ fun Halo(
     size: Dp,
     modifier: Modifier = Modifier,
     state: HaloState = HaloState.Idle,
+    level: Float = 0f,
+    tag: String = "halo",
+    description: String? = null,
+    onClick: (() -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -109,18 +118,18 @@ fun Halo(
     val sweepMs = when (state) {
         HaloState.Thinking -> 1_200
         HaloState.Listening -> 9_000
-        HaloState.Speaking -> 3_000
+        HaloState.Speaking -> 3_000 // not turned: the speaking halo draws no sweep
         HaloState.Idle -> 4_000
     }
+    val speakingNow = state == HaloState.Speaking
     val pulseMs = when (state) {
         HaloState.Thinking -> 800
-        HaloState.Speaking -> 450
         else -> 2_000
     }
-    val pulseTo = when (state) {
-        HaloState.Speaking -> 1.08f
-        else -> 1.035f
-    }
+    val pulseTo = 1.035f
+    val dark = Ink.luminance() < 0.5f
+    val glow = remember(color, dark) { speakingGlow(color, dark) }
+    val levelState = animateFloatAsState(level.coerceIn(0f, 1f), tween(90), label = "halo-level")
     val transition = rememberInfiniteTransition(label = "halo")
     val turn by transition.animateFloat(
         initialValue = 0f,
@@ -140,27 +149,45 @@ fun Halo(
         animationSpec = infiniteRepeatable(tween(2_400, easing = LinearEasing), RepeatMode.Restart),
         label = "halo-ripple",
     )
+    val wave by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_500, easing = LinearEasing), RepeatMode.Restart),
+        label = "halo-wave",
+    )
     val thickness = if (full) size * 0.017f else if (small) 2.4.dp else 2.6.dp
     val sweepThickness = if (full) thickness * 2.6f else thickness * 1.5f
     Box(
         modifier
             .size(size)
-            .testTag("halo")
-            .semantics { stateDescription = state.label }
+            .testTag(tag)
+            .let { base ->
+                if (onClick != null) base.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick) else base
+            }
+            .semantics {
+                stateDescription = state.label
+                if (description != null) contentDescription = description
+            }
             .graphicsLayer {
-                val scale = if (animate && !small) pulse else 1f
+                val scale = when {
+                    small -> 1f
+                    speakingNow -> waveLook(levelState.value).scale
+                    animate -> pulse
+                    else -> 1f
+                }
                 scaleX = scale
                 scaleY = scale
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (!small) {
+        if (!small && !speakingNow) {
             // Bloom: a soft glow just outside the ring.
-            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (state == HaloState.Speaking || state == HaloState.Thinking) 0.95f else 0.75f }) {
+            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (speakingNow) waveLook(levelState.value).bloomAlpha else if (state == HaloState.Thinking) 0.95f else 0.75f }) {
                 val radius = this.size.minDimension / 2f
+                val bloom = if (speakingNow) glow else color
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colorStops = arrayOf(0.62f to Color.Transparent, 0.8f to color.copy(alpha = 0.42f), 0.92f to color.copy(alpha = 0.12f), 1f to Color.Transparent),
+                        colorStops = arrayOf(0.62f to Color.Transparent, 0.8f to bloom.copy(alpha = if (speakingNow) 0.6f else 0.42f), 0.92f to bloom.copy(alpha = if (speakingNow) 0.2f else 0.12f), 1f to Color.Transparent),
                         center = center,
                         radius = radius * 1.3f,
                     ),
@@ -183,6 +210,37 @@ fun Halo(
                 }
             }
         }
+        if (speakingNow) {
+            // Sound-wave glow and rings, drawn straight onto one canvas (an alpha layer would clip them to the halo's box).
+            Canvas(Modifier.fillMaxSize()) {
+                val look = waveLook(levelState.value)
+                val radius = this.size.minDimension / 2f
+                val baseStroke = thickness.toPx()
+                val bloomRadius = radius * (1.35f + 0.35f * look.reach)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.5f to Color.Transparent,
+                            0.68f to glow.copy(alpha = 0.55f * look.bloomAlpha),
+                            0.85f to glow.copy(alpha = 0.18f * look.bloomAlpha),
+                            1f to Color.Transparent,
+                        ),
+                        center = center,
+                        radius = bloomRadius,
+                    ),
+                    radius = bloomRadius,
+                )
+                for (index in 0 until 3) {
+                    val phase = if (animate) (wave + index / 3f) % 1f else 0.2f + 0.3f * index
+                    val stroke = baseStroke * look.ringStroke * (1f - 0.45f * phase)
+                    drawCircle(
+                        color = glow.copy(alpha = (look.ringAlpha * (1f - phase)).coerceIn(0f, 1f)),
+                        radius = (radius - baseStroke / 2f) * (1f + look.reach * phase),
+                        style = Stroke(stroke),
+                    )
+                }
+            }
+        }
         // Outer ring: a still conic gradient in the bot's colour.
         Canvas(Modifier.fillMaxSize()) {
             val stroke = thickness.toPx()
@@ -195,8 +253,8 @@ fun Halo(
                 drawCircle(color = light.copy(alpha = 0.45f), radius = this.size.minDimension * 0.4f, style = Stroke((stroke * 0.4f).coerceAtLeast(1f)))
             }
         }
-        // The light sweep, turned by graphicsLayer.
-        Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = if (animate) turn else 0f }) {
+        // The light sweep, turned by graphicsLayer. Speaking has none: its motion is the wave.
+        if (!speakingNow) Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = if (animate) turn else 0f }) {
             val stroke = sweepThickness.toPx()
             drawCircle(
                 brush = Brush.sweepGradient(

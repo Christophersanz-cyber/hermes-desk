@@ -71,4 +71,10 @@ class PhoneScreenshotsTest {
     @Test fun attachSent() = shoot("attachments/sent-bubble") { PreviewAttachSent() }
     @Test fun backupUnpaired() = shoot("backup-unpaired") { PreviewBackupUnpaired() }
     @Test fun backupPaired() = shoot("backup-paired") { PreviewBackupPaired() }
+    @Test fun voiceSpeaking1() = shoot("voice/speaking-1", 1_700) { PreviewChatSpeakingLow() }
+    @Test fun voiceSpeaking2() = shoot("voice/speaking-2", 2_050) { PreviewChatSpeakingMid() }
+    @Test fun voiceSpeaking3() = shoot("voice/speaking-3", 2_400) { PreviewChatSpeakingHigh() }
+    @Test fun voiceSpeakingLight() = shoot("voice/speaking-light", 2_000) { PreviewChatSpeakingLight() }
+    @Test fun voiceListening() = shoot("voice/listening", 2_000) { PreviewChatListening() }
+    @Test fun voiceThinking() = shoot("voice/thinking", 2_000) { PreviewChatThinkingVoice() }
 }
