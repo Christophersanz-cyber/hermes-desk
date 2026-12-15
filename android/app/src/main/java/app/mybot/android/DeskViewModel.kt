@@ -78,7 +78,9 @@ import app.mybot.android.sms.SmsRuntime
 import app.mybot.android.sms.TextAccess
 import app.mybot.android.sms.textAccessOf
 import app.mybot.android.voice.ReplySpeech
+import app.mybot.android.voice.SpeechEngine
 import app.mybot.android.voice.TalkInput
+import app.mybot.android.voice.VoiceFlow
 import java.io.File
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
@@ -103,6 +105,10 @@ data class DeskUiState(
     val streaming: String = "",
     val sending: Boolean = false,
     val listening: Boolean = false,
+    /** True while the phone is really reading a reply aloud. */
+    val speaking: Boolean = false,
+    /** 0..1, how lively the voice is right now (drives the halo's wave). */
+    val speechLevel: Float = 0f,
     val draft: String = "",
     val selected: Bot? = null,
     val showSettings: Boolean = false,
@@ -168,7 +174,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private var downloadedApk: File? = null
     private var waitingForUnknownApps = false
     private val talk = TalkInput(application)
-    private val speech = ReplySpeech(application)
+    private val speech: SpeechEngine = ReplySpeech(application)
+    private val voice = VoiceFlow { speech }
     private val _state = MutableStateFlow(
         DeskUiState(
             voiceSpeed = store.voiceSpeed,
@@ -208,7 +215,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     private var phoneJob: Job? = null
 
     init {
-        speech.speed = store.voiceSpeed
+        (speech as? ReplySpeech)?.speed = store.voiceSpeed
+        wireSpeech()
         if (store.isPaired()) startLink() else _state.update { it.copy(status = LinkStatus.Unpaired) }
         registerNetwork()
         if (shouldAutoCheck(store.lastUpdateCheckMs, System.currentTimeMillis())) checkForUpdates()
@@ -331,8 +339,17 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }.getOrDefault(false)
     }
 
+    private fun wireSpeech() {
+        speech.onSpeakingChanged = { on -> _state.update { it.copy(speaking = on, speechLevel = if (on) it.speechLevel else 0f) } }
+        speech.onLevel = { level -> _state.update { it.copy(speechLevel = level) } }
+    }
+
+    /** The halo was tapped while the bot was speaking: just stop. */
+    fun stopSpeech() { voice.onHaloTap() }
+
     fun onBackground() {
         AppVisibility.foreground = false
+        voice.onBackground()
     }
 
     private suspend fun catchUp() {
@@ -694,6 +711,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun select(bot: Bot?) {
+        voice.onLeaveChat()
         _state.update {
             it.copy(
                 selected = bot,
@@ -737,6 +755,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openSettings(open: Boolean) {
+        voice.onSettings(open)
         _state.update { it.copy(showSettings = open) }
         if (open) noteBackupLater()
     }
@@ -892,7 +911,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVoiceSpeed(value: Float) {
         store.voiceSpeed = value
-        speech.speed = value
+        (speech as? ReplySpeech)?.speed = value
         _state.update { it.copy(voiceSpeed = store.voiceSpeed) }
     }
 
@@ -923,6 +942,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val localId = "local-${UUID.randomUUID()}"
+        voice.onSend()
         _state.update { it.copy(draft = "", pending = emptyList(), sending = true, notice = null, activity = "", workStart = "", remote = LiveActivity()) }
         sendJob = viewModelScope.launch {
             try {
@@ -964,7 +984,9 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleTalk() {
+    fun toggleTalk() { voice.onMicTap(_state.value.listening) { toggleListening() } }
+
+    private fun toggleListening() {
         if (_state.value.listening) {
             talk.stop()
             _state.update { it.copy(listening = false) }
@@ -1042,6 +1064,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPage(id: String) {
+        voice.onOpenPage()
         viewModelScope.launch {
             val base = baseUrl() ?: return@launch
             val token = authToken() ?: return@launch
@@ -1052,6 +1075,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPageList() {
+        voice.onOpenPage()
         _state.update { it.copy(showPageList = true, selected = null, openPage = null) }
         viewModelScope.launch { runCatching { refreshPages() } }
     }

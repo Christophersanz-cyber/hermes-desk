@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
                     onOpenBot = { slug -> model.openCreatedBot(slug) },
                     onClosePage = { model.closePage() },
                     onTalk = { requestTalk() },
+                    onStopSpeech = { model.stopSpeech() },
                     onVoiceSpeed = { model.setVoiceSpeed(it) },
                     onSpeakReplies = { model.setSpeakReplies(it) },
                     onThemeColors = { model.setThemeColors(it) },

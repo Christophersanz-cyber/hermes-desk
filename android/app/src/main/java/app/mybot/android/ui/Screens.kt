@@ -209,6 +209,7 @@ fun DeskRoot(
     onTextsEnabled: (Boolean) -> Unit = {},
     onAllowTexts: () -> Unit = {},
     onNotificationAccess: () -> Unit = {},
+    onStopSpeech: () -> Unit = {},
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings && !state.showPageList -> Screen.Pair
@@ -278,7 +279,7 @@ fun DeskRoot(
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
-                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment, onApplyUpdate = onApplyUpdate, onRetry = onRetry, onCheckPage = onCheckPage, onClearPage = onClearPage)
+                        ChatScreen(state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer = { scope.launch { drawer.open() } }, onQuestion = onQuestion, onClarify = onClarify, onSendDraft = onSendDraft, onDiscardDraft = onDiscardDraft, onOpenPage = onOpenPage, onClosePage = onClosePage, onOpenBot = onOpenBot, onAttachFiles = onAttachFiles, onTakePhoto = onTakePhoto, onRemoveAttachment = onRemoveAttachment, onApplyUpdate = onApplyUpdate, onRetry = onRetry, onCheckPage = onCheckPage, onClearPage = onClearPage, onStopSpeech = onStopSpeech)
                     }
                     Screen.Pages -> {
                         BackHandler { onClosePageList() }
@@ -560,7 +561,7 @@ fun BrandRow(state: DeskUiState, modifier: Modifier = Modifier, onClick: () -> U
             .testTag("brand-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Halo(if (me != null) botColor(me) else MainBotColor, 40.dp, state = live)
+        Halo(if (me != null) botColor(me) else MainBotColor, 40.dp, state = live, level = state.speechLevel)
         Spacer(Modifier.width(12.dp))
         Column {
             Text("My Bot", color = Fg, fontSize = 19.sp, fontWeight = FontWeight.Bold)
@@ -787,11 +788,12 @@ fun ChatScreen(
     onRetry: () -> Unit = {},
     onCheckPage: (String, Boolean) -> Unit = { _, _ -> },
     onClearPage: () -> Unit = {},
+    onStopSpeech: () -> Unit = {},
 ) {
     val bot = state.selected ?: return
     // A new list state per bot. Reusing one across bots carried the old scroll position over.
         key(bot.slug) {
-        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment, onApplyUpdate, onRetry, onCheckPage, onClearPage)
+        ChatBody(bot, state, onSelect, onDraft, onSend, onStop, onApproval, onTalk, onOpenModels, onPickModel, onOpenDrawer, onQuestion, onClarify, onSendDraft, onDiscardDraft, onOpenPage, onClosePage, onOpenBot, onAttachFiles, onTakePhoto, onRemoveAttachment, onApplyUpdate, onRetry, onCheckPage, onClearPage, onStopSpeech)
     }
 }
 
@@ -822,6 +824,7 @@ private fun ChatBody(
     onRetry: () -> Unit = {},
     onCheckPage: (String, Boolean) -> Unit = { _, _ -> },
     onClearPage: () -> Unit = {},
+    onStopSpeech: () -> Unit = {},
 ) {
     val rows = remember(state.messages, state.streaming, state.sending, state.activity, state.remote, state.workStart) {
         chatRows(
@@ -863,13 +866,13 @@ private fun ChatBody(
     }
     if (state.openPage != null) BackHandler { onClosePage() }
     Column(Modifier.fillMaxSize()) {
-        ChatTopBar(bot, state, onSelect, onOpenModels, onOpenDrawer)
+        ChatTopBar(bot, state, onSelect, onOpenModels, onOpenDrawer, onStopSpeech)
         UpdateBanner(state, onApplyUpdate)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.openPage != null) {
                 PageViewer(state.openPage, onClosePage, onCheckPage, onClearPage)
             } else if (rows.isEmpty()) {
-                EmptyChat(bot, chatHaloState(state))
+                EmptyChat(bot, chatHaloState(state), state.speechLevel)
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize().testTag("chat-list"),
@@ -949,6 +952,15 @@ private fun ChatBody(
         }
         // Which computer answers is in the header now (a "Backup" label beside the dot).
         state.notice?.let { Banner(it, tone = Danger) }
+        if (state.speaking && state.openPage == null) {
+            // The big halo is the stop control while the bot talks. No label, no button.
+            Box(Modifier.fillMaxWidth().padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
+                Halo(
+                    botColor(bot), 64.dp, state = HaloState.Speaking, level = state.speechLevel,
+                    tag = "halo-stop", description = "Stop speaking", onClick = onStopSpeech,
+                )
+            }
+        }
         if (state.openPage == null) {
             Composer(bot, state, onDraft, onSend, onStop, onTalk, onAttachFiles, onTakePhoto, onRemoveAttachment)
         }
@@ -957,7 +969,7 @@ private fun ChatBody(
 }
 
 @Composable
-private fun ChatTopBar(bot: Bot, state: DeskUiState, onSelect: (Bot?) -> Unit, onOpenModels: (Boolean) -> Unit, onOpenDrawer: (() -> Unit)?) {
+private fun ChatTopBar(bot: Bot, state: DeskUiState, onSelect: (Bot?) -> Unit, onOpenModels: (Boolean) -> Unit, onOpenDrawer: (() -> Unit)?, onStopSpeech: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onOpenDrawer != null) {
             IconButton(onClick = onOpenDrawer) { Icon(Icons.Filled.Menu, contentDescription = "Chats", tint = Fg, modifier = Modifier.size(24.dp)) }
@@ -965,7 +977,12 @@ private fun ChatTopBar(bot: Bot, state: DeskUiState, onSelect: (Bot?) -> Unit, o
             IconButton(onClick = { onSelect(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Fg, modifier = Modifier.size(24.dp)) }
         }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Halo(botColor(bot), 32.dp, state = chatHaloState(state))
+            // Tapping the halo stops speech, but only while the bot is really speaking.
+            if (state.speaking) {
+                Halo(botColor(bot), 32.dp, state = chatHaloState(state), level = state.speechLevel, tag = "halo-stop-top", description = "Stop speaking", onClick = onStopSpeech)
+            } else {
+                Halo(botColor(bot), 32.dp, state = chatHaloState(state))
+            }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f, fill = false).widthIn(max = 140.dp)) {
                 Text(bot.displayName, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1042,12 +1059,12 @@ private fun BrainChip(label: String, onClick: () -> Unit) {
 
 /** The halo's motion for the open chat: listening, a reply streaming in, or waiting for one. */
 fun chatHaloState(state: DeskUiState): HaloState =
-    haloStateFor(listening = state.listening, speaking = false, sending = state.sending || state.remote.busy, streaming = state.streaming)
+    haloStateFor(listening = state.listening, speaking = state.speaking, sending = state.sending || state.remote.busy, streaming = state.streaming)
 
 @Composable
-private fun EmptyChat(bot: Bot, haloState: HaloState = HaloState.Idle) {
+private fun EmptyChat(bot: Bot, haloState: HaloState = HaloState.Idle, level: Float = 0f) {
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Halo(botColor(bot), 120.dp, state = haloState)
+        Halo(botColor(bot), 120.dp, state = haloState, level = level)
         Spacer(Modifier.height(24.dp))
         Text(bot.displayName, color = Fg, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
