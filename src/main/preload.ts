@@ -225,6 +225,10 @@ const api: DeskApi = {
   setMobileEnabled: (enabled) => ipcRenderer.invoke("mobile:set", enabled),
   refreshMobilePairing: () => ipcRenderer.invoke("mobile:refresh"),
   revokeMobileDevice: (id) => ipcRenderer.invoke("mobile:revoke", id),
+  backupSyncStatus: () => ipcRenderer.invoke("backupsync:status"),
+  backupSyncPair: (url, code) => ipcRenderer.invoke("backupsync:pair", url, code),
+  backupSyncNow: () => ipcRenderer.invoke("backupsync:now"),
+  backupSyncEnable: (enabled) => ipcRenderer.invoke("backupsync:enable", enabled),
 };
 
 contextBridge.exposeInMainWorld("hermesDesk", api);

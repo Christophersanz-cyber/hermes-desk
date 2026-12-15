@@ -14,7 +14,9 @@ import type { FallbackSettings } from "../shared/fallback";
 import { readAvatarDataUrl } from "../hermes/avatars";
 import { attachmentTooLarge, savePhoneAttachments } from "../hermes/attachments";
 import { attachmentContentType, isReplyImage, servableAttachment } from "../hermes/reply-files";
+import { defaultHermesHome } from "../hermes/paths";
 import { PhoneBridge, PHONE_POLL_MAX_MS } from "../hermes/phone-bridge";
+import { buildSnapshot, mergeSnapshot, MAX_IMPORT_BYTES, type SyncBotMeta } from "../hermes/backup-sync";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
 
 export type CompanionDesk = {
@@ -48,7 +50,9 @@ export type CompanionDesk = {
   modelCatalog(): ModelGroupView[] | Promise<ModelGroupView[]>;
   usageMeter?(slug: string, refresh?: boolean): Promise<{ brain: string; snapshot: MeterSnapshot; cooldownUntil: number | null }>;
   fallbackStatus?(): { settings: FallbackSettings; cooldowns: Record<string, number> };
-  getSettings?(): { timezone?: string };
+  getSettings?(): { timezone?: string; hermesHome?: string; bots?: Record<string, import("../shared/types").BotAppearance> };
+  /** Backup sync: fill the looks (name, title, picture, colour) a bot lacks here, keeping the desk's in-memory settings consistent. */
+  applySyncedBotMeta?(fills: Record<string, SyncBotMeta>): void;
 };
 
 export type CompanionTool = { id: string; name: string; url: string; icon: string; iconData: string | null; desktopOnly?: boolean };
@@ -563,6 +567,32 @@ export class Companion {
       send(res, 200, { bots });
       return;
     }
+    if (req.method === "GET" && pathname === "/api/sync/export") {
+      try {
+        send(res, 200, buildSnapshot({ dataDir: this.options.dataDir, hermesHome: this.hermesHome(), version: this.options.version }));
+      } catch {
+        send(res, 500, { error: "My Bot could not read its chats to share them." });
+      }
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/sync/import") {
+      const body = await this.jsonBody(req, res, MAX_IMPORT_BYTES, "That backup is too large to import.");
+      if (!body) return;
+      try {
+        const desk = this.options.desk;
+        const summary = mergeSnapshot({
+          dataDir: this.options.dataDir,
+          hermesHome: this.hermesHome(),
+          snapshot: body,
+          applyBotMeta: desk.applySyncedBotMeta ? (fills) => desk.applySyncedBotMeta?.(fills) : undefined,
+          localBots: desk.getSettings ? () => desk.getSettings?.()?.bots ?? {} : undefined,
+        });
+        send(res, 200, { ok: true, summary });
+      } catch (error) {
+        send(res, 400, { error: publicMessage(error) });
+      }
+      return;
+    }
     if (req.method === "GET" && pathname === "/api/tools") {
       send(res, 200, {
         tools: this.options.tools().filter((tool) => tool.url.startsWith("https:") && tool.desktopOnly !== true).map((tool) => ({
@@ -877,7 +907,8 @@ export class Companion {
     this.pairing = null;
     this.qrDataUrl = null;
     const token = newSecret();
-    this.store.add(deviceLabel(req.headers["user-agent"]), token);
+    const named = typeof body.name === "string" ? body.name.replace(/[^\w .+-]/g, "").trim().slice(0, 40) : "";
+    this.store.add(named || deviceLabel(req.headers["user-agent"]), token);
     send(res, 200, { token });
   }
 
@@ -1062,6 +1093,10 @@ export class Companion {
     const stream = createReadStream(real);
     stream.on("error", () => res.destroy());
     stream.pipe(res);
+  }
+
+  private hermesHome(): string {
+    return this.options.desk.getSettings?.()?.hermesHome || defaultHermesHome();
   }
 
   private visibleBot(slug: string): { slug: string; protected: boolean } | null {
