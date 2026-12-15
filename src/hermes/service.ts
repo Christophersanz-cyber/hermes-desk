@@ -23,6 +23,7 @@ import type {
   UsageReport,
   WorkedSpan,
   AttachmentRef,
+  BotAppearance,
 } from "../shared/types";
 import { accessDecision, cleanBrainAccess, extraReadRoots, hermesAccessHint, looksLikeShell } from "../shared/brain-access";
 import { DEFAULT_CLAUDE_MODEL, pickClaudeModel, type BrainId } from "../shared/brain";
@@ -105,6 +106,7 @@ import { createGroup, groupIdFromSlug, listGroups, removeGroup } from "./groups"
 import { parseTemplate, templateDocument } from "./templates";
 import { createTtlCache, MODEL_CACHE_TTL_MS } from "./model-cache";
 import { recordUsage, usageBreakdown } from "./usage-log";
+import { fillMissingBotMeta, type SyncBotMeta } from "./backup-sync";
 import { loadMessages, lastPreview, messagesRevision, saveMessages } from "./messages";
 import { readModelConfig, readPersona, readProfileMeta } from "./model-config";
 import { parseCronJobs, parseCronRuns, parseModelLine, parseUsage } from "./parse";
@@ -1210,6 +1212,13 @@ export function createDesk(options: {
 
   return {
     getSettings: () => settings,
+    /** Backup sync: looks a bot lacks here (name, title, picture, colour). Never replaces one that is set. */
+    applySyncedBotMeta(fills: Record<string, SyncBotMeta>): void {
+      const missing = fillMissingBotMeta(settings.bots, fills);
+      const patch: Record<string, BotAppearance> = {};
+      for (const [slug, fill] of Object.entries(missing)) patch[slug] = fill as BotAppearance;
+      if (Object.keys(patch).length) persist(patchSettings(settings, { bots: patch }));
+    },
     updateSettings(patch: Partial<DeskSettings>, options: { allowPaths?: boolean } = {}) {
       const next = persist(patchSettings(settings, patch, options));
       claudeWarm.killAll();

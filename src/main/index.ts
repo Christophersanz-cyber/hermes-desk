@@ -38,6 +38,8 @@ import { hostModelCache, invalidateHostModels } from "../hermes/model-cache";
 import { probeHost } from "../hermes/probe";
 import { ToolCatalog } from "../hermes/tool-store";
 import { Companion } from "./mobile-server";
+import { LOGIN_ARGS, startsHidden } from "./start-mode";
+import { BackupSyncClient } from "../hermes/backup-sync-client";
 import { PhoneTexts, phoneTextsHandlers } from "../hermes/phone-texts";
 import { probeCodexAppServer, UsageMeterService } from "../hermes/usage-meter";
 import { fallbackNote } from "../shared/fallback";
@@ -85,6 +87,18 @@ let imagination: ReturnType<typeof createImaginationHost>;
 let beginCursorWatch: (id: string) => void = () => undefined;
 let vault: ConnectorVault;
 let companion: Companion | null = null;
+let backupSyncClient: BackupSyncClient | null = null;
+/** Started with --hidden or by the login item: stay in the tray, do not take focus. */
+let startHidden = false;
+const backupSync = {
+  status: () => backupSyncClient?.status() ?? { configured: false, enabled: false, url: "", syncing: false, lastSyncAt: null, lastError: null, lastSummary: null },
+  pair: async (url: string, code: string) => {
+    if (!backupSyncClient) throw new Error("My Bot is still starting. Try again in a moment.");
+    return backupSyncClient.pair(url, code);
+  },
+  syncNow: async () => (backupSyncClient ? backupSyncClient.syncNow() : backupSync.status()),
+  setEnabled: (enabled: boolean) => (backupSyncClient ? backupSyncClient.setEnabled(enabled) : backupSync.status()),
+};
 let usageMeter: UsageMeterService | null = null;
 let activeToken: string | null = null;
 let updates: ReturnType<typeof createUpdateController> | null = null;
@@ -343,7 +357,7 @@ function createMainWindow(): BaseWindow {
   else void appView.webContents.loadFile(rendererIndex());
   appView.webContents.once("did-finish-load", () => {
     fit();
-    if (!win.isDestroyed()) win.show();
+    if (!win.isDestroyed() && !startHidden) win.show();
   });
   win.on("close", (event) => {
     if (capture || quitting) return;
@@ -446,7 +460,7 @@ function wireIpc(): void {
     const next = desk.updateSettings(nextPatch, { allowPaths: settingsOpen(event.sender.getURL()) });
     forgetModels();
     session.defaultSession.setSpellCheckerEnabled(next.spellCheck);
-    if (process.platform === "win32") app.setLoginItemSettings({ openAtLogin: next.openAtLogin });
+    if (process.platform === "win32") app.setLoginItemSettings({ openAtLogin: next.openAtLogin, args: [...LOGIN_ARGS] });
     broadcastSettings();
     paintChrome();
     return publicSettings();
@@ -1059,6 +1073,10 @@ function wireIpc(): void {
     if (!companion || typeof id !== "string") return idleMobile();
     return companion.revoke(id);
   });
+  ipcMain.handle("backupsync:status", () => backupSync.status());
+  ipcMain.handle("backupsync:pair", async (_event, url: unknown, code: unknown) => backupSync.pair(String(url ?? ""), String(code ?? "")));
+  ipcMain.handle("backupsync:now", () => backupSync.syncNow());
+  ipcMain.handle("backupsync:enable", (_event, enabled: unknown) => backupSync.setEnabled(enabled === true));
   ipcMain.handle("voice:privacy", () => windowsMicPrivacy());
   ipcMain.handle("voice:transcribe", async (event, wav: unknown) => {
     const device = desk.getSettings().whisperDevice === "gpu" ? "gpu" : "cpu";
@@ -1491,6 +1509,20 @@ app.whenReady().then(async () => {
       desktopOnly: tool.desktopOnly === true,
     })),
   });
+  startHidden = !capture && startsHidden(process.argv, app.getLoginItemSettings().wasOpenedAtLogin === true);
+  if (process.platform === "win32" && desk.getSettings().openAtLogin) {
+    // Re-register once so an existing login item also starts hidden.
+    app.setLoginItemSettings({ openAtLogin: true, args: [...LOGIN_ARGS] });
+  }
+  backupSyncClient = new BackupSyncClient({
+    dataDir,
+    hermesHome: () => desk.getSettings().hermesHome,
+    version: runningVersion(),
+    applyBotMeta: (fills) => desk.applySyncedBotMeta(fills),
+    localBots: () => desk.getSettings().bots,
+  });
+  backupSyncClient.start();
+  app.once("before-quit", () => backupSyncClient?.stop());
   seedPreviews();
   Menu.setApplicationMenu(null);
   const packaged = app.isPackaged;

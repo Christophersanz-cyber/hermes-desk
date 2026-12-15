@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountProfile } from "../../shared/profile";
-import type { BootInfo, ConnectionReport, MobileStatus } from "../../shared/api";
+import type { BackupSyncStatus, BootInfo, ConnectionReport, MobileStatus } from "../../shared/api";
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
@@ -130,6 +130,10 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [dragTool, setDragTool] = useState<string | null>(null);
   const [restoreTools, setRestoreTools] = useState(false);
   const [mobile, setMobile] = useState<MobileStatus | null>(null);
+  const [backup, setBackup] = useState<BackupSyncStatus | null>(null);
+  const [backupUrl, setBackupUrl] = useState("");
+  const [backupCode, setBackupCode] = useState("");
+  const [backupMessage, setBackupMessage] = useState("");
   const [account, setAccount] = useState<AccountProfile | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileName, setProfileName] = useState("");
@@ -179,7 +183,10 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
     }
     if (page !== "Mobile") return undefined;
     let stop = false;
-    const pull = () => { void window.hermesDesk.mobileStatus().then((status) => { if (!stop) setMobile(status); }); };
+    const pull = () => {
+      void window.hermesDesk.mobileStatus().then((status) => { if (!stop) setMobile(status); });
+      void window.hermesDesk.backupSyncStatus?.().then((status) => { if (!stop) setBackup(status); }).catch(() => undefined);
+    };
     pull();
     const timer = window.setInterval(pull, 3000);
     return () => { stop = true; window.clearInterval(timer); };
@@ -754,6 +761,30 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   </div>
                 </Group>
               )}
+              <Group label="Backup computer sync">
+                <div className="set-card">
+                  <Row title="Keep the backup computer up to date" sub="Copies your chats, groups and bots to the backup computer, and brings back any chat that only it has. Nothing is ever deleted.">
+                    <Toggle on={Boolean(backup?.enabled)} label="Backup computer sync" disabled={!backup?.configured} onClick={() => void window.hermesDesk.backupSyncEnable(!backup?.enabled).then(setBackup)} />
+                  </Row>
+                  <p className="backup-status" style={{ color: backup?.lastError ? "#ffb4a8" : "#ffffff", margin: "8px 0" }}>
+                    {backup?.syncing ? "Syncing…" : backup?.lastError ? backup.lastError : backup?.lastSyncAt ? `Last synced ${new Date(backup.lastSyncAt).toLocaleString()}` : "Not set up"}
+                  </p>
+                  {backup?.configured && <p className="meta">Backup computer: {backup.url}</p>}
+                  <label className="field"><span>Backup address</span><input aria-label="Backup address" placeholder="http://100.64.0.2:18791" value={backupUrl} onChange={(event) => setBackupUrl(event.target.value)} /></label>
+                  <label className="field"><span>Pairing code</span><input aria-label="Pairing code for the backup computer" placeholder="ABCD-EFGH" value={backupCode} onChange={(event) => setBackupCode(event.target.value)} /></label>
+                  {backupMessage && <p style={{ color: "#ffb4a8" }}>{backupMessage}</p>}
+                  <div className="row-actions">
+                    <button className="pill" disabled={!backupUrl.trim() || !backupCode.trim()} onClick={() => {
+                      setBackupMessage("");
+                      void window.hermesDesk.backupSyncPair(backupUrl, backupCode)
+                        .then((status) => { setBackup(status); setBackupCode(""); void window.hermesDesk.backupSyncNow().then(setBackup); })
+                        .catch((error: unknown) => setBackupMessage(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, "") : "Set up did not finish."));
+                    }}>Set up</button>
+                    <button className="pill" disabled={!backup?.configured || backup.syncing} onClick={() => void window.hermesDesk.backupSyncNow().then(setBackup)}>Sync now</button>
+                  </div>
+                  <p className="meta">On the backup computer, open My Bot Mobile settings (or run the pairing command) to get a code. It works once, for about 10 minutes.</p>
+                </div>
+              </Group>
               <Group label="Paired phones">
                 <div className="set-card">
                   {(mobile?.devices.length ?? 0) === 0 && <p>No phone is paired.</p>}

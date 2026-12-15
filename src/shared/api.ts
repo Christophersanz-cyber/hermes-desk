@@ -75,6 +75,16 @@ export type MobileStatus = {
   devices: MobileDevice[];
 };
 
+export type BackupSyncStatus = {
+  configured: boolean;
+  enabled: boolean;
+  url: string;
+  syncing: boolean;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  lastSummary: { messagesAdded: number; messagesUpdated: number; threadsChanged: number; groupsAdded: number; botsCreated: number } | null;
+};
+
 export type ConnectionReport = {
   reachable: boolean;
   hermesVersion: string | null;
@@ -314,4 +324,8 @@ export type DeskApi = {
   setMobileEnabled: (enabled: boolean) => Promise<MobileStatus>;
   refreshMobilePairing: () => Promise<MobileStatus>;
   revokeMobileDevice: (id: string) => Promise<MobileStatus>;
+  backupSyncStatus: () => Promise<BackupSyncStatus>;
+  backupSyncPair: (url: string, code: string) => Promise<BackupSyncStatus>;
+  backupSyncNow: () => Promise<BackupSyncStatus>;
+  backupSyncEnable: (enabled: boolean) => Promise<BackupSyncStatus>;
 };
