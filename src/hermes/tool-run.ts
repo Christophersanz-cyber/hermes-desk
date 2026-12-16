@@ -7,7 +7,7 @@ import { canonicalClaudeModel } from "../shared/brain";
 import { endpointAllowed } from "../shared/registry";
 import { claudeMcpConfig, codexMcpLaunch, usableMcpServers, type SessionMcpServer } from "../shared/session-mcp";
 import { isWindowsCli, programBase, programMissing, windowsSubscriptionLaunch } from "../shared/subscription-auth";
-import { brainWorkdir, whereCommandOutput } from "./subscription-cli";
+import { brainReadDirs, brainWorkdir, whereCommandOutput } from "./subscription-cli";
 import { redact } from "./redact";
 
 export function planToolSpawn(command: string, args: string[], whereOutput: string, platform = process.platform): { file: string; args: string[]; verbatim: boolean } {
@@ -24,10 +24,10 @@ export function cliInvocation(command: string, model: string, text: string, mcpF
     const args = ["-p", "--output-format", "text", ...config];
     const modelId = canonicalClaudeModel(model);
     if (modelId) args.push("--model", modelId);
-    args.push(...claudeAccessArgs(DEFAULT_BRAIN_ACCESS, extraReadRoots(process.env)));
+    args.push(...claudeAccessArgs(DEFAULT_BRAIN_ACCESS, brainReadDirs(extraReadRoots(process.env))));
     return { file: command, args, input: task };
   }
-  if (base === "codex") return { file: command, args: ["exec", ...codexAccessArgs(DEFAULT_BRAIN_ACCESS, extraReadRoots(process.env)), task], input: "" };
+  if (base === "codex") return { file: command, args: ["exec", ...codexAccessArgs(DEFAULT_BRAIN_ACCESS, brainReadDirs(extraReadRoots(process.env))), task], input: "" };
   if (base === "grok") {
     return { file: command, args: ["--no-auto-update", "--no-alt-screen", ...grokAccessArgs(DEFAULT_BRAIN_ACCESS), "--output-format", "json", "-p", task], input: "" };
   }

@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { claudePrintArgs } from "./subscription-cli";
 import { ClaudeStreamParser } from "./stream-parse";
-import { brainWorkdir } from "./subscription-cli";
+import { brainReadDirs, brainWorkdir } from "./subscription-cli";
 import type { BrainAccessLevel } from "../shared/brain-access";
 import { extraReadRoots } from "../shared/brain-access";
 
@@ -90,7 +90,7 @@ export function createClaudeWarm(options: { spawn?: WarmSpawn; idleMs?: number }
     if (!slot) {
       let child: WarmChild;
       try {
-        const full = claudePrintArgs(turn.model, turn.sessionId, turn.access, turn.extraDirs ?? extraReadRoots(turn.env ?? process.env), { partial: true });
+        const full = claudePrintArgs(turn.model, turn.sessionId, turn.access, brainReadDirs(turn.extraDirs ?? extraReadRoots(turn.env ?? process.env)), { partial: true });
         const withInput = ["-p", "--input-format", "stream-json", ...full.slice(1)];
         child = launch({
           command: "claude",
