@@ -175,8 +175,19 @@ export function failureKind(result: CliResult): SubscriptionReason | null {
   return null;
 }
 
-/** User profile, then home, when that directory exists. Otherwise the CLI keeps its own cwd. */
-export function brainWorkdir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+/** Folders the brain may read besides its cwd. Always includes the home folder, even for a filtered env. */
+export function brainReadDirs(dirs: string[]): string[] {
+  if (dirs.length) return dirs;
+  try {
+    const home = os.homedir();
+    return home ? [home] : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The home folder (user profile first) when that directory exists. */
+function brainHome(env: NodeJS.ProcessEnv): string | undefined {
   const candidates = [
     env.USERPROFILE,
     env.HOME,
@@ -199,6 +210,23 @@ export function brainWorkdir(env: NodeJS.ProcessEnv = process.env): string | und
     }
   }
   return undefined;
+}
+
+/**
+ * Folder brain CLIs run in: "My Bot" inside the home folder, so Claude Code files its sessions
+ * under a "My Bot" project instead of the home folder. Falls back to home if it cannot be made.
+ */
+export function brainWorkdir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const home = brainHome(env);
+  if (!home) return undefined;
+  const dir = path.join(home, "My Bot");
+  try {
+    mkdirSync(dir, { recursive: true });
+    if (statSync(dir).isDirectory()) return dir;
+  } catch {
+    /* A file named "My Bot", or no permission: keep the home folder. */
+  }
+  return home;
 }
 
 export function authProbeLaunch(provider: "claude" | "chatgpt" | "grok"): { file: string; args: string[] } {
@@ -419,7 +447,7 @@ export async function runSubscriptionTurn(options: {
 }): Promise<SubscriptionTurn> {
   const parse = options.provider === "claude" ? claudeStreamText : options.provider === "grok" ? grokStreamText : codexStreamText;
   const access = cleanBrainAccess(options.access);
-  const dirs = options.extraDirs ?? extraReadRoots(process.env);
+  const dirs = brainReadDirs(options.extraDirs ?? extraReadRoots(options.env ?? process.env));
   const cwd = brainWorkdir(options.env ?? process.env);
   const persist = options.persist !== false;
   let partial = options.provider !== "claude"
