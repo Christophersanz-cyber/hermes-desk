@@ -36,7 +36,9 @@ win:
       arch:
         - x64
   icon: public/icon.ico
-  signAndEditExecutable: false
+  # Keep the exe unsigned, but still write the Halo icon and version info into MyBot.exe
+  # (signAndEditExecutable: false skipped that, so shortcuts showed the stock Electron atom).
+  signExecutable: false
 nsis:
   oneClick: true
   perMachine: false
