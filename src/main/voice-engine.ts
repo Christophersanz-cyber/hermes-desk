@@ -239,6 +239,27 @@ export async function synthesizePiper(
   }
 }
 
+export function extractEdgeAudio(buf: Buffer): { done: boolean; audio: Buffer | null } {
+  const asText = buf.toString("utf8");
+  if (asText.includes("Path:turn.end")) return { done: true, audio: null };
+  if (buf.length >= 2) {
+    const headerLen = buf.readUInt16BE(0);
+    if (headerLen > 0 && 2 + headerLen <= buf.length) {
+      const header = buf.subarray(2, 2 + headerLen).toString("utf8");
+      if (header.includes("Path:audio")) {
+        const audio = buf.subarray(2 + headerLen);
+        return { done: false, audio: audio.length ? audio : null };
+      }
+    }
+  }
+  const split = buf.indexOf("\r\n\r\n");
+  if (split >= 0 && asText.includes("Path:audio")) {
+    const audio = buf.subarray(split + 4);
+    return { done: false, audio: audio.length ? audio : null };
+  }
+  return { done: false, audio: null };
+}
+
 export function edgeToken(now = Date.now()): string {
   const trusted = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
   const ticks = BigInt(now) * 10000n + 116444736000000000n;
@@ -277,15 +298,14 @@ export async function synthesizeEdge(text: string, voice: string, rate: number):
       ws.send(`X-RequestId:${randomUUID()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${stamp}\r\nPath:ssml\r\n\r\n${ssml}`);
     });
     ws.on("message", (data: Buffer | ArrayBuffer | Buffer[]) => {
-      const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
-      const asText = buf.toString("utf8");
-      if (asText.includes("Path:turn.end")) {
+      const buf = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
+      const parsed = extractEdgeAudio(buf);
+      if (parsed.done) {
         ws.close();
         finish();
         return;
       }
-      const split = buf.indexOf("\r\n\r\n");
-      if (split >= 0 && asText.includes("Path:audio")) chunks.push(buf.subarray(split + 4));
+      if (parsed.audio) chunks.push(parsed.audio);
     });
     ws.on("error", () => finish(new Error("The Edge voice is not available. A Windows voice is used instead.")));
   });

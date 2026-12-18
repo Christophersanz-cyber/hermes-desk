@@ -74,6 +74,7 @@ import app.mybot.android.data.vpnCountsAsOn
 import app.mybot.android.data.reduceStream
 import app.mybot.android.data.sameOpenChat
 import app.mybot.android.sms.AndroidTextPermissions
+import app.mybot.android.sms.PhoneToolsService
 import app.mybot.android.sms.SmsRuntime
 import app.mybot.android.sms.TextAccess
 import app.mybot.android.sms.textAccessOf
@@ -226,43 +227,14 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { pollActivity() }
             }
         }
-        phoneJob = viewModelScope.launch { phoneToolLoop() }
-    }
-
-    /**
-     * Text tools. While Texts is on and the computer answers, hold a long poll open. When the brain
-     * wants a phone tool run, run it here and post the answer back. sendSms only ever shows the
-     * confirm card; the owner's tap is what sends.
-     */
-    private suspend fun phoneToolLoop() {
-        while (true) {
-            val url = baseUrl()
-            val token = authToken()
-            if (!store.textsEnabled || !store.isPaired() || _state.value.status != LinkStatus.Connected || url == null || token == null) {
-                delay(3_000)
-                continue
-            }
-            try {
-                val calls = client.phoneCalls(url, token)
-                for (call in calls) {
-                    viewModelScope.launch {
-                        val result = SmsRuntime.tools(getApplication()).run(call.tool, call.args)
-                        runCatching { client.phoneResult(url, token, call.id, result) }
-                    }
-                }
-                if (calls.isEmpty()) delay(200)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                delay(3_000)
-            }
-        }
+        PhoneToolsService.sync(getApplication())
     }
 
     fun setTextsEnabled(on: Boolean) {
         store.textsEnabled = on
         _state.update { it.copy(textsOn = on) }
         refreshTextAccess()
+        PhoneToolsService.sync(getApplication())
     }
 
     /** The runtime permissions still missing, by short name. */
@@ -301,6 +273,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     fun onForeground() {
         AppVisibility.foreground = true
         refreshTextAccess()
+        PhoneToolsService.sync(getApplication())
         reconnectNow()
         viewModelScope.launch {
             runCatching { catchUp() }
@@ -1048,7 +1021,12 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val base = baseUrl() ?: return@launch
             val token = authToken() ?: return@launch
-            runCatching { client.sendOutgoing(base, token, bot.slug, id, recipients, subject, body, from) }
+            val sent = runCatching { client.sendOutgoing(base, token, bot.slug, id, recipients, subject, body, from) }
+            sent.onSuccess { (ok, message) ->
+                if (!ok) _state.update { it.copy(notice = message.ifBlank { "The draft was not sent." }) }
+            }.onFailure { error ->
+                _state.update { it.copy(notice = error.message ?: "The draft was not sent.") }
+            }
             runCatching { refreshMessages(bot.slug) }
         }
     }

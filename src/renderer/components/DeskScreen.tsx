@@ -227,6 +227,26 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [parentId, setParentId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<{ name: string; path: string }[]>([]);
   const [previews, setPreviews] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const missing = messages
+      .flatMap((message) => message.attachments ?? [])
+      .filter((file) => /\.(png|jpe?g|gif|webp|heic|heif)$/i.test(file.name) && !previews[file.path]);
+    if (!missing.length || typeof window.hermesDesk.previewFile !== "function") return;
+    let cancelled = false;
+    void Promise.all(missing.slice(0, 24).map(async (file) => {
+      try {
+        const data = await window.hermesDesk.previewFile(file.path);
+        return data ? [file.path, data] as const : null;
+      } catch {
+        return null;
+      }
+    })).then((entries) => {
+      if (cancelled) return;
+      const found = entries.filter((entry): entry is readonly [string, string] => Boolean(entry));
+      if (found.length) setPreviews((current) => ({ ...current, ...Object.fromEntries(found) }));
+    });
+    return () => { cancelled = true; };
+  }, [messages, previews]);
   const [reply, setReply] = useState({ token: 0, text: "", final: false });
   const replyToken = useRef(0);
   const sendRef = useRef<(text?: string) => Promise<void>>(async () => undefined);
@@ -1276,7 +1296,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 </div>
               )}
               <div className="composer">
-                <button className="icon-btn" aria-label="Attach a file" onClick={() => void window.hermesDesk.pickFiles().then(async (picked) => {
+                <button className="icon-btn" aria-label="Attach a file" disabled={bot.protected} onClick={() => void window.hermesDesk.pickFiles().then(async (picked) => {
                   if (picked.error) setLoadError(picked.error);
                   const files = picked.files ?? [];
                   setAttachments((current) => [...current, ...files.map(({ name, path }) => ({ name, path }))]);
@@ -1289,7 +1309,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 }).catch((error: unknown) => setLoadError(error instanceof Error ? error.message : "That file could not be attached."))}><PlusIcon /></button>
                 <textarea
                   aria-label="Message"
-                  placeholder={pagesOpen && openPage ? `Message about ${openPage.title}` : `Message ${bot.displayName}`}
+                  disabled={bot.protected}
+                  placeholder={bot.protected ? "This mail profile is read-only." : (pagesOpen && openPage ? `Message about ${openPage.title}` : `Message ${bot.displayName}`)}
                   value={draft}
                   rows={1}
                   onChange={(event) => {
@@ -1308,11 +1329,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 {bot.slug !== "mail" && (
                   <UsageMeter slug={bot.slug} timezone={settings.timezone} refreshKey={meterTick} brainKey={`${chosen.mode}:${chosen.provider}`} />
                 )}
-                <button className="icon-btn" aria-label="Microphone" aria-pressed={voice.phase === "listening"} title="Tap to talk, tap again to stop" onClick={voice.toggleMic}><MicIcon /></button>
-                <button className="icon-btn" aria-label="Voice conversation" aria-pressed={voice.conversation} title="Listen, send, and speak the reply" onClick={voice.toggleConversation}><WaveIcon /></button>
+                <button className="icon-btn" aria-label="Microphone" disabled={bot.protected} aria-pressed={voice.phase === "listening"} title="Tap to talk, tap again to stop" onClick={voice.toggleMic}><MicIcon /></button>
+                <button className="icon-btn" aria-label="Voice conversation" disabled={bot.protected} aria-pressed={voice.conversation} title="Listen, send, and speak the reply" onClick={voice.toggleConversation}><WaveIcon /></button>
                 {working
                   ? <button className="send-btn" aria-label="Stop" onClick={() => void window.hermesDesk.stopChat(bot.slug)}><StopIcon /></button>
-                  : <button className="send-btn" aria-label="Send" disabled={!draft.trim() && attachments.length === 0} onClick={() => void send()}><SendIcon /></button>}
+                  : <button className="send-btn" aria-label="Send" disabled={bot.protected || (!draft.trim() && attachments.length === 0)} onClick={() => void send()}><SendIcon /></button>}
               </div>
             </div>
             </div>
@@ -1441,10 +1462,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         </div>
       )}
       {deleteSlug && (
-        <div className="modal-back" role="dialog" aria-modal="true" aria-label="Delete bot">
+        <div className="modal-back" role="dialog" aria-modal="true" aria-label="About Hermes profile">
           <div className="modal">
-            <h2>Delete</h2>
-            <p>My Bot does not delete a Hermes profile. {deleteSlug} stays in Hermes, with its skills and cron jobs.</p>
+            <h2>Profile stays in Hermes</h2>
+            <p>{deleteSlug} is a Hermes profile with its own skills and cron jobs. You can hide it from the rail, or remove its folder directly in Hermes.</p>
             <button className="text-btn" onClick={() => setDeleteSlug(null)}>Close</button>
           </div>
         </div>
@@ -1529,7 +1550,7 @@ function BotMenu({
       {bot.slug !== "my-bot" && <button onClick={onExport}>Export setup</button>}
       {bot.slug !== "my-bot" && <button onClick={onPin}>{bot.pinned ? "Unpin" : "Pin"}</button>}
       {bot.slug !== "my-bot" && <button onClick={onHide}>Hide</button>}
-      {row && <button onClick={onDelete}>Delete</button>}
+      {row && <button onClick={onDelete}>About profile</button>}
     </div>
   );
 }

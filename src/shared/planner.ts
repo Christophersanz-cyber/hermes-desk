@@ -168,9 +168,6 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
   if (wants(text, /\boutlook\b/i)) add(find("outlook"), mailAction(text), text);
   if (wants(text, /\bonedrive\b/i)) add(find("onedrive"), driveAction(text), text);
   if (wants(text, /\bgithub\b/i)) add(find("github"), githubAction(text), text);
-  if (wants(text, /\bagentmail\b/i)) add(find("agentmail"), "send", text);
-  if (wants(text, /\bwix\b/i)) add(find("wix"), "ask", text);
-  if (wants(text, /\btwitter\b|\bon x\b|\bx\.com\b/i)) add(find("x"), "ask", text);
   if (wants(text, /\bollama\b/i)) add(find("ollama"), "ask", text);
   if (wants(text, /\b(your imagination|comfyui|storyboard|generate an image|generate a video|make an image|make a video)\b/i)) {
     const action = /\b(storyboard|film clip|film job)\b/i.test(text)
@@ -203,7 +200,7 @@ export function wantsConnector(text: string, tools: readonly RegistryTool[]): bo
 }
 
 const TOOL_ALIASES = [
-  /\b(?:e-?mails?|inbox|gmail|outlook|agentmail)\b/i,
+  /\b(?:e-?mails?|inbox|gmail|outlook)\b/i,
   /\b(?:calendar|gcal)\b/i,
   /\b(?:onedrive|google drive|my drive)\b/i,
   /\bgithub\b/i,
@@ -211,8 +208,6 @@ const TOOL_ALIASES = [
   /\bsupabase\b/i,
   /\bdeploy\b/i,
   /\b(?:imagine|comfyui|storyboard)\b/i,
-  /\b(?:twitter|\bon x\b|x\.com)\b/i,
-  /\bwix\b/i,
   /\bresend\b/i,
   /\b(?:claude|cursor|codex|chatgpt)\b/i,
   /\bcreate a bot\b/i,

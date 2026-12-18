@@ -109,9 +109,9 @@ describe("phone tools over MCP", () => {
     },
   });
 
-  it("lists phone tools only while the phone is connected", async () => {
-    const off = await handleMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, ctx(false)) as { result: { tools: unknown[] } };
-    expect(off.result.tools).toEqual([]);
+  it("always advertises phone tools when configured and rejects calls while offline", async () => {
+    const off = await handleMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, ctx(false)) as { result: { tools: Array<{ name: string }> } };
+    expect(off.result.tools.map((tool) => tool.name)).toContain("mybot_phone_sendSms");
     const on = await handleMcp({ jsonrpc: "2.0", id: 2, method: "tools/list" }, ctx(true)) as { result: { tools: Array<{ name: string }> } };
     expect(on.result.tools.map((tool) => tool.name)).toContain("mybot_phone_sendSms");
   });

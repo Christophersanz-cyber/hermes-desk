@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { connectorById, connectorDisconnect, connectorStorage, oauthClientConfigured, oauthClientHelp, parseGoogleClientId, parseMicrosoftClientId, parseOAuthClientSecret, type ConnectorDef, type ConnectorView } from "../../shared/connectors";
 import type { DeskSettings } from "../../shared/types";
 import type { CursorStatus } from "../../shared/api";
-import type { ChannelView } from "../../shared/types";
 import { plainError } from "../../shared/errors";
 import { builtinTool, DASHBOARD_TOOL_IDS, type ToolSpec } from "../../shared/tools";
 import { ToolFace } from "./ToolBits";
@@ -319,7 +318,6 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
           ))}
         </div>
       </section>
-      <ChannelCards />
       {notice && <p role="status">{notice}</p>}
       {consent && <ConsentSheet
         item={consent}
@@ -347,63 +345,6 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
           </div>
         </div>
       )}
-    </section>
-  );
-}
-
-function ChannelCards() {
-  const [items, setItems] = useState<ChannelView[]>([]);
-  const [tokens, setTokens] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState("");
-
-  function reload() {
-    if (typeof window.hermesDesk.channels !== "function") return;
-    void window.hermesDesk.channels().then(setItems).catch((error: unknown) => setNotice(plainError(error, "Channels could not be read.")));
-  }
-
-  useEffect(() => { reload(); }, []);
-
-  return (
-    <section className="connector-card" aria-label="Channels">
-      <h3>Channels</h3>
-      <p>A channel stays Not connected until a sign-in is accepted. Nothing here sends a message.</p>
-      {items.map((item) => (
-        <div key={item.id} className="set-row" aria-label={item.name}>
-          <div className="grow">
-            <strong>{item.name}</strong>
-            <p>{item.state === "connected" ? "Connected" : "Not connected"}. {item.detail}</p>
-          </div>
-          {item.id !== "email" && (
-            <form onSubmit={(event) => {
-              event.preventDefault();
-              const token = tokens[item.id] || "";
-              setTokens((current) => ({ ...current, [item.id]: "" }));
-              void window.hermesDesk.saveChannel(item.id, token).then((next) => {
-                setItems(next);
-                setNotice("Saved. The token is not shown.");
-              }).catch((error: unknown) => setNotice(plainError(error, "The token was not saved.")));
-            }}>
-              <input
-                aria-label={`${item.name} token`}
-                type="password"
-                autoComplete="new-password"
-                value={tokens[item.id] || ""}
-                onChange={(event) => setTokens((current) => ({ ...current, [item.id]: event.target.value }))}
-              />
-              <button className="text-btn" type="submit">Save token</button>
-              {item.state === "connected" && (
-                <button className="text-btn danger" type="button" onClick={() => {
-                  void window.hermesDesk.clearChannel(item.id).then((next) => {
-                    setItems(next);
-                    setNotice(`${item.name} token removed from this computer.`);
-                  }).catch((error: unknown) => setNotice(plainError(error, "The token was not removed.")));
-                }}>Disconnect</button>
-              )}
-            </form>
-          )}
-        </div>
-      ))}
-      {notice && <p role="status">{notice}</p>}
     </section>
   );
 }

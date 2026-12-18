@@ -706,11 +706,12 @@ function wireIpc(): void {
     return true;
   }));
   ipcMain.handle("claude-desktop:connect", wrap(() => {
-    const launch = claudeDesktopLaunch(process.execPath, app.getAppPath(), app.isPackaged);
+    const launch = claudeDesktopLaunch(process.execPath, app.getAppPath(), app.isPackaged, dataDir);
     const result = writeClaudeDesktopConfig({
       configPath: claudeDesktopConfigPath(app.getPath("appData")),
       command: launch.command,
       args: launch.args,
+      env: launch.env,
       now: new Date().toISOString(),
     });
     return { ok: true, backup: result.backup ? path.basename(result.backup) : "" };
@@ -1238,8 +1239,9 @@ async function accountIdentity(provider: string, token: string): Promise<string>
   return "";
 }
 
-function allowedConnectorIds(): Set<string> {
-  const saved = desk.getSettings().bots["my-bot"]?.connectorAccounts;
+function allowedConnectorIds(slug = "my-bot"): Set<string> {
+  const target = slug || "my-bot";
+  const saved = desk.getSettings().bots[target]?.connectorAccounts;
   const connected = vault.accounts().filter((account) => vault.hasSecret(account.id));
   if (!Array.isArray(saved)) return new Set(connected.map((account) => account.id));
   const allow = new Set(saved);
@@ -1369,14 +1371,14 @@ app.whenReady().then(async () => {
       return accounts[0] ? connectorSecret(accounts[0].id) : Promise.resolve("");
     },
     onCursorStarted: (watch) => beginCursorWatch(watch.agent.id),
-    listConnectors: () => {
-      const allowed = allowedConnectorIds();
+    listConnectors: (slug?: string) => {
+      const allowed = allowedConnectorIds(slug);
       const connectors = new Set(vault.accounts().filter((account) => allowed.has(account.id)).map((account) => account.connectorId));
       return vault.tools().filter((tool) => connectors.has(tool.id));
     },
     readConnectorSecret: connectorSecret,
-    resolveConnectorAccount: async (connectorId: string, requested: string) => {
-      const allowed = allowedConnectorIds();
+    resolveConnectorAccount: async (connectorId: string, requested: string, slug?: string) => {
+      const allowed = allowedConnectorIds(slug);
       const accounts = vault.accounts().filter((account) => account.connectorId === connectorId && allowed.has(account.id));
       const picked = pickConnectorAccount(accounts, requested);
       if ("ask" in picked) return `ask:${picked.ask}`;

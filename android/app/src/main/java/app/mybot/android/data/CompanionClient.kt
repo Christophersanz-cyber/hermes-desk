@@ -269,13 +269,16 @@ class CompanionClient(
         authedPost(baseUrl, token, "/api/clarify", JSONObject().put("id", id).put("answers", payload))
     }
 
-    suspend fun sendOutgoing(baseUrl: String, token: String, slug: String, id: String, recipients: String, subject: String, body: String, from: String) {
-        authedPost(
+    suspend fun sendOutgoing(baseUrl: String, token: String, slug: String, id: String, recipients: String, subject: String, body: String, from: String): Pair<Boolean, String> {
+        val response = authedPost(
             baseUrl,
             token,
             "/api/outgoing",
             JSONObject().put("slug", slug).put("id", id).put("action", "send").put("recipients", recipients).put("subject", subject).put("body", body).put("from", from),
         )
+        val ok = response.optBoolean("ok", true)
+        val message = response.optString("error").ifBlank { response.optString("message") }
+        return ok to message
     }
 
     suspend fun discardOutgoing(baseUrl: String, token: String, slug: String, id: String) {

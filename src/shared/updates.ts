@@ -33,12 +33,12 @@ export type UpdateView = {
 
 export function blankUpdate(current: string, tokenSaved: boolean, packaged = true, portable = false): UpdateView {
   return {
-    phase: tokenSaved ? "idle" : "blocked",
+    phase: "idle",
     current,
     latest: null,
     percent: null,
     notes: null,
-    detail: tokenSaved ? "" : NO_TOKEN_DETAIL,
+    detail: "",
     tokenSaved,
     packaged,
     portable,

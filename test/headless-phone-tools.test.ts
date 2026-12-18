@@ -45,7 +45,7 @@ describe("headless phone tools", () => {
       const session = JSON.parse(readFileSync(file, "utf8")) as { port: number; token: string };
       expect(session.port).toBe(host.port);
 
-      expect((await rpc(session.port, session.token, "tools/list", "brain")).result.tools).toEqual([]);
+      expect((await rpc(session.port, session.token, "tools/list", "brain")).result.tools.map((t) => t.name)).toEqual(PHONE_TOOLS.map((t) => `mybot_phone_${t.name}`));
       connected = true;
       const names = (await rpc(session.port, session.token, "tools/list", "brain")).result.tools.map((t) => t.name);
       expect(names).toEqual(PHONE_TOOLS.map((t) => phoneMcpName(t.name)));

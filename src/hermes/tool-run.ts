@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { claudeAccessArgs, codexAccessArgs, grokAccessArgs, DEFAULT_BRAIN_ACCESS, extraReadRoots } from "../shared/brain-access";
+import { claudeAccessArgs, codexAccessArgs, grokAccessArgs, DEFAULT_BRAIN_ACCESS, extraReadRoots, type BrainAccessLevel } from "../shared/brain-access";
 import { canonicalClaudeModel } from "../shared/brain";
 import { endpointAllowed } from "../shared/registry";
 import { claudeMcpConfig, codexMcpLaunch, usableMcpServers, type SessionMcpServer } from "../shared/session-mcp";
@@ -16,7 +16,7 @@ export function planToolSpawn(command: string, args: string[], whereOutput: stri
   return { file: command, args, verbatim: false };
 }
 
-export function cliInvocation(command: string, model: string, text: string, mcpFile = ""): { file: string; args: string[]; input: string } {
+export function cliInvocation(command: string, model: string, text: string, mcpFile = "", access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS): { file: string; args: string[]; input: string } {
   const base = programBase(command);
   const task = text.slice(0, 8000);
   const config = mcpFile && !mcpFile.includes("\0") ? ["--mcp-config", mcpFile] : [];
@@ -24,26 +24,28 @@ export function cliInvocation(command: string, model: string, text: string, mcpF
     const args = ["-p", "--output-format", "text", ...config];
     const modelId = canonicalClaudeModel(model);
     if (modelId) args.push("--model", modelId);
-    args.push(...claudeAccessArgs(DEFAULT_BRAIN_ACCESS, brainReadDirs(extraReadRoots(process.env))));
+    args.push(...claudeAccessArgs(access, brainReadDirs(extraReadRoots(process.env))));
     return { file: command, args, input: task };
   }
-  if (base === "codex") return { file: command, args: ["exec", ...codexAccessArgs(DEFAULT_BRAIN_ACCESS, brainReadDirs(extraReadRoots(process.env))), task], input: "" };
+  if (base === "codex") return { file: command, args: ["exec", ...codexAccessArgs(access, brainReadDirs(extraReadRoots(process.env))), task], input: "" };
   if (base === "grok") {
-    return { file: command, args: ["--no-auto-update", "--no-alt-screen", ...grokAccessArgs(DEFAULT_BRAIN_ACCESS), "--output-format", "json", "-p", task], input: "" };
+    return { file: command, args: ["--no-auto-update", "--no-alt-screen", ...grokAccessArgs(access), "--output-format", "json", "-p", task], input: "" };
   }
   if (base === "cursor-agent") return { file: command, args: [...config, "-p", task], input: "" };
   return { file: command, args: [task], input: "" };
 }
 
-export async function runCommand(command: string, model: string, text: string, signal?: AbortSignal, servers: SessionMcpServer[] = []): Promise<string> {
+export async function runCommand(command: string, model: string, text: string, signal?: AbortSignal, servers: SessionMcpServer[] = [], access: BrainAccessLevel = DEFAULT_BRAIN_ACCESS): Promise<string> {
   const base = programBase(command);
   const usable = usableMcpServers(servers);
   const codex = base === "codex" ? codexMcpLaunch(usable) : { args: [], env: {} };
   const dir = usable.length && base !== "codex" ? mkdtempSync(path.join(tmpdir(), "mybot-mcp-")) : "";
   const mcpFile = dir ? path.join(dir, "mcp.json") : "";
   if (mcpFile) writeFileSync(mcpFile, claudeMcpConfig(servers), { mode: 0o600 });
-  const call = cliInvocation(command, model, text, mcpFile);
-  if (base === "codex" && codex.args.length) call.args = ["exec", ...codex.args, text.slice(0, 8000)];
+  const call = cliInvocation(command, model, text, mcpFile, access);
+  if (base === "codex" && codex.args.length) {
+    call.args = ["exec", ...codexAccessArgs(access, brainReadDirs(extraReadRoots(process.env))), ...codex.args, text.slice(0, 8000)];
+  }
   const whereOutput = process.platform === "win32" && isWindowsCli(base) ? await whereCommandOutput(base) : "";
   const launch = planToolSpawn(command, call.args, whereOutput, process.platform);
   return new Promise((resolve, reject) => {

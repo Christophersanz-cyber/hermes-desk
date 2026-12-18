@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Android 13+: "<Bot> replied" when a reply finishes while the app is in the background. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Lets Settings open the package installer for a downloaded My Bot APK. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Texts (Settings > Texts). The app is sideloaded, so these are asked for at runtime, one at a time. -->
@@ -43,6 +45,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <!-- Keeps the last 50 text notifications in memory for recentMessages. Off until the owner grants notification access. -->
+        <service
+            android:name=".sms.PhoneToolsService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service
             android:name=".sms.SmsNotificationListener"
             android:exported="true"

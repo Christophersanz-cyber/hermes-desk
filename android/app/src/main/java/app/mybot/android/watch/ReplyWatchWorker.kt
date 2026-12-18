@@ -23,6 +23,7 @@ import app.mybot.android.MainActivity
 import app.mybot.android.data.AppVisibility
 import app.mybot.android.data.CompanionClient
 import app.mybot.android.data.CompanionException
+import app.mybot.android.data.PairedHost
 import app.mybot.android.data.PendingWatch
 import app.mybot.android.data.ReplyNote
 import app.mybot.android.data.SecureStore
@@ -44,26 +45,48 @@ class ReplyWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val round = inputData.getInt(KEY_ROUND, 0)
         if (slug.isBlank()) return Result.success()
         val store = SecureStore(applicationContext)
-        val base = store.baseUrl ?: return Result.success()
-        val token = store.token ?: return Result.success()
+        val hosts = mutableListOf<PairedHost>()
+        val primaryBase = store.baseUrl
+        val primaryToken = store.token
+        if (!primaryBase.isNullOrBlank() && !primaryToken.isNullOrBlank()) {
+            hosts.add(PairedHost(primaryBase, primaryToken))
+        }
+        for (extra in store.extraPairings()) {
+            if (extra.baseUrl.isNotBlank() && extra.token.isNotBlank() && hosts.none { it.baseUrl == extra.baseUrl }) {
+                hosts.add(extra)
+            }
+        }
+        if (hosts.isEmpty()) return Result.success()
         val client = CompanionClient()
         val started = System.currentTimeMillis()
+        var hostIndex = 0
         var failures = 0
         // WorkManager stops a worker after 10 minutes, so each round stays under that.
         while (System.currentTimeMillis() - started < ROUND_MS) {
             if (isStopped || AppVisibility.foreground) return Result.success()
+            val host = hosts[hostIndex]
             try {
-                val live = client.activity(base, token, slug)
+                val live = client.activity(host.baseUrl, host.token, slug)
                 failures = 0
                 if (!live.busy) {
-                    val messages = client.messages(base, token, slug)
+                    val messages = client.messages(host.baseUrl, host.token, slug)
                     replyNote(slug, name, live, messages, knownId, knownText, AppVisibility.foreground)?.let { post(applicationContext, it) }
                     return Result.success()
                 }
             } catch (error: CompanionException) {
-                if (error.code == 401) return Result.success()
-                failures += 1
+                if (error.code == 401) {
+                    if (hosts.size > 1) {
+                        hostIndex = (hostIndex + 1) % hosts.size
+                        failures += 1
+                    } else {
+                        return Result.success()
+                    }
+                } else {
+                    if (hosts.size > 1) hostIndex = (hostIndex + 1) % hosts.size
+                    failures += 1
+                }
             } catch (_: Exception) {
+                if (hosts.size > 1) hostIndex = (hostIndex + 1) % hosts.size
                 failures += 1
             }
             // Lost signal for about a minute: let WorkManager retry later with backoff.

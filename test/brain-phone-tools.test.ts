@@ -117,7 +117,7 @@ describe("texting router", () => {
 describe("My Bot MCP for brains", () => {
   it("puts the my-bot stdio entry in Claude's config without secrets", () => {
     const config = JSON.parse(claudeBrainMcpConfig([], LAUNCH)) as { mcpServers: Record<string, Record<string, unknown>> };
-    expect(config.mcpServers["my-bot"]).toEqual({ type: "stdio", command: LAUNCH.command, args: ["--mcp-stdio", BRAIN_CLIENT_FLAG] });
+    expect(config.mcpServers["my-bot"]).toEqual({ type: "stdio", command: LAUNCH.command, args: [...LAUNCH.args, BRAIN_CLIENT_FLAG], env: { ELECTRON_RUN_AS_NODE: "1" } });
     expect(JSON.stringify(config)).not.toMatch(/token|bearer/i);
   });
 
@@ -139,12 +139,13 @@ describe("My Bot MCP for brains", () => {
     const mcp = codexLocalMcpArgs(LAUNCH);
     expect(mcp).toEqual([
       "-c", `mcp_servers.my_bot.command=${JSON.stringify(LAUNCH.command)}`,
-      "-c", `mcp_servers.my_bot.args=${JSON.stringify(["--mcp-stdio", BRAIN_CLIENT_FLAG])}`,
+      "-c", `mcp_servers.my_bot.args=${JSON.stringify([...LAUNCH.args, BRAIN_CLIENT_FLAG])}`,
+      "-c", `mcp_servers.my_bot.env={ELECTRON_RUN_AS_NODE="1"}`,
     ]);
     const args = codexExecArgs("chatgpt", null, undefined, [], mcp);
     expect(args.join(" ")).toContain("mcp_servers.my_bot.command");
     expect(codexExecArgs("chatgpt", null, undefined, []).join(" ")).not.toContain("mcp_servers");
-    expect(brainBridgeLaunch(brainBridgeLaunch(LAUNCH)).args).toEqual(["--mcp-stdio", BRAIN_CLIENT_FLAG]);
+    expect(brainBridgeLaunch(brainBridgeLaunch(LAUNCH)).args).toEqual([...LAUNCH.args, BRAIN_CLIENT_FLAG]);
   });
 
   it("writes the entry into each Hermes profile, keeps other settings, and is idempotent", () => {
@@ -158,7 +159,7 @@ describe("My Bot MCP for brains", () => {
     const config = parse(text) as { model: { provider: string }; mcp_servers: Record<string, { command: string; args: string[] }> };
     expect(config.model.provider).toBe("nous");
     expect(config.mcp_servers.other.command).toBe("node");
-    expect(config.mcp_servers["my-bot"]).toEqual({ command: LAUNCH.command, args: ["--mcp-stdio", BRAIN_CLIENT_FLAG] });
+    expect(config.mcp_servers["my-bot"]).toEqual({ command: LAUNCH.command, args: [...LAUNCH.args, BRAIN_CLIENT_FLAG], env: { ELECTRON_RUN_AS_NODE: "1" } });
     expect(text).not.toMatch(/token|bearer/i);
     expect(syncHermesMcp({ hermesHome: home, launch: LAUNCH }).find((row) => row.slug === "texts")?.written).toBe(false);
     syncHermesMcp({ hermesHome: home, launch: null });
@@ -179,7 +180,7 @@ describe("My Bot MCP for brains", () => {
       return out.result.tools.map((tool) => tool.name);
     };
     expect(await names(true, "brain")).toEqual(["mybot_phone_searchContacts", "mybot_phone_recentMessages", "mybot_phone_querySmsInbox", "mybot_phone_sendSms"]);
-    expect(await names(false, "brain")).toEqual([]);
+    expect(await names(false, "brain")).toEqual(["mybot_phone_searchContacts", "mybot_phone_recentMessages", "mybot_phone_querySmsInbox", "mybot_phone_sendSms"]);
     expect(await names(true, "desktop")).toContain("mybot_gmail");
     const denied = await handleMcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "mybot_gmail", arguments: { task: "x" } } }, ctx(true, "brain")) as { result: { isError: boolean } };
     expect(denied.result.isError).toBe(true);
