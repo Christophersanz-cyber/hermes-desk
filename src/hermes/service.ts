@@ -105,6 +105,7 @@ import { addMemory, changeMemory, listMemories } from "./memory";
 import { addSharedFact, editSharedFact, listSharedMemory, removeSharedFact, sharedMemoryBlock } from "./shared-memory";
 import { clearChecklist, fileRequest, libraryFilePath, listLibrary, listPages, pageRequest, readPage, saveLibraryText, setChecklistItem, upsertPage, writePage } from "./library";
 import { botColor, cleanBotColor } from "../shared/bot-color";
+import { recordClearedChat } from "./backup-sync";
 import { createGroup, groupIdFromSlug, listGroups, removeGroup } from "./groups";
 import { parseTemplate, templateDocument } from "./templates";
 import { createTtlCache, MODEL_CACHE_TTL_MS } from "./model-cache";
@@ -236,9 +237,9 @@ export function createDesk(options: {
   ensureImagination?: () => Promise<void>;
   prepareImagination?: (names: string[]) => Promise<void> | void;
   settleImagination?: () => Promise<void> | void;
-  listConnectors?: () => RegistryTool[];
+  listConnectors?: (slug?: string) => RegistryTool[];
   readConnectorSecret?: (id: string) => Promise<string>;
-  resolveConnectorAccount?: (connectorId: string, requested: string) => Promise<string>;
+  resolveConnectorAccount?: (connectorId: string, requested: string, slug?: string) => Promise<string>;
   onExternalApproval?: (pending: { id: string; title: string; detail: string }) => void;
   cipher?: Cipher;
   vaultPlatform?: string;
@@ -282,16 +283,16 @@ export function createDesk(options: {
     return createProcessRunner(settings.hermesBin, settings.hermesHome);
   };
 
-  const connectedMailAccounts = async (): Promise<string[]> => {
+  const connectedMailAccounts = async (slug?: string): Promise<string[]> => {
     const ids = ["gmail", "outlook", "resend"];
     if (options.listConnectors) {
-      const listed = new Set(options.listConnectors().map((tool) => tool.id));
+      const listed = new Set(options.listConnectors(slug).map((tool) => tool.id));
       return ids.filter((id) => listed.has(id));
     }
     if (!options.resolveConnectorAccount) return [];
     const found: string[] = [];
     for (const id of ids) {
-      const resolved = await options.resolveConnectorAccount(id, "");
+      const resolved = await options.resolveConnectorAccount(id, "", slug);
       if (resolved && !resolved.startsWith("ask:")) found.push(id);
     }
     return found;
@@ -387,7 +388,7 @@ export function createDesk(options: {
     return reason === "ok" || reason === "not-running" || reason === "no-token";
   };
 
-  const capabilityList = () => {
+  const capabilityList = (slug?: string) => {
     const base = assembleRegistry({
       disabled: settings.disabledTools,
       custom: settings.customCapabilities,
@@ -396,7 +397,7 @@ export function createDesk(options: {
         name: displayName(profile.slug),
       })) : [],
     });
-    const extras = (options.listConnectors?.() ?? []).filter((tool) => tool.runnable && tool.enabled);
+    const extras = (options.listConnectors?.(slug) ?? []).filter((tool) => tool.runnable && tool.enabled);
     const override = new Set(extras.map((tool) => tool.id));
     return [...base.filter((tool) => !override.has(tool.id)), ...extras].map((tool) => (
       tool.id === "t3" && !t3Offered() ? { ...tool, enabled: false } : tool
@@ -654,9 +655,9 @@ export function createDesk(options: {
     return both.signal;
   };
 
-  const runTool = async (step: PlanStep, signal: AbortSignal, gate?: ApprovalGate): Promise<string> => {
+  const runTool = async (step: PlanStep, signal: AbortSignal, gate?: ApprovalGate, slug?: string): Promise<string> => {
     if (step.toolId === "t3" && !options.t3) return T3_ONLY_ON_ELEVATION;
-    const tool = capabilityList().find((item) => item.id === step.toolId);
+    const tool = capabilityList(slug).find((item) => item.id === step.toolId);
     if (!tool || !tool.enabled || !tool.runnable) return "That tool is turned off.";
     if (tool.invoke === "webview") {
       const place = isDashboardTool(tool.id)
@@ -755,7 +756,7 @@ export function createDesk(options: {
       const share = base === "claude" || base === "codex" || base === "cursor-agent";
       const servers = share ? await (options.mcpServers?.() ?? Promise.resolve([])) : [];
       const model = base === "claude" ? (settings.claudeModel || DEFAULT_CLAUDE_MODEL) : "";
-      return runCommand(tool.command, model, step.input, signal, servers);
+      return runCommand(tool.command, model, step.input, signal, servers, accessLevel());
     }
     if (tool.id === "imagine") {
       await options.ensureImagination?.().catch(() => undefined);
@@ -773,7 +774,7 @@ export function createDesk(options: {
     if (connectorById(tool.id)) {
       const picked = accountFromInput(step.input);
       const resolved = options.resolveConnectorAccount
-        ? await options.resolveConnectorAccount(tool.id, picked.account)
+        ? await options.resolveConnectorAccount(tool.id, picked.account, slug)
         : tool.id;
       if (resolved.startsWith("ask:")) return resolved.slice(4);
       const secret = options.readConnectorSecret ? await options.readConnectorSecret(resolved) : "";
@@ -892,8 +893,9 @@ export function createDesk(options: {
     signal: AbortSignal,
     slug: string,
     gate?: ApprovalGate,
-    mode: { fallback?: boolean; purpose?: "answer" | "plan" | "summary" } = {},
+    mode: { fallback?: boolean; purpose?: "answer" | "plan" | "summary"; sessionSlug?: string } = {},
   ): Promise<BrainAnswer> => {
+    const sessionTarget = mode.sessionSlug || slug;
     if (signal.aborted) return { ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } };
     const purpose = mode.purpose ?? "answer";
     const planning = purpose !== "answer";
@@ -918,12 +920,12 @@ export function createDesk(options: {
     if (brain === "claude") {
       const requested = (model || settings.claudeModel || "").trim();
       const preferred = claudeModelForCli(requested, readResolvedClaudeModels(options.dataDir)) || DEFAULT_CLAUDE_MODEL;
-      const sessionKey = planning ? `${slug}:claude:plan` : `${slug}:claude`;
+      const sessionKey = planning ? `${sessionTarget}:claude:plan` : `${sessionTarget}:claude`;
       if (settings.useClaudeSubscription !== false) {
         if (!planning && settings.keepClaudeWarm === true && !phoneConnected()) {
           const saved = readSubscriptionSession(options.dataDir, sessionKey);
           const warm = await claudeWarm.run({
-            slug,
+            slug: sessionTarget,
             model: preferred,
             access: accessLevel(),
             prompt: saved ? subscriptionInput(prompt, "", true, missed) : fresh,
@@ -980,7 +982,7 @@ export function createDesk(options: {
     }
     if (brain === "chatgpt") {
       const preferred = model || "chatgpt";
-      const sessionKey = planning ? `${slug}:chatgpt:plan` : `${slug}:chatgpt`;
+      const sessionKey = planning ? `${sessionTarget}:chatgpt:plan` : `${sessionTarget}:chatgpt`;
       if (settings.useChatgptSubscription !== false) {
         const ran = await runSubscriptionTurn({
           provider: "chatgpt",
@@ -1022,7 +1024,7 @@ export function createDesk(options: {
     }
     if (brain === "grok") {
       const preferred = model || "grok";
-      const sessionKey = planning ? `${slug}:grok:plan` : `${slug}:grok`;
+      const sessionKey = planning ? `${sessionTarget}:grok:plan` : `${sessionTarget}:grok`;
       if (settings.useGrokSubscription === false) {
         return fail("grok", "signed_out", "Use my Grok subscription is off. Grok Build is how Grok answers.");
       }
@@ -1041,6 +1043,7 @@ export function createDesk(options: {
         env: cliEnv,
         access: accessLevel(),
         extraDirs: extraReadRoots(env),
+        onText,
         onActivity: (text) => activities.get(slug)?.(text),
         persist: !planning,
       });
@@ -1061,7 +1064,7 @@ export function createDesk(options: {
       try {
         const reply = await gatewayTurn({
           profile,
-          sessionSlug: slug,
+          sessionSlug: sessionTarget,
           // A resumed Hermes session holds its own turns. It gets the recap only when it starts, and
           // afterwards only what another brain answered since (before, the whole recap was re-sent
           // into the same session on every message).
@@ -1075,6 +1078,7 @@ export function createDesk(options: {
           onEvent: (event) => {
             if (event.type === "status" && event.fallback) notices.get(slug)?.(event.text, { fallback: true });
             if (event.type === "activity") activities.get(slug)?.(event.text);
+            if (event.type === "delta" && onText) onText(event.text);
           },
           onUsage: (payload) => meter.observe(parseHermesPlanGauge(payload, "nous")),
           gate,
@@ -1113,6 +1117,7 @@ export function createDesk(options: {
     slug: string,
     gate?: ApprovalGate,
     purpose: "answer" | "plan" | "summary" = "answer",
+    sessionSlug?: string,
   ): Promise<{ ok: true; text: string; model: string; brain: BrainId } | { ok: false; error: string; failures: BrainFailure[] }> => {
     const fallback = cleanFallback(settings.fallback);
     const known = await availability();
@@ -1128,7 +1133,7 @@ export function createDesk(options: {
       cooldowns,
       signal,
       attempt: async (brain) => {
-        const reply = await askBrain(brain, brain === primary ? model : "", prompt, signal, slug, gate, { fallback: brain !== primary, purpose });
+        const reply = await askBrain(brain, brain === primary ? model : "", prompt, signal, slug, gate, { fallback: brain !== primary, purpose, sessionSlug });
         if (reply.ok) return { ok: true, value: reply };
         lastError = reply.error;
         return { ok: false, failure: reply.failure };
@@ -1950,7 +1955,7 @@ export function createDesk(options: {
       persist(patchSettings(settings, { drafts: { [slug]: draft } }));
     },
     updateMessage(slug: string, messageId: string, patch: Partial<DeskMessage>): DeskMessage | null {
-      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      assertChat(slug);
       const messages = loadMessages(options.dataDir, slug);
       const index = messages.findIndex((message) => message.id === messageId);
       if (index < 0) return null;
@@ -1967,11 +1972,11 @@ export function createDesk(options: {
       const body = fields.body.trim().slice(0, 8000);
       const from = (fields.from ?? current.draft.from ?? "").replace(/[\r\n]/g, " ").trim().slice(0, 200);
       if (!recipients) throw new Error("Add at least one recipient.");
-      const connected = await connectedMailAccounts();
+      const connected = await connectedMailAccounts(slug);
       const route = outgoingRoute({ channel: current.draft.channel || "mail", from }, connected);
       if ("error" in route) return { ok: false, message: route.error };
       const requestedAccount = current.draft.account?.trim() ?? "";
-      const resolved = options.resolveConnectorAccount ? await options.resolveConnectorAccount(route.connectorId, requestedAccount) : "";
+      const resolved = options.resolveConnectorAccount ? await options.resolveConnectorAccount(route.connectorId, requestedAccount, slug) : "";
       if (!resolved || resolved.startsWith("ask:")) {
         return { ok: false, message: resolved.startsWith("ask:") ? resolved.slice(4) : "Mail is not connected. The draft was not sent." };
       }
@@ -2015,7 +2020,7 @@ export function createDesk(options: {
       this.updateMessage(slug, messageId, { question: { ...current.question, picked } });
     },
     setReaction(slug: string, messageId: string, emoji: string) {
-      if (slug !== ORCHESTRATOR_ID) requireProfile(slug);
+      assertChat(slug);
       const allowed = ["👍", "👎", "♥", "✔", "?"];
       if (!allowed.includes(emoji)) throw new Error("That reaction is not available.");
       const messages = loadMessages(options.dataDir, slug).map((message) => {
@@ -2219,7 +2224,7 @@ export function createDesk(options: {
       const executeTool = (step: PlanStep, signal: AbortSignal) => {
         notices.get(slug)?.(`${step.name} is working. ${summarizeInput(step.input)}`);
         activities.get(slug)?.(toolActivity(step.name, step.input));
-        return runTool(step, signal, gate);
+        return runTool(step, signal, gate, slug);
       };
       const answerGroup = async () => {
         const id = groupChat(slug);
@@ -2229,17 +2234,20 @@ export function createDesk(options: {
         const prompt = `Group ${group.name}. Members: ${group.members.join(", ")}.\nReply only as yourself. Do not invent replies for anyone else.\n\n${history}\n\nNew message:\n${body}`;
         const shared = sharedMemoryBlock(listSharedMemory(options.dataDir), { query: body, all: settings.sendAllMemory === true });
         const modelNote = [shared, prompt].filter(Boolean).join("\n\n");
+        let lastReply = "";
         for (const member of group.members) {
+          if (controller.signal.aborted) break;
           const name = displayName(member);
+          const memberSession = `${slug}:${member}`;
           push({ type: "status", text: `${name} is working.` });
           try {
             if (member === ORCHESTRATOR_ID) {
               const selection = chatChoice(member);
               const decision = chooseModel(note, selection, cleanRouteTable(settings.routeTable), await availability(), settings.brain);
               if (!decision.provider) throw new Error(decision.reason || "No connected model can answer that.");
-              const reply = await askBrain(decision.provider, decision.model, modelNote, controller.signal, member, gate);
+              const reply = await askWithFallback(decision.provider, decision.model, modelNote, controller.signal, slug, gate, "answer", memberSession);
               if (!reply.ok) throw new Error(reply.error);
-              logTurn(member, decision.provider, reply.model, null, null);
+              logTurn(member, reply.brain, reply.model, null, null);
               remember({
                 id: randomUUID(),
                 role: "assistant",
@@ -2250,35 +2258,49 @@ export function createDesk(options: {
                 reactions: [],
                 model: name,
               });
-              push({ type: "done", text: reply.text });
+              lastReply = reply.text;
+              push({ type: "status", text: `${name} replied.` });
             } else {
               const configured = readModelConfig(requireProfile(member));
-              const result = await gatewayTurn({
-                profile: member,
-                sessionSlug: member,
-                text: modelNote,
-                provider: configured.provider,
-                signal: controller.signal,
-                onEvent: (event) => {
-                  if (event.type === "tool") push({ type: "status", text: `${name} is working on ${event.name}.` });
-                  if (event.type === "activity") activities.get(slug)?.(`${name}: ${event.text}`);
-                },
-                gate,
-              });
-              logTurn(member, configured.provider || "hermes", configured.model || "hermes", result.inputTokens, result.outputTokens);
+              let replyText = "";
+              try {
+                const result = await gatewayTurn({
+                  profile: member,
+                  sessionSlug: memberSession,
+                  text: modelNote,
+                  provider: configured.provider,
+                  signal: controller.signal,
+                  onEvent: (event) => {
+                    if (event.type === "tool") push({ type: "status", text: `${name} is working on ${event.name}.` });
+                    if (event.type === "activity") activities.get(slug)?.(`${name}: ${event.text}`);
+                  },
+                  gate,
+                });
+                logTurn(member, configured.provider || "hermes", configured.model || "hermes", result.inputTokens, result.outputTokens);
+                replyText = result.text;
+              } catch (primaryError) {
+                if (controller.signal.aborted) throw primaryError;
+                const primaryBrain = brainForHermesProvider(configured.provider) ?? "nous";
+                const fallbackReply = await askWithFallback(primaryBrain, configured.model || "", modelNote, controller.signal, slug, gate, "answer", memberSession);
+                if (!fallbackReply.ok) throw primaryError;
+                logTurn(member, fallbackReply.brain, fallbackReply.model, null, null);
+                replyText = fallbackReply.text;
+              }
               remember({
                 id: randomUUID(),
                 role: "assistant",
-                text: result.text,
+                text: replyText,
                 createdAt: new Date().toISOString(),
                 parentId: userMessage.id,
                 attachments: [],
                 reactions: [],
                 model: name,
               });
-              push({ type: "done", text: result.text });
+              lastReply = replyText;
+              push({ type: "status", text: `${name} replied.` });
             }
           } catch (error) {
+            if (controller.signal.aborted) break;
             const message = error instanceof Error ? readableHermesError(redact(error.message)) : "That bot could not answer.";
             remember({
               id: randomUUID(),
@@ -2293,6 +2315,7 @@ export function createDesk(options: {
             push({ type: "error", text: `${name}: ${message}` });
           }
         }
+        push({ type: "done", text: lastReply });
       };
       void (async () => {
         if (groupChat(slug)) {
@@ -2895,6 +2918,7 @@ export function createDesk(options: {
       writeSubscriptionSession(options.dataDir, `${slug}:grok`, null);
       forgetGatewaySessions(options.dataDir, slug);
       saveMessages(options.dataDir, slug, []);
+      recordClearedChat(options.dataDir, slug);
       return [];
     },
     answerClarify(id: string, answers: Record<string, string>) {

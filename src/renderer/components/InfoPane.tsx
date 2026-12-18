@@ -44,7 +44,6 @@ export function InfoPane({
   const [routinePrompt, setRoutinePrompt] = useState("");
   const [notice, setNotice] = useState("");
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [suggestHidden, setSuggestHidden] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
   const [showMore, setShowMore] = useState(false);
@@ -214,17 +213,6 @@ export function InfoPane({
               }}>{routineId ? "Save routine" : "Add routine"}</button>
               </div>
             </section>
-            {!suggestHidden && (
-              <>
-                <div className="card-head">
-                  <h3 className="pane-label">Suggested</h3>
-                  <button className="text-btn" onClick={() => setSuggestHidden(true)}>Hide</button>
-                </div>
-                <section className="card">
-                  <p className="meta">Nothing to suggest. My Bot does not add meetings.</p>
-                </section>
-              </>
-            )}
             <div className="info-section">
               {bot.slug === "my-bot" ? <TasksPane /> : <ComputerPane slug={bot.slug} locked={bot.protected} />}
             </div>

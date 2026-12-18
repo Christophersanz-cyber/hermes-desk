@@ -112,15 +112,15 @@ describe("Halo app icons", () => {
     }
   });
 
-  it("matches the configured versions: desktop 0.15.7, Android 1.3.2 (27)", () => {
+  it("matches the configured versions: desktop 0.15.8, Android 1.3.3 (28)", () => {
     const pkg = JSON.parse(read("package.json").toString("utf8")) as { version: string };
     const lock = JSON.parse(read("package-lock.json").toString("utf8")) as { version: string };
     const types = read("src/shared/types.ts").toString("utf8");
     const gradle = read("android/app/build.gradle.kts").toString("utf8");
-    expect(pkg.version).toBe("0.15.7");
+    expect(pkg.version).toBe("0.15.8");
     expect(lock.version).toBe(pkg.version);
     expect(types).toContain('APP_VERSION = "' + pkg.version + '"');
-    expect(gradle).toContain('versionName = "1.3.2"');
-    expect(gradle).toContain("versionCode = 27");
+    expect(gradle).toContain('versionName = "1.3.3"');
+    expect(gradle).toContain("versionCode = 28");
   });
 });

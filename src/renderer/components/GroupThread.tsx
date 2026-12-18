@@ -34,15 +34,21 @@ export function GroupThread({ group, bots = [], onDeleted }: { group: DeskGroup;
 
   useEffect(() => window.hermesDesk.onChat(({ requestId, event }) => {
     if (requestId !== requestRef.current) return;
-    if (event.type === "status") setNotice(event.text);
+    if (event.type === "status") {
+      setNotice(event.text);
+      void window.hermesDesk.messages(slug).then(setMessages);
+    }
     if (event.type === "activity") setLive(event.text);
     if (event.type === "start") setWorkStart(event.startedAt);
     if (event.type === "approval" || event.type === "clarify") {
       void window.hermesDesk.messages(slug).then(setMessages);
     }
-    if (event.type === "done" || event.type === "error") {
+    if (event.type === "error") {
+      setNotice(event.text);
+      void window.hermesDesk.messages(slug).then(setMessages);
+    }
+    if (event.type === "done") {
       setWorking(false);
-      if (event.type === "error") setNotice(event.text);
       void window.hermesDesk.messages(slug).then(setMessages);
     }
   }), [slug]);
@@ -138,7 +144,15 @@ export function GroupThread({ group, bots = [], onDeleted }: { group: DeskGroup;
               void send();
             }
           }} />
-          <button className="send-btn" aria-label="Send" disabled={!draft.trim() || working} onClick={() => void send()}><SendIcon /></button>
+          {working ? (
+            <button className="text-btn danger" type="button" aria-label="Stop" onClick={() => {
+              void window.hermesDesk.stopChat(slug);
+              setWorking(false);
+              setNotice("Stopped.");
+            }}>Stop</button>
+          ) : (
+            <button className="send-btn" aria-label="Send" disabled={!draft.trim()} onClick={() => void send()}><SendIcon /></button>
+          )}
         </div>
       </div>
       </div>

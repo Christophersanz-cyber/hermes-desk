@@ -1,8 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { claudePrintArgs } from "./subscription-cli";
+import { brainReadDirs, brainWorkdir, claudePrintArgs, resolveCliLaunch } from "./subscription-cli";
 import { ClaudeStreamParser } from "./stream-parse";
-import { brainReadDirs, brainWorkdir } from "./subscription-cli";
 import type { BrainAccessLevel } from "../shared/brain-access";
 import { extraReadRoots } from "../shared/brain-access";
 
@@ -34,7 +33,7 @@ type WarmChild = {
   removeListener: (event: string, listener: (...args: unknown[]) => void) => void;
 };
 
-export type WarmSpawn = (spec: { command: string; args: string[]; cwd?: string; env?: NodeJS.ProcessEnv }) => WarmChild;
+export type WarmSpawn = (spec: { command: string; args: string[]; cwd?: string; env?: NodeJS.ProcessEnv; verbatim?: boolean }) => WarmChild;
 
 type Slot = {
   key: string;
@@ -51,10 +50,11 @@ function userLine(prompt: string): string {
   })}\n`;
 }
 
-function realSpawn(spec: { command: string; args: string[]; cwd?: string; env?: NodeJS.ProcessEnv }): WarmChild {
+function realSpawn(spec: { command: string; args: string[]; cwd?: string; env?: NodeJS.ProcessEnv; verbatim?: boolean }): WarmChild {
   const child = spawn(spec.command, spec.args, {
     shell: false,
     windowsHide: true,
+    windowsVerbatimArguments: spec.verbatim ?? false,
     stdio: ["pipe", "pipe", "pipe"],
     ...(spec.cwd ? { cwd: spec.cwd } : {}),
     ...(spec.env ? { env: spec.env } : {}),
@@ -92,11 +92,13 @@ export function createClaudeWarm(options: { spawn?: WarmSpawn; idleMs?: number }
       try {
         const full = claudePrintArgs(turn.model, turn.sessionId, turn.access, brainReadDirs(turn.extraDirs ?? extraReadRoots(turn.env ?? process.env)), { partial: true });
         const withInput = ["-p", "--input-format", "stream-json", ...full.slice(1)];
+        const resolved = options.spawn ? { file: "claude", args: withInput, verbatim: false } : await resolveCliLaunch("claude", withInput);
         child = launch({
-          command: "claude",
-          args: withInput,
+          command: resolved.file,
+          args: resolved.args,
           cwd: brainWorkdir(turn.env ?? process.env),
           env: turn.env,
+          verbatim: resolved.verbatim,
         });
       } catch {
         return { ok: false, fallback: true };

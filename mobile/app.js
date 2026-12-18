@@ -1156,7 +1156,18 @@ async function sendClarify(id, answers) {
 }
 
 async function sendDraft(id, fields) {
-  await api("/api/outgoing", { method: "POST", body: JSON.stringify({ slug: state.slug, id, action: "send", ...fields }) });
+  state.error = "";
+  try {
+    const response = await api("/api/outgoing", { method: "POST", body: JSON.stringify({ slug: state.slug, id, action: "send", ...fields }) });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || body?.ok === false) {
+      state.error = body?.error || body?.message || "The draft was not sent.";
+      render();
+    }
+  } catch (error) {
+    state.error = error instanceof Error ? error.message : "The draft was not sent.";
+    render();
+  }
   await catchUp();
 }
 

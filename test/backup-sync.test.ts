@@ -62,8 +62,8 @@ describe("backup sync snapshot", () => {
     expect(Object.keys(snap.bots)).toEqual(["scout"]);
     expect(snap.bots.scout.soul).toBe("You are Scout.\n");
     expect(snap.bots.scout.profileYaml).toContain("Researcher");
-    // The picture is a file reference, so it is skipped; connector accounts never travel.
-    expect(snap.bots.scout.meta).toEqual({ displayName: "Scout", title: "Researcher", color: "#A78BFA", privateChats: true });
+    // Uploaded avatar relative path and privateChats travel; connector accounts never travel.
+    expect(snap.bots.scout.meta).toEqual({ displayName: "Scout", title: "Researcher", avatar: "avatars/scout.png", color: "#A78BFA", privateChats: true });
     const text = JSON.stringify(snap);
     for (const secret of ["sk-live", "sk-verysecret", "never-send-this", "gmail:me", "OPENAI_API_KEY", "state.db", "abc"]) {
       expect(text).not.toContain(secret);
@@ -100,7 +100,7 @@ describe("backup sync merge", () => {
     expect(readFileSync(path.join(dir, "config.yaml"), "utf8")).toBe("model:\n  default: claude-opus\n  provider: anthropic\n");
     expect(existsSync(path.join(dir, ".env"))).toBe(false);
     const settings = JSON.parse(readFileSync(path.join(backup.dataDir, "settings.json"), "utf8")) as { bots: Record<string, Record<string, unknown>> };
-    expect(settings.bots.scout).toEqual({ displayName: "Scout", title: "Researcher", color: "#A78BFA" });
+    expect(settings.bots.scout).toEqual({ displayName: "Scout", title: "Researcher", avatar: "avatars/scout.png", color: "#A78BFA", privateChats: true });
 
     const second = mergeSnapshot({ ...backup, snapshot: snap });
     expect(second).toMatchObject({ messagesAdded: 0, messagesUpdated: 0, groupsAdded: 0, botsCreated: 0, botsMetaFilled: 0, threadsChanged: 0, backupDir: null });
@@ -172,7 +172,7 @@ describe("backup sync merge", () => {
     expect(existsSync(path.join(dir, "profile.yaml"))).toBe(false);
     const settings = JSON.parse(readFileSync(path.join(backup.dataDir, "settings.json"), "utf8")) as { theme: string; bots: Record<string, Record<string, unknown>> };
     expect(settings.theme).toBe("light");
-    expect(settings.bots.scout).toEqual({ displayName: "Mine", notifications: false, connectorAccounts: ["resend"], title: "Researcher", color: "#A78BFA" });
+    expect(settings.bots.scout).toEqual({ displayName: "Mine", notifications: false, connectorAccounts: ["resend"], title: "Researcher", avatar: "avatars/scout.png", color: "#A78BFA", privateChats: true });
   });
 
   it("rejects bad slugs, bad messages and path traversal", () => {
@@ -230,7 +230,7 @@ describe("backup sync merge", () => {
     const backup = box();
     const seen: Record<string, unknown>[] = [];
     mergeSnapshot({ ...backup, snapshot: snap, localBots: () => ({}), applyBotMeta: (fills) => seen.push(fills) });
-    expect(seen).toEqual([{ scout: { displayName: "Scout", title: "Researcher", color: "#A78BFA" } }]);
+    expect(seen).toEqual([{ scout: { displayName: "Scout", title: "Researcher", avatar: "avatars/scout.png", color: "#A78BFA", privateChats: true } }]);
     expect(existsSync(path.join(backup.dataDir, "settings.json"))).toBe(false);
   });
 });

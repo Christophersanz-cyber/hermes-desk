@@ -609,7 +609,7 @@ export class Companion {
       const slug = query.get("slug") ?? "";
       const asGroup = this.groupBySlug(slug);
       if (asGroup) { this.groupHistory(res, asGroup, query.get("since") ?? ""); return; }
-      if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
+      if (!this.groupBySlug(slug) && !this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
       try {
         const since = (query.get("since") ?? "").trim().slice(0, 200);
         let rows = this.options.desk.messages(slug);

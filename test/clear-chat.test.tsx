@@ -201,7 +201,7 @@ describe("clear chat menu", () => {
     const mail = document.querySelector("[aria-label=\"Mail actions\"]");
     expect(mail?.textContent).toContain("Clear chat");
     expect(mail?.textContent).toContain("Pin");
-    expect(mail?.textContent).toContain("Delete");
+    expect(mail?.textContent).toContain("About profile");
     await act(async () => { rightClick("Cursor"); });
     const toolMenu = document.querySelector(".tool-menu");
     expect(toolMenu?.textContent).toContain("Reset session");

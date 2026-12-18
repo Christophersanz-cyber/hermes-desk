@@ -49,7 +49,6 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
   }, []);
   useEffect(() => setModelDraft(settings.claudeModel || DEFAULT_CLAUDE_MODEL), [settings.claudeModel]);
 
-  const brain = settings.brain || "claude";
   const claudeSub = settings.useClaudeSubscription !== false;
   const chatgptSub = settings.useChatgptSubscription !== false;
   const grokSub = settings.useGrokSubscription !== false;
@@ -89,20 +88,6 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             <button type="button" className="text-btn sign-in" aria-label="Sign in to Grok" onClick={() => { void window.hermesDesk.subscriptionLogin("grok").then(() => loadAuth()).catch((error: Error) => setNotice(error.message)); }}>Sign in</button>
             <button type="button" className={grokSub ? "toggle on" : "toggle"} aria-label="Use my subscription for Grok" aria-pressed={grokSub} onClick={() => save({ useGrokSubscription: !grokSub })}><i /></button>
           </div>
-          <label className="field">
-            <span>Fallback order</span>
-            <select aria-label="Fallback order" value={brain} onChange={(event) => {
-              const next = event.target.value;
-              if (next === "claude" || next === "nous" || next === "chatgpt" || next === "grok" || next === "ollama") save({ brain: next });
-            }}>
-              <option value="claude">Claude, then Nous, ChatGPT, Grok, Ollama</option>
-              <option value="nous">Nous, then ChatGPT, Grok, Ollama</option>
-              <option value="chatgpt">ChatGPT, then Grok, Ollama</option>
-              <option value="grok">Grok, then Ollama</option>
-              <option value="ollama">Ollama only</option>
-            </select>
-          </label>
-          <p className="meta">Auto in the composer still uses the routing table to choose who answers. This list is only tried after that model is unavailable. A manual pick stays on that model.</p>
           <div className="set-row">
             <div className="grow">
               <strong>Default model</strong>
@@ -149,12 +134,12 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             <span>Anthropic key</span>
             <input aria-label="Anthropic key" type="password" value={key} autoComplete="off" onChange={(event) => setKey(event.target.value)} />
           </label>
-          <p className="meta">{status?.keySaved ? "A key is saved in Windows Credential Manager. It is used when Claude Code is missing, signed out, or at its plan limit." : "No key saved. Claude chats use Claude Code until a key is saved."}</p>
+          <p className="meta">{status?.keySaved ? "A key is saved in Windows Credential Manager. Paid API keys are never used as an automatic fallback — it is only used if you turn off your Claude subscription above." : "No key saved. Claude chats use your Claude Code subscription."}</p>
           <label className="field">
             <span>OpenAI key</span>
             <input aria-label="OpenAI key" type="password" value={openAiKey} autoComplete="off" onChange={(event) => setOpenAiKey(event.target.value)} />
           </label>
-          <p className="meta">{status?.openaiKeySaved ? "An OpenAI key is saved in Windows Credential Manager. It is used when Codex is missing, signed out, or at its plan limit." : "No OpenAI key saved. ChatGPT chats use Codex until a key is saved."}</p>
+          <p className="meta">{status?.openaiKeySaved ? "An OpenAI key is saved in Windows Credential Manager. Paid API keys are never used as an automatic fallback — it is only used if you turn off your ChatGPT subscription above." : "No OpenAI key saved. ChatGPT chats use your Codex subscription."}</p>
           <div className="row-actions">
             <button className="text-btn primary" onClick={() => {
               void window.hermesDesk.saveOpenAIKey(openAiKey).then(() => { setOpenAiKey(""); setNotice("Saved the OpenAI key."); reload(); }).catch((error: Error) => setNotice(error.message));

@@ -1,7 +1,7 @@
 import { CHECK_INTERVAL_MS, NO_TOKEN_DETAIL, UNPACKAGED_DETAIL, blankUpdate, canInstall, redactSecret, reduceUpdate, type FeedEvent, type UpdateView } from "../shared/updates";
 
 export type UpdateFeed = {
-  configure: (token: string) => void;
+  configure: (token: string | null) => void;
   check: () => Promise<void>;
   install: () => void;
 };
@@ -57,17 +57,13 @@ export function createUpdateController(options: {
       return state;
     },
     async check() {
-      const ready = await loadToken();
+      await loadToken();
       if (!options.packaged) {
         emit({
           ...blankUpdate(options.version, Boolean(token), false, options.portable),
           phase: "blocked",
           detail: UNPACKAGED_DETAIL,
         });
-        return state;
-      }
-      if (!ready || !token) {
-        emit({ ...blankUpdate(options.version, false, true, options.portable), phase: "blocked", detail: NO_TOKEN_DETAIL });
         return state;
       }
       options.feed.configure(token);

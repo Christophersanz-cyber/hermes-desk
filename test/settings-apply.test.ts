@@ -33,12 +33,12 @@ describe("settings that apply", () => {
   it("uses one version and the Gradle artifact name", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe("0.15.7");
+    expect(APP_VERSION).toBe("0.15.8");
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
     expect(settings).toContain("My Bot {version}");
     expect(settings).toContain("Brain access");
     expect(settings).toContain("Full access (no prompts)");
-    expect(settings).toContain("Sending, deploying, and deleting still need your OK in My Bot.");
+    expect(settings).toContain("Sending, deploying, and deleting through My Bot tools still need your OK.");
     expect(settings).toContain("boot?.version ?? APP_VERSION");
     expect(settings).not.toContain("update?.current ?? APP_VERSION");
     expect(settings).toContain("boot?.execPath");
@@ -50,8 +50,8 @@ describe("settings that apply", () => {
     const gradle = readFileSync(path.join(root, "android/app/build.gradle.kts"), "utf8");
     const version = gradle.match(/versionName = "([^"]+)"/)?.[1];
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
-    expect(version).toBe("1.3.2");
-    expect(gradle).toContain("versionCode = 27");
+    expect(version).toBe("1.3.3");
+    expect(gradle).toContain("versionCode = 28");
     // The phone reads version.json (versionName + versionCode). The APK file name is not the version.
     expect(workflow).toContain("version.json");
     expect(workflow).toContain("versionCode");
@@ -156,8 +156,8 @@ describe("settings that apply", () => {
     expect(settings).toContain("English is the only language in this build.");
     expect(settings).toContain("This is not a switch");
     expect(settings).toContain("There is no device list to manage.");
-    expect(settings).toContain("Not built. My Bot does not import another assistant's memory.");
-    expect(settings).toContain("Not built. Tool sites keep their own permissions.");
+    expect(settings).not.toContain("Not built. My Bot does not import another assistant's memory.");
+    expect(settings).not.toContain("Not built. Tool sites keep their own permissions.");
     const panel = readFileSync(path.join(root, "src/renderer/components/UpdatePanel.tsx"), "utf8");
     expect(panel).toContain("Check now looks for a GitHub Release");
     expect(panel).toContain("disabled={view.phase === \"checking\"}");

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { exchangeCredential, powershellArgs } from "../src/main/credentials";
 import { createUpdateController, type UpdateFeed } from "../src/main/update-controller";
 import { handoverDecision, incomingVersion, retryLock } from "../src/shared/instance";
-import { CHECK_INTERVAL_MS, CREDENTIAL_TARGET, NETWORK_DETAIL, NO_RELEASE_DETAIL, NO_TOKEN_DETAIL, PRIVATE_REPO_DETAIL, UNPACKAGED_DETAIL, blankUpdate, canInstall, explainFeedError, notesLine, reduceUpdate } from "../src/shared/updates";
+import { CHECK_INTERVAL_MS, CREDENTIAL_TARGET, NETWORK_DETAIL, NO_RELEASE_DETAIL, PRIVATE_REPO_DETAIL, UNPACKAGED_DETAIL, blankUpdate, canInstall, explainFeedError, notesLine, reduceUpdate } from "../src/shared/updates";
 import { readUpdateToken } from "../src/main/credentials";
 
 const SECRET = "ghp_secret_value";
@@ -58,18 +58,16 @@ describe("GitHub updates", () => {
       feed: remote,
       log: (line) => logs.push(line),
     });
-    expect(controller.view().detail).toBe(NO_TOKEN_DETAIL);
+    expect(controller.view().phase).toBe("idle");
     await controller.check();
-    expect(remote.calls).toEqual([]);
-    expect(controller.view().phase).toBe("blocked");
-    expect(controller.view().detail).toBe(NO_TOKEN_DETAIL);
+    expect(remote.calls).toEqual(["configure:null", "check"]);
     await controller.saveToken("   ");
     expect(stored).toBeNull();
     await controller.saveToken(SECRET);
     expect(stored).toBe(SECRET);
     expect(JSON.stringify(controller.view()).includes(SECRET)).toBe(false);
     await controller.check();
-    expect(remote.calls).toEqual([`configure:${SECRET}`, "check"]);
+    expect(remote.calls).toEqual(["configure:null", "check", `configure:${SECRET}`, "check"]);
     controller.apply({ type: "failed", detail: `GitHub said ${SECRET}` });
     expect(controller.view().detail.includes(SECRET)).toBe(false);
     expect(controller.view().detail).toContain("a saved token");

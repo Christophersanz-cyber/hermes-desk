@@ -32,7 +32,7 @@ export async function handleMcp(message: unknown, ctx: {
   call: (toolId: string, task: string) => Promise<string>;
   /** "brain" = a brain CLI or Hermes: only the phone tools are listed or callable, so a brain can never call a brain. */
   client?: "brain" | "desktop";
-  /** The paired phone's tools (texts). Listed only while the phone is connected. */
+  /** The paired phone's tools (texts). Always advertised when configured; calls return an offline error if disconnected. */
   phone?: {
     connected: () => boolean;
     call: (tool: PhoneToolName, args: Record<string, unknown>) => Promise<string>;
@@ -62,7 +62,7 @@ export async function handleMcp(message: unknown, ctx: {
         required: ["task"],
       },
     }));
-    const phone = ctx.phone?.connected()
+    const phone = ctx.phone
       ? PHONE_TOOLS.map((tool) => ({ name: phoneMcpName(tool.name), description: tool.description, inputSchema: tool.inputSchema }))
       : [];
     return result(body.id, { tools: [...tools, ...phone] });

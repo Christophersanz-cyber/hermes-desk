@@ -30,8 +30,8 @@ export function attachFeed(apply: (event: FeedEvent) => void, tokenOf: () => str
         provider: "github",
         owner: UPDATE_OWNER,
         repo: UPDATE_REPO,
-        private: true,
-        token,
+        private: false,
+        ...(token ? { token } : {}),
       });
     },
     async check() {

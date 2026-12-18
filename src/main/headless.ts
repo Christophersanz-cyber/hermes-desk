@@ -3,7 +3,7 @@
  * for an always-on Linux box such as the Oracle Always Free VM.
  *
  * Same /api routes, pairing and Tailscale-only access as the desktop app. No window, no tray,
- * no auto-update, no secret vault (no Electron safeStorage), no paid API keys.
+ * no auto-update, no paid API keys. Connector tokens are encrypted with a 0600 per-node key.
  *
  * Env:
  *   HERMES_DESK_DATA   data folder (default ~/.local/share/mybot)
@@ -15,9 +15,18 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { ConnectorVault } from "../hermes/connector-store";
+import { spawnCommand } from "../hermes/computer";
+import { hostModelCache } from "../hermes/model-cache";
+import { ollamaModels } from "../hermes/ollama";
+import { probeHost } from "../hermes/probe";
+import { fileKeyCipher } from "../hermes/secret-box";
 import { createDesk } from "../hermes/service";
 import { PAID_KEY_ENV } from "../hermes/subscription-cli";
-import { UsageMeterService } from "../hermes/usage-meter";
+import { probeCodexAppServer, UsageMeterService } from "../hermes/usage-meter";
+import { DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL } from "../shared/brain";
+import { pickConnectorAccount } from "../shared/connectors";
+import { modelAllowed } from "../shared/models";
 import { headlessBridgeLaunch, startHeadlessMcp } from "./headless-mcp";
 import { Companion } from "./mobile-server";
 
@@ -51,7 +60,22 @@ async function main(): Promise<void> {
   const dataDir = env.HERMES_DESK_DATA || path.join(os.homedir(), ".local", "share", "mybot");
   mkdirSync(dataDir, { recursive: true });
 
-  const usageMeter = new UsageMeterService({ env });
+  const cipher = fileKeyCipher(dataDir);
+  const vault = new ConnectorVault(dataDir, cipher);
+  const connectorSecret = async (id: string): Promise<string> => {
+    try {
+      return vault.readToken(id)?.token ?? "";
+    } catch {
+      return "";
+    }
+  };
+
+  const usageMeter = new UsageMeterService({
+    env,
+    probeCodex: probeCodexAppServer,
+    ollamaUp: () => ollamaModels().then((listed) => listed.installed).catch(() => false),
+  });
+
   const desk = createDesk({
     dataDir,
     env,
@@ -59,6 +83,59 @@ async function main(): Promise<void> {
     readKey: async () => null,
     readOpenAIKey: async () => null,
     readCursorKey: async () => null,
+    readGithubToken: async () => {
+      const accounts = vault.accounts().filter((account) => account.connectorId === "github" && vault.hasSecret(account.id));
+      const picked = pickConnectorAccount(accounts, "");
+      if ("id" in picked) return connectorSecret(picked.id);
+      return accounts[0] ? connectorSecret(accounts[0].id) : "";
+    },
+    listConnectors: (slug?: string) => {
+      const target = slug || "my-bot";
+      const saved = desk.getSettings().bots[target]?.connectorAccounts;
+      const connected = vault.accounts().filter((account) => vault.hasSecret(account.id));
+      const allowed = Array.isArray(saved)
+        ? new Set(connected.filter((account) => new Set(saved).has(account.id)).map((account) => account.id))
+        : new Set(connected.map((account) => account.id));
+      const connectors = new Set(vault.accounts().filter((account) => allowed.has(account.id)).map((account) => account.connectorId));
+      return vault.tools().filter((tool) => connectors.has(tool.id));
+    },
+    readConnectorSecret: connectorSecret,
+    resolveConnectorAccount: async (connectorId: string, requested: string, slug?: string) => {
+      const target = slug || "my-bot";
+      const saved = desk.getSettings().bots[target]?.connectorAccounts;
+      const connected = vault.accounts().filter((account) => vault.hasSecret(account.id));
+      const allowed = Array.isArray(saved)
+        ? new Set(connected.filter((account) => new Set(saved).has(account.id)).map((account) => account.id))
+        : new Set(connected.map((account) => account.id));
+      const accounts = vault.accounts().filter((account) => account.connectorId === connectorId && allowed.has(account.id));
+      const picked = pickConnectorAccount(accounts, requested);
+      if ("ask" in picked) return `ask:${picked.ask}`;
+      return picked.id;
+    },
+    modelAvailability: () => hostModelCache.get(async () => {
+      const settings = desk.getSettings();
+      const [probe, local] = await Promise.all([
+        probeHost(spawnCommand, existsSync(settings.hermesBin)),
+        ollamaModels().catch(() => ({ installed: false, models: [] as { name: string }[] })),
+      ]);
+      const claudeModels = probe.claudeCli
+        ? [DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, "claude-haiku-4-5"].filter(modelAllowed)
+        : [];
+      return {
+        claude: probe.claudeCli,
+        claudeModels,
+        chatgpt: probe.codexCli,
+        chatgptModels: probe.codexCli ? ["chatgpt"] : [],
+        grok: probe.grokCli,
+        grokModels: probe.grokCli ? ["grok"] : [],
+        nous: probe.hermes,
+        ollama: local.installed,
+        ollamaModels: local.models.map((item) => item.name).filter(modelAllowed),
+        claudeCli: probe.claudeCli,
+        codexCli: probe.codexCli,
+      };
+    }),
+    cipher,
     vaultPlatform: "linux-headless",
     phoneTools: {
       connected: () => companion.phone.connected() ?? false,
@@ -82,6 +159,10 @@ async function main(): Promise<void> {
   } catch (error) {
     console.warn(`[mybot] Hermes MCP sync skipped: ${error instanceof Error ? error.message : String(error)}`);
   }
+  // Keep Hermes fallback_providers synced on headless Oracle just like desktop.
+  void desk.syncFallbackConfig().catch((error: unknown) => {
+    console.warn(`[mybot] Fallback config sync skipped: ${error instanceof Error ? error.message : String(error)}`);
+  });
 
   const status = await companion.setEnabled(true);
   console.info(`[mybot] Headless node ${version()} listening on 127.0.0.1:${status.port}${status.tailscaleUrl ? ` and ${status.tailscaleUrl}` : ""}`);

@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { DeskGroup } from "../shared/types";
 import { atomicWrite } from "./atomic";
+import { recordDeletedGroup } from "./backup-sync";
 
 export type { DeskGroup };
 
@@ -61,6 +62,7 @@ export function removeGroup(dataDir: string, id: string): void {
   const next = groups.filter((group) => group.id !== id);
   if (next.length === groups.length) throw new Error("That group is not on this computer.");
   writeGroups(dataDir, next);
+  recordDeletedGroup(dataDir, id);
 }
 
 export function groupSlug(id: string): string {

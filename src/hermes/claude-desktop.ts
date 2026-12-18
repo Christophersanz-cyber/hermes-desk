@@ -7,9 +7,12 @@ export function claudeDesktopConfigPath(appData: string): string {
   return path.join(appData, "Claude", "claude_desktop_config.json");
 }
 
-export function claudeDesktopLaunch(execPath: string, appPath: string, packaged: boolean): { command: string; args: string[] } {
-  if (packaged) return { command: execPath, args: ["--mcp-stdio"] };
-  return { command: execPath, args: [appPath, "--mcp-stdio"] };
+export type ClaudeDesktopEntry = { command: string; args: string[]; env?: Record<string, string> };
+
+export function claudeDesktopLaunch(execPath: string, appPath: string, _packaged: boolean, dataDir?: string): ClaudeDesktopEntry {
+  const script = path.join(appPath, "dist", "main", "mcp-stdio.js");
+  const args = [script, "--mcp-stdio", ...(dataDir ? ["--data", path.resolve(dataDir)] : [])];
+  return { command: execPath, args, env: { ELECTRON_RUN_AS_NODE: "1" } };
 }
 
 export function backupFileName(now: string): string {
@@ -17,7 +20,7 @@ export function backupFileName(now: string): string {
   return `claude_desktop_config.json.bak-${stamp}`;
 }
 
-export function mergeClaudeConfig(raw: string | null, entry: { command: string; args: string[] }): string {
+export function mergeClaudeConfig(raw: string | null, entry: ClaudeDesktopEntry): string {
   let parsed: Record<string, unknown> = {};
   if (raw && raw.trim()) {
     let value: unknown;
@@ -35,7 +38,11 @@ export function mergeClaudeConfig(raw: string | null, entry: { command: string; 
   const servers = current && typeof current === "object" && !Array.isArray(current)
     ? { ...(current as Record<string, unknown>) }
     : {};
-  servers[CLAUDE_DESKTOP_KEY] = { command: entry.command, args: entry.args };
+  servers[CLAUDE_DESKTOP_KEY] = {
+    command: entry.command,
+    args: entry.args,
+    ...(entry.env && Object.keys(entry.env).length ? { env: entry.env } : {}),
+  };
   return `${JSON.stringify({ ...parsed, mcpServers: servers }, null, 2)}\n`;
 }
 
@@ -43,6 +50,7 @@ export function writeClaudeDesktopConfig(options: {
   configPath: string;
   command: string;
   args: string[];
+  env?: Record<string, string>;
   now: string;
 }): { backup: string | null } {
   const dir = path.dirname(options.configPath);
@@ -54,7 +62,7 @@ export function writeClaudeDesktopConfig(options: {
     backup = path.join(dir, backupFileName(options.now));
     copyFileSync(options.configPath, backup);
   }
-  const next = mergeClaudeConfig(existing, { command: options.command, args: options.args });
+  const next = mergeClaudeConfig(existing, { command: options.command, args: options.args, env: options.env });
   writeFileSync(options.configPath, next, "utf8");
   return { backup };
 }
