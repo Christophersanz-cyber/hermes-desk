@@ -1,3 +1,5 @@
+import type { DeskCalendarWindow } from "../shared/desk-calendar-window";
+import { defaultDeskCalendarWindow } from "../shared/desk-calendar-window";
 import type { DeskCalendarEvent } from "../shared/desk-brief";
 
 type FetchLike = typeof fetch;
@@ -105,18 +107,29 @@ function parseOutlookEvents(body: unknown, calendarName = "Outlook"): DeskCalend
   });
 }
 
-export async function fetchGoogleCalendarEvents(token: string, fetchImpl: FetchLike = fetch): Promise<DeskCalendarEvent[]> {
+export async function fetchGoogleCalendarEvents(
+  token: string,
+  window: DeskCalendarWindow = defaultDeskCalendarWindow(),
+  fetchImpl: FetchLike = fetch,
+): Promise<DeskCalendarEvent[]> {
   if (!token) return [];
-  const timeMin = encodeURIComponent(new Date().toISOString());
-  const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=20&singleEvents=true&orderBy=startTime&timeMin=${timeMin}`;
+  const timeMin = encodeURIComponent(window.startIso);
+  const timeMax = encodeURIComponent(window.endIso);
+  const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=100&singleEvents=true&orderBy=startTime&timeMin=${timeMin}&timeMax=${timeMax}`;
   const listed = await callJson(url, token, fetchImpl);
   if (!listed.ok) return [];
   return parseGoogleEvents(listed.body);
 }
 
-export async function fetchOutlookCalendarEvents(token: string, fetchImpl: FetchLike = fetch): Promise<DeskCalendarEvent[]> {
+export async function fetchOutlookCalendarEvents(
+  token: string,
+  window: DeskCalendarWindow = defaultDeskCalendarWindow(),
+  fetchImpl: FetchLike = fetch,
+): Promise<DeskCalendarEvent[]> {
   if (!token) return [];
-  const url = "https://graph.microsoft.com/v1.0/me/events?$top=20&$orderby=start/dateTime&$select=id,subject,start,end,location,bodyPreview,body,webLink,onlineMeetingUrl,organizer,attendees";
+  const start = encodeURIComponent(window.startIso);
+  const end = encodeURIComponent(window.endIso);
+  const url = `https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=${start}&endDateTime=${end}&$top=100&$orderby=start/dateTime&$select=id,subject,start,end,location,bodyPreview,body,webLink,onlineMeetingUrl,organizer,attendees`;
   const listed = await callJson(url, token, fetchImpl);
   if (!listed.ok) return [];
   return parseOutlookEvents(listed.body);
@@ -124,6 +137,7 @@ export async function fetchOutlookCalendarEvents(token: string, fetchImpl: Fetch
 
 export async function fetchDeskCalendarEvents(
   tokenForConnector: (connectorId: "gcalendar" | "outlook-calendar") => Promise<string>,
+  window: DeskCalendarWindow = defaultDeskCalendarWindow(),
   fetchImpl: FetchLike = fetch,
 ): Promise<DeskCalendarEvent[]> {
   const [googleToken, outlookToken] = await Promise.all([
@@ -131,9 +145,8 @@ export async function fetchDeskCalendarEvents(
     tokenForConnector("outlook-calendar"),
   ]);
   const [google, outlook] = await Promise.all([
-    googleToken ? fetchGoogleCalendarEvents(googleToken, fetchImpl) : Promise.resolve([]),
-    outlookToken ? fetchOutlookCalendarEvents(outlookToken, fetchImpl) : Promise.resolve([]),
+    googleToken ? fetchGoogleCalendarEvents(googleToken, window, fetchImpl) : Promise.resolve([]),
+    outlookToken ? fetchOutlookCalendarEvents(outlookToken, window, fetchImpl) : Promise.resolve([]),
   ]);
-  const merged = [...google, ...outlook].sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
-  return merged.slice(0, 24);
+  return [...google, ...outlook].sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
 }

@@ -28,6 +28,7 @@ export function UpdatePanel({
           </button>
         </div>
         {!view.packaged && <p className="meta">{view.detail || UNPACKAGED_DETAIL}</p>}
+        {view.phase === "available" && view.latest && <p className="meta">Version {view.latest} is ready to download.</p>}
         {view.phase === "downloading" && <p className="meta">Downloading {view.percent ?? 0}%.</p>}
         {view.notes && <p className="meta">What’s new: {view.notes}</p>}
         {view.portable && view.phase === "ready" && <p className="meta">The portable app does not replace itself. Install My Bot from the setup file to restart into an update.</p>}

@@ -115,6 +115,9 @@ describe("GitHub updates", () => {
     installed.apply({ type: "ready", latest: "0.6.2", notes: null });
     expect(installed.install()).toBe(true);
     expect(remote.calls).toContain("install");
+    const available = reduceUpdate(blankUpdate("0.6.1", true), { type: "available", latest: "0.6.2", notes: null }, null);
+    expect(available.phase).toBe("available");
+    expect(available.detail).toContain("0.6.2");
     expect(reduceUpdate(blankUpdate("0.6.1", true), { type: "progress", percent: 40 }, null).detail).toBe("Downloading 40%.");
     expect(CHECK_INTERVAL_MS).toBe(6 * 60 * 60 * 1000);
     expect(explainFeedError("ENOTFOUND github.com")).toBe(NETWORK_DETAIL);

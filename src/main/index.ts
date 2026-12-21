@@ -724,6 +724,7 @@ function wireIpc(): void {
   }));
   ipcMain.handle("tasks:list", () => desk.tasks());
   ipcMain.handle("desk:brief", () => desk.deskBrief());
+  ipcMain.handle("desk:calendar", (_event, window) => desk.deskBriefCalendar(window));
   ipcMain.handle("tasks:cancel", wrap((id) => desk.cancelTask(String(id ?? ""))));
   ipcMain.handle("persona:get", wrap((slug) => withTimeout(desk.persona(slug as string), PERSONA_READ_MS, PERSONA_TIMEOUT)));
   ipcMain.handle("persona:save", wrap((slug, content) => desk.savePersona(slug as string, content as string)));
@@ -1674,6 +1675,50 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0163") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickAria = (label: string) => contents.executeJavaScript(`(() => {
+      const node = [...document.querySelectorAll("button")].find((item) => item.getAttribute("aria-label") === ${JSON.stringify(label)});
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await contents.executeJavaScript(`window.__hermesCapture && window.__hermesCapture("calendar-rail")`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await contents.executeJavaScript(`(() => {
+      if (window.__hermesUpdateRail) {
+        window.__hermesUpdateRail({
+          phase: "ready",
+          current: "0.16.2",
+          latest: "0.16.3",
+          percent: 100,
+          notes: "Rail update badge demo",
+          detail: "Ready. Restart when you want the new version.",
+          tokenSaved: true,
+          packaged: true,
+          portable: false,
+        });
+      }
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("01-calendar-rail-day-week-month.png");
+    await save("02-bottom-left-connected-apps-and-update-badge.png");
+    await clickAria("Connected Apps");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await save("03-connected-apps-settings-open.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0162") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

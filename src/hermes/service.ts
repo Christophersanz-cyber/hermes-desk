@@ -39,7 +39,8 @@ import { looksLikeTexting, PHONE_TOOL_RULES, PHONE_TURN_TIMEOUT_MS, phoneToolsSt
 import { syncHermesMcp, type HermesMcpRow } from "./hermes-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, needsPlanner, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
-import { createDeskBriefHost, loadDeskBrief } from "./desk-brief";
+import type { DeskCalendarWindow } from "../shared/desk-calendar-window";
+import { createDeskBriefHost, loadDeskBrief, resolveDeskCalendarEvents } from "./desk-brief";
 import { outgoingMail, outgoingRoute } from "../shared/outgoing";
 import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
@@ -1677,6 +1678,15 @@ export function createDesk(options: {
     },
     tasks(): TaskRecord[] {
       return readTasks(options.dataDir);
+    },
+    deskBriefCalendar(window?: DeskCalendarWindow) {
+      const tokenForConnector = async (connectorId: "gcalendar" | "outlook-calendar") => {
+        if (!options.resolveConnectorAccount || !options.readConnectorSecret) return "";
+        const accountId = await options.resolveConnectorAccount(connectorId, "", ORCHESTRATOR_ID);
+        if (!accountId || accountId.startsWith("ask:")) return "";
+        return options.readConnectorSecret(accountId);
+      };
+      return resolveDeskCalendarEvents({ tokenForConnector }, window);
     },
     deskBrief() {
       const mailDir = profileDirectory(settings.hermesHome, MAIL_SLUG) ?? "";

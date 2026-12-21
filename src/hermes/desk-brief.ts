@@ -1,3 +1,5 @@
+import type { DeskCalendarWindow } from "../shared/desk-calendar-window";
+import { defaultDeskCalendarWindow } from "../shared/desk-calendar-window";
 import type { DeskBriefSnapshot, DeskCalendarEvent, DeskMailRecapItem, DeskNotificationItem } from "../shared/desk-brief";
 import { readRecapText, listRecapFiles, mailCronOutputDirs, plainMailRecap, loadRecapSeen } from "./mail-recap";
 import type { TaskRecord } from "./orchestrator-store";
@@ -50,9 +52,12 @@ export type DeskBriefCalendarHost = {
   tokenForConnector: (connectorId: "gcalendar" | "outlook-calendar") => Promise<string>;
 };
 
-export async function resolveDeskCalendarEvents(host: DeskBriefCalendarHost): Promise<DeskCalendarEvent[]> {
+export async function resolveDeskCalendarEvents(
+  host: DeskBriefCalendarHost,
+  window: DeskCalendarWindow = defaultDeskCalendarWindow(),
+): Promise<DeskCalendarEvent[]> {
   if (deskBriefDemoCalendarActive()) return sampleCalendarForDemo();
-  return fetchDeskCalendarEvents(host.tokenForConnector);
+  return fetchDeskCalendarEvents(host.tokenForConnector, window);
 }
 
 function loadRecentMailRecaps(dataDir: string, hermesHome: string, mailDir: string): DeskMailRecapItem[] {

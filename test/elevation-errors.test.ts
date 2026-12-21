@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMissingTableError, isOfflineError, toElevationDataErr } from "../src/elevation/errors";
+import { isMissingTableError, isOfflineError, missingTableName, toElevationDataErr } from "../src/elevation/errors";
 import { wrapElevation } from "../src/elevation/data";
 
 describe("elevation error handling", () => {
@@ -10,7 +10,10 @@ describe("elevation error handling", () => {
 
   it("returns retryable signed-out and missing-table states", async () => {
     expect(toElevationDataErr(new Error("x"), true)).toMatchObject({ ok: false, code: "signed-out", retryable: false });
-    expect(toElevationDataErr({ message: "PGRST205 missing relation" })).toMatchObject({ ok: false, code: "missing-table", retryable: true });
+    const missing = { message: "PGRST205 Could not find the table 'public.portal_uploads' in the schema cache" };
+    expect(toElevationDataErr(missing)).toMatchObject({ ok: false, code: "missing-table", retryable: true });
+    expect(missingTableName(missing)).toBe("portal_uploads");
+    expect(toElevationDataErr(missing).message).toContain("portal_uploads");
     const result = await wrapElevation(async () => { throw new Error("signed out"); });
     expect(result).toMatchObject({ ok: false, code: "signed-out" });
   });

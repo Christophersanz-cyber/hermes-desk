@@ -27,6 +27,7 @@ import {
   mapDocument,
   mapLibraryItem,
   mapPortalAccess,
+  pickIso,
   type LooseRow,
 } from "./row-map";
 import {
@@ -416,23 +417,21 @@ export async function downloadDocumentBytes(client: SupabaseClient, cache: Table
   return { name: mapped.name, bytes };
 }
 
-export async function listLibrary(
-  client: SupabaseClient,
-  cache: TableCache,
-  workspaceId: string,
-  search: string,
-  category: string,
-): Promise<ElevationLibraryItem[]> {
-  const table = await selectTable(client, cache, "library", LIBRARY_TABLES);
-  let query = client.from(table).select("*").eq("workspace_id", workspaceId).order("updated_at", { ascending: false });
-  const q = search.trim();
-  if (q) query = query.or(`title.ilike.%${q.replace(/%/g, "")}%,description.ilike.%${q.replace(/%/g, "")}%`);
+function filterLibraryRows(rows: LooseRow[], search: string, category: string): LooseRow[] {
+  const q = search.trim().toLowerCase();
   const cat = category.trim();
-  if (cat && cat !== "all") query = query.eq("category", cat);
-  const { data, error } = await query.limit(200);
-  if (error) throw error;
-  return (Array.isArray(data) ? data : []).map((row) => {
-    const mapped = mapLibraryItem(row as LooseRow);
+  return rows.filter((row) => {
+    const mapped = mapLibraryItem(row);
+    if (cat && cat !== "all" && mapped.category.toLowerCase() !== cat.toLowerCase()) return false;
+    if (!q) return true;
+    const haystack = `${mapped.title} ${mapped.description} ${mapped.fileName}`.toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+function libraryRowsToItems(rows: LooseRow[]): ElevationLibraryItem[] {
+  return rows.map((row) => {
+    const mapped = mapLibraryItem(row);
     return {
       id: mapped.id,
       kind: mapped.kind,
@@ -443,6 +442,35 @@ export async function listLibrary(
       updatedAt: mapped.updatedAt,
     };
   });
+}
+
+export async function listLibrary(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  search: string,
+  category: string,
+): Promise<ElevationLibraryItem[]> {
+  const table = await selectTable(client, cache, "library", LIBRARY_TABLES);
+  if (table === "documents") {
+    const { data, error } = await client.from(table).select("*").eq("workspace_id", workspaceId).limit(250);
+    if (error) throw error;
+    const rows = (Array.isArray(data) ? data : []) as LooseRow[];
+    rows.sort((left, right) => {
+      const a = pickIso(left, ["updated_at", "created_at"]) ?? "";
+      const b = pickIso(right, ["updated_at", "created_at"]) ?? "";
+      return b.localeCompare(a);
+    });
+    return libraryRowsToItems(filterLibraryRows(rows, search, category).slice(0, 200));
+  }
+  let query = client.from(table).select("*").eq("workspace_id", workspaceId).order("updated_at", { ascending: false });
+  const q = search.trim();
+  if (q) query = query.or(`title.ilike.%${q.replace(/%/g, "")}%,description.ilike.%${q.replace(/%/g, "")}%`);
+  const cat = category.trim();
+  if (cat && cat !== "all") query = query.eq("category", cat);
+  const { data, error } = await query.limit(200);
+  if (error) throw error;
+  return libraryRowsToItems(Array.isArray(data) ? (data as LooseRow[]) : []);
 }
 
 export async function uploadLibraryItem(
