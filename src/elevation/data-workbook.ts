@@ -1,13 +1,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingTableError } from "./errors";
-import { type LooseRow, pickIso, pickString } from "./row-map";
+import { type LooseRow, pickIso, pickNumber, pickString } from "./row-map";
 import {
   emptyWorkbook,
   parseWorkbookJson,
   serializeWorkbook,
   type FinancialWorkbook,
+  type StatementType,
 } from "./workbook";
-import { CIM_TABLES, FINANCIAL_WORKBOOK_TABLES } from "./tables";
+import {
+  CIM_TABLES,
+  FINANCIAL_WORKBOOK_TABLES,
+  WORKBOOK_COMPANY_TABLES,
+  WORKBOOK_LINE_TABLES,
+} from "./tables";
 import type { CimSection } from "./cim";
 import { defaultCimSections } from "./cim";
 
@@ -27,6 +33,91 @@ async function selectTable(client: SupabaseClient, cache: TableCache, key: strin
   return null;
 }
 
+function mapLineStatementType(raw: string): StatementType {
+  const text = raw.toLowerCase();
+  if (text.includes("balance")) return "balance";
+  if (text.includes("cash")) return "cashflow";
+  if (text.includes("debt")) return "debt";
+  if (text.includes("add")) return "addbacks";
+  return "income";
+}
+
+export function applyWorkbookLines(workbook: FinancialWorkbook, lines: LooseRow[]): FinancialWorkbook {
+  const next = { ...workbook, cells: { ...workbook.cells } };
+  const periodMap = new Map<string, string>();
+  for (const line of lines) {
+    const periodId = pickString(line, ["period_id", "period_label", "fiscal_period", "period"], "");
+    const periodLabel = pickString(line, ["period_label", "label", "period", "fiscal_year"], periodId || "Period");
+    if (periodId) periodMap.set(periodId, periodLabel);
+  }
+  if (periodMap.size) {
+    next.periods = [...periodMap.entries()].map(([id, label], index) => ({
+      id,
+      label,
+      kind: "historical",
+      sortOrder: index,
+    }));
+  }
+  for (const line of lines) {
+    const statement = mapLineStatementType(pickString(line, ["statement_type", "statement", "section"], "income"));
+    const lineKey = pickString(line, ["line_key", "key", "account_key"], "");
+    const periodId = pickString(line, ["period_id", "period_label", "period"], next.periods[0]?.id ?? "");
+    const cents = pickNumber(line, ["amount_cents"]);
+    const amount = cents != null ? cents / 100 : pickNumber(line, ["amount", "value"]);
+    if (!lineKey || !periodId) continue;
+    next.cells[statement] ??= {};
+    next.cells[statement]![lineKey] ??= {};
+    next.cells[statement]![lineKey]![periodId] = amount;
+  }
+  return next;
+}
+
+async function loadWorkbookFromCompanies(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  engagementId: string,
+  companyTable: string,
+): Promise<FinancialWorkbook | null> {
+  const { data: companies, error } = await client
+    .from(companyTable)
+    .select("*")
+    .eq("workspace_id", workspaceId)
+    .eq("deal_id", engagementId)
+    .limit(20);
+  if (error) {
+    if (isMissingTableError(error)) return null;
+    throw error;
+  }
+  const companyRows = Array.isArray(companies) ? (companies as LooseRow[]) : [];
+  const base = emptyWorkbook(engagementId);
+  if (!companyRows.length) {
+    return { ...base, workbookId: null, updatedAt: null, syncPending: false };
+  }
+  const lead = companyRows[0]!;
+  let workbook: FinancialWorkbook = {
+    ...base,
+    workbookId: pickString(lead, ["id"], "") || null,
+    updatedAt: pickIso(lead, ["updated_at", "created_at"]),
+    syncPending: false,
+  };
+  const lineTable = await selectTable(client, cache, "workbook_line", WORKBOOK_LINE_TABLES);
+  if (!lineTable) return workbook;
+  const { data: lines, error: lineError } = await client
+    .from(lineTable)
+    .select("*")
+    .eq("workspace_id", workspaceId)
+    .eq("deal_id", engagementId)
+    .limit(5000);
+  if (lineError) {
+    if (isMissingTableError(lineError)) return workbook;
+    throw lineError;
+  }
+  const lineRows = Array.isArray(lines) ? (lines as LooseRow[]) : [];
+  if (lineRows.length) workbook = applyWorkbookLines(workbook, lineRows);
+  return workbook;
+}
+
 function rowPayload(row: LooseRow): string | null {
   const payload = row.payload ?? row.data ?? row.workbook_json ?? row.body;
   if (typeof payload === "string" && payload.trim()) return payload;
@@ -40,6 +131,10 @@ export async function loadFinancialWorkbook(
   workspaceId: string,
   engagementId: string,
 ): Promise<FinancialWorkbook | null> {
+  const companyTable = await selectTable(client, cache, "workbook_company", WORKBOOK_COMPANY_TABLES);
+  if (companyTable) {
+    return loadWorkbookFromCompanies(client, cache, workspaceId, engagementId, companyTable);
+  }
   const table = await selectTable(client, cache, "financial_workbook", FINANCIAL_WORKBOOK_TABLES);
   if (!table) return null;
   const filters = [

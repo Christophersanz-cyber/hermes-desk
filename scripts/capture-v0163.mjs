@@ -27,7 +27,7 @@ writeFileSync(path.join(data, "settings.json"), JSON.stringify({
     width: 1440,
     height: 900,
     maximized: false,
-    rightOpen: false,
+    rightOpen: true,
     leftOpen: true,
     leftRailWidth: 280,
     rightRailWidth: 360,

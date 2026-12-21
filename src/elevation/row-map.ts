@@ -78,15 +78,44 @@ export function mapUpload(row: LooseRow): {
   kind: string;
 } {
   const fileName = pickString(row, ["file_name", "filename", "name", "title"], "File");
-  const mime = pickString(row, ["mime_type", "content_type", "kind"], "");
+  const mime = pickString(row, ["mime_type", "content_type"], "");
+  const docKind = pickString(row, ["doc_type", "category", "kind"], "");
   const ext = fileName.includes(".") ? fileName.split(".").pop()?.toUpperCase() ?? "" : "";
   return {
     id: pickString(row, ["id"], ""),
     fileName,
     clientName: pickString(row, ["client_name", "clientName", "company_name"], ""),
-    createdAt: pickIso(row, ["created_at", "uploaded_at", "createdAt"]),
-    kind: mime || ext || "FILE",
+    createdAt: pickIso(row, ["created_at", "updated_at", "uploaded_at", "createdAt"]),
+    kind: docKind || mime || ext || "FILE",
   };
+}
+
+export function mapInboxFromTable(table: string, row: LooseRow): {
+  id: string;
+  title: string;
+  subtitle: string;
+  createdAt: string | null;
+  status: string;
+} {
+  if (table === "activity_events") {
+    return {
+      id: pickString(row, ["id"], ""),
+      title: pickString(row, ["title", "kind", "event_type"], "Activity"),
+      subtitle: pickString(row, ["detail", "body", "description"], ""),
+      createdAt: pickIso(row, ["created_at", "occurred_at"]),
+      status: pickString(row, ["status", "state"], "open"),
+    };
+  }
+  if (table === "documents") {
+    return {
+      id: pickString(row, ["id"], ""),
+      title: pickString(row, ["title", "name", "file_name"], "Document"),
+      subtitle: pickString(row, ["description", "storage_path", "doc_type", "category"], ""),
+      createdAt: pickIso(row, ["created_at", "updated_at"]),
+      status: pickString(row, ["status", "review_status", "state"], "open"),
+    };
+  }
+  return mapInbox(row);
 }
 
 export function mapInbox(row: LooseRow): {
@@ -177,9 +206,9 @@ export function mapLibraryItem(row: LooseRow): {
 } {
   return {
     id: pickString(row, ["id"], ""),
-    kind: pickString(row, ["kind"], "resource"),
-    category: pickString(row, ["category"], "General"),
-    title: pickString(row, ["title", "name"], "Item"),
+    kind: pickString(row, ["kind", "doc_type"], "resource"),
+    category: pickString(row, ["category", "doc_type", "kind"], "General"),
+    title: pickString(row, ["title", "name", "file_name"], "Item"),
     description: pickString(row, ["description"], ""),
     fileName: pickString(row, ["file_name", "filename"], ""),
     updatedAt: pickIso(row, ["updated_at", "created_at"]),

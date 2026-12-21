@@ -2027,6 +2027,93 @@ body.split-dragging { user-select: none; cursor: col-resize; }
   gap: 2px;
 }
 .rail-item-btn:hover { border-color: var(--accent); }
+.calendar-rail-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--sidebar) 88%, #020617);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+}
+.calendar-rail-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.calendar-rail-switch button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text-soft);
+  border-radius: 8px;
+  padding: 5px 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.calendar-rail-switch button.on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+}
+.calendar-rail-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.calendar-rail-title { font-size: 13px; margin-left: auto; color: var(--text); }
+.calendar-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.calendar-dow {
+  text-align: center;
+  font-size: 10px;
+  color: var(--text-soft);
+  padding: 2px 0;
+}
+.calendar-day,
+.calendar-week-day {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--elevated) 88%, #020617);
+  color: var(--text);
+  min-height: 32px;
+  padding: 4px;
+}
+.calendar-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+.calendar-day.outside { opacity: 0.45; }
+.calendar-day.today,
+.calendar-week-day.today { box-shadow: inset 0 0 0 1px var(--accent); }
+.calendar-day.selected,
+.calendar-week-day.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--elevated));
+}
+.calendar-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.calendar-week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+}
+.calendar-week-label { font-size: 10px; color: var(--text-soft); }
+.calendar-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  margin-top: 2px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.calendar-day-focus { padding: 2px 4px; }
 .detail-modal {
   max-width: 640px;
   width: min(640px, calc(100vw - 32px));

@@ -13,6 +13,7 @@
     "start:headless": "tsc -p tsconfig.main.json && node dist/main/headless.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit",
     "lint": "eslint .",
+    "check": "npm run typecheck && npm run lint && npm test",
     "test": "vitest run",
     "dist:win": "npm run build && electron-builder --win --x64 --publish never"
   },

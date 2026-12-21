@@ -13,7 +13,7 @@ import type {
 } from "../shared/elevation";
 import { toElevationDataErr, isMissingTableError } from "./errors";
 import { readClosingOverlay } from "./data-deal-room";
-import { mapApproval, mapClient, mapDealRow, mapEngagement, mapInbox, mapUpload, type LooseRow } from "./row-map";
+import { mapApproval, mapClient, mapDealRow, mapEngagement, mapInboxFromTable, mapUpload, type LooseRow } from "./row-map";
 import { APPROVAL_TABLES, CLIENT_TABLES, ENGAGEMENT_TABLES, INBOX_TABLES, UPLOAD_TABLES } from "./tables";
 import { loadBusinessNames } from "./workspace";
 
@@ -184,8 +184,9 @@ export async function loadUploads(client: SupabaseClient, cache: TableCache, lim
 
 export async function loadInbox(client: SupabaseClient, cache: TableCache, limit = 40): Promise<ElevationInboxItem[]> {
   const table = await selectTable(client, cache, "inbox", INBOX_TABLES);
-  const rows = await queryRows(client, table, "*", { order: "created_at", ascending: false, limit });
-  return rows.map((row) => mapInbox(row));
+  const orderColumn = table === "documents" ? "updated_at" : "created_at";
+  const rows = await queryRows(client, table, "*", { order: orderColumn, ascending: false, limit });
+  return rows.map((row) => mapInboxFromTable(table, row));
 }
 
 export async function loadApprovals(client: SupabaseClient, cache: TableCache, limit = 40): Promise<ElevationApproval[]> {

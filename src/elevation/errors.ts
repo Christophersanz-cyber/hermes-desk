@@ -24,6 +24,18 @@ function errorMessage(error: unknown): string {
   return "Unknown error";
 }
 
+export function missingTableName(error: unknown): string | null {
+  if (!isMissingTableError(error)) return null;
+  const message = errorMessage(error);
+  const quoted = message.match(/'([^']+)'/);
+  if (quoted?.[1]) return quoted[1].split(".").pop() ?? quoted[1];
+  const publicMatch = message.match(/public\.([a-z0-9_]+)/i);
+  if (publicMatch?.[1]) return publicMatch[1];
+  const relation = message.match(/relation "([^"]+)"/i);
+  if (relation?.[1]) return relation[1];
+  return null;
+}
+
 export function isWorkspaceLinkError(error: unknown): boolean {
   const message = errorMessage(error).toLowerCase();
   return message.includes("no elevation workspace") || message.includes("workspace is linked");
@@ -42,10 +54,13 @@ export function toElevationDataErr(error: unknown, signedOut = false): Elevation
     };
   }
   if (isMissingTableError(error)) {
+    const table = missingTableName(error);
     return {
       ok: false,
       code: "missing-table",
-      message: "A Supabase table is missing or not in the API schema yet. Your session is still valid; check the project schema or try again after a deploy.",
+      message: table
+        ? `Supabase table "${table}" is missing or not in the API schema yet. Your session is still valid; check the project schema or try again after a deploy.`
+        : "A Supabase table is missing or not in the API schema yet. Your session is still valid; check the project schema or try again after a deploy.",
       retryable: true,
     };
   }

@@ -488,6 +488,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         setRightOpen(false);
         return;
       }
+      if (phase === "calendar-rail") {
+        setMode("hermes");
+        setSelected("my-bot");
+        setRightOpen(true);
+        return;
+      }
       if (phase === "imagine" || phase === "imagine-starting" || phase === "imagine-refused") {
         setMode("tool");
         setToolId("your-imagination");

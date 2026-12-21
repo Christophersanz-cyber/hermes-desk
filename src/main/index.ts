@@ -724,6 +724,7 @@ function wireIpc(): void {
   }));
   ipcMain.handle("tasks:list", () => desk.tasks());
   ipcMain.handle("desk:brief", () => desk.deskBrief());
+  ipcMain.handle("desk:calendar", (_event, window) => desk.deskBriefCalendar(window));
   ipcMain.handle("tasks:cancel", wrap((id) => desk.cancelTask(String(id ?? ""))));
   ipcMain.handle("persona:get", wrap((slug) => withTimeout(desk.persona(slug as string), PERSONA_READ_MS, PERSONA_TIMEOUT)));
   ipcMain.handle("persona:save", wrap((slug, content) => desk.savePersona(slug as string, content as string)));
@@ -1691,6 +1692,8 @@ async function captureShots(contents: WebContents): Promise<void> {
       if (node) node.click();
       return Boolean(node);
     })()`);
+    await contents.executeJavaScript(`window.__hermesCapture && window.__hermesCapture("calendar-rail")`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
     await contents.executeJavaScript(`(() => {
       if (window.__hermesUpdateRail) {
         window.__hermesUpdateRail({
@@ -1706,11 +1709,12 @@ async function captureShots(contents: WebContents): Promise<void> {
         });
       }
     })()`);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    await save("01-bottom-left-connected-apps-and-update-badge.png");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("01-calendar-rail-day-week-month.png");
+    await save("02-bottom-left-connected-apps-and-update-badge.png");
     await clickAria("Connected Apps");
     await new Promise((resolve) => setTimeout(resolve, 900));
-    await save("02-connected-apps-settings-open.png");
+    await save("03-connected-apps-settings-open.png");
     quitting = true;
     app.quit();
     return;

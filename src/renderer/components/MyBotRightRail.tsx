@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { DeskBriefDetail, DeskBriefSnapshot, DeskBriefSubItem } from "../../shared/desk-brief";
+import type { CalendarRailView } from "../../shared/desk-calendar-window";
+import { calendarWindowForView } from "../../shared/desk-calendar-window";
+import type { DeskBriefDetail, DeskBriefSnapshot, DeskBriefSubItem, DeskCalendarEvent } from "../../shared/desk-brief";
+import { CalendarRailWidget } from "./CalendarRailWidget";
+import { listEventsForView } from "./calendar-rail-utils";
 import { DEFAULT_RIGHT_RAIL_ORDER, type RightRailSectionId } from "../../shared/rail-layout";
 import { CloseIcon } from "../icons";
 import {
@@ -32,6 +36,10 @@ export function MyBotRightRail({
   onOpenBot?: (slug: string) => void;
 }) {
   const [brief, setBrief] = useState<DeskBriefSnapshot | null>(null);
+  const [calView, setCalView] = useState<CalendarRailView>("month");
+  const [calAnchor, setCalAnchor] = useState(() => new Date());
+  const [calSelected, setCalSelected] = useState(() => new Date());
+  const [calEvents, setCalEvents] = useState<DeskCalendarEvent[]>([]);
   const [stack, setStack] = useState<DeskBriefDetail[]>([]);
   const [dragSection, setDragSection] = useState<RightRailSectionId | null>(null);
   const [dropBefore, setDropBefore] = useState<RightRailSectionId | null>(null);
@@ -51,7 +59,26 @@ export function MyBotRightRail({
     };
   }, []);
 
+  useEffect(() => {
+    let cancel = false;
+    const load = () => {
+      const windowRange = calendarWindowForView(calView, calAnchor);
+      void window.hermesDesk.deskBriefCalendar?.(windowRange).then((rows) => {
+        if (!cancel) setCalEvents(Array.isArray(rows) ? rows : []);
+      }).catch(() => {
+        if (!cancel) setCalEvents([]);
+      });
+    };
+    load();
+    const timer = window.setInterval(load, 60_000);
+    return () => {
+      cancel = true;
+      window.clearInterval(timer);
+    };
+  }, [calView, calAnchor]);
+
   const sections = order.length ? order : [...DEFAULT_RIGHT_RAIL_ORDER];
+  const visibleCalendar = listEventsForView(calView, calAnchor, calSelected, calEvents);
   const detail = stack.length ? stack[stack.length - 1]! : null;
 
   function openDetail(next: DeskBriefDetail) {
@@ -138,7 +165,23 @@ export function MyBotRightRail({
                 <span className="rail-grip" aria-hidden="true">⋮⋮</span>
                 <h3>{SECTION_LABELS[sectionId]}</h3>
               </header>
-              {sectionId === "calendar" && <CalendarSection brief={brief} onOpen={(event) => openDetail({ kind: "calendar", event })} />}
+              {sectionId === "calendar" && (
+                <>
+                  <CalendarRailWidget
+                    view={calView}
+                    onView={setCalView}
+                    anchor={calAnchor}
+                    selected={calSelected}
+                    onAnchor={setCalAnchor}
+                    onSelect={setCalSelected}
+                    events={calEvents}
+                  />
+                  <CalendarSection
+                    brief={{ calendar: visibleCalendar, calendarDetail: brief?.calendarDetail, tasks: [], mail: [], notifications: [] }}
+                    onOpen={(event) => openDetail({ kind: "calendar", event })}
+                  />
+                </>
+              )}
               {sectionId === "tasks" && <TasksSection brief={brief} onOpen={(task) => openDetail({ kind: "task", task })} />}
               {sectionId === "mail" && <MailSection brief={brief} onOpen={(mail) => openDetail({ kind: "mail", mail })} />}
               {sectionId === "notifications" && <NotificationsSection brief={brief} onOpen={(item) => openDetail({ kind: "notification", item })} />}
