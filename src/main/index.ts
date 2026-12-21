@@ -723,6 +723,7 @@ function wireIpc(): void {
     return { ok: true, backup: result.backup ? path.basename(result.backup) : "" };
   }));
   ipcMain.handle("tasks:list", () => desk.tasks());
+  ipcMain.handle("desk:brief", () => desk.deskBrief());
   ipcMain.handle("tasks:cancel", wrap((id) => desk.cancelTask(String(id ?? ""))));
   ipcMain.handle("persona:get", wrap((slug) => withTimeout(desk.persona(slug as string), PERSONA_READ_MS, PERSONA_TIMEOUT)));
   ipcMain.handle("persona:save", wrap((slug, content) => desk.savePersona(slug as string, content as string)));
@@ -1667,6 +1668,54 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0161") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await clickText("nav button", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => {
+      const form = document.querySelector(".elevation-signin-form");
+      if (!(form instanceof HTMLElement)) return false;
+      form.insertAdjacentHTML("beforeend", '<div class="elevation-mfa-panel"><p class="meta">Two-factor authentication is required for advisor@elevationhfc.com.</p><label class="field"><span>6-digit authenticator code</span><input aria-label="MFA code" value="123456" /></label><button class="text-btn primary" type="button">Verify 2FA code</button></div><p class="elevation-signin-banner" role="alert">Enter your authenticator code.</p>');
+      return true;
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await save("01-elevation-settings-2fa.png");
+    await contents.executeJavaScript("location.hash = ''");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await clickText(".orch-row", "My Bot");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await clickText(".rail-item-btn", "Lender follow-up");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await save("02-mybot-resizable-right-rail-popup.png");
+    await clickText(".detail-modal .text-btn.primary", "Close");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await clickText(".elevation-ask-halo-fab", "Ask Halo");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await save("03-elevation-floating-ask-halo.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "elevation") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

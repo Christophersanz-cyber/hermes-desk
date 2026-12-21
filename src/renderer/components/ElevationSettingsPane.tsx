@@ -35,6 +35,9 @@ export function ElevationSettingsPane({
   const [mfaCode, setMfaCode] = useState("");
   const [factorId, setFactorId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [signInError, setSignInError] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+  const [verifyingMfa, setVerifyingMfa] = useState(false);
   const [haloEngine, setHaloEngine] = useState<ElevationHaloEngine>(cfg.haloEngine);
   const [supabaseUrl, setSupabaseUrl] = useState(cfg.supabaseUrl);
   const [anonKey, setAnonKey] = useState(cfg.supabaseAnonKey);
@@ -172,7 +175,11 @@ export function ElevationSettingsPane({
               <strong>Advisor Supabase sign-in</strong>
               <p className="meta">Project {auth?.projectRef || cfg.supabaseUrl.replace("https://", "").split(".")[0]} · session stored encrypted on this laptop</p>
               <label className="field"><span>Supabase URL</span><input aria-label="Supabase URL" value={supabaseUrl} onChange={(event) => setSupabaseUrl(event.target.value)} placeholder={ELEVATION_SUPABASE_URL_DEFAULT} /></label>
-              <label className="field"><span>Public anon key</span><input aria-label="Supabase anon key" value={anonKey} onChange={(event) => setAnonKey(event.target.value)} autoComplete="off" /></label>
+              <label className="field">
+                <span>Public anon key</span>
+                <input aria-label="Supabase anon key" value={anonKey} onChange={(event) => setAnonKey(event.target.value)} autoComplete="off" placeholder="eyJ…" />
+                {!anonKey.trim() && <span className="meta elevation-key-hint">Paste the Supabase public anon key here before signing in.</span>}
+              </label>
               <button className="text-btn" type="button" onClick={() => void persistConfig({ supabaseUrl, supabaseAnonKey: anonKey })}>Save Supabase connection</button>
             </div>
             <StatusPill on={Boolean(auth?.signedIn)} label={auth?.signedIn ? "Connected as Advisor · Row-Level Security Active" : auth?.detail || "Signed out"} />
@@ -180,34 +187,88 @@ export function ElevationSettingsPane({
           {!auth?.signedIn && (
             <form className="elevation-signin-form" onSubmit={(event) => {
               event.preventDefault();
-              void window.hermesDesk.elevation?.signIn(email, password).then((result) => {
-                if (!result.ok) { setNotice(result.message); return; }
-                if (result.mfaRequired) { setFactorId(result.factorId); setNotice("Enter your authenticator code."); return; }
+              if (factorId) return;
+              setSignInError("");
+              if (!anonKey.trim()) {
+                setSignInError("Enter your Supabase public anon key first.");
+                return;
+              }
+              setSigningIn(true);
+              void persistConfig({ supabaseUrl, supabaseAnonKey: anonKey }).then(() => {
+                return window.hermesDesk.elevation?.signIn(email, password);
+              }).then((result) => {
+                if (!result) {
+                  setSignInError("Elevation is unavailable in this build.");
+                  return;
+                }
+                if (!result.ok) {
+                  setSignInError(result.message);
+                  return;
+                }
+                if (result.mfaRequired) {
+                  setFactorId(result.factorId);
+                  setNotice("");
+                  setSignInError("");
+                  return;
+                }
                 setPassword("");
                 setNotice("Signed in.");
                 void refreshAuth();
-              });
+              }).catch((error: unknown) => {
+                setSignInError(error instanceof Error ? error.message : "Sign-in failed.");
+              }).finally(() => setSigningIn(false));
             }}>
-              <label className="field"><span>Email</span><input aria-label="Advisor email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-              <label className="field"><span>Password</span><input aria-label="Advisor password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-              {factorId && <label className="field"><span>Authenticator code</span><input aria-label="MFA code" value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" /></label>}
-              <div className="row-actions">
-                <button className="text-btn primary" type="submit">Sign in</button>
-                {factorId && (
-                  <button className="text-btn" type="button" onClick={() => {
-                    void window.hermesDesk.elevation?.signInMfa(mfaCode, factorId).then((result) => {
-                      if (!result.ok) { setNotice(result.message); return; }
-                      setMfaCode("");
+              <label className="field"><span>Email</span><input aria-label="Advisor email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && factorId) event.preventDefault(); }} /></label>
+              <label className="field"><span>Password</span><input aria-label="Advisor password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={Boolean(factorId)} onKeyDown={(event) => {
+                if (event.key === "Enter" && !factorId && !signingIn) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }} /></label>
+              {factorId && (
+                <div className="elevation-mfa-panel">
+                  <p className="meta">Two-factor authentication is required for {email || "your advisor account"}.</p>
+                  <label className="field"><span>6-digit authenticator code</span>
+                    <input aria-label="MFA code" value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} inputMode="numeric" maxLength={6} autoComplete="one-time-code" onKeyDown={(event) => {
+                      if (event.key === "Enter" && mfaCode.trim().length === 6 && !verifyingMfa) {
+                        event.preventDefault();
+                        event.currentTarget.form?.querySelector<HTMLButtonElement>('[data-mfa-verify]')?.click();
+                      }
+                    }} />
+                  </label>
+                  <div className="row-actions">
+                    <button className="text-btn primary" type="button" data-mfa-verify disabled={verifyingMfa || mfaCode.trim().length < 6} onClick={() => {
+                      setSignInError("");
+                      setVerifyingMfa(true);
+                      void window.hermesDesk.elevation?.signInMfa(mfaCode, factorId).then((result) => {
+                        if (!result.ok) {
+                          setSignInError(result.message);
+                          return;
+                        }
+                        setMfaCode("");
+                        setFactorId(null);
+                        setPassword("");
+                        setNotice("Signed in.");
+                        void refreshAuth();
+                      }).finally(() => setVerifyingMfa(false));
+                    }}>{verifyingMfa ? "Verifying…" : "Verify 2FA code"}</button>
+                    <button className="text-btn" type="button" onClick={() => {
+                      void window.hermesDesk.elevation?.signOut();
                       setFactorId(null);
-                      setNotice("Signed in.");
-                      void refreshAuth();
-                    });
-                  }}>Verify MFA</button>
-                )}
-                {auth?.signedIn && (
-                  <button className="text-btn" type="button" onClick={() => void window.hermesDesk.elevation?.signOut().then(() => refreshAuth())}>Sign out</button>
-                )}
-              </div>
+                      setMfaCode("");
+                      setSignInError("");
+                    }}>Cancel</button>
+                  </div>
+                </div>
+              )}
+              {!factorId && (
+                <div className="row-actions">
+                  <button className="text-btn primary" type="submit" disabled={signingIn}>{signingIn ? "Signing in…" : "Sign in"}</button>
+                </div>
+              )}
+              {(signInError || notice) && (
+                <p className={signInError ? "elevation-signin-banner error" : "elevation-signin-banner"} role="alert">{signInError || notice}</p>
+              )}
             </form>
           )}
           {auth?.signedIn && (
@@ -330,7 +391,7 @@ export function ElevationSettingsPane({
           </div>
         </Group>
       )}
-      {notice && <p className="meta" role="status">{notice}</p>}
+      {notice && auth?.signedIn && <p className="meta" role="status">{notice}</p>}
     </>
   );
 }

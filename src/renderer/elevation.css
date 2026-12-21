@@ -336,3 +336,119 @@
   .elevation-kpis { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
   .elevation-split { grid-template-columns: 1fr; }
 }
+
+.elevation-signin-banner {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, #020617);
+  color: var(--text);
+  font-weight: 600;
+}
+.elevation-signin-banner.error { border-color: #ff6b6b; background: color-mix(in srgb, #ff6b6b 18%, #020617); }
+.elevation-key-hint { display: block; margin-top: 4px; color: var(--text-soft); }
+.elevation-mfa-panel { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+
+.elevation-shell { position: relative; }
+.elevation-ask-halo-fab {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 30;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, #020617);
+  color: var(--text);
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 12px 18px;
+  box-shadow: var(--shadow);
+}
+.elevation-ask-halo-drawer {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: min(440px, calc(100% - 32px));
+  max-height: min(72vh, 640px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(110, 168, 254, 0.35);
+  border-radius: 16px;
+  background: #0c1a36;
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+  isolation: isolate;
+}
+.elevation-ask-halo-drawer.minimized { max-height: 52px; overflow: hidden; }
+.elevation-ask-halo-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  background: #0c1a36;
+}
+.elevation-ask-halo-context { padding: 0 14px 8px; background: #0c1a36; }
+.elevation-ask-halo-chips, .elevation-ask-halo-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 8px;
+  background: #0c1a36;
+}
+.elevation-ask-halo-chips button.on { border-color: var(--accent); }
+.elevation-ask-halo-chips button, .elevation-ask-halo-quick button {
+  border: 1px solid var(--line);
+  background: #112a52;
+  color: var(--text);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.elevation-ask-halo-chat {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  padding: 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #0c1a36;
+}
+.halo-line.assistant {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: #112a52;
+}
+.halo-action-cards { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.halo-action-card {
+  text-align: left;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: #173563;
+  color: var(--text);
+  padding: 8px 10px;
+}
+.elevation-ask-halo-compose {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: #0c1a36;
+}
+.elevation-ask-halo-compose input {
+  flex: 1;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #112a52;
+  color: var(--text);
+  padding: 8px 12px;
+}
+.elevation-ask-halo-confirm {
+  padding: 8px 14px 12px;
+  border-top: 1px dashed var(--line);
+  background: #0c1a36;
+}

@@ -7,6 +7,8 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:auth-status", wrap(() => service.authStatus()));
   ipcMain.handle("elevation:sign-in", wrap((email, password) => service.signIn(String(email ?? ""), String(password ?? ""))));
   ipcMain.handle("elevation:sign-in-mfa", wrap((code, factorId) => service.verifyMfa(String(code ?? ""), factorId ? String(factorId) : undefined)));
+  ipcMain.handle("elevation:verify-mfa", wrap((factorId, code) => service.verifyMfa(String(code ?? ""), factorId ? String(factorId) : undefined)));
+  ipcMain.handle("elevation:cancel-mfa", wrap(() => { service.cancelPendingMfa(); return true; }));
   ipcMain.handle("elevation:sign-out", wrap(() => service.signOut()));
   ipcMain.handle("elevation:command-center", wrap(() => service.commandCenter()));
   ipcMain.handle("elevation:engagements", wrap((search) => service.listEngagements(String(search ?? ""))));
