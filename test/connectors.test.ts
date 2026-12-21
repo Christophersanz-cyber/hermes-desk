@@ -176,8 +176,10 @@ describe("My Bot MCP server", () => {
     removeMcpSession(sessionPath);
     expect(existsSync(sessionPath)).toBe(false);
     removeMcpSession(sessionPath);
+    const quitCleanup = readFileSync("src/main/cleanup-before-quit.ts", "utf8");
+    expect(quitCleanup).toContain("removeMcpSession");
     const main = readFileSync("src/main/index.ts", "utf8");
-    expect(main).toMatch(/before-quit[\s\S]{0,240}removeMcpSession/);
+    expect(main).toMatch(/before-quit[\s\S]{0,200}cleanupBeforeQuit/);
     await host.close();
   });
 });
