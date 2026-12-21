@@ -52,7 +52,111 @@ export type ElevationEngagementDetail = ElevationEngagement & {
   summary: string;
   clientName: string;
   updatedAt: string | null;
+  workspaceId: string;
+  contactPhone: string;
+  contactEmail: string;
+  closingDate: string | null;
+  closingStatus: string;
+  milestones: string;
 };
+
+export type ElevationChecklistStatus = "requested" | "uploaded" | "approved" | "waived";
+
+export type ElevationDocument = {
+  id: string;
+  name: string;
+  folder: string;
+  mimeType: string;
+  byteSize: number;
+  version: number;
+  createdAt: string | null;
+  storagePath: string;
+};
+
+export type ElevationContact = {
+  id: string;
+  entityId: string;
+  name: string;
+  role: string;
+  phone: string;
+  email: string;
+  notes: string;
+};
+
+export type ElevationChecklistItem = {
+  id: string;
+  title: string;
+  group: string;
+  status: ElevationChecklistStatus;
+  notes: string;
+};
+
+export type ElevationClosingPatch = {
+  closingDate?: string | null;
+  closingStatus?: string;
+  milestones?: string;
+};
+
+export type ElevationLibraryItem = {
+  id: string;
+  kind: string;
+  category: string;
+  title: string;
+  description: string;
+  fileName: string;
+  updatedAt: string | null;
+};
+
+export type ElevationAuditEntry = {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  createdAt: string | null;
+  engagementId: string | null;
+  engagementName: string;
+  source: "activity" | "portal";
+};
+
+export type ElevationApprovalAction = "approved" | "rejected";
+
+export type ElevationApprovalGate = {
+  id: string;
+  workflowId: string;
+  workflowName: string;
+  stageName: string;
+  gateName: string;
+  status: string;
+  decidedBy: string;
+  note: string;
+  createdAt: string | null;
+};
+
+export type ElevationPortalAccess = {
+  id: string;
+  email: string;
+  organization: string;
+  contactName: string;
+  tier: string;
+  role: string;
+  revoked: boolean;
+  ndaSignedAt: string | null;
+};
+
+export type ElevationPortalState = {
+  liveUrl: string;
+  access: ElevationPortalAccess[];
+  invitationsPending: number;
+};
+
+export type ElevationGdriveStatus = {
+  connected: boolean;
+  detail: string;
+};
+
+export type ElevationFilePickResult =
+  | { ok: true; paths: string[] }
+  | { ok: false; message: string };
 
 export type ElevationClient = {
   id: string;

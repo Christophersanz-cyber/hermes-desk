@@ -54,6 +54,19 @@ import type {
   ElevationInboxItem,
   ElevationPipelineStage,
   ElevationUpload,
+  ElevationApprovalAction,
+  ElevationApprovalGate,
+  ElevationAuditEntry,
+  ElevationChecklistItem,
+  ElevationChecklistStatus,
+  ElevationClosingPatch,
+  ElevationContact,
+  ElevationDocument,
+  ElevationFilePickResult,
+  ElevationGdriveStatus,
+  ElevationLibraryItem,
+  ElevationPortalAccess,
+  ElevationPortalState,
 } from "./elevation";
 
 export type ElevationDeskApi = {
@@ -73,6 +86,27 @@ export type ElevationDeskApi = {
   uploads: () => Promise<ElevationDataResult<ElevationUpload[]>>;
   openFolder: (folder: string) => Promise<void>;
   openPortal: () => Promise<void>;
+  pickLocalFiles: () => Promise<ElevationFilePickResult>;
+  gdriveStatus: () => Promise<ElevationGdriveStatus>;
+  documents: (engagementId: string) => Promise<ElevationDataResult<ElevationDocument[]>>;
+  uploadDocumentsFromLocal: (engagementId: string, folder: string) => Promise<ElevationDataResult<ElevationDocument[]>>;
+  saveDocumentToLocal: (engagementId: string, documentId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  importDocumentFromGdrive: (engagementId: string, folder: string) => Promise<ElevationDataResult<ElevationDocument>>;
+  contacts: (engagementId: string) => Promise<ElevationDataResult<ElevationContact[]>>;
+  saveContact: (engagementId: string, contact: ElevationContact) => Promise<ElevationDataResult<ElevationContact>>;
+  deleteContact: (participantId: string) => Promise<ElevationDataResult<true>>;
+  updateClosing: (engagementId: string, patch: ElevationClosingPatch) => Promise<ElevationDataResult<true>>;
+  checklist: (engagementId: string) => Promise<ElevationDataResult<ElevationChecklistItem[]>>;
+  saveChecklistItem: (engagementId: string, itemId: string, status: ElevationChecklistStatus, notes: string) => Promise<ElevationDataResult<ElevationChecklistItem[]>>;
+  addChecklistItem: (engagementId: string, title: string, group: string) => Promise<ElevationDataResult<ElevationChecklistItem[]>>;
+  library: (search?: string, category?: string) => Promise<ElevationDataResult<ElevationLibraryItem[]>>;
+  uploadLibraryFromLocal: (category: string, title: string) => Promise<ElevationDataResult<ElevationLibraryItem>>;
+  saveLibraryToLocal: (itemId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  auditLog: (engagementId?: string) => Promise<ElevationDataResult<ElevationAuditEntry[]>>;
+  approvalGates: () => Promise<ElevationDataResult<ElevationApprovalGate[]>>;
+  decideApprovalGate: (workflowId: string, gateId: string, decision: ElevationApprovalAction, note: string) => Promise<ElevationDataResult<ElevationApprovalGate[]>>;
+  portalState: (engagementId: string) => Promise<ElevationDataResult<ElevationPortalState>>;
+  setPortalAccess: (accessId: string, revoked: boolean) => Promise<ElevationDataResult<ElevationPortalAccess[]>>;
 };
 
 export type BootInfo = {

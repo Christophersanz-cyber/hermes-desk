@@ -114,9 +114,124 @@ export function mapApproval(row: LooseRow): {
 } {
   return {
     id: pickString(row, ["id"], ""),
-    title: pickString(row, ["title", "document_name", "name"], "Approval"),
-    clientName: pickString(row, ["client_name", "clientName"], ""),
-    status: pickString(row, ["status", "state"], "pending"),
+    title: pickString(row, ["title", "document_name", "name", "gate_id"], "Approval"),
+    clientName: pickString(row, ["client_name", "clientName", "decided_by_name"], ""),
+    status: pickString(row, ["status", "state", "decision"], "pending"),
     createdAt: pickIso(row, ["created_at", "requested_at"]),
+  };
+}
+
+export function mapDocument(row: LooseRow): {
+  id: string;
+  name: string;
+  folder: string;
+  mimeType: string;
+  byteSize: number;
+  version: number;
+  createdAt: string | null;
+  storagePath: string;
+  dealId: string | null;
+} {
+  return {
+    id: pickString(row, ["id"], ""),
+    name: pickString(row, ["name", "file_name", "filename"], "File"),
+    folder: pickString(row, ["folder"], ""),
+    mimeType: pickString(row, ["mime_type", "content_type"], "application/octet-stream"),
+    byteSize: pickNumber(row, ["byte_size", "size"]) ?? 0,
+    version: pickNumber(row, ["version"]) ?? 1,
+    createdAt: pickIso(row, ["created_at"]),
+    storagePath: pickString(row, ["storage_path", "path"], ""),
+    dealId: pickString(row, ["deal_id"], "") || null,
+  };
+}
+
+export function mapActivity(row: LooseRow): {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  createdAt: string | null;
+  entityType: string;
+  entityId: string | null;
+} {
+  return {
+    id: pickString(row, ["id"], ""),
+    kind: pickString(row, ["kind"], ""),
+    title: pickString(row, ["title"], ""),
+    detail: pickString(row, ["detail", "body"], ""),
+    createdAt: pickIso(row, ["created_at"]),
+    entityType: pickString(row, ["entity_type", "entityType"], ""),
+    entityId: pickString(row, ["entity_id", "entityId"], "") || null,
+  };
+}
+
+export function mapLibraryItem(row: LooseRow): {
+  id: string;
+  kind: string;
+  category: string;
+  title: string;
+  description: string;
+  fileName: string;
+  updatedAt: string | null;
+  payloadBase64: string;
+} {
+  return {
+    id: pickString(row, ["id"], ""),
+    kind: pickString(row, ["kind"], "resource"),
+    category: pickString(row, ["category"], "General"),
+    title: pickString(row, ["title", "name"], "Item"),
+    description: pickString(row, ["description"], ""),
+    fileName: pickString(row, ["file_name", "filename"], ""),
+    updatedAt: pickIso(row, ["updated_at", "created_at"]),
+    payloadBase64: pickString(row, ["payload_base64"], ""),
+  };
+}
+
+export function mapPortalAccess(row: LooseRow): {
+  id: string;
+  dealId: string;
+  email: string;
+  organization: string;
+  contactName: string;
+  tier: string;
+  role: string;
+  revoked: boolean;
+  ndaSignedAt: string | null;
+} {
+  return {
+    id: pickString(row, ["id"], ""),
+    dealId: pickString(row, ["deal_id"], ""),
+    email: pickString(row, ["email"], ""),
+    organization: pickString(row, ["organization"], ""),
+    contactName: pickString(row, ["contact_name"], ""),
+    tier: pickString(row, ["tier"], "teaser"),
+    role: pickString(row, ["role"], "client"),
+    revoked: row.revoked === true,
+    ndaSignedAt: pickIso(row, ["nda_signed_at"]),
+  };
+}
+
+export function mapDealRow(row: LooseRow, businessName: string): ReturnType<typeof mapEngagement> & {
+  workspaceId: string;
+  contactPhone: string;
+  contactEmail: string;
+  closingDate: string | null;
+  businessEntityId: string;
+} {
+  const base = mapEngagement(row);
+  const amountCents = pickNumber(row, ["amount_cents"]);
+  const value = amountCents !== null ? amountCents / 100 : base.value;
+  const contactName = pickString(row, ["contact_name", "contactName"], base.clientName);
+  return {
+    ...base,
+    name: businessName || base.name,
+    clientName: contactName,
+    value,
+    summary: pickString(row, ["summary"], base.summary),
+    workspaceId: pickString(row, ["workspace_id"], ""),
+    contactPhone: pickString(row, ["contact_phone"], ""),
+    contactEmail: pickString(row, ["contact_email"], ""),
+    closingDate: pickIso(row, ["closing_date"])?.slice(0, 10) ?? null,
+    businessEntityId: pickString(row, ["business_entity_id"], ""),
   };
 }
