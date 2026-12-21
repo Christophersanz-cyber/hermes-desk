@@ -43,6 +43,37 @@ import type { DesktopLaunch } from "./desktop-app";
 import type { T3Status } from "./t3";
 import type { PhoneTextsApi } from "./phone-texts";
 import type { WslMemoryReport } from "./wsl-memory";
+import type {
+  ElevationApproval,
+  ElevationAuthStatus,
+  ElevationClient,
+  ElevationCommandCenter,
+  ElevationDataResult,
+  ElevationEngagement,
+  ElevationEngagementDetail,
+  ElevationInboxItem,
+  ElevationPipelineStage,
+  ElevationUpload,
+} from "./elevation";
+
+export type ElevationDeskApi = {
+  authStatus: () => Promise<ElevationAuthStatus>;
+  signIn: (email: string, password: string) => Promise<{ ok: true; mfaRequired: false } | { ok: true; mfaRequired: true; factorId: string } | { ok: false; message: string }>;
+  signInMfa: (code: string, factorId?: string) => Promise<{ ok: true; mfaRequired: false } | { ok: false; message: string }>;
+  signOut: () => Promise<void>;
+  commandCenter: () => Promise<ElevationDataResult<ElevationCommandCenter>>;
+  engagements: (search?: string) => Promise<ElevationDataResult<ElevationEngagement[]>>;
+  engagement: (id: string) => Promise<ElevationDataResult<ElevationEngagementDetail | null>>;
+  createEngagement: (name: string) => Promise<ElevationDataResult<ElevationEngagementDetail>>;
+  setEngagementStage: (id: string, stage: string) => Promise<ElevationDataResult<true>>;
+  clients: () => Promise<ElevationDataResult<ElevationClient[]>>;
+  pipeline: () => Promise<ElevationDataResult<ElevationPipelineStage[]>>;
+  inbox: () => Promise<ElevationDataResult<ElevationInboxItem[]>>;
+  approvals: () => Promise<ElevationDataResult<ElevationApproval[]>>;
+  uploads: () => Promise<ElevationDataResult<ElevationUpload[]>>;
+  openFolder: (folder: string) => Promise<void>;
+  openPortal: () => Promise<void>;
+};
 
 export type BootInfo = {
   version: string;
@@ -328,4 +359,5 @@ export type DeskApi = {
   backupSyncPair: (url: string, code: string) => Promise<BackupSyncStatus>;
   backupSyncNow: () => Promise<BackupSyncStatus>;
   backupSyncEnable: (enabled: boolean) => Promise<BackupSyncStatus>;
+  elevation?: ElevationDeskApi;
 };

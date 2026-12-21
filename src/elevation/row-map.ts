@@ -1,0 +1,122 @@
+export type LooseRow = Record<string, unknown>;
+
+export function pickString(row: LooseRow, keys: string[], fallback = ""): string {
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return fallback;
+}
+
+export function pickNumber(row: LooseRow, keys: string[]): number | null {
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim()) {
+      const parsed = Number(value.replace(/[$,]/g, ""));
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+
+export function pickIso(row: LooseRow, keys: string[]): string | null {
+  const text = pickString(row, keys, "");
+  return text || null;
+}
+
+export function mapEngagement(row: LooseRow): {
+  id: string;
+  name: string;
+  stage: string;
+  value: number | null;
+  nextStep: string;
+  side: string;
+  summary: string;
+  clientName: string;
+  updatedAt: string | null;
+} {
+  const name = pickString(row, ["name", "title", "company_name", "company", "deal_name"], "Untitled engagement");
+  const stage = pickString(row, ["stage", "pipeline_stage", "status_label", "phase"], "—");
+  const side = pickString(row, ["side", "deal_side", "transaction_type", "type"], "");
+  const value = pickNumber(row, ["value", "deal_value", "value_usd", "amount", "enterprise_value"]);
+  return {
+    id: pickString(row, ["id"], ""),
+    name,
+    stage,
+    value,
+    nextStep: pickString(row, ["next_step", "nextStep", "next_action"], ""),
+    side,
+    summary: pickString(row, ["summary", "description", "notes"], ""),
+    clientName: pickString(row, ["client_name", "clientName", "company_name"], ""),
+    updatedAt: pickIso(row, ["updated_at", "updatedAt", "modified_at"]),
+  };
+}
+
+export function mapClient(row: LooseRow): {
+  id: string;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+} {
+  return {
+    id: pickString(row, ["id"], ""),
+    name: pickString(row, ["name", "full_name", "contact_name"], "Client"),
+    company: pickString(row, ["company", "company_name", "organization"], ""),
+    email: pickString(row, ["email", "contact_email"], ""),
+    phone: pickString(row, ["phone", "contact_phone", "mobile"], ""),
+  };
+}
+
+export function mapUpload(row: LooseRow): {
+  id: string;
+  fileName: string;
+  clientName: string;
+  createdAt: string | null;
+  kind: string;
+} {
+  const fileName = pickString(row, ["file_name", "filename", "name", "title"], "File");
+  const mime = pickString(row, ["mime_type", "content_type", "kind"], "");
+  const ext = fileName.includes(".") ? fileName.split(".").pop()?.toUpperCase() ?? "" : "";
+  return {
+    id: pickString(row, ["id"], ""),
+    fileName,
+    clientName: pickString(row, ["client_name", "clientName", "company_name"], ""),
+    createdAt: pickIso(row, ["created_at", "uploaded_at", "createdAt"]),
+    kind: mime || ext || "FILE",
+  };
+}
+
+export function mapInbox(row: LooseRow): {
+  id: string;
+  title: string;
+  subtitle: string;
+  createdAt: string | null;
+  status: string;
+} {
+  return {
+    id: pickString(row, ["id"], ""),
+    title: pickString(row, ["title", "subject", "name"], "Item"),
+    subtitle: pickString(row, ["subtitle", "body", "detail", "description"], ""),
+    createdAt: pickIso(row, ["created_at", "received_at"]),
+    status: pickString(row, ["status", "state"], "open"),
+  };
+}
+
+export function mapApproval(row: LooseRow): {
+  id: string;
+  title: string;
+  clientName: string;
+  status: string;
+  createdAt: string | null;
+} {
+  return {
+    id: pickString(row, ["id"], ""),
+    title: pickString(row, ["title", "document_name", "name"], "Approval"),
+    clientName: pickString(row, ["client_name", "clientName"], ""),
+    status: pickString(row, ["status", "state"], "pending"),
+    createdAt: pickIso(row, ["created_at", "requested_at"]),
+  };
+}

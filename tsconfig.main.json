@@ -17,5 +17,5 @@
     "noUnusedParameters": true,
     "types": ["node"]
   },
-  "include": ["src/main", "src/hermes", "src/shared"]
+  "include": ["src/main", "src/hermes", "src/shared", "src/elevation"]
 }

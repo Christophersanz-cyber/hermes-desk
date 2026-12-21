@@ -1,0 +1,37 @@
+import type { ElevationDeskApi } from "../src/shared/api";
+import type { ElevationDataResult } from "../src/shared/elevation";
+import { ELEVATION_SUPABASE_URL_DEFAULT } from "../src/shared/elevation";
+
+function err<T>(code: ElevationDataResult<T> extends { ok: false; code: infer C } ? C : never): ElevationDataResult<T> {
+  return { ok: false, code, message: "Not available in test.", retryable: false } as ElevationDataResult<T>;
+}
+
+export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): ElevationDeskApi {
+  const base: ElevationDeskApi = {
+    authStatus: async () => ({
+      signedIn: false,
+      email: null,
+      userId: null,
+      mfaRequired: false,
+      factorId: null,
+      detail: "Signed out",
+      projectRef: ELEVATION_SUPABASE_URL_DEFAULT.replace("https://", "").split(".")[0] ?? "",
+    }),
+    signIn: async () => ({ ok: false, message: "Not available in test." }),
+    signInMfa: async () => ({ ok: false, message: "Not available in test." }),
+    signOut: async () => undefined,
+    commandCenter: async () => err("signed-out"),
+    engagements: async () => err("signed-out"),
+    engagement: async () => err("signed-out"),
+    createEngagement: async () => err("signed-out"),
+    setEngagementStage: async () => err("signed-out"),
+    clients: async () => err("signed-out"),
+    pipeline: async () => err("signed-out"),
+    inbox: async () => err("signed-out"),
+    approvals: async () => err("signed-out"),
+    uploads: async () => err("signed-out"),
+    openFolder: async () => undefined,
+    openPortal: async () => undefined,
+  };
+  return { ...base, ...overrides };
+}

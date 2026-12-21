@@ -65,6 +65,9 @@ import { readCursorSession, writeCursorSession } from "../hermes/cursor-session"
 import { runCommand } from "../hermes/tool-run";
 import { agentIdOk, asksToMerge, githubPull, progressNote, repoUrlAllowed, safeHttps } from "../shared/cursor";
 import { electronCipher } from "../hermes/secret-box";
+import { cleanElevationWorkspaceConfig } from "../shared/elevation";
+import { registerElevationIpc } from "../elevation/ipc";
+import { ElevationService } from "../elevation/service";
 import { signInConnector } from "./oauth-session";
 import { describeDesktopLaunch, findDesktopApp } from "../shared/desktop-app";
 import { createT3Host } from "./t3-host";
@@ -81,6 +84,7 @@ const hardwareAcceleration = bootSettings.hardwareAcceleration;
 if (!hardwareAcceleration) app.disableHardwareAcceleration();
 
 let desk: Desk;
+let elevationService: ElevationService | null = null;
 let t3Host: ReturnType<typeof createT3Host> | null = null;
 const screenBridges = new Map<string, { close: () => void }>();
 let imagination: ReturnType<typeof createImaginationHost>;
@@ -1142,6 +1146,7 @@ function wireIpc(): void {
     }
     return true;
   });
+  if (elevationService) registerElevationIpc(ipcMain, wrap, elevationService);
 }
 
 function revealMainWindow(): void {
@@ -1547,6 +1552,11 @@ app.whenReady().then(async () => {
   });
   updates.subscribe((view) => { appContents?.send("updates:changed", view); });
   session.defaultSession.setSpellCheckerEnabled(desk.getSettings().spellCheck);
+  elevationService = new ElevationService(
+    dataDir,
+    safeStorage.isEncryptionAvailable() ? electronCipher(safeStorage) : undefined,
+    () => cleanElevationWorkspaceConfig(desk.getSettings().elevation),
+  );
   wireIpc();
   mainWindow = createMainWindow();
   nativeTheme.on("updated", () => {

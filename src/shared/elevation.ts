@@ -1,0 +1,170 @@
+export const ELEVATION_SUPABASE_URL_DEFAULT = "https://rqlvfntrijwxxhufzffi.supabase.co";
+export const ELEVATION_CLIENT_PORTAL_URL = "https://elevate-os-rose.vercel.app";
+export const ELEVATION_LOCAL_FOLDER_DEFAULT = "C:\\Elevation HFC\\Deals";
+
+export type ElevationHaloEngine = "claude-code" | "codex" | "ollama";
+
+export type ElevationWorkspaceConfig = {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  localWorkingFolder: string;
+  haloEngine: ElevationHaloEngine;
+};
+
+export type ElevationAuthStatus = {
+  signedIn: boolean;
+  email: string | null;
+  userId: string | null;
+  mfaRequired: boolean;
+  factorId: string | null;
+  detail: string;
+  projectRef: string;
+};
+
+export type ElevationDataOk<T> = { ok: true; data: T };
+export type ElevationDataErr = {
+  ok: false;
+  code: "signed-out" | "offline" | "missing-table" | "error";
+  message: string;
+  retryable: boolean;
+};
+export type ElevationDataResult<T> = ElevationDataOk<T> | ElevationDataErr;
+
+export type ElevationKpis = {
+  activeEngagements: number;
+  activeEngagementsNote: string;
+  pipelineValue: number;
+  pipelineOpportunities: number;
+  newPortalUploads: number;
+  awaitingApproval: number;
+};
+
+export type ElevationEngagement = {
+  id: string;
+  name: string;
+  stage: string;
+  value: number | null;
+  nextStep: string;
+  side: string;
+};
+
+export type ElevationEngagementDetail = ElevationEngagement & {
+  summary: string;
+  clientName: string;
+  updatedAt: string | null;
+};
+
+export type ElevationClient = {
+  id: string;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+};
+
+export type ElevationPipelineStage = {
+  stage: string;
+  count: number;
+  value: number;
+};
+
+export type ElevationUpload = {
+  id: string;
+  fileName: string;
+  clientName: string;
+  createdAt: string | null;
+  kind: string;
+};
+
+export type ElevationInboxItem = {
+  id: string;
+  title: string;
+  subtitle: string;
+  createdAt: string | null;
+  status: string;
+};
+
+export type ElevationApproval = {
+  id: string;
+  title: string;
+  clientName: string;
+  status: string;
+  createdAt: string | null;
+};
+
+export type ElevationCommandCenter = {
+  kpis: ElevationKpis;
+  engagements: ElevationEngagement[];
+  uploads: ElevationUpload[];
+};
+
+const HALO_ENGINES = new Set<ElevationHaloEngine>(["claude-code", "codex", "ollama"]);
+
+export function cleanHaloEngine(value: unknown): ElevationHaloEngine {
+  return typeof value === "string" && HALO_ENGINES.has(value as ElevationHaloEngine) ? (value as ElevationHaloEngine) : "claude-code";
+}
+
+export function cleanLocalFolder(value: unknown, strict = false): string {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw) return ELEVATION_LOCAL_FOLDER_DEFAULT;
+  if (/^j:/i.test(raw.replace(/\//g, "\\"))) {
+    if (strict) {
+      throw new Error("J:\\ is not used for Elevation HFC. Pick a folder on C:\\ or use Elevation Google Drive.");
+    }
+    return ELEVATION_LOCAL_FOLDER_DEFAULT;
+  }
+  return raw.slice(0, 400);
+}
+
+export function cleanSupabaseUrl(value: unknown): string {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (!raw) return ELEVATION_SUPABASE_URL_DEFAULT;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:") throw new Error("Use https for the Supabase URL.");
+    return url.origin;
+  } catch {
+    return ELEVATION_SUPABASE_URL_DEFAULT;
+  }
+}
+
+export function cleanSupabaseAnonKey(value: unknown): string {
+  return typeof value === "string" ? value.trim().slice(0, 512) : "";
+}
+
+export function defaultElevationWorkspaceConfig(): ElevationWorkspaceConfig {
+  return {
+    supabaseUrl: ELEVATION_SUPABASE_URL_DEFAULT,
+    supabaseAnonKey: "",
+    localWorkingFolder: ELEVATION_LOCAL_FOLDER_DEFAULT,
+    haloEngine: "claude-code",
+  };
+}
+
+export function cleanElevationWorkspaceConfig(value: unknown): ElevationWorkspaceConfig {
+  const base = defaultElevationWorkspaceConfig();
+  if (!value || typeof value !== "object") return base;
+  const row = value as Partial<ElevationWorkspaceConfig>;
+  return {
+    supabaseUrl: cleanSupabaseUrl(row.supabaseUrl),
+    supabaseAnonKey: cleanSupabaseAnonKey(row.supabaseAnonKey),
+    localWorkingFolder: cleanLocalFolder(row.localWorkingFolder),
+    haloEngine: cleanHaloEngine(row.haloEngine),
+  };
+}
+
+export function supabaseProjectRef(url: string): string {
+  try {
+    const host = new URL(url).hostname;
+    return host.split(".")[0] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function formatMoney(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `$${(value / 1_000).toFixed(0)}K`;
+  return `$${value.toFixed(0)}`;
+}

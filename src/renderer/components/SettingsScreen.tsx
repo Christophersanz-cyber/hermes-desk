@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import type { BackupSyncStatus, BootInfo, ConnectionReport, MobileStatus } from "../../shared/api";
+import type { ConnectorView } from "../../shared/connectors";
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
@@ -25,8 +26,9 @@ import { SkillEditor } from "./SkillEditor";
 import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
 import { reviewLines } from "../../shared/review";
+import { ElevationSettingsPane } from "./ElevationSettingsPane";
 
-const PAGES = ["General", "Computer", "Permissions", "Tools", "Imagination", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates"] as const;
+const PAGES = ["General", "Computer", "Permissions", "Tools", "Imagination", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates", "Elevation HFC"] as const;
 type Page = (typeof PAGES)[number];
 
 const ICONS = {
@@ -41,6 +43,7 @@ const ICONS = {
   Mobile: PhoneIcon,
   Usage: ChartIcon,
   Updates: UpdateIcon,
+  "Elevation HFC": MonitorIcon,
 } as const;
 
 function authLabel(state: ConnectionReport["nousAuth"]): string {
@@ -140,6 +143,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [connections, setConnections] = useState<ConnectionReport | null>(null);
   const [profiles, setProfiles] = useState<BotSummary[]>([]);
   const [profileSlug, setProfileSlug] = useState<string | null>(null);
+  const [elevationConnectors, setElevationConnectors] = useState<ConnectorView[] | null>(null);
 
   useEffect(() => { void window.hermesDesk.boot().then(setBoot); }, []);
   useEffect(() => {
@@ -179,6 +183,9 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
     if (page === "General") {
       void window.hermesDesk.getAccount().then((next) => { setAccount(next); setProfileName(next.displayName); setProfileAvatar(next.avatar); });
       void window.hermesDesk.connections().then(setConnections);
+    }
+    if (page === "Elevation HFC") {
+      void window.hermesDesk.connectors().then(setElevationConnectors).catch(() => setElevationConnectors([]));
     }
     if (page !== "Mobile") return undefined;
     let stop = false;
@@ -227,7 +234,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
       <div className="settings-body">
         <div className="pane" key={page}>
           {/* The Connectors page has its own header with the halo and the connected count. */}
-          {page !== "Connectors" && <h1>{page === "Usage" ? "Usage & Billing" : page}</h1>}
+          {page !== "Connectors" && page !== "Elevation HFC" && <h1>{page === "Usage" ? "Usage & Billing" : page}</h1>}
+          {page === "Elevation HFC" && <h1>Elevation HFC</h1>}
           {notice && <div className="banner">{notice}</div>}
           {page === "General" && (
             <>
@@ -835,6 +843,14 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               {profileSlug && page === "Memory" && <MemoryPane slug={profileSlug} locked={false} />}
               {profileSlug && page === "Skills" && <SkillEditor slug={profileSlug} locked={false} structureLocked={profiles.find((bot) => bot.slug === profileSlug)?.protected === true} />}
             </>
+          )}
+          {page === "Elevation HFC" && (
+            <ElevationSettingsPane
+              settings={settings}
+              save={save}
+              connectors={elevationConnectors}
+              onOpenConnectors={() => setPage("Connectors")}
+            />
           )}
           {page === "Updates" && (
             <UpdatePanel
