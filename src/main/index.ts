@@ -1567,6 +1567,11 @@ app.whenReady().then(async () => {
   });
   updates.subscribe((view) => { appContents?.send("updates:changed", view); });
   session.defaultSession.setSpellCheckerEnabled(desk.getSettings().spellCheck);
+  const broadcastElevationAuth = (status: import("../shared/elevation").ElevationAuthStatus) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send("elevation:auth-changed", status);
+    }
+  };
   elevationService = new ElevationService(
     dataDir,
     safeStorage.isEncryptionAvailable() ? electronCipher(safeStorage) : undefined,
@@ -1632,6 +1637,7 @@ app.whenReady().then(async () => {
       modelAvailability: () => loadCurrentModels(),
       runLocal: async ({ brain, prompt, onDelta }) => desk.runHaloAdvisor({ brain, prompt, onDelta }),
     },
+    (status) => broadcastElevationAuth(status),
   );
   wireIpc();
   mainWindow = createMainWindow();
@@ -1668,6 +1674,41 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0162") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await save("01-elevation-signed-in-animated-halo.png");
+    await clickText(".elevation-ask-halo-fab", "Ask Halo");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("02-elevation-ask-halo-open-animated.png");
+    await clickText(".elevation-ask-halo-head .icon-btn", "Close");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await clickText(".orch-row", "My Bot");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await clickText(".rail-item-btn", "Lender follow-up");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await save("03-right-rail-detail-drilldown-source.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0161") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

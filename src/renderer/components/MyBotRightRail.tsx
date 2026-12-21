@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { DeskBriefDetail, DeskBriefSnapshot } from "../../shared/desk-brief";
+import type { DeskBriefDetail, DeskBriefSnapshot, DeskBriefSubItem } from "../../shared/desk-brief";
 import { DEFAULT_RIGHT_RAIL_ORDER, type RightRailSectionId } from "../../shared/rail-layout";
 import { CloseIcon } from "../icons";
-import { CalendarDetailBody, DetailModal } from "./DetailModal";
+import {
+  DetailModal,
+  detailTitleFor,
+  renderBriefDetailBody,
+  sourceActionFor,
+} from "./DetailModal";
 
 const SECTION_LABELS: Record<RightRailSectionId, string> = {
   calendar: "Calendar",
@@ -17,15 +22,17 @@ export function MyBotRightRail({
   rightOpen,
   onClose,
   onPersistOrder,
+  onOpenBot,
 }: {
   order: RightRailSectionId[];
   onOrder: (next: RightRailSectionId[]) => void;
   rightOpen: boolean;
   onClose: () => void;
   onPersistOrder: (next: RightRailSectionId[]) => void;
+  onOpenBot?: (slug: string) => void;
 }) {
   const [brief, setBrief] = useState<DeskBriefSnapshot | null>(null);
-  const [detail, setDetail] = useState<DeskBriefDetail | null>(null);
+  const [stack, setStack] = useState<DeskBriefDetail[]>([]);
   const [dragSection, setDragSection] = useState<RightRailSectionId | null>(null);
   const [dropBefore, setDropBefore] = useState<RightRailSectionId | null>(null);
 
@@ -45,6 +52,39 @@ export function MyBotRightRail({
   }, []);
 
   const sections = order.length ? order : [...DEFAULT_RIGHT_RAIL_ORDER];
+  const detail = stack.length ? stack[stack.length - 1]! : null;
+
+  function openDetail(next: DeskBriefDetail) {
+    setStack([next]);
+  }
+
+  function drillSub(item: DeskBriefSubItem, parent: DeskBriefDetail) {
+    if (item.kind === "calendar-event" && item.start) {
+      const start = item.start;
+      const end = item.end ?? item.start;
+      setStack((rows) => [...rows, {
+        kind: "calendar",
+        event: {
+          id: item.id,
+          title: item.title,
+          start,
+          end,
+          description: item.detail,
+          sourceUrl: item.sourceUrl,
+        },
+      }]);
+      return;
+    }
+    setStack((rows) => [...rows, { kind: "sub", parent, item }]);
+  }
+
+  function closeDetail() {
+    setStack([]);
+  }
+
+  function backDetail() {
+    setStack((rows) => (rows.length <= 1 ? [] : rows.slice(0, -1)));
+  }
 
   function dropOn(target: RightRailSectionId) {
     if (!dragSection || dragSection === target) {
@@ -65,31 +105,20 @@ export function MyBotRightRail({
     setDropBefore(null);
   }
 
-  let detailTitle = "";
   let detailBody: ReactNode = null;
-  if (detail?.kind === "calendar") {
-    detailTitle = detail.event.title;
-    detailBody = <CalendarDetailBody event={detail.event} />;
-  } else if (detail?.kind === "task") {
-    detailTitle = detail.task.title;
-    detailBody = (
-      <>
-        <p><strong>{detail.task.tool}</strong> · {detail.task.status}</p>
-        <p className="detail-scroll" style={{ whiteSpace: "pre-wrap" }}>{detail.task.detail}</p>
-      </>
-    );
-  } else if (detail?.kind === "mail") {
-    detailTitle = detail.mail.title;
-    detailBody = <p className="detail-scroll" style={{ whiteSpace: "pre-wrap" }}>{detail.mail.body}</p>;
-  } else if (detail?.kind === "notification") {
-    detailTitle = detail.item.title;
-    detailBody = (
-      <>
-        <p className="meta">{detail.item.kind === "approval" ? "Approval" : "Alert"} · {new Date(detail.item.at).toLocaleString()}</p>
-        <p style={{ whiteSpace: "pre-wrap" }}>{detail.item.detail}</p>
-      </>
-    );
+  if (detail) {
+    detailBody = renderBriefDetailBody(detail, {
+      onDrillSub: (item) => drillSub(item, detail),
+      onOpenSource: closeDetail,
+    });
   }
+
+  const footActions = detail ? sourceActionFor(detail, {
+    goToBot: (slug) => {
+      closeDetail();
+      onOpenBot?.(slug);
+    },
+  }) : null;
 
   return (
     <>
@@ -109,16 +138,21 @@ export function MyBotRightRail({
                 <span className="rail-grip" aria-hidden="true">⋮⋮</span>
                 <h3>{SECTION_LABELS[sectionId]}</h3>
               </header>
-              {sectionId === "calendar" && <CalendarSection brief={brief} onOpen={(event) => setDetail({ kind: "calendar", event })} />}
-              {sectionId === "tasks" && <TasksSection brief={brief} onOpen={(task) => setDetail({ kind: "task", task })} />}
-              {sectionId === "mail" && <MailSection brief={brief} onOpen={(mail) => setDetail({ kind: "mail", mail })} />}
-              {sectionId === "notifications" && <NotificationsSection brief={brief} onOpen={(item) => setDetail({ kind: "notification", item })} />}
+              {sectionId === "calendar" && <CalendarSection brief={brief} onOpen={(event) => openDetail({ kind: "calendar", event })} />}
+              {sectionId === "tasks" && <TasksSection brief={brief} onOpen={(task) => openDetail({ kind: "task", task })} />}
+              {sectionId === "mail" && <MailSection brief={brief} onOpen={(mail) => openDetail({ kind: "mail", mail })} />}
+              {sectionId === "notifications" && <NotificationsSection brief={brief} onOpen={(item) => openDetail({ kind: "notification", item })} />}
             </section>
           ))}
         </div>
       </aside>
       {detail && (
-        <DetailModal title={detailTitle} onClose={() => setDetail(null)}>
+        <DetailModal
+          title={detailTitleFor(detail)}
+          onClose={closeDetail}
+          onBack={stack.length > 1 ? backDetail : undefined}
+          actions={footActions}
+        >
           {detailBody}
         </DetailModal>
       )}

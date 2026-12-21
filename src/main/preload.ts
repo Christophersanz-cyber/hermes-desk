@@ -232,6 +232,11 @@ const api: DeskApi = {
   backupSyncEnable: (enabled) => ipcRenderer.invoke("backupsync:enable", enabled),
   elevation: {
     authStatus: () => ipcRenderer.invoke("elevation:auth-status"),
+    onAuthChanged: (listener: (status: import("../shared/elevation").ElevationAuthStatus) => void) => {
+      const wrapped = (_event: unknown, status: import("../shared/elevation").ElevationAuthStatus) => listener(status);
+      ipcRenderer.on("elevation:auth-changed", wrapped);
+      return () => ipcRenderer.removeListener("elevation:auth-changed", wrapped);
+    },
     signIn: (email, password) => ipcRenderer.invoke("elevation:sign-in", email, password),
     signInMfa: (code, factorId) => ipcRenderer.invoke("elevation:sign-in-mfa", code, factorId),
     signOut: () => ipcRenderer.invoke("elevation:sign-out"),

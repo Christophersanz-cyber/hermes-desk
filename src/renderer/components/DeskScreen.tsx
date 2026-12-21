@@ -593,6 +593,17 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   }, []);
 
   useEffect(() => {
+    const openElevation = () => {
+      setSettingsOpen(false);
+      window.location.hash = "";
+      setMode("elevation");
+      setSelected(null);
+    };
+    window.addEventListener("hermes:open-elevation", openElevation);
+    return () => window.removeEventListener("hermes:open-elevation", openElevation);
+  }, []);
+
+  useEffect(() => {
     const query = window.matchMedia(`(max-width: ${NARROW_LAYOUT_PX - 1}px)`);
     const apply = () => {
       const width = window.innerWidth;
@@ -1150,6 +1161,8 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         )}
         {mode === "elevation" ? (
           <ElevationWorkspace
+            active
+            settingsOpen={settingsOpen}
             config={cleanElevationWorkspaceConfig(settings.elevation)}
             onOpenSettings={() => { window.location.hash = "#/settings"; }}
           />
@@ -1462,6 +1475,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           rightOpen={rightOpen}
           onClose={() => setRightOpen(false)}
           onPersistOrder={(next) => void window.hermesDesk.updateSettings({ window: { ...settings.window, rightRailOrder: next } })}
+          onOpenBot={(slug) => { setMode("hermes"); setSelected(slug); }}
         />
       )}
       {mode === "hermes" && bot && !pagesOpen && !textsOpen && bot.slug !== "my-bot" && (

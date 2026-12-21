@@ -43,13 +43,17 @@ describe("Halo workspace actions", () => {
 describe("elevation MFA flow", () => {
   it("requires TOTP before persisting an aal2 session", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "elevation-mfa-"));
+    let aalLevel: "aal1" | "aal2" = "aal1";
     const client = {
       auth: {
         signInWithPassword: vi.fn().mockResolvedValue({ data: { session: { access_token: "a", refresh_token: "r", user: { id: "u" } } }, error: null }),
         mfa: {
-          getAuthenticatorAssuranceLevel: vi.fn().mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal2" } }),
+          getAuthenticatorAssuranceLevel: vi.fn().mockImplementation(async () => ({ data: { currentLevel: aalLevel, nextLevel: "aal2" } })),
           listFactors: vi.fn().mockResolvedValue({ data: { totp: [{ id: "factor-1", status: "verified" }] } }),
-          challengeAndVerify: vi.fn().mockResolvedValue({ data: {}, error: null }),
+          challengeAndVerify: vi.fn().mockImplementation(async () => {
+            aalLevel = "aal2";
+            return { data: {}, error: null };
+          }),
         },
         getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "a2", refresh_token: "r2", user: { id: "u", email: "a@test.com" } } } }),
         signOut: vi.fn().mockResolvedValue({}),
@@ -71,11 +75,15 @@ describe("elevation MFA flow", () => {
       },
     );
     (service as unknown as { buildClient: () => typeof client }).buildClient = () => client;
+    (service as unknown as { client: typeof client }).client = client;
+    (service as unknown as { resolveWorkspaceLink: (id: string) => Promise<string | null> }).resolveWorkspaceLink = async () => "ws-1";
     const signIn = await service.signIn("a@test.com", "secret");
     expect(signIn.ok && signIn.mfaRequired).toBe(true);
     if (signIn.ok && signIn.mfaRequired) expect(signIn.factorId).toBe("factor-1");
     const verify = await service.verifyMfa("123456", "factor-1");
     expect(verify.ok).toBe(true);
+    const status = await service.authStatus();
+    expect(status.signedIn).toBe(true);
     expect(client.auth.mfa.challengeAndVerify).toHaveBeenCalledWith({ factorId: "factor-1", code: "123456" });
     rmSync(dir, { recursive: true, force: true });
   });

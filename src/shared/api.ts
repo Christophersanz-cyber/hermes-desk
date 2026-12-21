@@ -84,7 +84,8 @@ import type {
 
 export type ElevationDeskApi = {
   authStatus: () => Promise<ElevationAuthStatus>;
-  signIn: (email: string, password: string) => Promise<{ ok: true; mfaRequired: false } | { ok: true; mfaRequired: true; factorId: string } | { ok: false; message: string }>;
+  onAuthChanged?: (listener: (status: ElevationAuthStatus) => void) => () => void;
+  signIn: (email: string, password: string) => Promise<{ ok: true; mfaRequired: false } | { ok: true; mfaRequired: true; factorId: string; email?: string } | { ok: false; message: string }>;
   signInMfa: (code: string, factorId?: string) => Promise<{ ok: true; mfaRequired: false } | { ok: false; message: string }>;
   signOut: () => Promise<void>;
   commandCenter: () => Promise<ElevationDataResult<ElevationCommandCenter>>;

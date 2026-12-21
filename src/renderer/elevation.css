@@ -356,14 +356,19 @@
   right: 20px;
   bottom: 20px;
   z-index: 30;
-  border: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 22%, #020617);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid rgba(110, 168, 254, 0.55);
+  background: #0c1a36;
   color: var(--text);
   font-weight: 700;
   border-radius: 999px;
-  padding: 12px 18px;
-  box-shadow: var(--shadow);
+  padding: 8px 16px 8px 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
 }
+.elevation-ask-halo-fab-halo { flex: 0 0 auto; }
+.elevation-ask-halo-head-halo { flex: 0 0 auto; }
 .elevation-ask-halo-drawer {
   position: absolute;
   right: 16px;
