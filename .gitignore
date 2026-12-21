@@ -22,3 +22,4 @@ coverage/
 *.pem
 *.pfx
 .capture-0154/
+.capture-elevation/

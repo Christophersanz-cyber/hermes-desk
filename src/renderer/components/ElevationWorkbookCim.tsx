@@ -24,6 +24,39 @@ function formatRatio(value: number | null): string {
   return `${value.toFixed(2)}x`;
 }
 
+function winPath(...parts: string[]): string {
+  return parts
+    .map((part) => part.replace(/[\\/]+$/g, "").replace(/^[\\/]+/g, ""))
+    .filter(Boolean)
+    .join("\\");
+}
+
+function resolvedIncomeValue(
+  bundle: ElevationWorkbookBundle,
+  lineKey: string,
+  periodId: string,
+): number | null {
+  const stored = bundle.workbook.cells.income?.[lineKey]?.[periodId] ?? null;
+  if (stored !== null) return stored;
+  const metrics = bundle.metrics.find((row) => row.periodId === periodId);
+  if (!metrics) return null;
+  if (lineKey === "gross_profit") return metrics.grossProfit;
+  if (lineKey === "net_income") return metrics.netIncome;
+  if (lineKey === "ebitda") return metrics.ebitda;
+  return null;
+}
+
+function resolvedStatementValue(
+  bundle: ElevationWorkbookBundle,
+  statement: ElevationStatementType,
+  lineKey: string,
+  periodId: string,
+): number | null {
+  if (statement === "income") return resolvedIncomeValue(bundle, lineKey, periodId);
+  const stored = bundle.workbook.cells[statement]?.[lineKey]?.[periodId] ?? null;
+  return stored;
+}
+
 export function ElevationWorkbookCim({
   detail,
   config,
@@ -195,7 +228,7 @@ export function ElevationWorkbookCim({
               </button>
             )}
           </div>
-          <p className="meta">Deal folder · {config.localWorkingFolder}\\{detail.name}\\Exports</p>
+          <p className="meta">Deal folder · {winPath(config.localWorkingFolder, detail.name, "Exports")}</p>
           <table className="elevation-table elevation-fin-table">
             <thead>
               <tr>
@@ -208,11 +241,12 @@ export function ElevationWorkbookCim({
                 <tr key={line.key}>
                   <td>{line.label}</td>
                   {periods.map((period) => {
-                    const value = bundle?.workbook.cells[statement]?.[line.key]?.[period.id] ?? null;
+                    const value = bundle ? resolvedStatementValue(bundle, statement, line.key, period.id) : null;
                     return (
                       <td key={period.id}>
                         {line.editable ? (
                           <input
+                            key={`${line.key}-${period.id}-${value ?? "empty"}`}
                             className="elevation-fin-input"
                             defaultValue={value === null ? "" : String(value)}
                             onBlur={(event) => saveCell(line.key, period.id, event.target.value)}

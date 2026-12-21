@@ -1528,6 +1528,7 @@ app.whenReady().then(async () => {
       iconData: tool.iconData,
       desktopOnly: tool.desktopOnly === true,
     })),
+    elevation: () => elevationService,
   });
   startHidden = !capture && startsHidden(process.argv, app.getLoginItemSettings().wasOpenedAtLogin === true);
   if (process.platform === "win32" && desk.getSettings().openAtLogin) {
@@ -1666,6 +1667,56 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "elevation") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await save("01-mybot-rail-with-workspaces.png");
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await save("02-elevation-command-center.png");
+    await clickText("tbody tr", "Acme HVAC");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await clickText(".elevation-subtabs button", "Workbook & CIM");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await save("03-elevation-deal-room-workbook.png");
+    await clickText(".elevation-subtabs button", "Halo AI");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await clickText(".elevation-halo-chip", "SDE & Adjusted EBITDA Review");
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await save("04-elevation-halo-copilot.png");
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await clickText("nav button", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await contents.executeJavaScript(`(() => {
+      document.documentElement.style.zoom = "0.78";
+      const area = document.querySelector(".settings-body");
+      if (area instanceof HTMLElement) area.scrollTop = 0;
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await save("05-elevation-settings.png");
+    await contents.executeJavaScript("document.documentElement.style.zoom = ''");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "0154") {
     // The data folder is seeded by the capture runner (a Hermes chat, other bots' chats, one bad-looking Activity row).
     if (contents.isLoading()) {

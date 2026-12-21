@@ -149,6 +149,14 @@ class MainActivity : ComponentActivity() {
                     },
                     onAllowTexts = { requestTextPermissions() },
                     onNotificationAccess = { openNotificationAccess() },
+                    onElevationWorkspace = { model.setElevationWorkspaceEnabled(it) },
+                    onOpenElevation = { model.openElevation() },
+                    onCloseElevation = { model.closeElevation() },
+                    onRefreshElevation = { model.refreshElevationCommand() },
+                    onElevationSearch = { model.setElevationSearch(it) },
+                    onOpenElevationEngagement = { model.openElevationEngagement(it) },
+                    onCloseElevationEngagement = { model.closeElevationEngagement() },
+                    onRunElevationHalo = { model.runElevationHalo() },
                 )
                 val waiting by SmsRuntime.pending.collectAsState()
                 SmsConfirmDialog(

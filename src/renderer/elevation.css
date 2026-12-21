@@ -140,7 +140,15 @@
 .elevation-uploads,
 .elevation-list,
 .elevation-pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.elevation-uploads li { display: flex; gap: 10px; align-items: flex-start; }
+.elevation-uploads li { display: flex; gap: 12px; align-items: flex-start; }
+.elevation-upload-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.elevation-upload-copy strong { display: block; line-height: 1.35; }
+.elevation-upload-copy .meta { display: block; line-height: 1.35; }
 .elevation-file-kind {
   min-width: 36px;
   text-align: center;
@@ -199,6 +207,21 @@
   background: var(--accent);
   border-radius: 999px;
   padding: 2px 8px;
+}
+
+.elevation-settings-card .field {
+  width: 100%;
+  box-sizing: border-box;
+}
+.elevation-settings-card .field input {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  text-align: left;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
 }
 
 .elevation-settings-card .elevation-status-pill {

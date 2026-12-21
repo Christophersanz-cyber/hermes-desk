@@ -77,6 +77,11 @@ class SecureStore(context: Context) {
         get() = prefs.getBoolean("textsEnabled", false)
         set(value) { prefs.edit().putBoolean("textsEnabled", value).apply() }
 
+    /** Show Elevation HFC workspace screens on this phone (off by default). */
+    var elevationWorkspaceEnabled: Boolean
+        get() = prefs.getBoolean("elevationWorkspaceEnabled", false)
+        set(value) { prefs.edit().putBoolean("elevationWorkspaceEnabled", value).apply() }
+
     /** Wall clock of the last automatic or manual update check. 0 means never. */
     var lastUpdateCheckMs: Long
         get() = prefs.getLong("lastUpdateCheckMs", 0L)

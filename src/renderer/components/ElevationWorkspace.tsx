@@ -343,7 +343,13 @@ function UploadList({ uploads }: { uploads: ElevationCommandCenter["uploads"] })
       <h3>Recent client portal uploads</h3>
       <ul className="elevation-uploads">
         {uploads.map((row) => (
-          <li key={row.id}><span className="elevation-file-kind">{row.kind}</span><span><strong>{row.fileName}</strong><span className="meta">{row.clientName}</span></span></li>
+          <li key={row.id}>
+            <span className="elevation-file-kind">{row.kind}</span>
+            <span className="elevation-upload-copy">
+              <strong>{row.fileName}</strong>
+              <span className="meta">{row.clientName}</span>
+            </span>
+          </li>
         ))}
         {uploads.length === 0 && <li className="meta">No uploads reported yet.</li>}
       </ul>

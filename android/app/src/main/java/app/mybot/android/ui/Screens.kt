@@ -163,7 +163,7 @@ import app.mybot.android.data.homeLaptopOfflineBanner
 import app.mybot.android.data.linkBannerKind
 import kotlinx.coroutines.launch
 
-private enum class Screen { Pair, Settings, Chat, Home, Pages, Page }
+private enum class Screen { Pair, Settings, Chat, Home, Pages, Page, ElevationCommand, ElevationDetail }
 
 @Composable
 fun DeskRoot(
@@ -210,10 +210,20 @@ fun DeskRoot(
     onAllowTexts: () -> Unit = {},
     onNotificationAccess: () -> Unit = {},
     onStopSpeech: () -> Unit = {},
+    onElevationWorkspace: (Boolean) -> Unit = {},
+    onOpenElevation: () -> Unit = {},
+    onCloseElevation: () -> Unit = {},
+    onRefreshElevation: () -> Unit = {},
+    onElevationSearch: (String) -> Unit = {},
+    onOpenElevationEngagement: (String) -> Unit = {},
+    onCloseElevationEngagement: () -> Unit = {},
+    onRunElevationHalo: () -> Unit = {},
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings && !state.showPageList -> Screen.Pair
         state.showSettings -> Screen.Settings
+        state.showElevation && state.elevationEngagementId != null -> Screen.ElevationDetail
+        state.showElevation -> Screen.ElevationCommand
         state.selected != null -> Screen.Chat
         state.openPage != null && state.selected == null -> Screen.Page
         state.showPageList && state.openPage == null -> Screen.Pages
@@ -258,6 +268,10 @@ fun DeskRoot(
                             scope.launch { drawer.close() }
                             onOpenPageList()
                         },
+                        onOpenElevation = {
+                            scope.launch { drawer.close() }
+                            onOpenElevation()
+                        },
                     )
                 }
             },
@@ -275,7 +289,36 @@ fun DeskRoot(
                 when (target) {
                     Screen.Settings -> {
                         BackHandler { onOpenSettings(false) }
-                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors, onCheckUpdates, onApplyUpdate, onPairBackup, onScanBackup, onRemoveBackup, onTextsEnabled, onAllowTexts, onNotificationAccess)
+                        SettingsScreen(state, onOpenSettings, onVoiceSpeed, onSpeakReplies, onForget, onOpenTailscale, onThemeColors, onCheckUpdates, onApplyUpdate, onPairBackup, onScanBackup, onRemoveBackup, onTextsEnabled, onAllowTexts, onNotificationAccess, onElevationWorkspace)
+                    }
+                    Screen.ElevationCommand -> {
+                        BackHandler { onCloseElevation() }
+                        ElevationCommandScreen(
+                            state = state,
+                            data = state.elevationCommand,
+                            loading = state.elevationLoading,
+                            error = state.elevationError,
+                            onBack = onCloseElevation,
+                            onRefresh = onRefreshElevation,
+                            onOpenEngagement = onOpenElevationEngagement,
+                            search = state.elevationSearch,
+                            onSearch = onElevationSearch,
+                        )
+                    }
+                    Screen.ElevationDetail -> {
+                        BackHandler { onCloseElevationEngagement() }
+                        ElevationDetailScreen(
+                            detail = state.elevationDetail,
+                            checklist = state.elevationChecklist,
+                            documents = state.elevationDocuments,
+                            approvals = state.elevationApprovals,
+                            haloText = state.elevationHaloText,
+                            haloLoading = state.elevationHaloLoading,
+                            loading = state.elevationLoading,
+                            error = state.elevationError,
+                            onBack = onCloseElevationEngagement,
+                            onRunHalo = onRunElevationHalo,
+                        )
                     }
                     Screen.Chat -> {
                         BackHandler { onSelect(null) }
@@ -699,7 +742,7 @@ private fun Pin(bot: Bot, onClick: () -> Unit) {
 }
 
 @Composable
-fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () -> Unit, onHome: () -> Unit = {}, onOpenPages: () -> Unit = {}) {
+fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () -> Unit, onHome: () -> Unit = {}, onOpenPages: () -> Unit = {}, onOpenElevation: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             BrandRow(state, Modifier.weight(1f)) { state.bots.firstOrNull { it.slug == "my-bot" }?.let(onSelect) }
@@ -733,6 +776,25 @@ fun BotDrawer(state: DeskUiState, onSelect: (Bot) -> Unit, onOpenSettings: () ->
             Icon(Icons.Filled.Check, contentDescription = null, tint = FgSoft, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(14.dp))
             Text("Pages", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        if (state.elevationWorkspaceEnabled) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onOpenElevation)
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .semantics { contentDescription = "Elevation HFC" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Accent, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("Elevation HFC", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Command Center", color = FgSoft, fontSize = 12.sp)
+                }
+            }
         }
         SectionLabel("Bots", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp))
         LazyColumn(Modifier.weight(1f)) {
@@ -1917,6 +1979,7 @@ fun SettingsScreen(
     onTextsEnabled: (Boolean) -> Unit = {},
     onAllowTexts: () -> Unit = {},
     onNotificationAccess: () -> Unit = {},
+    onElevationWorkspace: (Boolean) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2015,6 +2078,7 @@ fun SettingsScreen(
                 )
             }
         }
+        ElevationSettingsCard(state, onElevationWorkspace)
         SettingsCard("About") {
             Row { Text("Phone app", color = Fg, fontSize = 15.sp, modifier = Modifier.weight(1f)); Text(state.version, color = FgSoft, fontSize = 15.sp) }
             if (state.desktopVersion.isNotBlank()) {
