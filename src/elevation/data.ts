@@ -12,8 +12,10 @@ import type {
   ElevationUpload,
 } from "../shared/elevation";
 import { toElevationDataErr, isMissingTableError } from "./errors";
-import { mapApproval, mapClient, mapEngagement, mapInbox, mapUpload, type LooseRow } from "./row-map";
+import { readClosingOverlay } from "./data-deal-room";
+import { mapApproval, mapClient, mapDealRow, mapEngagement, mapInbox, mapUpload, type LooseRow } from "./row-map";
 import { APPROVAL_TABLES, CLIENT_TABLES, ENGAGEMENT_TABLES, INBOX_TABLES, UPLOAD_TABLES } from "./tables";
+import { loadBusinessNames } from "./workspace";
 
 type TableCache = Partial<Record<string, string>>;
 
@@ -48,20 +50,51 @@ async function queryRows(client: SupabaseClient, table: string, columns: string,
   return Array.isArray(data) ? (data as unknown as LooseRow[]) : [];
 }
 
-export async function loadEngagements(client: SupabaseClient, cache: TableCache, limit = 50): Promise<ElevationEngagement[]> {
+function toEngagementRow(mapped: ReturnType<typeof mapDealRow> | ReturnType<typeof mapEngagement>): ElevationEngagement {
+  return {
+    id: mapped.id,
+    name: mapped.name,
+    stage: mapped.stage,
+    value: mapped.value,
+    nextStep: mapped.nextStep,
+    side: mapped.side,
+  };
+}
+
+function toEngagementDetail(
+  mapped: ReturnType<typeof mapDealRow>,
+  closing: { closingStatus: string; milestones: string },
+): ElevationEngagementDetail {
+  return {
+    ...toEngagementRow(mapped),
+    summary: mapped.summary,
+    clientName: mapped.clientName,
+    updatedAt: mapped.updatedAt,
+    workspaceId: mapped.workspaceId,
+    contactPhone: mapped.contactPhone,
+    contactEmail: mapped.contactEmail,
+    closingDate: mapped.closingDate,
+    closingStatus: closing.closingStatus || mapped.stage,
+    milestones: closing.milestones,
+  };
+}
+
+async function mapDealEngagementRows(client: SupabaseClient, cache: TableCache, rows: LooseRow[]): Promise<ReturnType<typeof mapDealRow>[]> {
+  const isDeals = rows.some((row) => row.business_entity_id != null);
+  if (!isDeals) return rows.map((row) => ({ ...mapDealRow(row, mapEngagement(row).name), businessEntityId: "" }));
+  cache.entity = "entities";
+  const names = await loadBusinessNames(client, cache, rows.map((row) => String(row.business_entity_id ?? "")));
+  return rows.map((row) => mapDealRow(row, names.get(String(row.business_entity_id ?? "")) ?? mapEngagement(row).name));
+}
+
+export async function loadEngagements(client: SupabaseClient, cache: TableCache, limit = 50, workspaceId?: string): Promise<ElevationEngagement[]> {
   const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
-  const rows = await queryRows(client, table, "*", { order: "updated_at", ascending: false, limit });
-  return rows.map((row) => {
-    const mapped = mapEngagement(row);
-    return {
-      id: mapped.id,
-      name: mapped.name,
-      stage: mapped.stage,
-      value: mapped.value,
-      nextStep: mapped.nextStep,
-      side: mapped.side,
-    };
-  });
+  let rows = await queryRows(client, table, "*", { order: "updated_at", ascending: false, limit });
+  if (workspaceId && table === "deals") {
+    rows = rows.filter((row) => String(row.workspace_id ?? "") === workspaceId);
+  }
+  const mapped = await mapDealEngagementRows(client, cache, rows);
+  return mapped.map(toEngagementRow);
 }
 
 export async function loadEngagementDetail(client: SupabaseClient, cache: TableCache, id: string): Promise<ElevationEngagementDetail | null> {
@@ -69,22 +102,47 @@ export async function loadEngagementDetail(client: SupabaseClient, cache: TableC
   const { data, error } = await client.from(table).select("*").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const mapped = mapEngagement(data as LooseRow);
-  return {
-    id: mapped.id,
-    name: mapped.name,
-    stage: mapped.stage,
-    value: mapped.value,
-    nextStep: mapped.nextStep,
-    side: mapped.side,
-    summary: mapped.summary,
-    clientName: mapped.clientName,
-    updatedAt: mapped.updatedAt,
-  };
+  const [mapped] = await mapDealEngagementRows(client, cache, [data as LooseRow]);
+  const closing = mapped.workspaceId ? await readClosingOverlay(client, cache, mapped.workspaceId, mapped.id) : { closingStatus: "", milestones: "" };
+  return toEngagementDetail(mapped, closing);
 }
 
-export async function createEngagement(client: SupabaseClient, cache: TableCache, input: { name: string }): Promise<ElevationEngagementDetail> {
+export async function createEngagement(client: SupabaseClient, cache: TableCache, input: { name: string; workspaceId?: string }): Promise<ElevationEngagementDetail> {
   const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
+  if (table === "deals" && input.workspaceId) {
+    cache.entity = "entities";
+    const business = await client.from("entities").insert({
+      workspace_id: input.workspaceId,
+      kind: "business",
+      name: input.name.trim().slice(0, 200),
+    }).select("*").single();
+    if (business.error) throw business.error;
+    const businessId = String((business.data as LooseRow).id ?? "");
+    const contact = await client.from("entities").insert({
+      workspace_id: input.workspaceId,
+      kind: "owner",
+      name: "Primary contact",
+    }).select("*").single();
+    if (contact.error) throw contact.error;
+    const contactId = String((contact.data as LooseRow).id ?? "");
+    const { data, error } = await client.from(table).insert({
+      workspace_id: input.workspaceId,
+      business_entity_id: businessId,
+      contact_name: "Primary contact",
+      stage: "Intake",
+      amount_cents: null,
+      summary: "",
+    }).select("*").single();
+    if (error) throw error;
+    await client.from("deal_participants").insert({
+      workspace_id: input.workspaceId,
+      deal_id: String((data as LooseRow).id ?? ""),
+      entity_id: contactId,
+      role: "Primary contact",
+    });
+    const [mapped] = await mapDealEngagementRows(client, cache, [data as LooseRow]);
+    return toEngagementDetail(mapped, { closingStatus: mapped.stage, milestones: "" });
+  }
   const payload: LooseRow = {
     name: input.name.trim().slice(0, 200),
     stage: "Lead",
@@ -92,18 +150,8 @@ export async function createEngagement(client: SupabaseClient, cache: TableCache
   };
   const { data, error } = await client.from(table).insert(payload).select("*").single();
   if (error) throw error;
-  const mapped = mapEngagement(data as LooseRow);
-  return {
-    id: mapped.id,
-    name: mapped.name,
-    stage: mapped.stage,
-    value: mapped.value,
-    nextStep: mapped.nextStep,
-    side: mapped.side,
-    summary: mapped.summary,
-    clientName: mapped.clientName,
-    updatedAt: mapped.updatedAt,
-  };
+  const mapped = mapDealRow(data as LooseRow, input.name);
+  return toEngagementDetail(mapped, { closingStatus: mapped.stage, milestones: "" });
 }
 
 export async function updateEngagementStage(client: SupabaseClient, cache: TableCache, id: string, stage: string): Promise<void> {
@@ -112,10 +160,20 @@ export async function updateEngagementStage(client: SupabaseClient, cache: Table
   if (error) throw error;
 }
 
-export async function loadClients(client: SupabaseClient, cache: TableCache): Promise<ElevationClient[]> {
+export async function loadClients(client: SupabaseClient, cache: TableCache, workspaceId?: string): Promise<ElevationClient[]> {
   const table = await selectTable(client, cache, "clients", CLIENT_TABLES);
-  const rows = await queryRows(client, table, "*", { order: "name", limit: 200 });
-  return rows.map((row) => mapClient(row));
+  let rows = await queryRows(client, table, "*", { order: "name", limit: 200 });
+  if (workspaceId && table === "entities") rows = rows.filter((row) => String(row.workspace_id ?? "") === workspaceId);
+  return rows.map((row) => {
+    const mapped = mapClient(row);
+    if (table === "entities") {
+      return {
+        ...mapped,
+        company: mapped.company || String(row.kind ?? ""),
+      };
+    }
+    return mapped;
+  });
 }
 
 export async function loadUploads(client: SupabaseClient, cache: TableCache, limit = 20): Promise<ElevationUpload[]> {

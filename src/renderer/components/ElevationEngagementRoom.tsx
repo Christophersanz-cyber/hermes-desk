@@ -1,0 +1,480 @@
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  ELEVATION_CLIENT_PORTAL_URL,
+  formatMoney,
+  type ElevationChecklistItem,
+  type ElevationChecklistStatus,
+  type ElevationContact,
+  type ElevationDataResult,
+  type ElevationDocument,
+  type ElevationEngagementDetail,
+  type ElevationPortalState,
+  type ElevationWorkspaceConfig,
+} from "../../shared/elevation";
+
+type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook";
+
+const DEAL_TABS: { id: DealTab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "documents", label: "Documents" },
+  { id: "contacts", label: "Contacts & Closing" },
+  { id: "checklist", label: "Checklist" },
+  { id: "portal", label: "Client Portal" },
+  { id: "approvals", label: "Approvals" },
+  { id: "audit", label: "Audit Log" },
+  { id: "workbook", label: "Workbook & CIM" },
+];
+
+function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="elevation-error" role="alert">
+      <p>{message}</p>
+      <button className="text-btn primary" type="button" onClick={onRetry}>Retry</button>
+    </div>
+  );
+}
+
+function useDealLoad<T>(enabled: boolean, loader: () => Promise<ElevationDataResult<T>>, deps: unknown[]): {
+  data: T | null;
+  error: string | null;
+  reload: () => void;
+  loading: boolean;
+} {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [tick, setTick] = useState(0);
+  const reload = useCallback(() => setTick((value) => value + 1), []);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    setLoading(true);
+    void loader().then((result) => {
+      if (!live) return;
+      if (result.ok) {
+        setData(result.data);
+        setError(null);
+      } else {
+        setData(null);
+        setError(result.message);
+      }
+      setLoading(false);
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, tick, ...deps]);
+  return { data, error, reload, loading };
+}
+
+export function ElevationEngagementRoom({
+  detail,
+  config,
+  onBack,
+  onOpenSettings,
+  onRefreshDetail,
+}: {
+  detail: ElevationEngagementDetail;
+  config: ElevationWorkspaceConfig;
+  onBack: () => void;
+  onOpenSettings: () => void;
+  onRefreshDetail: () => void;
+}) {
+  const api = window.hermesDesk.elevation;
+  const [tab, setTab] = useState<DealTab>("overview");
+  const [notice, setNotice] = useState("");
+  const [docFolder, setDocFolder] = useState("Advisor uploads");
+  const documents = useDealLoad(tab === "documents" || tab === "checklist", () => api?.documents(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const checklist = useDealLoad(tab === "checklist", () => api?.checklist(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const contacts = useDealLoad(tab === "contacts", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const portal = useDealLoad(tab === "portal", () => api?.portalState(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const audit = useDealLoad(tab === "audit", () => api?.auditLog(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const gates = useDealLoad(tab === "approvals", () => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+
+  const savedFolder = `${config.localWorkingFolder}\\${detail.name}`;
+
+  function renderTab(): ReactNode {
+    if (tab === "overview") {
+      return (
+        <section className="elevation-panel">
+          <p>{detail.summary || "No summary yet."}</p>
+          <p className="meta">Stage · {detail.stage}</p>
+          <p className="meta">Value · {formatMoney(detail.value)}</p>
+          <p className="meta">Client · {detail.clientName || "—"}</p>
+          <p className="meta">Closing · {detail.closingDate || "Not set"} ({detail.closingStatus})</p>
+          <p className="meta">Next · {detail.nextStep || "—"}</p>
+        </section>
+      );
+    }
+    if (tab === "workbook") {
+      return (
+        <div className="elevation-placeholder">
+          <strong>Workbook & CIM</strong>
+          <p>Financial analysis workbook and CIM builder arrive in Phase 3.</p>
+        </div>
+      );
+    }
+    if (tab === "documents") {
+      if (documents.error) return <ErrorPanel message={documents.error} onRetry={documents.reload} />;
+      return (
+        <DocumentsTab
+          rows={documents.data ?? []}
+          loading={documents.loading}
+          folder={docFolder}
+          onFolder={setDocFolder}
+          savedFolder={savedFolder}
+          onUploadLocal={() => {
+            void api?.uploadDocumentsFromLocal(detail.id, docFolder).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(`Uploaded ${result.data.length} file(s) to Supabase.`);
+              documents.reload();
+              checklist.reload();
+            });
+          }}
+          onSaveLocal={(documentId) => {
+            void api?.saveDocumentToLocal(detail.id, documentId).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(`Saved to ${result.data.file}`);
+            });
+          }}
+          onGdrive={() => {
+            void api?.gdriveStatus().then((status) => {
+              if (!status.connected) { onOpenSettings(); setNotice(status.detail); return; }
+              void api?.importDocumentFromGdrive(detail.id, docFolder).then((result) => {
+                if (!result.ok) { setNotice(result.message); return; }
+                setNotice(`Imported ${result.data.name} from Google Drive.`);
+                documents.reload();
+              });
+            });
+          }}
+        />
+      );
+    }
+    if (tab === "contacts") {
+      if (contacts.error) return <ErrorPanel message={contacts.error} onRetry={contacts.reload} />;
+      return (
+        <ContactsTab
+          detail={detail}
+          rows={contacts.data ?? []}
+          loading={contacts.loading}
+          onSave={(patch) => {
+            void api?.updateClosing(detail.id, patch).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              onRefreshDetail();
+              setNotice("Closing details saved.");
+            });
+          }}
+          onSaveContact={(contact) => {
+            void api?.saveContact(detail.id, contact).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              contacts.reload();
+              setNotice("Contact saved.");
+            });
+          }}
+          onDelete={(id) => {
+            void api?.deleteContact(id).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              contacts.reload();
+            });
+          }}
+        />
+      );
+    }
+    if (tab === "checklist") {
+      if (checklist.error) return <ErrorPanel message={checklist.error} onRetry={checklist.reload} />;
+      return (
+        <ChecklistTab
+          rows={checklist.data ?? []}
+          loading={checklist.loading}
+          onSave={(itemId, status, notes) => {
+            void api?.saveChecklistItem(detail.id, itemId, status, notes).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              checklist.reload();
+            });
+          }}
+          onAdd={(title, group) => {
+            void api?.addChecklistItem(detail.id, title, group).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              checklist.reload();
+            });
+          }}
+        />
+      );
+    }
+    if (tab === "portal") {
+      if (portal.error) return <ErrorPanel message={portal.error} onRetry={portal.reload} />;
+      return <PortalTab state={portal.data} loading={portal.loading} onOpenLive={() => void api?.openPortal()} onToggle={(accessId, revoked) => {
+        void api?.setPortalAccess(accessId, revoked).then((result) => {
+          if (!result.ok) { setNotice(result.message); return; }
+          portal.reload();
+        });
+      }} />;
+    }
+    if (tab === "audit") {
+      if (audit.error) return <ErrorPanel message={audit.error} onRetry={audit.reload} />;
+      return <AuditTab rows={audit.data ?? []} loading={audit.loading} />;
+    }
+    if (tab === "approvals") {
+      if (gates.error) return <ErrorPanel message={gates.error} onRetry={gates.reload} />;
+      return (
+        <ApprovalsTab
+          rows={gates.data ?? []}
+          loading={gates.loading}
+          onDecide={(workflowId, gateId, decision, note) => {
+            void api?.decideApprovalGate(workflowId, gateId, decision, note).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              gates.reload();
+              setNotice(`Gate ${decision}.`);
+            });
+          }}
+        />
+      );
+    }
+    return null;
+  }
+
+  return (
+    <div className="elevation-deal-room">
+      <header className="elevation-deal-head">
+        <button className="text-btn" type="button" onClick={onBack}>← Back</button>
+        <div>
+          <p className="meta">Elevation HFC / Engagements / {detail.name}</p>
+          <h2>{detail.name}</h2>
+          <p className="meta">{detail.clientName} · {detail.stage} · {formatMoney(detail.value)}</p>
+        </div>
+        <span className="elevation-live-pill">Saved to {savedFolder}</span>
+      </header>
+      <nav className="elevation-subtabs" aria-label="Engagement sections">
+        {DEAL_TABS.map((item) => (
+          <button key={item.id} type="button" className={tab === item.id ? "on" : ""} onClick={() => setTab(item.id)}>{item.label}</button>
+        ))}
+      </nav>
+      {notice && <p className="elevation-notice" role="status">{notice}</p>}
+      <div className="elevation-deal-body">{renderTab()}</div>
+    </div>
+  );
+}
+
+function DocumentsTab({
+  rows, loading, folder, onFolder, savedFolder, onUploadLocal, onSaveLocal, onGdrive,
+}: {
+  rows: ElevationDocument[];
+  loading: boolean;
+  folder: string;
+  onFolder: (value: string) => void;
+  savedFolder: string;
+  onUploadLocal: () => void;
+  onSaveLocal: (id: string) => void;
+  onGdrive: () => void;
+}) {
+  return (
+    <section className="elevation-panel">
+      <div className="elevation-toolbar">
+        <button className="text-btn primary" type="button" onClick={onUploadLocal}>Add from C:\</button>
+        <button className="text-btn" type="button" onClick={onGdrive}>Sync Elevation Google Drive</button>
+        <input aria-label="Upload folder" value={folder} onChange={(event) => onFolder(event.target.value)} />
+      </div>
+      <p className="meta">Export target · {savedFolder}</p>
+      {loading ? <p className="meta">Loading documents…</p> : (
+        <table className="elevation-table">
+          <thead><tr><th>Name</th><th>Folder</th><th>Size</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>{row.name}</td>
+                <td>{row.folder}</td>
+                <td>{row.byteSize ? `${Math.round(row.byteSize / 1024)} KB` : "—"}</td>
+                <td><button className="text-btn" type="button" onClick={() => onSaveLocal(row.id)}>Save to C:\</button></td>
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={4}>No documents yet.</td></tr>}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function ContactsTab({
+  detail, rows, loading, onSave, onSaveContact, onDelete,
+}: {
+  detail: ElevationEngagementDetail;
+  rows: ElevationContact[];
+  loading: boolean;
+  onSave: (patch: { closingDate?: string | null; closingStatus?: string; milestones?: string }) => void;
+  onSaveContact: (contact: ElevationContact) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [closingDate, setClosingDate] = useState(detail.closingDate ?? "");
+  const [closingStatus, setClosingStatus] = useState(detail.closingStatus ?? detail.stage);
+  const [milestones, setMilestones] = useState(detail.milestones ?? "");
+  const [draft, setDraft] = useState<ElevationContact>({ id: "", entityId: "", name: "", role: "Contact", phone: "", email: "", notes: "" });
+  return (
+    <div className="elevation-split">
+      <section className="elevation-panel">
+        <h3>Closing</h3>
+        <label className="elevation-field">Target closing date<input type="date" value={closingDate} onChange={(event) => setClosingDate(event.target.value)} /></label>
+        <label className="elevation-field">Closing status<input value={closingStatus} onChange={(event) => setClosingStatus(event.target.value)} /></label>
+        <label className="elevation-field">Key milestones<textarea rows={4} value={milestones} onChange={(event) => setMilestones(event.target.value)} /></label>
+        <button className="text-btn primary" type="button" onClick={() => onSave({ closingDate: closingDate || null, closingStatus, milestones })}>Save closing details</button>
+      </section>
+      <section className="elevation-panel">
+        <h3>Deal contacts</h3>
+        {loading ? <p className="meta">Loading contacts…</p> : (
+          <table className="elevation-table">
+            <thead><tr><th>Name</th><th>Role</th><th>Phone</th><th>Email</th><th></th></tr></thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.name}</td><td>{row.role}</td><td>{row.phone}</td><td>{row.email}</td>
+                  <td><button className="text-btn" type="button" onClick={() => setDraft(row)}>Edit</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="elevation-toolbar">
+          <input placeholder="Name" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          <input placeholder="Role" value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value })} />
+          <input placeholder="Phone" value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} />
+          <input placeholder="Email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} />
+          <button className="text-btn primary" type="button" onClick={() => onSaveContact(draft)} disabled={!draft.name.trim()}>Save contact</button>
+          {draft.id ? <button className="text-btn" type="button" onClick={() => onDelete(draft.id)}>Remove</button> : null}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ChecklistTab({
+  rows, loading, onSave, onAdd,
+}: {
+  rows: ElevationChecklistItem[];
+  loading: boolean;
+  onSave: (itemId: string, status: ElevationChecklistStatus, notes: string) => void;
+  onAdd: (title: string, group: string) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [group, setGroup] = useState("Custom");
+  return (
+    <section className="elevation-panel">
+      <ChecklistToolbar title={title} group={group} onTitle={setTitle} onGroup={setGroup} onAdd={() => { onAdd(title, group); setTitle(""); }} />
+      {loading ? <p className="meta">Loading checklist…</p> : (
+        <table className="elevation-table">
+          <thead><tr><th>Item</th><th>Group</th><th>Status</th><th>Notes</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>{row.title}</td>
+                <td>{row.group}</td>
+                <td><span className="elevation-pill">{row.status}</span></td>
+                <td>{row.notes || "—"}</td>
+                <td>
+                  <select defaultValue={row.status} onChange={(event) => onSave(row.id, event.target.value as ElevationChecklistStatus, row.notes)}>
+                    <option value="requested">requested</option>
+                    <option value="uploaded">uploaded</option>
+                    <option value="approved">approved</option>
+                    <option value="waived">waived</option>
+                  </select>
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={5}>No checklist items yet.</td></tr>}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function ChecklistToolbar({ title, group, onTitle, onGroup, onAdd }: {
+  title: string;
+  group: string;
+  onTitle: (value: string) => void;
+  onGroup: (value: string) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="elevation-toolbar">
+      <input placeholder="New checklist item" value={title} onChange={(event) => onTitle(event.target.value)} />
+      <input placeholder="Group" value={group} onChange={(event) => onGroup(event.target.value)} />
+      <button className="text-btn" type="button" disabled={!title.trim()} onClick={onAdd}>Add item</button>
+    </div>
+  );
+}
+
+function PortalTab({ state, loading, onOpenLive, onToggle }: { state: ElevationPortalState | null; loading: boolean; onOpenLive: () => void; onToggle: (accessId: string, revoked: boolean) => void }) {
+  return (
+    <section className="elevation-panel">
+      <div className="elevation-toolbar">
+        <button className="text-btn primary" type="button" onClick={onOpenLive}>Open Live Client Portal</button>
+        <span className="meta">{ELEVATION_CLIENT_PORTAL_URL}</span>
+      </div>
+      <h3>Client Portal Preview</h3>
+      {loading ? <p className="meta">Loading portal access…</p> : (
+        <>
+          <p className="meta">{state?.invitationsPending ?? 0} pending invitation(s)</p>
+          <table className="elevation-table">
+            <thead><tr><th>Contact</th><th>Email</th><th>Tier</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              {(state?.access ?? []).map((row) => (
+                <tr key={row.id}>
+                  <td>{row.contactName}</td>
+                  <td>{row.email}</td>
+                  <td>{row.tier}</td>
+                  <td>{row.revoked ? "Revoked" : "Active"}</td>
+                  <td><button className="text-btn" type="button" onClick={() => onToggle(row.id, !row.revoked)}>{row.revoked ? "Restore" : "Revoke"}</button></td>
+                </tr>
+              ))}
+              {(state?.access ?? []).length === 0 && <tr><td colSpan={5}>No portal access rows yet.</td></tr>}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
+  );
+}
+
+function AuditTab({ rows, loading }: { rows: import("../../shared/elevation").ElevationAuditEntry[]; loading: boolean }) {
+  return (
+    <section className="elevation-panel">
+      {loading ? <p className="meta">Loading audit log…</p> : (
+        <ul className="elevation-list">
+          {rows.map((row) => (
+            <li key={`${row.source}-${row.id}`}>
+              <strong>{row.title}</strong>
+              <p>{row.detail}</p>
+              <span className="meta">{row.kind} · {row.createdAt ?? ""}</span>
+            </li>
+          ))}
+          {rows.length === 0 && <li className="meta">No audit events yet.</li>}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ApprovalsTab({ rows, loading, onDecide }: {
+  rows: import("../../shared/elevation").ElevationApprovalGate[];
+  loading: boolean;
+  onDecide: (workflowId: string, gateId: string, decision: "approved" | "rejected", note: string) => void;
+}) {
+  return (
+    <section className="elevation-panel">
+      {loading ? <p className="meta">Loading approval gates…</p> : (
+        <ul className="elevation-list">
+          {rows.map((row) => (
+            <li key={`${row.workflowId}-${row.id}`}>
+              <strong>{row.workflowName} · {row.stageName} · {row.gateName}</strong>
+              <p className="meta">{row.status} {row.decidedBy ? `· ${row.decidedBy}` : ""}</p>
+              <div className="row-actions">
+                <button className="text-btn" type="button" onClick={() => onDecide(row.workflowId, row.id, "approved", "")}>Approve</button>
+                <button className="text-btn" type="button" onClick={() => onDecide(row.workflowId, row.id, "rejected", "")}>Reject</button>
+              </div>
+            </li>
+          ))}
+          {rows.length === 0 && <li className="meta">No workflow gates are configured.</li>}
+        </ul>
+      )}
+    </section>
+  );
+}

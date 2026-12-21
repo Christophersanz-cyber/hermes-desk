@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ElevationEngagementRoom } from "./ElevationEngagementRoom";
 import {
   formatMoney,
-  type ElevationApproval,
+  type ElevationApprovalGate,
+  type ElevationAuditEntry,
   type ElevationAuthStatus,
   type ElevationClient,
   type ElevationCommandCenter,
@@ -9,11 +11,12 @@ import {
   type ElevationEngagement,
   type ElevationEngagementDetail,
   type ElevationInboxItem,
+  type ElevationLibraryItem,
   type ElevationPipelineStage,
   type ElevationWorkspaceConfig,
 } from "../../shared/elevation";
 
-type Tab = "command" | "clients" | "engagements" | "workbook" | "pipeline" | "inbox" | "dataroom" | "approvals";
+type Tab = "command" | "clients" | "engagements" | "workbook" | "pipeline" | "inbox" | "dataroom" | "approvals" | "audit";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "command", label: "Command Center" },
@@ -24,6 +27,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "inbox", label: "Inbox" },
   { id: "dataroom", label: "Data Room" },
   { id: "approvals", label: "Approvals" },
+  { id: "audit", label: "Audit Log" },
 ];
 
 function ErrorPanel({ state, onRetry }: { state: { message: string; retryable: boolean }; onRetry: () => void }) {
@@ -74,8 +78,10 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   const [tab, setTab] = useState<Tab>("command");
   const [auth, setAuth] = useState<ElevationAuthStatus | null>(null);
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [openEngagementId, setOpenEngagementId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ElevationEngagementDetail | null>(null);
+  const [librarySearch, setLibrarySearch] = useState("");
+  const [libraryCategory, setLibraryCategory] = useState("all");
   const [newName, setNewName] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -90,14 +96,25 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   const clientsLoad = useLoad(() => api?.clients() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const pipelineLoad = useLoad(() => api?.pipeline() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const inboxLoad = useLoad(() => api?.inbox() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
-  const approvalsLoad = useLoad(() => api?.approvals() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
+  const approvalGatesLoad = useLoad(() => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
+  const libraryLoad = useLoad(() => api?.library(librarySearch, libraryCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, librarySearch, libraryCategory, auth?.signedIn]);
+  const auditLoad = useLoad(() => api?.auditLog() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
 
-  useEffect(() => {
-    if (!selectedId || !api) { setDetail(null); return; }
-    void api.engagement(selectedId).then((result) => {
+  const openEngagement = useCallback((id: string) => {
+    setOpenEngagementId(id);
+    setTab("engagements");
+    if (!api) return;
+    void api.engagement(id).then((result) => {
       if (result.ok && result.data) setDetail(result.data);
     });
-  }, [selectedId, api]);
+  }, [api]);
+
+  useEffect(() => {
+    if (!openEngagementId || !api) { if (!openEngagementId) setDetail(null); return; }
+    void api.engagement(openEngagementId).then((result) => {
+      if (result.ok && result.data) setDetail(result.data);
+    });
+  }, [openEngagementId, api]);
 
   function openSettings() {
     onOpenSettings();
@@ -113,10 +130,25 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
         </div>
       );
     }
+    if (openEngagementId && detail) {
+      return (
+        <ElevationEngagementRoom
+          detail={detail}
+          config={config}
+          onBack={() => { setOpenEngagementId(null); setDetail(null); }}
+          onOpenSettings={openSettings}
+          onRefreshDetail={() => {
+            void api?.engagement(openEngagementId).then((result) => {
+              if (result.ok && result.data) setDetail(result.data);
+            });
+          }}
+        />
+      );
+    }
     if (tab === "command") {
       if (command.error) return <ErrorPanel state={command.error} onRetry={command.reload} />;
       if (command.loading) return <p className="meta">Loading command center…</p>;
-      return <CommandCenterView data={command.data!} folder={config.localWorkingFolder} onNew={() => setTab("engagements")} />;
+      return <CommandCenterView data={command.data!} folder={config.localWorkingFolder} onNew={() => setTab("engagements")} onOpenEngagement={openEngagement} />;
     }
     if (tab === "engagements") {
       if (engagementsLoad.error) return <ErrorPanel state={engagementsLoad.error} onRetry={engagementsLoad.reload} />;
@@ -126,9 +158,7 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
           loading={engagementsLoad.loading}
           search={search}
           onSearch={setSearch}
-          selected={detail}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
+          onOpen={openEngagement}
           newName={newName}
           onNewName={setNewName}
           onCreate={() => {
@@ -137,7 +167,7 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
               setNewName("");
               engagementsLoad.reload();
               command.reload();
-              setSelectedId(result.data.id);
+              openEngagement(result.data.id);
             });
           }}
         />
@@ -149,20 +179,37 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
     }
     if (tab === "pipeline") {
       if (pipelineLoad.error) return <ErrorPanel state={pipelineLoad.error} onRetry={pipelineLoad.reload} />;
-      return <PipelineView stages={pipelineLoad.data ?? []} loading={pipelineLoad.loading} />;
+      return <PipelineView stages={pipelineLoad.data ?? []} engagements={engagementsLoad.data ?? []} loading={pipelineLoad.loading} onOpen={openEngagement} />;
     }
     if (tab === "inbox") {
       if (inboxLoad.error) return <ErrorPanel state={inboxLoad.error} onRetry={inboxLoad.reload} />;
       return <InboxView items={inboxLoad.data ?? []} loading={inboxLoad.loading} />;
     }
+    if (tab === "dataroom") {
+      if (libraryLoad.error) return <ErrorPanel state={libraryLoad.error} onRetry={libraryLoad.reload} />;
+      return (
+        <LibraryView
+          rows={libraryLoad.data ?? []}
+          loading={libraryLoad.loading}
+          search={librarySearch}
+          category={libraryCategory}
+          onSearch={setLibrarySearch}
+          onCategory={setLibraryCategory}
+        />
+      );
+    }
     if (tab === "approvals") {
-      if (approvalsLoad.error) return <ErrorPanel state={approvalsLoad.error} onRetry={approvalsLoad.reload} />;
-      return <ApprovalsView items={approvalsLoad.data ?? []} loading={approvalsLoad.loading} />;
+      if (approvalGatesLoad.error) return <ErrorPanel state={approvalGatesLoad.error} onRetry={approvalGatesLoad.reload} />;
+      return <ApprovalGatesView items={approvalGatesLoad.data ?? []} loading={approvalGatesLoad.loading} />;
+    }
+    if (tab === "audit") {
+      if (auditLoad.error) return <ErrorPanel state={auditLoad.error} onRetry={auditLoad.reload} />;
+      return <AuditLogView items={auditLoad.data ?? []} loading={auditLoad.loading} />;
     }
     return (
       <div className="elevation-placeholder">
         <strong>{TABS.find((row) => row.id === tab)?.label}</strong>
-        <p>More deal-room tools land in a later phase. Command Center, clients, engagements, pipeline, inbox and approvals are live in Phase 1.</p>
+        <p>Financial analysis workbook and CIM builder arrive in Phase 3.</p>
       </div>
     );
   }
@@ -194,7 +241,7 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   );
 }
 
-function CommandCenterView({ data, folder, onNew }: { data: ElevationCommandCenter; folder: string; onNew: () => void }) {
+function CommandCenterView({ data, folder, onNew, onOpenEngagement }: { data: ElevationCommandCenter; folder: string; onNew: () => void; onOpenEngagement: (id: string) => void }) {
   const { kpis } = data;
   return (
     <div className="elevation-command">
@@ -216,7 +263,7 @@ function CommandCenterView({ data, folder, onNew }: { data: ElevationCommandCent
         <KpiCard title="Awaiting Approval" value={String(kpis.awaitingApproval)} note="Client documents" />
       </div>
       <div className="elevation-split">
-        <EngagementTable title="Active engagements" rows={data.engagements} />
+        <EngagementTable title="Active engagements" rows={data.engagements} onOpen={onOpenEngagement} />
         <UploadList uploads={data.uploads} />
       </div>
     </div>
@@ -233,7 +280,7 @@ function KpiCard({ title, value, note }: { title: string; value: string; note: s
   );
 }
 
-function EngagementTable({ title, rows }: { title: string; rows: ElevationEngagement[] }) {
+function EngagementTable({ title, rows, onOpen }: { title: string; rows: ElevationEngagement[]; onOpen?: (id: string) => void }) {
   return (
     <section className="elevation-panel">
       <h3>{title}</h3>
@@ -241,7 +288,7 @@ function EngagementTable({ title, rows }: { title: string; rows: ElevationEngage
         <thead><tr><th>Engagement</th><th>Stage</th><th>Value</th><th>Next step</th></tr></thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id}>
+            <tr key={row.id} className={onOpen ? "elevation-click-row" : ""} onClick={onOpen ? () => onOpen(row.id) : undefined}>
               <td>{row.name}</td>
               <td><span className="elevation-pill">{row.stage}</span></td>
               <td>{formatMoney(row.value)}</td>
@@ -270,15 +317,13 @@ function UploadList({ uploads }: { uploads: ElevationCommandCenter["uploads"] })
 }
 
 function EngagementsView({
-  rows, loading, search, onSearch, selected, selectedId, onSelect, newName, onNewName, onCreate,
+  rows, loading, search, onSearch, onOpen, newName, onNewName, onCreate,
 }: {
   rows: ElevationEngagement[];
   loading: boolean;
   search: string;
   onSearch: (value: string) => void;
-  selected: ElevationEngagementDetail | null;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  onOpen: (id: string) => void;
   newName: string;
   onNewName: (value: string) => void;
   onCreate: () => void;
@@ -290,31 +335,7 @@ function EngagementsView({
         <input aria-label="New engagement name" placeholder="New engagement name" value={newName} onChange={(event) => onNewName(event.target.value)} />
         <button className="text-btn primary" type="button" onClick={onCreate} disabled={!newName.trim()}>Create</button>
       </div>
-      {loading ? <p className="meta">Loading engagements…</p> : (
-        <div className="elevation-split">
-          <EngagementTable title="All engagements" rows={rows} />
-          <section className="elevation-panel">
-            <h3>Detail</h3>
-            {!selectedId && <p className="meta">Select an engagement.</p>}
-            {selected && (
-              <>
-                <strong>{selected.name}</strong>
-                <p>{selected.summary || "No summary yet."}</p>
-                <p className="meta">Stage · {selected.stage}</p>
-                <p className="meta">Value · {formatMoney(selected.value)}</p>
-                <p className="meta">Client · {selected.clientName || "—"}</p>
-                <p className="meta">Next · {selected.nextStep || "—"}</p>
-              </>
-            )}
-            {selectedId && !selected && <p className="meta">Loading detail…</p>}
-            <ul className="elevation-pick-list">
-              {rows.map((row) => (
-                <li key={row.id}><button type="button" className={row.id === selectedId ? "on" : ""} onClick={() => onSelect(row.id)}>{row.name}</button></li>
-              ))}
-            </ul>
-          </section>
-        </div>
-      )}
+      {loading ? <p className="meta">Loading engagements…</p> : <EngagementTable title="All engagements" rows={rows} onOpen={onOpen} />}
     </div>
   );
 }
@@ -338,23 +359,25 @@ function ClientsView({ rows, loading }: { rows: ElevationClient[]; loading: bool
   );
 }
 
-function PipelineView({ stages, loading }: { stages: ElevationPipelineStage[]; loading: boolean }) {
+function PipelineView({ stages, engagements, loading, onOpen }: { stages: ElevationPipelineStage[]; engagements: ElevationEngagement[]; loading: boolean; onOpen: (id: string) => void }) {
   return (
-    <section className="elevation-panel">
-      <h2>Pipeline</h2>
-      {loading ? <p className="meta">Loading pipeline…</p> : (
-        <table className="elevation-table">
-          <thead><tr><th>Stage</th><th>Deals</th><th>Value</th></tr></thead>
-          <tbody>
-            {stages.map((row) => (
-              <tr key={row.stage}><td>{row.stage}</td><td>{row.count}</td><td>{formatMoney(row.value)}</td></tr>
-            ))}
-            {stages.length === 0 && <tr><td colSpan={3}>No pipeline stages yet.</td></tr>}
-          </tbody>
-        </table>
-      )}
-      <p className="meta">Stage updates apply on the engagements table. Pick a deal under Engagements to edit its stage in a later pass; use API-backed stage writes when IDs are available.</p>
-    </section>
+    <div className="elevation-split">
+      <section className="elevation-panel">
+        <h2>Pipeline</h2>
+        {loading ? <p className="meta">Loading pipeline…</p> : (
+          <table className="elevation-table">
+            <thead><tr><th>Stage</th><th>Deals</th><th>Value</th></tr></thead>
+            <tbody>
+              {stages.map((row) => (
+                <tr key={row.stage}><td>{row.stage}</td><td>{row.count}</td><td>{formatMoney(row.value)}</td></tr>
+              ))}
+              {stages.length === 0 && <tr><td colSpan={3}>No pipeline stages yet.</td></tr>}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <EngagementTable title="Open a deal" rows={engagements} onOpen={onOpen} />
+    </div>
   );
 }
 
@@ -372,14 +395,70 @@ function InboxView({ items, loading }: { items: ElevationInboxItem[]; loading: b
   );
 }
 
-function ApprovalsView({ items, loading }: { items: ElevationApproval[]; loading: boolean }) {
+function LibraryView({
+  rows, loading, search, category, onSearch, onCategory,
+}: {
+  rows: ElevationLibraryItem[];
+  loading: boolean;
+  search: string;
+  category: string;
+  onSearch: (value: string) => void;
+  onCategory: (value: string) => void;
+}) {
+  const api = window.hermesDesk.elevation;
+  const categories = ["all", ...new Set(rows.map((row) => row.category))];
+  return (
+    <section className="elevation-panel">
+      <h2>Data Room / Library</h2>
+      <div className="elevation-toolbar">
+        <input className="elevation-search" placeholder="Search library" value={search} onChange={(event) => onSearch(event.target.value)} />
+        <select value={category} onChange={(event) => onCategory(event.target.value)}>
+          {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <button className="text-btn primary" type="button" onClick={() => void api?.uploadLibraryFromLocal(category === "all" ? "General" : category, "")}>Add from C:\</button>
+      </div>
+      {loading ? <p className="meta">Loading library…</p> : (
+        <table className="elevation-table">
+          <thead><tr><th>Title</th><th>Category</th><th>Kind</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>{row.title}</td>
+                <td>{row.category}</td>
+                <td>{row.kind}</td>
+                <td><button className="text-btn" type="button" onClick={() => void api?.saveLibraryToLocal(row.id)}>Save to C:\</button></td>
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={4}>No library items yet.</td></tr>}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function ApprovalGatesView({ items, loading }: { items: ElevationApprovalGate[]; loading: boolean }) {
   return (
     <section className="elevation-panel">
       <h2>Approvals</h2>
-      {loading ? <p className="meta">Loading approvals…</p> : (
+      {loading ? <p className="meta">Loading approval gates…</p> : (
         <ul className="elevation-list">
-          {items.map((row) => <li key={row.id}><strong>{row.title}</strong><p>{row.clientName}</p><span className="elevation-pill">{row.status}</span></li>)}
-          {items.length === 0 && <li className="meta">Nothing awaiting approval.</li>}
+          {items.map((row) => <li key={`${row.workflowId}-${row.id}`}><strong>{row.workflowName} · {row.gateName}</strong><p className="meta">{row.stageName}</p><span className="elevation-pill">{row.status}</span></li>)}
+          {items.length === 0 && <li className="meta">No workflow gates configured yet.</li>}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AuditLogView({ items, loading }: { items: ElevationAuditEntry[]; loading: boolean }) {
+  return (
+    <section className="elevation-panel">
+      <h2>Audit Log</h2>
+      {loading ? <p className="meta">Loading audit log…</p> : (
+        <ul className="elevation-list">
+          {items.map((row) => <li key={`${row.source}-${row.id}`}><strong>{row.title}</strong><p>{row.detail}</p><span className="meta">{row.kind} · {row.createdAt ?? ""}</span></li>)}
+          {items.length === 0 && <li className="meta">No audit events yet.</li>}
         </ul>
       )}
     </section>

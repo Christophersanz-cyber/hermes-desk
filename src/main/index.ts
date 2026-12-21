@@ -66,8 +66,10 @@ import { runCommand } from "../hermes/tool-run";
 import { agentIdOk, asksToMerge, githubPull, progressNote, repoUrlAllowed, safeHttps } from "../shared/cursor";
 import { electronCipher } from "../hermes/secret-box";
 import { cleanElevationWorkspaceConfig } from "../shared/elevation";
+import { gdriveDownloadFile, gdriveSearchFiles } from "../elevation/gdrive";
 import { registerElevationIpc } from "../elevation/ipc";
 import { ElevationService } from "../elevation/service";
+import { rejectJDrive } from "../elevation/paths";
 import { signInConnector } from "./oauth-session";
 import { describeDesktopLaunch, findDesktopApp } from "../shared/desktop-app";
 import { createT3Host } from "./t3-host";
@@ -1186,6 +1188,14 @@ async function storeConnectorToken(id: string, token: SavedToken): Promise<void>
   await exchangeCredential("write", connectorCredentialTarget(id), packToken(token), launchPowerShell);
 }
 
+async function preferredGdriveToken(): Promise<string | null> {
+  const accounts = vault.accounts().filter((row) => row.connectorId === "gdrive");
+  const preferred = accounts.find((row) => row.preferred) ?? accounts[0];
+  if (!preferred) return null;
+  const token = await connectorSecret(preferred.id);
+  return token || null;
+}
+
 async function connectorSecret(id: string): Promise<string> {
   if (process.platform === "win32" && !vault.readToken(id)) {
     const raw = await exchangeCredential("read", connectorCredentialTarget(id), "", launchPowerShell).catch(() => null);
@@ -1556,6 +1566,34 @@ app.whenReady().then(async () => {
     dataDir,
     safeStorage.isEncryptionAvailable() ? electronCipher(safeStorage) : undefined,
     () => cleanElevationWorkspaceConfig(desk.getSettings().elevation),
+    {
+      pickFiles: async () => {
+        const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
+        const picked = parent
+          ? await dialog.showOpenDialog(parent, { properties: ["openFile", "multiSelections"] })
+          : await dialog.showOpenDialog({ properties: ["openFile", "multiSelections"] });
+        return picked.filePaths.filter((file) => {
+          try {
+            rejectJDrive(file);
+            return existsSync(file) && statSync(file).isFile();
+          } catch {
+            return false;
+          }
+        });
+      },
+      readFile: async (filePath) => readFileSync(filePath),
+      gdriveToken: preferredGdriveToken,
+      gdriveSearch: async (query) => {
+        const token = await preferredGdriveToken();
+        if (!token) return [];
+        return gdriveSearchFiles(token, query);
+      },
+      gdriveDownload: async (id) => {
+        const token = await preferredGdriveToken();
+        if (!token) return null;
+        return gdriveDownloadFile(token, id);
+      },
+    },
   );
   wireIpc();
   mainWindow = createMainWindow();

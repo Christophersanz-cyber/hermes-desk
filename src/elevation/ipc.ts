@@ -20,4 +20,25 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:uploads", wrap(() => service.recentUploads()));
   ipcMain.handle("elevation:open-folder", wrap((folder) => service.openLocalFolder(String(folder ?? ""))));
   ipcMain.handle("elevation:open-portal", wrap(() => service.openPortal()));
+  ipcMain.handle("elevation:pick-local-files", wrap(() => service.pickLocalFiles()));
+  ipcMain.handle("elevation:gdrive-status", wrap(() => service.gdriveStatus()));
+  ipcMain.handle("elevation:documents", wrap((engagementId) => service.listDocuments(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:documents-upload-local", wrap((engagementId, folder) => service.uploadFromLocal(String(engagementId ?? ""), String(folder ?? ""))));
+  ipcMain.handle("elevation:documents-save-local", wrap((engagementId, documentId) => service.saveDocumentToLocal(String(engagementId ?? ""), String(documentId ?? ""))));
+  ipcMain.handle("elevation:documents-import-gdrive", wrap((engagementId, folder) => service.importFromGdrive(String(engagementId ?? ""), String(folder ?? ""))));
+  ipcMain.handle("elevation:contacts", wrap((engagementId) => service.listContacts(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:contact-save", wrap((engagementId, contact) => service.saveContact(String(engagementId ?? ""), contact as never)));
+  ipcMain.handle("elevation:contact-delete", wrap((participantId) => service.deleteContact(String(participantId ?? ""))));
+  ipcMain.handle("elevation:closing-update", wrap((engagementId, patch) => service.updateClosing(String(engagementId ?? ""), patch as never)));
+  ipcMain.handle("elevation:checklist", wrap((engagementId) => service.checklist(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:checklist-save", wrap((engagementId, itemId, status, notes) => service.saveChecklist(String(engagementId ?? ""), String(itemId ?? ""), String(status ?? "requested") as never, String(notes ?? ""))));
+  ipcMain.handle("elevation:checklist-add", wrap((engagementId, title, group) => service.addChecklist(String(engagementId ?? ""), String(title ?? ""), String(group ?? ""))));
+  ipcMain.handle("elevation:library", wrap((search, category) => service.library(String(search ?? ""), String(category ?? "all"))));
+  ipcMain.handle("elevation:library-upload-local", wrap((category, title) => service.uploadLibraryFromLocal(String(category ?? ""), String(title ?? ""))));
+  ipcMain.handle("elevation:library-save-local", wrap((itemId) => service.saveLibraryToLocal(String(itemId ?? ""))));
+  ipcMain.handle("elevation:audit-log", wrap((engagementId) => service.auditLog(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:approval-gates", wrap(() => service.approvalGates()));
+  ipcMain.handle("elevation:approval-decide", wrap((workflowId, gateId, decision, note) => service.decideGate(String(workflowId ?? ""), String(gateId ?? ""), String(decision ?? "") as never, String(note ?? ""))));
+  ipcMain.handle("elevation:portal-state", wrap((engagementId) => service.portalState(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:portal-access", wrap((accessId, revoked) => service.setPortalAccess(String(accessId ?? ""), Boolean(revoked))));
 }
