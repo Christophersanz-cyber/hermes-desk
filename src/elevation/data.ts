@@ -14,7 +14,15 @@ import type {
 import { toElevationDataErr, isMissingTableError } from "./errors";
 import { readClosingOverlay } from "./data-deal-room";
 import { mapApproval, mapClient, mapDealRow, mapEngagement, mapInboxFromTable, mapUpload, type LooseRow } from "./row-map";
-import { APPROVAL_TABLES, CLIENT_TABLES, ENGAGEMENT_TABLES, INBOX_TABLES, UPLOAD_TABLES } from "./tables";
+import {
+  APPROVAL_TABLES,
+  CLIENT_TABLES,
+  DOCUMENT_TABLES,
+  ENGAGEMENT_TABLES,
+  INBOX_TABLES,
+  PORTAL_INVITATION_TABLES,
+  UPLOAD_TABLES,
+} from "./tables";
 import { loadBusinessNames } from "./workspace";
 
 type TableCache = Partial<Record<string, string>>;
@@ -182,11 +190,138 @@ export async function loadUploads(client: SupabaseClient, cache: TableCache, lim
   return rows.map((row) => mapUpload(row));
 }
 
-export async function loadInbox(client: SupabaseClient, cache: TableCache, limit = 40): Promise<ElevationInboxItem[]> {
-  const table = await selectTable(client, cache, "inbox", INBOX_TABLES);
-  const orderColumn = table === "documents" ? "updated_at" : "created_at";
-  const rows = await queryRows(client, table, "*", { order: orderColumn, ascending: false, limit });
-  return rows.map((row) => mapInboxFromTable(table, row));
+async function trySelectTable(client: SupabaseClient, cache: TableCache, key: string, names: readonly string[]): Promise<string | null> {
+  try {
+    return await selectTable(client, cache, key, names);
+  } catch (error) {
+    if (error && typeof error === "object" && isMissingTableError(error)) return null;
+    throw error;
+  }
+}
+
+function isPendingInboxStatus(status: string): boolean {
+  const value = status.trim().toLowerCase();
+  if (!value) return true;
+  return /pending|awaiting|review|open|requested|submitted/.test(value) && !/approved|closed|done|rejected|consumed|resolved/.test(value);
+}
+
+async function loadEngagementNameMap(client: SupabaseClient, cache: TableCache, workspaceId: string, dealIds: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(dealIds.filter(Boolean))];
+  const map = new Map<string, string>();
+  if (!unique.length) return map;
+  const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
+  const { data, error } = await client.from(table).select("id,name,title").eq("workspace_id", workspaceId).in("id", unique);
+  if (error) throw error;
+  for (const row of Array.isArray(data) ? data : []) {
+    const loose = row as LooseRow;
+    const id = String(loose.id ?? "");
+    const name = String(loose.name ?? loose.title ?? "Engagement");
+    if (id) map.set(id, name);
+  }
+  return map;
+}
+
+async function loadCompositeInbox(client: SupabaseClient, cache: TableCache, workspaceId: string, limit: number): Promise<ElevationInboxItem[]> {
+  const items: ElevationInboxItem[] = [];
+  const dealIds: string[] = [];
+
+  const documentsTable = await trySelectTable(client, cache, "inbox_documents", DOCUMENT_TABLES);
+  if (documentsTable) {
+    const docRows = await queryRows(client, documentsTable, "*", {
+      order: "created_at",
+      ascending: false,
+      limit: Math.min(limit, 80),
+      filters: [{ column: "workspace_id", value: workspaceId }],
+    });
+    for (const row of docRows) {
+      const mapped = mapInboxFromTable("documents", row);
+      if (mapped.engagementId) dealIds.push(mapped.engagementId);
+      const folder = String(row.folder ?? "").trim();
+      items.push({
+        ...mapped,
+        id: `doc:${mapped.id}`,
+        source: "client_upload",
+        subtitle: mapped.subtitle || (folder ? `Folder · ${folder}` : "Client portal file"),
+      });
+    }
+  }
+
+  const inviteTable = await trySelectTable(client, cache, "portal_invitations", PORTAL_INVITATION_TABLES);
+  if (inviteTable) {
+    const { data, error } = await client
+      .from(inviteTable)
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .is("consumed_at", null)
+      .order("created_at", { ascending: false })
+      .limit(40);
+    if (error) throw error;
+    for (const row of Array.isArray(data) ? data : []) {
+      const loose = row as LooseRow;
+      const dealId = String(loose.deal_id ?? "") || null;
+      if (dealId) dealIds.push(dealId);
+      const email = String(loose.email ?? loose.invitee_email ?? "Client invite");
+      items.push({
+        id: `invite:${String(loose.id ?? "")}`,
+        title: "Portal invitation pending",
+        subtitle: email,
+        createdAt: String(loose.created_at ?? "") || null,
+        status: "pending",
+        source: "invitation",
+        engagementId: dealId,
+        engagementName: "",
+      });
+    }
+  }
+
+  const approvalTable = await trySelectTable(client, cache, "inbox_approvals", ["workflow_gate_decisions"]);
+  if (approvalTable) {
+    const gateRows = await queryRows(client, approvalTable, "*", {
+      order: "created_at",
+      ascending: false,
+      limit: 60,
+      filters: [{ column: "workspace_id", value: workspaceId }],
+    });
+    for (const row of gateRows) {
+      const approval = mapApproval(row);
+      if (!isPendingInboxStatus(approval.status)) continue;
+      const dealId = String(row.deal_id ?? row.engagement_id ?? "") || null;
+      if (dealId) dealIds.push(dealId);
+      items.push({
+        id: `gate:${approval.id}`,
+        title: approval.title,
+        subtitle: approval.clientName || "Workflow gate awaiting decision",
+        createdAt: approval.createdAt,
+        status: approval.status,
+        source: "approval",
+        engagementId: dealId,
+        engagementName: "",
+      });
+    }
+  }
+
+  const nameMap = await loadEngagementNameMap(client, cache, workspaceId, dealIds);
+  const enriched = items.map((item) => ({
+    ...item,
+    engagementName: item.engagementName || (item.engagementId ? nameMap.get(item.engagementId) ?? "" : ""),
+    subtitle: item.engagementName
+      ? item.subtitle
+      : [item.engagementId ? nameMap.get(item.engagementId) : "", item.subtitle].filter(Boolean).join(" · "),
+  }));
+
+  return enriched
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+    .slice(0, limit);
+}
+
+export async function loadInbox(client: SupabaseClient, cache: TableCache, workspaceId: string, limit = 40): Promise<ElevationInboxItem[]> {
+  const table = await trySelectTable(client, cache, "inbox", INBOX_TABLES);
+  if (table) {
+    const orderColumn = table === "documents" ? "updated_at" : "created_at";
+    const rows = await queryRows(client, table, "*", { order: orderColumn, ascending: false, limit });
+    return rows.map((row) => mapInboxFromTable(table, row));
+  }
+  return loadCompositeInbox(client, cache, workspaceId, limit);
 }
 
 export async function loadApprovals(client: SupabaseClient, cache: TableCache, limit = 40): Promise<ElevationApproval[]> {

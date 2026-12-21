@@ -58,6 +58,12 @@ export function settingsConnectorsHash(): string {
   return `${SETTINGS_PATH}?tab=connectors`;
 }
 
+export function settingsHashForTab(tab: string): string {
+  const page = TAB_TO_PAGE[tab.trim().toLowerCase()];
+  if (!page) return SETTINGS_PATH;
+  return settingsHashForPage(page);
+}
+
 export function settingsUpdatesHash(): string {
   return `${SETTINGS_PATH}?tab=updates`;
 }

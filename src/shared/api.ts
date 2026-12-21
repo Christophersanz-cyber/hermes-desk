@@ -65,6 +65,7 @@ import type {
   ElevationContact,
   ElevationDocument,
   ElevationFilePickResult,
+  ElevationLocalImportResult,
   ElevationGdriveStatus,
   ElevationLibraryItem,
   ElevationPortalAccess,
@@ -102,6 +103,7 @@ export type ElevationDeskApi = {
   openFolder: (folder: string) => Promise<void>;
   openPortal: () => Promise<void>;
   pickLocalFiles: () => Promise<ElevationFilePickResult>;
+  importLocalFilesToDataRoom: (engagementId?: string) => Promise<ElevationLocalImportResult>;
   gdriveStatus: () => Promise<ElevationGdriveStatus>;
   documents: (engagementId: string) => Promise<ElevationDataResult<ElevationDocument[]>>;
   uploadDocumentsFromLocal: (engagementId: string, folder: string) => Promise<ElevationDataResult<ElevationDocument[]>>;
@@ -389,7 +391,7 @@ export type DeskApi = {
   importTemplate: () => Promise<{ ok: boolean; message: string; slug: string }>;
   pickFiles: () => Promise<{ files: { name: string; path: string; bytes: number }[]; error: string }>;
   openFile: (slug: string, target: string) => Promise<boolean>;
-  openSettings: () => Promise<void>;
+  openSettings: (tab?: string) => Promise<void>;
   openExternal: (url: string) => Promise<boolean>;
   updateState: () => Promise<UpdateView>;
   onUpdate: (listener: (view: UpdateView) => void) => () => void;

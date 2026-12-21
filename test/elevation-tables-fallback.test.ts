@@ -40,11 +40,11 @@ function mockSupabase(tables: Record<string, { missing?: boolean; rows?: LooseRo
   } as unknown as SupabaseClient;
 }
 
-describe("elevation table fallbacks v0.16.3", () => {
+describe("elevation table fallbacks v0.16.5", () => {
   it("orders live Supabase candidates first", () => {
     expect(UPLOAD_TABLES[0]).toBe("documents");
     expect(LIBRARY_TABLES).toContain("documents");
-    expect(INBOX_TABLES).toContain("activity_events");
+    expect(INBOX_TABLES).not.toContain("activity_events");
     expect(WORKBOOK_COMPANY_TABLES[0]).toBe("workbook_companies");
   });
 
@@ -71,23 +71,25 @@ describe("elevation table fallbacks v0.16.3", () => {
     expect(uploads[0]?.fileName).toBe("Cap table.pdf");
   });
 
-  it("falls back inbox reads to activity_events", async () => {
+  it("uses composite inbox sources when dedicated inbox tables are missing", async () => {
     const client = mockSupabase({
       inbox_items: { missing: true },
       advisor_inbox: { missing: true },
       inbox_messages: { missing: true },
-      activity_events: {
+      documents: {
         rows: [{
-          id: "evt-1",
-          title: "Client uploaded tax return",
-          detail: "New document",
+          id: "doc-1",
+          workspace_id: "ws-1",
+          name: "Client uploaded tax return",
           created_at: "2026-12-21T09:00:00.000Z",
         }],
       },
+      portal_invitations: { missing: true },
+      workflow_gate_decisions: { missing: true },
     });
-    const items = await loadInbox(client, {}, 10);
+    const items = await loadInbox(client, {}, "ws-1", 10);
     expect(items[0]?.title).toBe("Client uploaded tax return");
-    expect(mapInboxFromTable("activity_events", { title: "X", kind: "upload" }).title).toBe("X");
+    expect(mapInboxFromTable("documents", { title: "X", name: "upload.pdf" }).title).toBe("X");
   });
 
   it("loads Data Room library rows from documents without PostgREST or filters", async () => {

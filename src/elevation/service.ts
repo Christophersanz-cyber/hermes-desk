@@ -19,6 +19,7 @@ import {
   type ElevationEngagementDetail,
   type ElevationFilePickResult,
   type ElevationGdriveStatus,
+  type ElevationLocalImportResult,
   type ElevationPortalAccess,
   type ElevationPortalState,
   type ElevationWorkspaceConfig,
@@ -118,7 +119,7 @@ import type { ModelAvailability } from "../shared/models";
 import { elevationDemo, elevationDemoActive } from "./demo-data";
 
 export type ElevationFileHost = {
-  pickFiles: () => Promise<string[]>;
+  pickFiles: (defaultPath?: string) => Promise<string[]>;
   pickFinancialFiles: () => Promise<string[]>;
   readFile: (filePath: string) => Promise<Buffer>;
   gdriveToken: () => Promise<string | null>;
@@ -536,7 +537,8 @@ export class ElevationService {
   inbox() {
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
-      return loadInbox(this.client, this.tableCache);
+      const workspaceId = await this.workspace();
+      return loadInbox(this.client, this.tableCache, workspaceId);
     });
   }
 
@@ -557,15 +559,17 @@ export class ElevationService {
   openLocalFolder(folder: string): Promise<void> {
     const target = elevationOpenFolderPath(folder);
     if (!target) return Promise.resolve();
-    return shell.openPath(target).then(() => undefined);
+    return mkdir(target, { recursive: true })
+      .then(() => shell.openPath(target))
+      .then(() => undefined);
   }
 
   openPortal(): Promise<void> {
     return shell.openExternal(ELEVATION_CLIENT_PORTAL_URL);
   }
 
-  pickLocalFiles(): Promise<ElevationFilePickResult> {
-    return this.files.pickFiles()
+  pickLocalFiles(defaultPath?: string): Promise<ElevationFilePickResult> {
+    return this.files.pickFiles(defaultPath)
       .then((paths) => {
         for (const file of paths) rejectJDrive(file);
         return { ok: true as const, paths };
@@ -574,6 +578,52 @@ export class ElevationService {
         ok: false as const,
         message: error instanceof Error ? error.message.slice(0, 240) : "Could not open the file picker.",
       }));
+  }
+
+  async importLocalFilesToDataRoom(engagementId = ""): Promise<ElevationLocalImportResult> {
+    const result = await wrapElevation(async () => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const base = elevationOpenFolderPath(this.config().localWorkingFolder);
+      if (base) await mkdir(base, { recursive: true });
+      const paths = await this.files.pickFiles(base ?? undefined);
+      if (!paths.length) return { imported: 0, cancelled: true as const };
+      const dealId = engagementId.trim();
+      let imported = 0;
+      if (dealId) {
+        const { userId } = await this.actor();
+        for (const filePath of paths) {
+          const local = elevationLocalFilePath(filePath);
+          const bytes = await this.files.readFile(local);
+          const name = path.basename(local);
+          await uploadDocument(this.client, this.tableCache, workspaceId, dealId, userId, {
+            name,
+            folder: "Command Center import",
+            mimeType: this.guessMime(name),
+            bytes,
+          });
+          imported += 1;
+        }
+        return { imported, cancelled: false as const };
+      }
+      for (const filePath of paths) {
+        const local = elevationLocalFilePath(filePath);
+        const bytes = await this.files.readFile(local);
+        const fileName = path.basename(local);
+        await uploadLibraryItem(this.client, this.tableCache, workspaceId, {
+          category: "General",
+          title: fileName,
+          fileName,
+          bytes,
+          mimeType: this.guessMime(fileName),
+        });
+        imported += 1;
+      }
+      return { imported, cancelled: false as const };
+    });
+    if (!result.ok) return { ok: false, message: result.message };
+    if (result.data.cancelled) return { ok: true, imported: 0, cancelled: true };
+    return { ok: true, imported: result.data.imported, cancelled: false };
   }
 
   gdriveStatus(): Promise<ElevationGdriveStatus> {

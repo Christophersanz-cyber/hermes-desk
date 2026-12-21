@@ -22,7 +22,8 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:uploads", wrap(() => service.recentUploads()));
   ipcMain.handle("elevation:open-folder", wrap((folder) => service.openLocalFolder(String(folder ?? ""))));
   ipcMain.handle("elevation:open-portal", wrap(() => service.openPortal()));
-  ipcMain.handle("elevation:pick-local-files", wrap(() => service.pickLocalFiles()));
+  ipcMain.handle("elevation:pick-local-files", wrap((defaultPath) => service.pickLocalFiles(defaultPath ? String(defaultPath) : undefined)));
+  ipcMain.handle("elevation:import-local-files", wrap((engagementId) => service.importLocalFilesToDataRoom(String(engagementId ?? ""))));
   ipcMain.handle("elevation:gdrive-status", wrap(() => service.gdriveStatus()));
   ipcMain.handle("elevation:documents", wrap((engagementId) => service.listDocuments(String(engagementId ?? ""))));
   ipcMain.handle("elevation:documents-upload-local", wrap((engagementId, folder) => service.uploadFromLocal(String(engagementId ?? ""), String(folder ?? ""))));
