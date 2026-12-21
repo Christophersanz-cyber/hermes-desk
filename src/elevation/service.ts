@@ -139,12 +139,15 @@ export type ElevationSignInResult =
   | { ok: true; mfaRequired: true; factorId: string; email?: string; status?: "mfa_required" }
   | { ok: false; message: string };
 
+export type ElevationAuthChangedListener = (status: ElevationAuthStatus) => void;
+
 export class ElevationService {
   private client: SupabaseClient | null = null;
   private clientKey = "";
   private pendingFactorId: string | null = null;
   private pendingEmail: string | null = null;
   private workspaceId: string | null = null;
+  private restoreInFlight: Promise<void> = Promise.resolve();
   private readonly tableCache: Record<string, string> = {};
   private readonly sessions: ElevationSessionStore;
   private readonly workbookCache: WorkbookCacheStore;
@@ -156,11 +159,12 @@ export class ElevationService {
     private readonly getConfig: () => ElevationWorkspaceConfig,
     private readonly files: ElevationFileHost,
     private readonly haloHost?: ElevationHaloHost,
+    private readonly onAuthChanged?: ElevationAuthChangedListener,
   ) {
     this.sessions = new ElevationSessionStore(dataDir, cipher);
     this.workbookCache = new WorkbookCacheStore(dataDir, cipher);
     this.cimCache = new CimCacheStore(dataDir, cipher);
-    void this.restoreSession();
+    this.scheduleRestore();
   }
 
   private config(): ElevationWorkspaceConfig {
@@ -184,18 +188,55 @@ export class ElevationService {
         detectSessionInUrl: false,
       },
     });
+    this.scheduleRestore();
     return this.client;
+  }
+
+  private scheduleRestore(): void {
+    this.restoreInFlight = this.restoreSession().catch(() => undefined);
   }
 
   private async restoreSession(): Promise<void> {
     const stored = this.sessions.read();
-    const client = this.buildClient();
+    const client = this.client ?? this.buildClient();
     if (!stored || !client) return;
     const { error } = await client.auth.setSession({
       access_token: stored.access_token,
       refresh_token: stored.refresh_token,
     });
     if (error) this.sessions.clear();
+  }
+
+  private async ensureSessionReady(): Promise<void> {
+    await this.restoreInFlight;
+    const stored = this.sessions.read();
+    const client = this.client ?? this.buildClient();
+    if (!stored || !client) return;
+    const { data } = await client.auth.getSession();
+    if (data.session?.user) return;
+    await this.restoreSession();
+  }
+
+  private async notifyAuthChanged(): Promise<void> {
+    if (!this.onAuthChanged) return;
+    const status = await this.authStatus();
+    this.onAuthChanged(status);
+  }
+
+  private async syncSessionAfterAuth(session: Session | null): Promise<Session | null> {
+    if (!session?.access_token || !session.refresh_token) return null;
+    const client = this.client ?? this.buildClient();
+    if (!client) return session;
+    const { data: current } = await client.auth.getSession();
+    if (!current.session?.user || current.session.access_token !== session.access_token) {
+      const { error } = await client.auth.setSession({
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+      });
+      if (error) return null;
+    }
+    const { data } = await client.auth.getSession();
+    return data.session ?? session;
   }
 
   private persistSession(session: Session | null): void {
@@ -226,30 +267,66 @@ export class ElevationService {
         factorId: null,
         detail: cfg.supabaseAnonKey ? "Sign in with your advisor email." : "Add the Supabase anon key in Settings → Elevation HFC.",
         projectRef: ref,
+        workspaceError: null,
       };
     }
+    await this.ensureSessionReady();
     const { data } = await client.auth.getSession();
     const session = data.session;
     if (!session?.user) {
+      const pending = Boolean(this.pendingFactorId);
       return {
         signedIn: false,
-        email: null,
+        email: this.pendingEmail,
         userId: null,
-        mfaRequired: Boolean(this.pendingFactorId),
+        mfaRequired: pending,
         factorId: this.pendingFactorId,
-        detail: this.pendingEmail ? `MFA required for ${this.pendingEmail}` : "Signed out",
+        detail: pending && this.pendingEmail
+          ? `Complete two-factor sign-in for ${this.pendingEmail}.`
+          : this.sessions.read()
+            ? "Restoring your saved advisor session…"
+            : "Signed out",
         projectRef: ref,
+        workspaceError: null,
+      };
+    }
+    const mfa = await this.needsTotpStep(client);
+    if (mfa.needed && mfa.factorId) {
+      this.pendingFactorId = mfa.factorId;
+      this.pendingEmail = session.user.email ?? this.pendingEmail;
+      return {
+        signedIn: false,
+        email: session.user.email ?? null,
+        userId: session.user.id,
+        mfaRequired: true,
+        factorId: mfa.factorId,
+        detail: `Complete two-factor sign-in for ${session.user.email ?? "your advisor account"}.`,
+        projectRef: ref,
+        workspaceError: null,
       };
     }
     this.persistSession(session);
+    this.pendingFactorId = null;
+    this.pendingEmail = null;
+    let workspaceError: string | null = null;
+    const linked = await this.resolveWorkspaceLink(session.user.id);
+    if (!linked) {
+      workspaceError = "No Elevation workspace is linked to this advisor account.";
+      this.workspaceId = null;
+    } else {
+      this.workspaceId = linked;
+    }
     return {
       signedIn: true,
       email: session.user.email ?? null,
       userId: session.user.id,
       mfaRequired: false,
       factorId: null,
-      detail: "Connected as Advisor · Row-Level Security Active",
+      detail: workspaceError
+        ? `Signed in as ${session.user.email ?? "Advisor"} · workspace link needs attention`
+        : `Connected as ${session.user.email ?? "Advisor"} · Row-Level Security Active`,
       projectRef: ref,
+      workspaceError,
     };
   }
 
@@ -290,9 +367,12 @@ export class ElevationService {
         status: "mfa_required",
       };
     }
-    this.persistSession(data.session);
+    const upgraded = await this.syncSessionAfterAuth(data.session);
+    if (!upgraded) return { ok: false, message: "Sign-in did not persist a session on this device." };
+    this.persistSession(upgraded);
     this.pendingFactorId = null;
     this.pendingEmail = null;
+    await this.notifyAuthChanged();
     return { ok: true, mfaRequired: false };
   }
 
@@ -307,9 +387,16 @@ export class ElevationService {
     if (verify.error) return { ok: false, message: verify.error.message };
     const { data } = await client.auth.getSession();
     if (!data.session) return { ok: false, message: "MFA succeeded but no session was stored." };
-    this.persistSession(data.session);
+    const aal = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal.data?.nextLevel === "aal2" && aal.data.currentLevel !== "aal2") {
+      return { ok: false, message: "Authenticator verified, but this session is not at AAL2 yet. Try the code again." };
+    }
+    const upgraded = await this.syncSessionAfterAuth(data.session);
+    if (!upgraded) return { ok: false, message: "MFA succeeded but the session could not be restored on this device." };
+    this.persistSession(upgraded);
     this.pendingFactorId = null;
     this.pendingEmail = null;
+    await this.notifyAuthChanged();
     return { ok: true, mfaRequired: false };
   }
 
@@ -318,6 +405,7 @@ export class ElevationService {
     this.pendingEmail = null;
     void this.client?.auth.signOut();
     this.sessions.clear();
+    void this.notifyAuthChanged();
   }
 
   async signOut(): Promise<void> {
@@ -327,6 +415,7 @@ export class ElevationService {
     for (const key of Object.keys(this.tableCache)) delete this.tableCache[key];
     if (this.client) await this.client.auth.signOut();
     this.sessions.clear();
+    await this.notifyAuthChanged();
   }
 
   private async signedIn(): Promise<boolean> {
@@ -339,12 +428,22 @@ export class ElevationService {
     return { userId: status.userId, email: status.email ?? "Advisor" };
   }
 
+  private async resolveWorkspaceLink(userId: string): Promise<string | null> {
+    if (!this.client) return null;
+    try {
+      return await resolveWorkspaceId(this.client, this.tableCache, userId);
+    } catch {
+      return null;
+    }
+  }
+
   private async workspace(): Promise<string> {
     if (this.workspaceId) return this.workspaceId;
     if (!this.client) throw new Error("signed out");
-    const status = await this.authStatus();
-    if (!status.userId) throw new Error("signed out");
-    const id = await resolveWorkspaceId(this.client, this.tableCache, status.userId);
+    const { data } = await this.client.auth.getSession();
+    const userId = data.session?.user?.id;
+    if (!userId) throw new Error("signed out");
+    const id = await this.resolveWorkspaceLink(userId);
     if (!id) throw new Error("No Elevation workspace is linked to this advisor account.");
     this.workspaceId = id;
     return id;

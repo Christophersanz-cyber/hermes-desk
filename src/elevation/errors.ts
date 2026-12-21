@@ -24,9 +24,22 @@ function errorMessage(error: unknown): string {
   return "Unknown error";
 }
 
+export function isWorkspaceLinkError(error: unknown): boolean {
+  const message = errorMessage(error).toLowerCase();
+  return message.includes("no elevation workspace") || message.includes("workspace is linked");
+}
+
 export function toElevationDataErr(error: unknown, signedOut = false): ElevationDataErr {
   if (signedOut) {
     return { ok: false, code: "signed-out", message: "Sign in under Settings → Elevation HFC to load advisor data.", retryable: false };
+  }
+  if (isWorkspaceLinkError(error)) {
+    return {
+      ok: false,
+      code: "error",
+      message: errorMessage(error),
+      retryable: false,
+    };
   }
   if (isMissingTableError(error)) {
     return {

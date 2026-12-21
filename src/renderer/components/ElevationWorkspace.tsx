@@ -76,7 +76,17 @@ function useLoad<T>(loader: () => Promise<ElevationDataResult<T>>, deps: unknown
   return { data, error, reload, loading };
 }
 
-export function ElevationWorkspace({ config, onOpenSettings }: { config: ElevationWorkspaceConfig; onOpenSettings: () => void }) {
+export function ElevationWorkspace({
+  config,
+  onOpenSettings,
+  active = true,
+  settingsOpen = false,
+}: {
+  config: ElevationWorkspaceConfig;
+  onOpenSettings: () => void;
+  active?: boolean;
+  settingsOpen?: boolean;
+}) {
   const api = window.hermesDesk.elevation;
   const [tab, setTab] = useState<Tab>("command");
   const [auth, setAuth] = useState<ElevationAuthStatus | null>(null);
@@ -94,6 +104,27 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   }, [api]);
 
   useEffect(() => { refreshAuth(); }, [refreshAuth, config.supabaseUrl, config.supabaseAnonKey]);
+
+  useEffect(() => {
+    if (!api?.onAuthChanged) return;
+    return api.onAuthChanged((status) => setAuth(status));
+  }, [api]);
+
+  useEffect(() => {
+    if (!active) return;
+    refreshAuth();
+  }, [active, refreshAuth]);
+
+  useEffect(() => {
+    if (!active || settingsOpen) return;
+    refreshAuth();
+  }, [active, settingsOpen, refreshAuth]);
+
+  useEffect(() => {
+    const onFocus = () => { if (active) refreshAuth(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [active, refreshAuth]);
 
   const command = useLoad(() => api?.commandCenter() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const engagementsLoad = useLoad(() => api?.engagements(search) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, search, auth?.signedIn]);
@@ -176,12 +207,28 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   }
 
   function renderBody(): ReactNode {
+    if (auth?.signedIn && auth.workspaceError) {
+      return (
+        <div className="elevation-error" role="alert">
+          <strong>Elevation workspace not linked</strong>
+          <p>{auth.workspaceError}</p>
+          <p className="meta">You are signed in as {auth.email ?? "Advisor"}. Ask your Elevation admin to link this Supabase user to a workspace, or verify you are on the correct project.</p>
+          <div className="row-actions">
+            <button className="text-btn primary" type="button" onClick={() => refreshAuth()}>Refresh</button>
+            <button className="text-btn" type="button" onClick={openSettings}>Elevation settings</button>
+          </div>
+        </div>
+      );
+    }
     if (!auth?.signedIn) {
       return (
         <div className="elevation-error">
-          <strong>Advisor sign-in required</strong>
+          <strong>{auth?.mfaRequired ? "Complete advisor 2FA" : "Advisor sign-in required"}</strong>
           <p>{auth?.detail || "Open Settings → Elevation HFC to sign in with your advisor Supabase account."}</p>
-          <button className="text-btn primary" type="button" onClick={openSettings}>Open Elevation settings</button>
+          <div className="row-actions">
+            <button className="text-btn primary" type="button" onClick={openSettings}>Open Elevation settings</button>
+            <button className="text-btn" type="button" onClick={() => refreshAuth()}>Refresh</button>
+          </div>
         </div>
       );
     }

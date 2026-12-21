@@ -22,11 +22,13 @@ export function ElevationSettingsPane({
   save,
   connectors,
   onOpenConnectors,
+  onOpenElevation,
 }: {
   settings: DeskSettings;
   save: (patch: Partial<DeskSettings>) => Promise<void>;
   connectors: ConnectorView[] | null;
   onOpenConnectors: () => void;
+  onOpenElevation?: () => void;
 }) {
   const cfg = cleanElevationWorkspaceConfig(settings.elevation);
   const [auth, setAuth] = useState<ElevationAuthStatus | null>(null);
@@ -56,6 +58,10 @@ export function ElevationSettingsPane({
   useEffect(() => {
     void window.hermesDesk.elevation?.authStatus().then(setAuth).catch(() => setAuth(null));
   }, [settings.elevationWorkspaceEnabled, settings.elevation?.supabaseAnonKey, settings.elevation?.supabaseUrl]);
+
+  useEffect(() => {
+    return window.hermesDesk.elevation?.onAuthChanged?.((status) => setAuth(status));
+  }, []);
 
   useEffect(() => {
     if (!settings.elevationWorkspaceEnabled) return;
@@ -182,7 +188,7 @@ export function ElevationSettingsPane({
               </label>
               <button className="text-btn" type="button" onClick={() => void persistConfig({ supabaseUrl, supabaseAnonKey: anonKey })}>Save Supabase connection</button>
             </div>
-            <StatusPill on={Boolean(auth?.signedIn)} label={auth?.signedIn ? "Connected as Advisor · Row-Level Security Active" : auth?.detail || "Signed out"} />
+            <StatusPill on={Boolean(auth?.signedIn)} label={auth?.signedIn ? `Connected as ${auth.email ?? "Advisor"}` : auth?.detail || "Signed out"} />
           </div>
           {!auth?.signedIn && (
             <form className="elevation-signin-form" onSubmit={(event) => {
@@ -248,7 +254,7 @@ export function ElevationSettingsPane({
                         setMfaCode("");
                         setFactorId(null);
                         setPassword("");
-                        setNotice("Signed in.");
+                        setNotice(`Connected as ${auth?.email || email || "Advisor"}.`);
                         void refreshAuth();
                       }).finally(() => setVerifyingMfa(false));
                     }}>{verifyingMfa ? "Verifying…" : "Verify 2FA code"}</button>
@@ -272,8 +278,14 @@ export function ElevationSettingsPane({
             </form>
           )}
           {auth?.signedIn && (
-            <div className="row-actions">
-              <button className="text-btn" type="button" onClick={() => void window.hermesDesk.elevation?.signOut().then(() => refreshAuth())}>Sign out</button>
+            <div className="elevation-signed-in-panel">
+              <p className="meta">Connected as <strong>{auth.email ?? "Advisor"}</strong> · Row-Level Security active</p>
+              <div className="row-actions">
+                {onOpenElevation ? (
+                  <button className="text-btn primary" type="button" onClick={onOpenElevation}>Open Elevation HFC</button>
+                ) : null}
+                <button className="text-btn" type="button" onClick={() => void window.hermesDesk.elevation?.signOut().then(() => refreshAuth())}>Sign out</button>
+              </div>
             </div>
           )}
 

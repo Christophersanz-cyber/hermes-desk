@@ -850,6 +850,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               save={save}
               connectors={elevationConnectors}
               onOpenConnectors={() => setPage("Connectors")}
+              onOpenElevation={() => window.dispatchEvent(new Event("hermes:open-elevation"))}
             />
           )}
           {page === "Updates" && (

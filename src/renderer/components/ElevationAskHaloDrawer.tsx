@@ -4,6 +4,8 @@ import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-
 import { actionNeedsConfirm, parseHaloWorkspaceReply, type ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
 import type { ElevationHaloSkillView } from "../../shared/elevation";
 import { CloseIcon } from "../icons";
+import { Halo } from "./Halo";
+import { botColor } from "../../shared/bot-color";
 
 type ChatLine = { role: "user" | "assistant"; text: string; actions?: ElevationHaloWorkspaceAction[] };
 
@@ -126,10 +128,13 @@ export function ElevationAskHaloDrawer({
     setPendingAction(null);
   }
 
+  const haloColor = botColor("my-bot");
+
   if (!open) {
     return (
       <button type="button" className="elevation-ask-halo-fab" onClick={() => setOpen(true)} aria-label="Ask Halo">
-        Ask Halo
+        <Halo size={44} color={haloColor} state={running ? "thinking" : "idle"} className="elevation-ask-halo-fab-halo" />
+        <span>Ask Halo</span>
       </button>
     );
   }
@@ -137,6 +142,7 @@ export function ElevationAskHaloDrawer({
   return (
     <div className={`elevation-ask-halo-drawer${minimized ? " minimized" : ""}`} role="dialog" aria-label="Ask Halo">
       <header className="elevation-ask-halo-head">
+        <Halo size={36} color={haloColor} state={running ? "thinking" : "idle"} className="elevation-ask-halo-head-halo" />
         <strong>Ask Halo</strong>
         <span className="meta">Workspace-aware · local AI</span>
         <div className="row-actions">
