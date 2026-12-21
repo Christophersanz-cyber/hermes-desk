@@ -222,13 +222,23 @@ export type ElevationUpload = {
   kind: string;
 };
 
+export type ElevationInboxSource = "client_upload" | "approval" | "invitation" | "inbound";
+
 export type ElevationInboxItem = {
   id: string;
   title: string;
   subtitle: string;
   createdAt: string | null;
   status: string;
+  source: ElevationInboxSource;
+  engagementId: string | null;
+  engagementName: string;
 };
+
+export type ElevationLocalImportResult =
+  | { ok: true; imported: number; cancelled: false }
+  | { ok: true; imported: 0; cancelled: true }
+  | { ok: false; message: string };
 
 export type ElevationApproval = {
   id: string;

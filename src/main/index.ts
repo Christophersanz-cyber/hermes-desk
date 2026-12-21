@@ -10,6 +10,7 @@ import { handoverDecision, incomingVersion, retryLock, runningWindowActions, sec
 import { displayVersion } from "../shared/version";
 import { resolveChromeTheme, titleBarColors } from "../shared/chrome";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
+import { SETTINGS_PATH, settingsHashForTab } from "../shared/settings-route";
 import { ATTACHMENT_EMPTY, attachmentTooLarge, localFileDecision } from "../hermes/attachments";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
 import { ANTHROPIC_TARGET, OPENAI_TARGET, cachedKeyPresence, clearAnthropicKey, clearCursorKey, clearOpenAIKey, invalidateKeyPresence, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
@@ -398,10 +399,11 @@ function forgetModels(): void {
   desk?.invalidateModelCache();
 }
 
-function showSettings(): void {
+function showSettings(tab?: string): void {
   mainWindow?.show();
   mainWindow?.focus();
-  void appContents?.executeJavaScript("location.hash = '#/settings'");
+  const hash = tab?.trim() ? settingsHashForTab(tab) : SETTINGS_PATH;
+  void appContents?.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`);
   forgetModels();
   void currentModels(true);
 }
@@ -875,7 +877,7 @@ function wireIpc(): void {
     const slug = await desk.importTemplate(readFileSync(picked.filePaths[0], "utf8"));
     return { ok: true, message: `Imported ${slug}.`, slug };
   }));
-  ipcMain.handle("window:settings", () => showSettings());
+  ipcMain.handle("window:settings", (_event, tab?: unknown) => showSettings(typeof tab === "string" ? tab : undefined));
   ipcMain.handle("window:minimize", () => mainWindow?.minimize());
   ipcMain.handle("window:maximize", () => {
     if (!mainWindow) return;
@@ -1574,11 +1576,16 @@ app.whenReady().then(async () => {
     safeStorage.isEncryptionAvailable() ? electronCipher(safeStorage) : undefined,
     () => cleanElevationWorkspaceConfig(desk.getSettings().elevation),
     {
-      pickFiles: async () => {
+      pickFiles: async (defaultPath?: string) => {
         const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
+        const start = defaultPath?.trim() || cleanElevationWorkspaceConfig(desk.getSettings().elevation).localWorkingFolder;
+        const dialogOptions = {
+          properties: ["openFile", "multiSelections"] as Array<"openFile" | "multiSelections">,
+          defaultPath: start?.trim() || undefined,
+        };
         const picked = parent
-          ? await dialog.showOpenDialog(parent, { properties: ["openFile", "multiSelections"] })
-          : await dialog.showOpenDialog({ properties: ["openFile", "multiSelections"] });
+          ? await dialog.showOpenDialog(parent, dialogOptions)
+          : await dialog.showOpenDialog(dialogOptions);
         return picked.filePaths.filter((file) => {
           try {
             rejectJDrive(file);
@@ -1826,6 +1833,11 @@ async function captureShots(contents: WebContents): Promise<void> {
     await clickText(".workspace-row", "Elevation HFC");
     await new Promise((resolve) => setTimeout(resolve, 900));
     await save("02-elevation-command-center.png");
+    await clickText(".elevation-tabs button", "Inbox");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("02b-elevation-inbox.png");
+    await clickText(".elevation-tabs button", "Command Center");
+    await new Promise((resolve) => setTimeout(resolve, 400));
     await clickText("tbody tr", "Acme HVAC");
     await new Promise((resolve) => setTimeout(resolve, 700));
     await clickText(".elevation-subtabs button", "Workbook & CIM");

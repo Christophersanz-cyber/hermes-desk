@@ -96,16 +96,10 @@ export function mapInboxFromTable(table: string, row: LooseRow): {
   subtitle: string;
   createdAt: string | null;
   status: string;
+  source: "client_upload" | "approval" | "invitation" | "inbound";
+  engagementId: string | null;
+  engagementName: string;
 } {
-  if (table === "activity_events") {
-    return {
-      id: pickString(row, ["id"], ""),
-      title: pickString(row, ["title", "kind", "event_type"], "Activity"),
-      subtitle: pickString(row, ["detail", "body", "description"], ""),
-      createdAt: pickIso(row, ["created_at", "occurred_at"]),
-      status: pickString(row, ["status", "state"], "open"),
-    };
-  }
   if (table === "documents") {
     return {
       id: pickString(row, ["id"], ""),
@@ -113,6 +107,9 @@ export function mapInboxFromTable(table: string, row: LooseRow): {
       subtitle: pickString(row, ["description", "storage_path", "doc_type", "category"], ""),
       createdAt: pickIso(row, ["created_at", "updated_at"]),
       status: pickString(row, ["status", "review_status", "state"], "open"),
+      source: "client_upload",
+      engagementId: pickString(row, ["deal_id", "engagement_id"], "") || null,
+      engagementName: pickString(row, ["deal_name", "engagement_name"], ""),
     };
   }
   return mapInbox(row);
@@ -124,6 +121,9 @@ export function mapInbox(row: LooseRow): {
   subtitle: string;
   createdAt: string | null;
   status: string;
+  source: "client_upload" | "approval" | "invitation" | "inbound";
+  engagementId: string | null;
+  engagementName: string;
 } {
   return {
     id: pickString(row, ["id"], ""),
@@ -131,6 +131,9 @@ export function mapInbox(row: LooseRow): {
     subtitle: pickString(row, ["subtitle", "body", "detail", "description"], ""),
     createdAt: pickIso(row, ["created_at", "received_at"]),
     status: pickString(row, ["status", "state"], "open"),
+    source: "inbound",
+    engagementId: pickString(row, ["deal_id", "engagement_id"], "") || null,
+    engagementName: pickString(row, ["deal_name", "engagement_name", "client_name"], ""),
   };
 }
 

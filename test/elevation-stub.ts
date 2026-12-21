@@ -35,6 +35,7 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     openFolder: async () => undefined,
     openPortal: async () => undefined,
     pickLocalFiles: async () => ({ ok: false, message: "Not available in test." }),
+    importLocalFilesToDataRoom: async () => ({ ok: false, message: "Not available in test." }),
     gdriveStatus: async () => ({ connected: false, detail: "Not available in test." }),
     documents: async () => err("signed-out"),
     uploadDocumentsFromLocal: async () => err("signed-out"),

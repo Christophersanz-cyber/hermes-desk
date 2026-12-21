@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ElevationAskHaloDrawer } from "./ElevationAskHaloDrawer";
 import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-context";
 import type { ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
@@ -14,6 +14,7 @@ import {
   type ElevationEngagement,
   type ElevationEngagementDetail,
   type ElevationInboxItem,
+  type ElevationInboxSource,
   type ElevationLibraryItem,
   type ElevationPipelineStage,
   type ElevationWorkspaceConfig,
@@ -98,6 +99,8 @@ export function ElevationWorkspace({
   const [newName, setNewName] = useState("");
   const [notice, setNotice] = useState("");
   const [dealInitialTab, setDealInitialTab] = useState<"overview" | "workbook">("overview");
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [workbookFlash, setWorkbookFlash] = useState(false);
 
   const refreshAuth = useCallback(() => {
     void api?.authStatus().then(setAuth);
@@ -206,6 +209,68 @@ export function ElevationWorkspace({
     onOpenSettings();
   }
 
+  const activeEngagements = useCallback(() => {
+    return (engagementsLoad.data ?? command.data?.engagements ?? []).filter((row) => !/closed|won|lost|archived/i.test(row.stage));
+  }, [command.data?.engagements, engagementsLoad.data]);
+
+  const openWorkbookFromCommand = useCallback(() => {
+    const active = activeEngagements();
+    if (active.length === 1) {
+      openEngagement(active[0]!.id, "workbook");
+      return;
+    }
+    setTab("workbook");
+    setWorkbookFlash(true);
+    window.setTimeout(() => {
+      bodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      window.setTimeout(() => setWorkbookFlash(false), 900);
+    }, 0);
+  }, [activeEngagements, openEngagement]);
+
+  const importFromLocalDrive = useCallback(() => {
+    if (!api) return;
+    const active = activeEngagements();
+    const engagementId = active.length === 1 ? active[0]!.id : undefined;
+    void api.importLocalFilesToDataRoom(engagementId).then((result) => {
+      if (!result.ok) {
+        setNotice(result.message);
+        return;
+      }
+      if (result.cancelled) {
+        setNotice("Cancelled");
+        return;
+      }
+      setNotice(`Imported ${result.imported} file(s) into the Data Room.`);
+      inboxLoad.reload();
+      libraryLoad.reload();
+      command.reload();
+    });
+  }, [activeEngagements, api, command, inboxLoad, libraryLoad]);
+
+  const openElevationGoogleDrive = useCallback(() => {
+    if (!api) return;
+    void api.gdriveStatus().then(async (status) => {
+      if (!status.connected) {
+        await window.hermesDesk.openSettings("connectors");
+        setNotice("Connect Google Drive in Settings → Connectors to sync Elevation Drive files.");
+        return;
+      }
+      const active = activeEngagements();
+      if (active.length === 1) {
+        const result = await api.importDocumentFromGdrive(active[0]!.id, "Elevation Google Drive");
+        if (!result.ok) {
+          setNotice(result.message);
+          return;
+        }
+        setNotice(`Imported ${result.data.name} from Elevation Google Drive.`);
+        command.reload();
+        return;
+      }
+      setNotice("Elevation Google Drive is connected. Open an engagement or use Data Room to import files.");
+      setTab("dataroom");
+    });
+  }, [activeEngagements, api, command]);
+
   function renderBody(): ReactNode {
     if (auth?.signedIn && auth.workspaceError) {
       return (
@@ -254,10 +319,11 @@ export function ElevationWorkspace({
       return (
         <CommandCenterView
           data={command.data!}
-          folder={config.localWorkingFolder}
           onNew={() => setTab("engagements")}
           onOpenEngagement={openEngagement}
-          onOpenWorkbook={() => setTab("workbook")}
+          onOpenWorkbook={openWorkbookFromCommand}
+          onImportFromLocal={importFromLocalDrive}
+          onElevationGoogleDrive={openElevationGoogleDrive}
         />
       );
     }
@@ -294,7 +360,23 @@ export function ElevationWorkspace({
     }
     if (tab === "inbox") {
       if (inboxLoad.error) return <ErrorPanel state={inboxLoad.error} onRetry={inboxLoad.reload} />;
-      return <InboxView items={inboxLoad.data ?? []} loading={inboxLoad.loading} />;
+      return (
+        <InboxView
+          items={inboxLoad.data ?? []}
+          loading={inboxLoad.loading}
+          onOpen={(item) => {
+            if (item.source === "approval") {
+              setTab("approvals");
+              return;
+            }
+            if (item.engagementId) {
+              openEngagement(item.engagementId, item.source === "client_upload" ? "overview" : "overview");
+              return;
+            }
+            setTab("dataroom");
+          }}
+        />
+      );
     }
     if (tab === "dataroom") {
       if (libraryLoad.error) return <ErrorPanel state={libraryLoad.error} onRetry={libraryLoad.reload} />;
@@ -320,7 +402,7 @@ export function ElevationWorkspace({
     if (tab === "workbook") {
       if (engagementsLoad.error) return <ErrorPanel state={engagementsLoad.error} onRetry={engagementsLoad.reload} />;
       return (
-        <section className="elevation-panel">
+        <section className={`elevation-panel${workbookFlash ? " elevation-panel-flash" : ""}`}>
           <h2>Financial Workbook & CIM</h2>
           <p className="meta">Open an engagement to edit spreads, import financials from C:\ or Elevation Google Drive, and build the CIM.</p>
           <table className="elevation-table">
@@ -363,7 +445,7 @@ export function ElevationWorkspace({
         ))}
       </nav>
       {notice && <p className="elevation-notice" role="status">{notice}</p>}
-      <div className="elevation-body">{renderBody()}</div>
+      <div className="elevation-body" ref={bodyRef}>{renderBody()}</div>
       <footer className="elevation-footer meta">Live advisor data from Supabase · files from {config.localWorkingFolder} or Elevation Google Drive</footer>
       <ElevationAskHaloDrawer
         snapshot={workspaceSnapshot}
@@ -375,12 +457,13 @@ export function ElevationWorkspace({
   );
 }
 
-function CommandCenterView({ data, folder, onNew, onOpenEngagement, onOpenWorkbook }: {
+function CommandCenterView({ data, onNew, onOpenEngagement, onOpenWorkbook, onImportFromLocal, onElevationGoogleDrive }: {
   data: ElevationCommandCenter;
-  folder: string;
   onNew: () => void;
   onOpenEngagement: (id: string) => void;
   onOpenWorkbook: () => void;
+  onImportFromLocal: () => void;
+  onElevationGoogleDrive: () => void;
 }) {
   const { kpis } = data;
   return (
@@ -391,9 +474,9 @@ function CommandCenterView({ data, folder, onNew, onOpenEngagement, onOpenWorkbo
           <p>Live KPIs, active engagements and recent client portal uploads.</p>
         </div>
         <div className="row-actions">
-          <button className="text-btn" type="button" onClick={() => void window.hermesDesk.elevation?.openFolder(folder)}>Import from C:\</button>
+          <button className="text-btn" type="button" onClick={onImportFromLocal}>Import from C:\</button>
           <button className="text-btn" type="button" onClick={onOpenWorkbook}>Workbook & CIM</button>
-          <button className="text-btn" type="button" onClick={() => void window.hermesDesk.openSettings()}>Elevation Google Drive</button>
+          <button className="text-btn" type="button" onClick={onElevationGoogleDrive}>Elevation Google Drive</button>
           <button className="text-btn primary" type="button" onClick={onNew}>+ New Engagement</button>
         </div>
       </div>
@@ -528,14 +611,38 @@ function PipelineView({ stages, engagements, loading, onOpen }: { stages: Elevat
   );
 }
 
-function InboxView({ items, loading }: { items: ElevationInboxItem[]; loading: boolean }) {
+function inboxSourceBadge(source: ElevationInboxSource): string {
+  if (source === "client_upload") return "Client Upload";
+  if (source === "approval") return "Approval";
+  if (source === "invitation") return "Inbound";
+  return "Inbound";
+}
+
+function InboxView({ items, loading, onOpen }: { items: ElevationInboxItem[]; loading: boolean; onOpen: (item: ElevationInboxItem) => void }) {
   return (
     <section className="elevation-panel">
       <h2>Inbox</h2>
+      <p className="meta">Actionable client uploads and inbound approvals — not the full audit log.</p>
       {loading ? <p className="meta">Loading inbox…</p> : (
-        <ul className="elevation-list">
-          {items.map((row) => <li key={row.id}><strong>{row.title}</strong><p>{row.subtitle}</p><span className="meta">{row.status}</span></li>)}
-          {items.length === 0 && <li className="meta">Inbox is clear.</li>}
+        <ul className="elevation-list elevation-inbox-list">
+          {items.map((row) => (
+            <li key={row.id}>
+              <button className="elevation-inbox-item" type="button" onClick={() => onOpen(row)}>
+                <span className="elevation-pill">{inboxSourceBadge(row.source)}</span>
+                <span className="elevation-inbox-copy">
+                  <strong>{row.title}</strong>
+                  <span className="meta">{row.subtitle}</span>
+                  {row.createdAt && <span className="meta">{new Date(row.createdAt).toLocaleString()}</span>}
+                </span>
+                <span className="meta">{row.status}</span>
+              </button>
+            </li>
+          ))}
+          {items.length === 0 && (
+            <li className="meta elevation-inbox-empty">
+              No unread client uploads or inbound messages yet — new client portal files and approvals will appear here.
+            </li>
+          )}
         </ul>
       )}
     </section>

@@ -80,10 +80,44 @@
 
 .elevation-command-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
   margin-bottom: 12px;
+  min-width: 0;
+}
+.elevation-command-head > div:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.elevation-command-head .row-actions {
+  flex: 1 1 320px;
+  justify-content: flex-end;
+  min-width: 0;
+  margin: 0;
+}
+.elevation-inbox-list { list-style: none; padding: 0; margin: 0; }
+.elevation-inbox-item {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.elevation-inbox-item:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.elevation-inbox-copy { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.elevation-inbox-empty { padding: 12px 0; max-width: 52ch; }
+.elevation-panel-flash {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: box-shadow 0.35s ease;
 }
 .elevation-kpis {
   display: grid;
