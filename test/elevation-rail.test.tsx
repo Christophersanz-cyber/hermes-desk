@@ -154,8 +154,11 @@ describe("elevation workspace rail", () => {
     const workspace = document.querySelector(".workspace-row") as HTMLButtonElement;
     await act(async () => { workspace.click(); });
     expect(document.querySelector(".elevation-shell")).toBeTruthy();
-    const bot = document.querySelector(".bot-open") as HTMLButtonElement;
-    await act(async () => { bot.click(); });
+    const spaceRow = [...document.querySelectorAll(".bot-row")].find((node) => node.textContent?.includes("Space")) as HTMLButtonElement | undefined;
+    expect(spaceRow).toBeTruthy();
+    await act(async () => { spaceRow!.click(); });
+    await act(async () => { await Promise.resolve(); });
     expect(document.querySelector(".elevation-shell")).toBeNull();
+    expect(document.querySelector("main.chat")?.textContent).toContain("Space");
   });
 });

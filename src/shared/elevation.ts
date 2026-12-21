@@ -162,6 +162,13 @@ export function supabaseProjectRef(url: string): string {
   }
 }
 
+/** Validates a folder path before opening it in the shell. Rejects J:\\ when strict. */
+export function elevationOpenFolderPath(folder: string): string | null {
+  const trimmed = folder.trim();
+  if (!trimmed) return null;
+  return cleanLocalFolder(trimmed, true);
+}
+
 export function formatMoney(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "—";
   if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;

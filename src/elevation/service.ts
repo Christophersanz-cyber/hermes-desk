@@ -2,6 +2,7 @@ import { createClient, type Session, type SupabaseClient } from "@supabase/supab
 import { shell } from "electron";
 import {
   cleanElevationWorkspaceConfig,
+  elevationOpenFolderPath,
   ELEVATION_CLIENT_PORTAL_URL,
   type ElevationAuthStatus,
   type ElevationCommandCenter,
@@ -263,7 +264,7 @@ export class ElevationService {
   }
 
   openLocalFolder(folder: string): Promise<void> {
-    const target = folder.trim();
+    const target = elevationOpenFolderPath(folder);
     if (!target) return Promise.resolve();
     return shell.openPath(target).then(() => undefined);
   }
