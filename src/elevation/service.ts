@@ -63,13 +63,47 @@ import type { StoredElevationSession } from "./session-store";
 import { ElevationSessionStore } from "./session-store";
 import { ENGAGEMENT_TABLES } from "./tables";
 import { resolveWorkspaceId } from "./workspace";
+import { loadFinancialWorkbook, loadCimSections, saveCimSections, saveFinancialWorkbook } from "./data-workbook";
+import { WorkbookCacheStore, mergeCachedWorkbook } from "./workbook-cache";
+import { CimCacheStore, mergeCimSections } from "./cim-cache";
+import {
+  applyImportToWorkbook,
+  computeAllMetrics,
+  emptyWorkbook,
+  setCellValue,
+  type FinancialWorkbook,
+  type StatementType,
+} from "./workbook";
+import { applyImportMapping, suggestImportMappings, type ImportStagingPreview } from "./workbook-parse";
+import { readFinancialFileBytes } from "./spreadsheet-read";
+import { extractPdfFinancialPreview } from "./pdf-extract";
+import {
+  buildCimPrintHtml,
+  defaultExportFileName,
+  exportsFolder,
+  writeCimDocx,
+  writeWorkbookCsv,
+  writeWorkbookXlsx,
+} from "./export";
+import { financialSummaryMarkdown, injectFinancialSummary, reorderCimSections, type CimSection } from "./cim";
+import type {
+  ElevationCimExportOptions,
+  ElevationCimSection,
+  ElevationImportPreview,
+  ElevationPeriodMetrics,
+  ElevationStatementType,
+  ElevationWorkbookBundle,
+  ElevationWorkbookExportOptions,
+} from "../shared/elevation";
 
 export type ElevationFileHost = {
   pickFiles: () => Promise<string[]>;
+  pickFinancialFiles: () => Promise<string[]>;
   readFile: (filePath: string) => Promise<Buffer>;
   gdriveToken: () => Promise<string | null>;
   gdriveSearch: (query: string) => Promise<{ id: string; name: string }[]>;
   gdriveDownload: (id: string) => Promise<{ name: string; bytes: Buffer; mimeType: string } | null>;
+  printHtmlToPdf: (html: string, filePath: string) => Promise<void>;
 };
 
 export type ElevationSignInResult =
@@ -84,6 +118,8 @@ export class ElevationService {
   private workspaceId: string | null = null;
   private readonly tableCache: Record<string, string> = {};
   private readonly sessions: ElevationSessionStore;
+  private readonly workbookCache: WorkbookCacheStore;
+  private readonly cimCache: CimCacheStore;
 
   constructor(
     dataDir: string,
@@ -92,6 +128,8 @@ export class ElevationService {
     private readonly files: ElevationFileHost,
   ) {
     this.sessions = new ElevationSessionStore(dataDir, cipher);
+    this.workbookCache = new WorkbookCacheStore(dataDir, cipher);
+    this.cimCache = new CimCacheStore(dataDir, cipher);
     void this.restoreSession();
   }
 
@@ -599,5 +637,287 @@ export class ElevationService {
       const { userId } = await this.actor();
       return setPortalRevoked(this.client, this.tableCache, workspaceId, accessId, revoked, userId);
     });
+  }
+
+  private toApiMetrics(workbook: FinancialWorkbook): ElevationPeriodMetrics[] {
+    return computeAllMetrics(workbook).map((row) => ({
+      periodId: row.periodId,
+      revenue: row.revenue,
+      revenueGrowthPct: row.revenueGrowthPct,
+      grossProfit: row.grossProfit,
+      grossMarginPct: row.grossMarginPct,
+      ebitda: row.ebitda,
+      adjustedEbitda: row.adjustedEbitda,
+      sde: row.sde,
+      netIncome: row.netIncome,
+      dscr: row.dscr,
+      debtToEbitda: row.debtToEbitda,
+      valuationLow: row.valuationLow,
+      valuationHigh: row.valuationHigh,
+    }));
+  }
+
+  private bundle(workbook: FinancialWorkbook, source: ElevationWorkbookBundle["workbook"]["source"]): ElevationWorkbookBundle {
+    return { workbook: { ...workbook, source }, metrics: this.toApiMetrics(workbook) };
+  }
+
+  private async persistWorkbook(workbook: FinancialWorkbook): Promise<FinancialWorkbook> {
+    this.workbookCache.write(workbook);
+    if (!this.client || !(await this.signedIn())) return workbook;
+    try {
+      const workspaceId = await this.workspace();
+      const { userId } = await this.actor();
+      if (!userId) throw new Error("signed out");
+      return await saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook);
+    } catch {
+      return { ...workbook, syncPending: true };
+    }
+  }
+
+  private async loadWorkbookMerged(engagementId: string): Promise<{ workbook: FinancialWorkbook; source: ElevationWorkbookBundle["workbook"]["source"] }> {
+    const cached = this.workbookCache.read(engagementId);
+    if (!this.client || !(await this.signedIn())) {
+      const base = cached ?? emptyWorkbook(engagementId);
+      return { workbook: base, source: cached ? "cache" : "default" };
+    }
+    const workspaceId = await this.workspace();
+    let remote: FinancialWorkbook | null = null;
+    try {
+      remote = await loadFinancialWorkbook(this.client, this.tableCache, workspaceId, engagementId);
+    } catch {
+      /* use cache when Supabase is unavailable */
+    }
+    const merged = mergeCachedWorkbook(engagementId, remote, cached);
+    const source = remote && !merged.syncPending ? "supabase" : cached ? "cache" : remote ? "supabase" : "default";
+    return { workbook: merged, source };
+  }
+
+  workbookLoad(engagementId: string) {
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      const { workbook, source } = await this.loadWorkbookMerged(engagementId);
+      return this.bundle(workbook, source);
+    });
+  }
+
+  workbookSaveCell(engagementId: string, statement: ElevationStatementType, lineKey: string, periodId: string, value: number | null) {
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
+      const updated = await this.persistWorkbook(setCellValue(current, statement as StatementType, lineKey, periodId, value));
+      return this.bundle(updated, updated.syncPending ? "cache" : source);
+    });
+  }
+
+  workbookSaveAssumptions(engagementId: string, assumptions: FinancialWorkbook["assumptions"]) {
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
+      const updated = await this.persistWorkbook({ ...current, assumptions, syncPending: true, updatedAt: new Date().toISOString() });
+      return this.bundle(updated, updated.syncPending ? "cache" : source);
+    });
+  }
+
+  private previewFromStaging(staging: ImportStagingPreview): ElevationImportPreview {
+    return {
+      ...staging,
+      mappings: suggestImportMappings(staging),
+    };
+  }
+
+  private async parseFinancialPath(filePath: string): Promise<ElevationImportPreview> {
+    const local = elevationLocalFilePath(filePath);
+    const bytes = await this.files.readFile(local);
+    const name = path.basename(local);
+    const lower = name.toLowerCase();
+    if (lower.endsWith(".pdf")) {
+      return this.previewFromStaging(await extractPdfFinancialPreview(name, bytes));
+    }
+    return this.previewFromStaging(readFinancialFileBytes(name, bytes));
+  }
+
+  workbookImportFromLocal(engagementId: string) {
+    return wrapElevation(async (): Promise<ElevationImportPreview> => {
+      void engagementId;
+      const paths = await this.files.pickFinancialFiles();
+      const filePath = paths[0];
+      if (!filePath) throw new Error("No file was selected.");
+      return this.parseFinancialPath(filePath);
+    });
+  }
+
+  workbookImportFromGdrive(engagementId: string) {
+    return wrapElevation(async (): Promise<ElevationImportPreview> => {
+      void engagementId;
+      const token = await this.files.gdriveToken();
+      if (!token) throw new Error("Connect Google Drive under Settings → Connectors, then try again.");
+      const hits = await this.files.gdriveSearch("");
+      if (!hits.length) throw new Error("No files were found on Elevation Google Drive.");
+      const downloaded = await this.files.gdriveDownload(hits[0]!.id);
+      if (!downloaded) throw new Error("Could not download the Drive file.");
+      const lower = downloaded.name.toLowerCase();
+      if (lower.endsWith(".pdf")) {
+        return this.previewFromStaging(await extractPdfFinancialPreview(downloaded.name, downloaded.bytes));
+      }
+      return this.previewFromStaging(readFinancialFileBytes(downloaded.name, downloaded.bytes));
+    });
+  }
+
+  workbookApplyImport(engagementId: string, preview: ElevationImportPreview) {
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
+      const mapped = applyImportMapping(preview, preview.mappings);
+      const updated = applyImportToWorkbook(current, preview.periodLabels, mapped);
+      const saved = await this.persistWorkbook({ ...updated, engagementId, syncPending: true, updatedAt: new Date().toISOString() });
+      return this.bundle(saved, saved.syncPending ? "cache" : source);
+    });
+  }
+
+  workbookExport(engagementId: string, options: ElevationWorkbookExportOptions) {
+    return wrapElevation(async () => {
+      const load = await this.workbookLoad(engagementId);
+      if (!load.ok) throw new Error(load.message);
+      const detail = await this.requireEngagement(engagementId);
+      const folder = exportsFolder(this.config().localWorkingFolder, detail.name);
+      rejectJDrive(folder);
+      await mkdir(folder, { recursive: true });
+      const fileName = defaultExportFileName(options.format === "csv" ? "workbook-csv" : "workbook-xlsx", detail.name);
+      const filePath = path.win32.join(folder, fileName);
+      const workbook = load.data.workbook as FinancialWorkbook;
+      if (options.format === "csv") await writeWorkbookCsv(workbook, filePath);
+      else await writeWorkbookXlsx(workbook, filePath);
+      if (options.uploadToDocuments && this.client && (await this.signedIn())) {
+        const workspaceId = await this.workspace();
+        const { userId } = await this.actor();
+        const bytes = await this.files.readFile(filePath);
+        await uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
+          name: fileName,
+          folder: "Exports",
+          mimeType: options.format === "csv" ? "text/csv" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          bytes,
+        });
+      }
+      return { folder, filePath };
+    });
+  }
+
+  cimLoad(engagementId: string) {
+    return wrapElevation(async (): Promise<ElevationCimSection[]> => this.loadCimList(engagementId));
+  }
+
+  private async loadCimList(engagementId: string): Promise<ElevationCimSection[]> {
+    const cached = this.cimCache.read(engagementId);
+    if (!this.client || !(await this.signedIn())) return mergeCimSections(null, cached);
+    const workspaceId = await this.workspace();
+    try {
+      const remote = await loadCimSections(this.client, this.tableCache, workspaceId, engagementId);
+      const merged = mergeCimSections(remote, cached);
+      this.cimCache.write(engagementId, merged);
+      return merged;
+    } catch {
+      return mergeCimSections(null, cached);
+    }
+  }
+
+  cimSaveSection(engagementId: string, section: ElevationCimSection) {
+    return wrapElevation(async (): Promise<ElevationCimSection[]> => {
+      const rows = await this.loadCimList(engagementId);
+      const list = rows.map((row) => (row.id === section.id ? section : row));
+      this.cimCache.write(engagementId, list);
+      if (this.client && (await this.signedIn())) {
+        try {
+          const workspaceId = await this.workspace();
+          const { userId } = await this.actor();
+          if (!userId) throw new Error("signed out");
+          return await saveCimSections(this.client, this.tableCache, workspaceId, engagementId, userId, list);
+        } catch {
+          return list;
+        }
+      }
+      return list;
+    });
+  }
+
+  cimReorder(engagementId: string, orderedIds: string[]) {
+    return wrapElevation(async (): Promise<ElevationCimSection[]> => {
+      const rows = await this.loadCimList(engagementId);
+      const list = reorderCimSections(rows, orderedIds);
+      this.cimCache.write(engagementId, list);
+      if (this.client && (await this.signedIn())) {
+        try {
+          const workspaceId = await this.workspace();
+          const { userId } = await this.actor();
+          if (!userId) throw new Error("signed out");
+          return await saveCimSections(this.client, this.tableCache, workspaceId, engagementId, userId, list);
+        } catch {
+          return list;
+        }
+      }
+      return list;
+    });
+  }
+
+  cimInsertFinancialSummary(engagementId: string, sectionId: string) {
+    return wrapElevation(async (): Promise<ElevationCimSection[]> => {
+      const detail = await this.requireEngagement(engagementId);
+      const { workbook } = await this.loadWorkbookMerged(engagementId);
+      const summary = financialSummaryMarkdown(workbook, detail.name);
+      const rows = await this.loadCimList(engagementId);
+      const list = rows.map((row) => (
+        row.id === sectionId || row.slug === "financial_overview"
+          ? injectFinancialSummary(row as CimSection, summary)
+          : row
+      ));
+      this.cimCache.write(engagementId, list);
+      if (this.client && (await this.signedIn())) {
+        try {
+          const workspaceId = await this.workspace();
+          const { userId } = await this.actor();
+          if (!userId) throw new Error("signed out");
+          return await saveCimSections(this.client, this.tableCache, workspaceId, engagementId, userId, list);
+        } catch {
+          return list;
+        }
+      }
+      return list;
+    });
+  }
+
+  cimExport(engagementId: string, options: ElevationCimExportOptions) {
+    return wrapElevation(async () => {
+      const detail = await this.requireEngagement(engagementId);
+      const rows = await this.loadCimList(engagementId);
+      const folder = exportsFolder(this.config().localWorkingFolder, detail.name);
+      rejectJDrive(folder);
+      await mkdir(folder, { recursive: true });
+      const fileName = defaultExportFileName(options.format === "pdf" ? "cim-pdf" : "cim-docx", detail.name);
+      const filePath = path.win32.join(folder, fileName);
+      if (options.format === "docx") await writeCimDocx(rows as CimSection[], detail.name, filePath);
+      else {
+        const html = buildCimPrintHtml(rows as CimSection[], detail.name);
+        await this.files.printHtmlToPdf(html, filePath);
+      }
+      if (options.uploadToDocuments && this.client && (await this.signedIn())) {
+        const workspaceId = await this.workspace();
+        const { userId } = await this.actor();
+        const bytes = await this.files.readFile(filePath);
+        await uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
+          name: fileName,
+          folder: "Exports",
+          mimeType: options.format === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          bytes,
+        });
+      }
+      return { folder, filePath };
+    });
+  }
+
+  openLocalFile(filePath: string): Promise<void> {
+    const target = elevationLocalFilePath(filePath);
+    return shell.openPath(target).then(() => undefined);
+  }
+
+  private async requireEngagement(id: string): Promise<ElevationEngagementDetail> {
+    if (!this.client) throw new Error("signed out");
+    const detail = await loadEngagementDetail(this.client, this.tableCache, id);
+    if (!detail) throw new Error("Engagement not found.");
+    return detail;
   }
 }

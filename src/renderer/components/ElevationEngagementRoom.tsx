@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ElevationWorkbookCim } from "./ElevationWorkbookCim";
 import {
   ELEVATION_CLIENT_PORTAL_URL,
   formatMoney,
@@ -72,15 +73,17 @@ export function ElevationEngagementRoom({
   onBack,
   onOpenSettings,
   onRefreshDetail,
+  initialTab = "overview",
 }: {
   detail: ElevationEngagementDetail;
   config: ElevationWorkspaceConfig;
   onBack: () => void;
   onOpenSettings: () => void;
   onRefreshDetail: () => void;
+  initialTab?: DealTab;
 }) {
   const api = window.hermesDesk.elevation;
-  const [tab, setTab] = useState<DealTab>("overview");
+  const [tab, setTab] = useState<DealTab>(initialTab);
   const [notice, setNotice] = useState("");
   const [docFolder, setDocFolder] = useState("Advisor uploads");
   const documents = useDealLoad(tab === "documents" || tab === "checklist", () => api?.documents(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
@@ -107,10 +110,12 @@ export function ElevationEngagementRoom({
     }
     if (tab === "workbook") {
       return (
-        <div className="elevation-placeholder">
-          <strong>Workbook & CIM</strong>
-          <p>Financial analysis workbook and CIM builder arrive in Phase 3.</p>
-        </div>
+        <ElevationWorkbookCim
+          detail={detail}
+          config={config}
+          onNotice={setNotice}
+          onOpenSettings={onOpenSettings}
+        />
       );
     }
     if (tab === "documents") {

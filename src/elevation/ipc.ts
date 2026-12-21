@@ -41,4 +41,18 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:approval-decide", wrap((workflowId, gateId, decision, note) => service.decideGate(String(workflowId ?? ""), String(gateId ?? ""), String(decision ?? "") as never, String(note ?? ""))));
   ipcMain.handle("elevation:portal-state", wrap((engagementId) => service.portalState(String(engagementId ?? ""))));
   ipcMain.handle("elevation:portal-access", wrap((accessId, revoked) => service.setPortalAccess(String(accessId ?? ""), Boolean(revoked))));
+  ipcMain.handle("elevation:workbook-load", wrap((engagementId) => service.workbookLoad(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:workbook-save-cell", wrap((engagementId, statement, lineKey, periodId, value) =>
+    service.workbookSaveCell(String(engagementId ?? ""), String(statement ?? "income") as never, String(lineKey ?? ""), String(periodId ?? ""), value === null || value === undefined ? null : Number(value))));
+  ipcMain.handle("elevation:workbook-save-assumptions", wrap((engagementId, assumptions) => service.workbookSaveAssumptions(String(engagementId ?? ""), assumptions as never)));
+  ipcMain.handle("elevation:workbook-import-local", wrap((engagementId) => service.workbookImportFromLocal(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:workbook-import-gdrive", wrap((engagementId) => service.workbookImportFromGdrive(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:workbook-apply-import", wrap((engagementId, preview) => service.workbookApplyImport(String(engagementId ?? ""), preview as never)));
+  ipcMain.handle("elevation:workbook-export", wrap((engagementId, options) => service.workbookExport(String(engagementId ?? ""), options as never)));
+  ipcMain.handle("elevation:cim-load", wrap((engagementId) => service.cimLoad(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:cim-save-section", wrap((engagementId, section) => service.cimSaveSection(String(engagementId ?? ""), section as never)));
+  ipcMain.handle("elevation:cim-reorder", wrap((engagementId, orderedIds) => service.cimReorder(String(engagementId ?? ""), orderedIds as string[])));
+  ipcMain.handle("elevation:cim-insert-financial", wrap((engagementId, sectionId) => service.cimInsertFinancialSummary(String(engagementId ?? ""), String(sectionId ?? ""))));
+  ipcMain.handle("elevation:cim-export", wrap((engagementId, options) => service.cimExport(String(engagementId ?? ""), options as never)));
+  ipcMain.handle("elevation:open-local-file", wrap((filePath) => service.openLocalFile(String(filePath ?? ""))));
 }

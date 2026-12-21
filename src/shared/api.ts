@@ -67,6 +67,14 @@ import type {
   ElevationLibraryItem,
   ElevationPortalAccess,
   ElevationPortalState,
+  ElevationWorkbookBundle,
+  ElevationImportPreview,
+  ElevationFinancialWorkbook,
+  ElevationCimSection,
+  ElevationStatementType,
+  ElevationExportFileResult,
+  ElevationWorkbookExportOptions,
+  ElevationCimExportOptions,
 } from "./elevation";
 
 export type ElevationDeskApi = {
@@ -107,6 +115,31 @@ export type ElevationDeskApi = {
   decideApprovalGate: (workflowId: string, gateId: string, decision: ElevationApprovalAction, note: string) => Promise<ElevationDataResult<ElevationApprovalGate[]>>;
   portalState: (engagementId: string) => Promise<ElevationDataResult<ElevationPortalState>>;
   setPortalAccess: (accessId: string, revoked: boolean) => Promise<ElevationDataResult<ElevationPortalAccess[]>>;
+  workbookLoad: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookSaveCell: (
+    engagementId: string,
+    statement: ElevationStatementType,
+    lineKey: string,
+    periodId: string,
+    value: number | null,
+  ) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookSaveAssumptions: (
+    engagementId: string,
+    assumptions: ElevationFinancialWorkbook["assumptions"],
+  ) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookImportFromLocal: (engagementId: string) => Promise<ElevationDataResult<ElevationImportPreview>>;
+  workbookImportFromGdrive: (engagementId: string) => Promise<ElevationDataResult<ElevationImportPreview>>;
+  workbookApplyImport: (
+    engagementId: string,
+    preview: ElevationImportPreview,
+  ) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookExport: (engagementId: string, options: ElevationWorkbookExportOptions) => Promise<ElevationDataResult<ElevationExportFileResult>>;
+  cimLoad: (engagementId: string) => Promise<ElevationDataResult<ElevationCimSection[]>>;
+  cimSaveSection: (engagementId: string, section: ElevationCimSection) => Promise<ElevationDataResult<ElevationCimSection[]>>;
+  cimReorder: (engagementId: string, orderedIds: string[]) => Promise<ElevationDataResult<ElevationCimSection[]>>;
+  cimInsertFinancialSummary: (engagementId: string, sectionId: string) => Promise<ElevationDataResult<ElevationCimSection[]>>;
+  cimExport: (engagementId: string, options: ElevationCimExportOptions) => Promise<ElevationDataResult<ElevationExportFileResult>>;
+  openLocalFile: (filePath: string) => Promise<void>;
 };
 
 export type BootInfo = {

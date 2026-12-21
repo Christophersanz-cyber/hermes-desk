@@ -267,6 +267,21 @@ const api: DeskApi = {
     decideApprovalGate: (workflowId, gateId, decision, note) => ipcRenderer.invoke("elevation:approval-decide", workflowId, gateId, decision, note),
     portalState: (engagementId) => ipcRenderer.invoke("elevation:portal-state", engagementId),
     setPortalAccess: (accessId, revoked) => ipcRenderer.invoke("elevation:portal-access", accessId, revoked),
+    workbookLoad: (engagementId) => ipcRenderer.invoke("elevation:workbook-load", engagementId),
+    workbookSaveCell: (engagementId, statement, lineKey, periodId, value) =>
+      ipcRenderer.invoke("elevation:workbook-save-cell", engagementId, statement, lineKey, periodId, value),
+    workbookSaveAssumptions: (engagementId, assumptions) =>
+      ipcRenderer.invoke("elevation:workbook-save-assumptions", engagementId, assumptions),
+    workbookImportFromLocal: (engagementId) => ipcRenderer.invoke("elevation:workbook-import-local", engagementId),
+    workbookImportFromGdrive: (engagementId) => ipcRenderer.invoke("elevation:workbook-import-gdrive", engagementId),
+    workbookApplyImport: (engagementId, preview) => ipcRenderer.invoke("elevation:workbook-apply-import", engagementId, preview),
+    workbookExport: (engagementId, options) => ipcRenderer.invoke("elevation:workbook-export", engagementId, options),
+    cimLoad: (engagementId) => ipcRenderer.invoke("elevation:cim-load", engagementId),
+    cimSaveSection: (engagementId, section) => ipcRenderer.invoke("elevation:cim-save-section", engagementId, section),
+    cimReorder: (engagementId, orderedIds) => ipcRenderer.invoke("elevation:cim-reorder", engagementId, orderedIds),
+    cimInsertFinancialSummary: (engagementId, sectionId) => ipcRenderer.invoke("elevation:cim-insert-financial", engagementId, sectionId),
+    cimExport: (engagementId, options) => ipcRenderer.invoke("elevation:cim-export", engagementId, options),
+    openLocalFile: (filePath) => ipcRenderer.invoke("elevation:open-local-file", filePath),
   },
 };
 

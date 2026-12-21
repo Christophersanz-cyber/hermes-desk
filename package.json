@@ -19,6 +19,7 @@
   "dependencies": {
     "@novnc/novnc": "^1.4.0",
     "@supabase/supabase-js": "^2.121.0",
+    "docx": "^9.18.0",
     "electron-updater": "^6.8.11",
     "js-yaml": "^5.5.0",
     "pdfjs-dist": "^5.4.296",
@@ -28,6 +29,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "ws": "^8.23.0",
+    "xlsx": "^0.18.5",
     "yaml": "2.8.1"
   },
   "devDependencies": {

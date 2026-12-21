@@ -279,3 +279,93 @@ export function formatMoney(value: number | null): string {
   if (value >= 1_000) return `$${(value / 1_000).toFixed(0)}K`;
   return `$${value.toFixed(0)}`;
 }
+
+export type FinancialPeriodKind = "historical" | "ytd" | "ltm";
+
+export type ElevationFinancialPeriod = {
+  id: string;
+  label: string;
+  kind: FinancialPeriodKind;
+  sortOrder: number;
+};
+
+export type ElevationStatementType = "income" | "balance" | "cashflow" | "debt" | "addbacks";
+
+export type ElevationFinancialWorkbook = {
+  engagementId: string;
+  workbookId: string | null;
+  updatedAt: string | null;
+  periods: ElevationFinancialPeriod[];
+  cells: Partial<Record<ElevationStatementType, Record<string, Record<string, number | null>>>>;
+  addBacks: Array<{ id: string; label: string; values: Record<string, number | null> }>;
+  assumptions: {
+    annualDebtService: number | null;
+    valuationMultipleLow: number | null;
+    valuationMultipleHigh: number | null;
+  };
+  syncPending: boolean;
+  source: "supabase" | "cache" | "default";
+};
+
+export type ElevationPeriodMetrics = {
+  periodId: string;
+  revenue: number | null;
+  revenueGrowthPct: number | null;
+  grossProfit: number | null;
+  grossMarginPct: number | null;
+  ebitda: number | null;
+  adjustedEbitda: number | null;
+  sde: number | null;
+  netIncome: number | null;
+  dscr: number | null;
+  debtToEbitda: number | null;
+  valuationLow: number | null;
+  valuationHigh: number | null;
+};
+
+export type ElevationWorkbookBundle = {
+  workbook: ElevationFinancialWorkbook;
+  metrics: ElevationPeriodMetrics[];
+};
+
+export type ElevationImportStagingRow = {
+  rowIndex: number;
+  label: string;
+  values: number[];
+};
+
+export type ElevationImportPreview = {
+  sourceName: string;
+  sourceKind: "csv" | "xlsx" | "xls" | "pdf" | "unknown";
+  periodLabels: string[];
+  rows: ElevationImportStagingRow[];
+  mappings: Array<{ rowIndex: number; lineKey: string; enabled: boolean }>;
+  pdfStatus?: "text" | "needs_ocr";
+  pdfTextSample?: string;
+};
+
+export type CimSectionStatus = "draft" | "review" | "approved";
+
+export type ElevationCimSection = {
+  id: string;
+  slug: string;
+  title: string;
+  sortOrder: number;
+  status: CimSectionStatus;
+  bodyMarkdown: string;
+};
+
+export type ElevationExportFileResult = {
+  folder: string;
+  filePath: string;
+};
+
+export type ElevationWorkbookExportOptions = {
+  format: "xlsx" | "csv";
+  uploadToDocuments?: boolean;
+};
+
+export type ElevationCimExportOptions = {
+  format: "docx" | "pdf";
+  uploadToDocuments?: boolean;
+};
