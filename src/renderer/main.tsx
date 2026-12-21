@@ -5,6 +5,7 @@ import "./theme.css";
 import "./styles.css";
 import "./halo.css";
 import "./cortana.css";
+import "./elevation.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

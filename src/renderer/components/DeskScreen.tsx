@@ -39,6 +39,8 @@ import { LiveStatus, WorkedStamp } from "./LiveStatus";
 import { SignInNotice } from "./SignInNotice";
 import { signInProvider } from "../../shared/fallback";
 import { useVoice } from "../use-voice";
+import { ElevationWorkspace } from "./ElevationWorkspace";
+import { cleanElevationWorkspaceConfig } from "../../shared/elevation";
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
 /** Starter chips on an empty chat. A tap only fills the message box; nothing is sent. */
@@ -182,7 +184,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(settings.window.rightOpen);
   const [tab, setTab] = useState<"activity" | "library" | "skills" | "memory">("activity");
-  const [mode, setMode] = useState<"hermes" | "tool">("hermes");
+  const [mode, setMode] = useState<"hermes" | "tool" | "elevation">("hermes");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [meterTick, setMeterTick] = useState(0);
   const [pendingApproval, setPendingApproval] = useState<{ id: string; title: string; detail: string } | null>(null);
@@ -942,6 +944,23 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         )}
         <div className="sidebar-scroll">
           {loadError && <div className="error-list">{loadError}</div>}
+          {settings.elevationWorkspaceEnabled && (
+            <section className="rail-section workspace-section" aria-label="Workspaces">
+              <h2 className="section-label rail-label">Workspaces</h2>
+              <button
+                type="button"
+                className={mode === "elevation" ? "workspace-row on" : "workspace-row"}
+                onClick={() => setMode("elevation")}
+              >
+                <span className="workspace-mark" aria-hidden="true">E</span>
+                <span className="workspace-copy">
+                  <strong>Elevation HFC</strong>
+                  <span>Advisor workspace · Synced</span>
+                </span>
+                <span className="workspace-badge">New</span>
+              </button>
+            </section>
+          )}
           {orchestrator && (
             <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected("my-bot"); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: orchestrator, x: event.clientX, y: event.clientY, row: false }); }}>
               <BotFace bot={orchestrator} size={46} state={halo} />
@@ -1051,7 +1070,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             </div>
           </div>
         )}
-        {mode === "tool" && activeTool?.id === "ollama" ? (
+        {mode === "elevation" ? (
+          <ElevationWorkspace
+            config={cleanElevationWorkspaceConfig(settings.elevation)}
+            onOpenSettings={() => { window.location.hash = "#/settings"; }}
+          />
+        ) : mode === "tool" && activeTool?.id === "ollama" ? (
           <OllamaPane />
         ) : mode === "tool" && activeTool?.id === "cursor" && cursorCloud ? (
           <CursorPane />

@@ -3,6 +3,7 @@ import type { BrainId } from "./brain";
 import type { FallbackSettings } from "./fallback";
 import type { ImaginationSettings } from "./imagination";
 import type { T3Settings } from "./t3";
+import type { ElevationWorkspaceConfig } from "./elevation";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
@@ -107,6 +108,9 @@ export type DeskSettings = {
   googleClientId?: string;
   googleClientSecret?: string;
   microsoftClientId?: string;
+  /** When false (default), standard My Bot is unchanged — no Workspaces rail item. */
+  elevationWorkspaceEnabled?: boolean;
+  elevation?: ElevationWorkspaceConfig;
 };
 
 export type BotSummary = {

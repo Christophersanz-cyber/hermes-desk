@@ -1,0 +1,44 @@
+import type { ElevationDataErr } from "../shared/elevation";
+
+export function isMissingTableError(error: unknown): boolean {
+  const message = errorMessage(error).toLowerCase();
+  return message.includes("pgrst205")
+    || message.includes("could not find the table")
+    || message.includes("schema cache")
+    || (message.includes("relation") && message.includes("does not exist"));
+}
+
+export function isOfflineError(error: unknown): boolean {
+  const message = errorMessage(error).toLowerCase();
+  return message.includes("fetch failed")
+    || message.includes("network")
+    || message.includes("enotfound")
+    || message.includes("econnrefused")
+    || message.includes("timeout");
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object" && "message" in error) return String((error as { message: unknown }).message);
+  return "Unknown error";
+}
+
+export function toElevationDataErr(error: unknown, signedOut = false): ElevationDataErr {
+  if (signedOut) {
+    return { ok: false, code: "signed-out", message: "Sign in under Settings → Elevation HFC to load advisor data.", retryable: false };
+  }
+  if (isMissingTableError(error)) {
+    return {
+      ok: false,
+      code: "missing-table",
+      message: "A Supabase table is missing or not in the API schema yet. Your session is still valid; check the project schema or try again after a deploy.",
+      retryable: true,
+    };
+  }
+  if (isOfflineError(error)) {
+    return { ok: false, code: "offline", message: "Could not reach Supabase. Check your network, then retry.", retryable: true };
+  }
+  const detail = errorMessage(error).slice(0, 240);
+  return { ok: false, code: "error", message: detail || "Elevation HFC could not load data.", retryable: true };
+}

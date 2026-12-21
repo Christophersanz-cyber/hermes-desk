@@ -16,6 +16,7 @@ import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
 import { cleanT3Settings, DEFAULT_T3 } from "../shared/t3";
+import { cleanElevationWorkspaceConfig, cleanLocalFolder, defaultElevationWorkspaceConfig } from "../shared/elevation";
 import { RAIL_TOOL_IDS, normalizeToolList } from "../shared/tools";
 import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors";
 import { atomicWrite } from "./atomic";
@@ -108,6 +109,8 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     fastMyBot: true,
     sendAllMemory: false,
     keepClaudeWarm: false,
+    elevationWorkspaceEnabled: false,
+    elevation: defaultElevationWorkspaceConfig(),
   };
 }
 
@@ -210,6 +213,8 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       customCapabilities: cleanCapabilities(parsed.customCapabilities),
       imagination: cleanImagination(parsed.imagination),
       t3: cleanT3Settings(parsed.t3),
+      elevationWorkspaceEnabled: parsed.elevationWorkspaceEnabled === true,
+      elevation: cleanElevationWorkspaceConfig(parsed.elevation ?? base.elevation),
       googleClientId: typeof parsed.googleClientId === "string" ? cleanClientId(parsed.googleClientId) : base.googleClientId,
       googleClientSecret: typeof parsed.googleClientSecret === "string" ? cleanClientSecret(parsed.googleClientSecret) : "",
       microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
@@ -365,6 +370,14 @@ export function patchSettings(
   }
   if (patch.t3 && typeof patch.t3 === "object") {
     next.t3 = cleanT3Settings({ ...cleanT3Settings(current.t3), ...patch.t3 });
+  }
+  if (typeof patch.elevationWorkspaceEnabled === "boolean") next.elevationWorkspaceEnabled = patch.elevationWorkspaceEnabled;
+  if (patch.elevation && typeof patch.elevation === "object") {
+    const merged = { ...cleanElevationWorkspaceConfig(current.elevation), ...patch.elevation };
+    if (typeof patch.elevation.localWorkingFolder === "string") {
+      merged.localWorkingFolder = cleanLocalFolder(patch.elevation.localWorkingFolder, true);
+    }
+    next.elevation = cleanElevationWorkspaceConfig(merged);
   }
   if (typeof patch.googleClientId === "string") next.googleClientId = cleanClientId(patch.googleClientId);
   if (typeof patch.googleClientSecret === "string") next.googleClientSecret = cleanClientSecret(patch.googleClientSecret);

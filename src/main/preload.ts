@@ -229,6 +229,24 @@ const api: DeskApi = {
   backupSyncPair: (url, code) => ipcRenderer.invoke("backupsync:pair", url, code),
   backupSyncNow: () => ipcRenderer.invoke("backupsync:now"),
   backupSyncEnable: (enabled) => ipcRenderer.invoke("backupsync:enable", enabled),
+  elevation: {
+    authStatus: () => ipcRenderer.invoke("elevation:auth-status"),
+    signIn: (email, password) => ipcRenderer.invoke("elevation:sign-in", email, password),
+    signInMfa: (code, factorId) => ipcRenderer.invoke("elevation:sign-in-mfa", code, factorId),
+    signOut: () => ipcRenderer.invoke("elevation:sign-out"),
+    commandCenter: () => ipcRenderer.invoke("elevation:command-center"),
+    engagements: (search) => ipcRenderer.invoke("elevation:engagements", search),
+    engagement: (id) => ipcRenderer.invoke("elevation:engagement", id),
+    createEngagement: (name) => ipcRenderer.invoke("elevation:engagement-create", name),
+    setEngagementStage: (id, stage) => ipcRenderer.invoke("elevation:engagement-stage", id, stage),
+    clients: () => ipcRenderer.invoke("elevation:clients"),
+    pipeline: () => ipcRenderer.invoke("elevation:pipeline"),
+    inbox: () => ipcRenderer.invoke("elevation:inbox"),
+    approvals: () => ipcRenderer.invoke("elevation:approvals"),
+    uploads: () => ipcRenderer.invoke("elevation:uploads"),
+    openFolder: (folder) => ipcRenderer.invoke("elevation:open-folder", folder),
+    openPortal: () => ipcRenderer.invoke("elevation:open-portal"),
+  },
 };
 
 contextBridge.exposeInMainWorld("hermesDesk", api);
