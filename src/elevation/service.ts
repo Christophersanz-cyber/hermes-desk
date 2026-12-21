@@ -115,6 +115,7 @@ import {
 } from "./data-halo";
 import { runHaloPrompt, type HaloLocalRun } from "./halo-runner";
 import type { ModelAvailability } from "../shared/models";
+import { elevationDemo, elevationDemoActive } from "./demo-data";
 
 export type ElevationFileHost = {
   pickFiles: () => Promise<string[]>;
@@ -211,6 +212,7 @@ export class ElevationService {
   }
 
   async authStatus(): Promise<ElevationAuthStatus> {
+    if (elevationDemoActive()) return elevationDemo.authStatus();
     const cfg = this.config();
     const ref = supabaseProjectRef(cfg.supabaseUrl);
     const client = this.buildClient();
@@ -345,6 +347,7 @@ export class ElevationService {
   }
 
   commandCenter(): Promise<ElevationDataResult<ElevationCommandCenter>> {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.commandCenter());
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
       return loadCommandCenter(this.client, this.tableCache);
@@ -352,6 +355,7 @@ export class ElevationService {
   }
 
   listEngagements(search = "") {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.engagements(search));
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
       const rows = await loadEngagements(this.client, this.tableCache, 200);
@@ -362,6 +366,7 @@ export class ElevationService {
   }
 
   getEngagement(id: string): Promise<ElevationDataResult<ElevationEngagementDetail | null>> {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.engagement(id));
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
       return loadEngagementDetail(this.client, this.tableCache, id);
@@ -392,6 +397,7 @@ export class ElevationService {
   }
 
   pipeline() {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.pipeline());
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
       return loadPipeline(this.client, this.tableCache);
@@ -449,6 +455,7 @@ export class ElevationService {
   }
 
   listDocuments(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.documents());
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -554,6 +561,7 @@ export class ElevationService {
   }
 
   checklist(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.checklist());
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -634,6 +642,7 @@ export class ElevationService {
   }
 
   approvalGates() {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.approvalGates());
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -721,6 +730,7 @@ export class ElevationService {
   }
 
   workbookLoad(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookLoad());
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
       const { workbook, source } = await this.loadWorkbookMerged(engagementId);
       return this.bundle(workbook, source);
@@ -827,6 +837,7 @@ export class ElevationService {
   }
 
   cimLoad(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.cimLoad());
     return wrapElevation(async (): Promise<ElevationCimSection[]> => this.loadCimList(engagementId));
   }
 
@@ -943,6 +954,7 @@ export class ElevationService {
   }
 
   haloSkills(): Promise<ElevationDataResult<ElevationHaloSkillsSnapshot>> {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.haloSkills());
     return this.wrapHalo(async () => {
       const local = readLocalHaloSkills(this.dataDir);
       let remote: ElevationHaloSkillRow[] | null = null;
@@ -988,6 +1000,11 @@ export class ElevationService {
     request: ElevationHaloRunRequest,
     onDelta?: (text: string) => void,
   ): Promise<ElevationHaloRunResult> {
+    if (elevationDemoActive()) {
+      const result = elevationDemo.haloRun(request);
+      if (result.ok && onDelta) onDelta(result.text);
+      return Promise.resolve(result);
+    }
     return this.haloRunInner(engagementId, request, onDelta).catch((error: unknown) => ({
       ok: false,
       message: error instanceof Error ? error.message.slice(0, 280) : "Halo could not run on this computer.",

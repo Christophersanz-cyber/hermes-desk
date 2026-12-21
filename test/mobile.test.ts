@@ -39,6 +39,7 @@ function stubDesk(overrides: Partial<CompanionDesk> = {}, store: Record<string, 
       return choice;
     },
     modelCatalog: () => connectedGroups,
+    getSettings: () => ({ elevationWorkspaceEnabled: false }),
     ...overrides,
   };
 }

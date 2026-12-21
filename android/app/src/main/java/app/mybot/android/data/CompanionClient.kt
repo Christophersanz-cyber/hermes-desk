@@ -331,6 +331,44 @@ class CompanionClient(
         parseChatModelCatalog(authedPut(baseUrl, token, "/api/models", body))
     }
 
+    suspend fun elevationStatus(baseUrl: String, token: String): ElevationStatus = withContext(Dispatchers.IO) {
+        parseElevationStatus(authed(baseUrl, token, "/api/elevation/status"))
+    }
+
+    suspend fun elevationCommandCenter(baseUrl: String, token: String): ElevationCommandCenter? = withContext(Dispatchers.IO) {
+        parseElevationCommandCenter(authed(baseUrl, token, "/api/elevation/command-center"))
+    }
+
+    suspend fun elevationEngagement(baseUrl: String, token: String, id: String): ElevationEngagementDetail? = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(id, "UTF-8")
+        parseElevationEngagementDetail(authed(baseUrl, token, "/api/elevation/engagement?id=$encoded"))
+    }
+
+    suspend fun elevationChecklist(baseUrl: String, token: String, id: String): List<ElevationChecklistRow> = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(id, "UTF-8")
+        parseChecklist(authed(baseUrl, token, "/api/elevation/checklist?id=$encoded"))
+    }
+
+    suspend fun elevationDocuments(baseUrl: String, token: String, id: String): List<ElevationDocumentRow> = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(id, "UTF-8")
+        parseDocuments(authed(baseUrl, token, "/api/elevation/documents?id=$encoded"))
+    }
+
+    suspend fun elevationApprovals(baseUrl: String, token: String): List<ElevationApprovalRow> = withContext(Dispatchers.IO) {
+        parseApprovals(authed(baseUrl, token, "/api/elevation/approvals"))
+    }
+
+    suspend fun elevationHaloRun(baseUrl: String, token: String, engagementId: String, skillId: String): String = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("engagementId", engagementId)
+            .put("request", JSONObject().put("requestId", "android-${System.currentTimeMillis()}").put("skillId", skillId))
+        val json = authedPost(baseUrl, token, "/api/elevation/halo/run", body)
+        if (!json.optBoolean("ok", false)) {
+            throw CompanionException(json.optString("message", "Halo could not run on the laptop."))
+        }
+        json.optString("text")
+    }
+
     private suspend fun authed(baseUrl: String, token: String, path: String): JSONObject = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url(baseUrl, path))

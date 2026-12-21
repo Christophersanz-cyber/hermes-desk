@@ -18,6 +18,7 @@ import { defaultHermesHome } from "../hermes/paths";
 import { PhoneBridge, PHONE_POLL_MAX_MS } from "../hermes/phone-bridge";
 import { buildSnapshot, mergeSnapshot, MAX_IMPORT_BYTES, type SyncBotMeta } from "../hermes/backup-sync";
 import { hashSecret, MobileStore, newPairingCode, newSecret, secretsMatch } from "../hermes/mobile-store";
+import type { ElevationService } from "../elevation/service";
 
 export type CompanionDesk = {
   listBots(): { slug: string; displayName: string; title: string; avatar: string; pinned: boolean; hidden: boolean; preview: string; protected: boolean; unread: number; color?: string }[];
@@ -50,7 +51,12 @@ export type CompanionDesk = {
   modelCatalog(): ModelGroupView[] | Promise<ModelGroupView[]>;
   usageMeter?(slug: string, refresh?: boolean): Promise<{ brain: string; snapshot: MeterSnapshot; cooldownUntil: number | null }>;
   fallbackStatus?(): { settings: FallbackSettings; cooldowns: Record<string, number> };
-  getSettings?(): { timezone?: string; hermesHome?: string; bots?: Record<string, import("../shared/types").BotAppearance> };
+  getSettings?(): {
+    timezone?: string;
+    hermesHome?: string;
+    bots?: Record<string, import("../shared/types").BotAppearance>;
+    elevationWorkspaceEnabled?: boolean;
+  };
   /** Backup sync: fill the looks (name, title, picture, colour) a bot lacks here, keeping the desk's in-memory settings consistent. */
   applySyncedBotMeta?(fills: Record<string, SyncBotMeta>): void;
 };
@@ -303,6 +309,7 @@ export class Companion {
     accountName: () => string;
     desk: CompanionDesk;
     tools: () => CompanionTool[];
+    elevation?: () => ElevationService | null;
   }) {
     this.store = new MobileStore(options.dataDir);
   }
@@ -544,7 +551,22 @@ export class Companion {
     }
     this.store.touch(device.id);
     if (req.method === "GET" && pathname === "/api/session") {
-      send(res, 200, { version: this.options.version, accountName: this.options.accountName() });
+      const elevationOn = this.options.desk.getSettings?.().elevationWorkspaceEnabled === true;
+      void this.elevationStatus().then((elevation) => {
+        send(res, 200, {
+          version: this.options.version,
+          accountName: this.options.accountName(),
+          elevationWorkspaceEnabled: elevationOn,
+          elevation,
+        });
+      }).catch(() => {
+        send(res, 200, {
+          version: this.options.version,
+          accountName: this.options.accountName(),
+          elevationWorkspaceEnabled: elevationOn,
+          elevation: { available: false, signedIn: false, detail: "Elevation HFC is unavailable." },
+        });
+      });
       return;
     }
     if (req.method === "GET" && pathname === "/api/bots") {
@@ -863,7 +885,101 @@ export class Companion {
       await this.putModel(req, res);
       return;
     }
+    if (pathname.startsWith("/api/elevation/")) {
+      await this.elevationRoute(req, res, pathname, query);
+      return;
+    }
     send(res, 404, { error: "Not found." });
+  }
+
+  private elevationService(): ElevationService | null {
+    return this.options.elevation?.() ?? null;
+  }
+
+  private elevationWorkspaceOn(): boolean {
+    return this.options.desk.getSettings?.().elevationWorkspaceEnabled === true;
+  }
+
+  private async elevationStatus(): Promise<{ available: boolean; signedIn: boolean; detail: string }> {
+    if (!this.elevationWorkspaceOn()) {
+      return { available: false, signedIn: false, detail: "Turn on Elevation HFC under Settings → Workspaces on the laptop." };
+    }
+    const service = this.elevationService();
+    if (!service) return { available: false, signedIn: false, detail: "Elevation HFC is not loaded on this laptop." };
+    const auth = await service.authStatus();
+    return {
+      available: true,
+      signedIn: auth.signedIn,
+      detail: auth.detail,
+    };
+  }
+
+  private async elevationRoute(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, query: URLSearchParams): Promise<void> {
+    if (!this.elevationWorkspaceOn()) {
+      send(res, 403, { error: "Elevation HFC workspace is off on this laptop." });
+      return;
+    }
+    const service = this.elevationService();
+    if (!service) {
+      send(res, 503, { error: "Elevation HFC is not available on this laptop." });
+      return;
+    }
+    try {
+      if (req.method === "GET" && pathname === "/api/elevation/status") {
+        send(res, 200, await this.elevationStatus());
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/elevation/command-center") {
+        send(res, 200, await service.commandCenter());
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/elevation/engagements") {
+        send(res, 200, await service.listEngagements(query.get("search") ?? ""));
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/elevation/engagement") {
+        const id = query.get("id") ?? "";
+        if (!id) { send(res, 400, { error: "Missing engagement id." }); return; }
+        send(res, 200, await service.getEngagement(id));
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/elevation/checklist") {
+        const id = query.get("id") ?? "";
+        if (!id) { send(res, 400, { error: "Missing engagement id." }); return; }
+        send(res, 200, await service.checklist(id));
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/elevation/documents") {
+        const id = query.get("id") ?? "";
+        if (!id) { send(res, 400, { error: "Missing engagement id." }); return; }
+        send(res, 200, await service.listDocuments(id));
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/elevation/approvals") {
+        send(res, 200, await service.approvalGates());
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/elevation/halo/skills") {
+        send(res, 200, await service.haloSkills());
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/elevation/halo/run") {
+        const body = await this.jsonBody(req, res, 64_000, "That Halo request is too large.");
+        if (!body) return;
+        const engagementId = String(body.engagementId ?? "");
+        const request = (body.request ?? {}) as Record<string, unknown>;
+        if (!engagementId) { send(res, 400, { error: "Missing engagement id." }); return; }
+        send(res, 200, await service.haloRun(engagementId, {
+          requestId: String(request.requestId ?? randomUUID()),
+          skillId: typeof request.skillId === "string" ? request.skillId as never : undefined,
+          customPrompt: typeof request.customPrompt === "string" ? request.customPrompt : undefined,
+        }));
+        return;
+      }
+      send(res, 404, { error: "Not found." });
+    } catch (error) {
+      send(res, 400, { error: publicMessage(error) });
+    }
   }
 
   private serveFile(res: http.ServerResponse, file: { name: string; type: string }): void {

@@ -28,6 +28,12 @@ import app.mybot.android.data.ChatModelChoice
 import app.mybot.android.data.ChatModelGroup
 import app.mybot.android.data.CompanionClient
 import app.mybot.android.data.CompanionException
+import app.mybot.android.data.ElevationApprovalRow
+import app.mybot.android.data.ElevationChecklistRow
+import app.mybot.android.data.ElevationCommandCenter
+import app.mybot.android.data.ElevationDocumentRow
+import app.mybot.android.data.ElevationEngagementDetail
+import app.mybot.android.data.parseElevationStatus
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.AppVisibility
 import app.mybot.android.data.LiveActivity
@@ -156,6 +162,21 @@ data class DeskUiState(
     /** Settings > Texts: the master switch, and which pieces the phone has allowed. */
     val textsOn: Boolean = false,
     val textAccess: TextAccess = TextAccess(),
+    val elevationWorkspaceEnabled: Boolean = false,
+    val elevationLaptopEnabled: Boolean = false,
+    val elevationStatusDetail: String = "",
+    val showElevation: Boolean = false,
+    val elevationEngagementId: String? = null,
+    val elevationCommand: ElevationCommandCenter? = null,
+    val elevationDetail: ElevationEngagementDetail? = null,
+    val elevationChecklist: List<ElevationChecklistRow> = emptyList(),
+    val elevationDocuments: List<ElevationDocumentRow> = emptyList(),
+    val elevationApprovals: List<ElevationApprovalRow> = emptyList(),
+    val elevationHaloText: String = "",
+    val elevationLoading: Boolean = false,
+    val elevationError: String? = null,
+    val elevationHaloLoading: Boolean = false,
+    val elevationSearch: String = "",
 )
 
 private fun initialBackupUrl(store: SecureStore): String {
@@ -187,6 +208,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             backupUrl = initialBackupUrl(store),
             textsOn = store.textsEnabled,
             textAccess = textAccessOf(AndroidTextPermissions(application)),
+            elevationWorkspaceEnabled = store.elevationWorkspaceEnabled,
         )
     )
     val state: StateFlow<DeskUiState> = _state
@@ -495,10 +517,13 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         return try {
             val session = client.probeSession(host.baseUrl, host.token)
             if (recordSession) {
+                val elevation = parseElevationStatus(session.optJSONObject("elevation"))
                 _state.update {
                     it.copy(
                         desktopVersion = session.optString("version").ifBlank { it.desktopVersion },
                         accountName = session.optString("accountName").ifBlank { it.accountName },
+                        elevationLaptopEnabled = session.optBoolean("elevationWorkspaceEnabled", false),
+                        elevationStatusDetail = elevation.detail,
                         notice = null,
                     )
                 }
@@ -1365,6 +1390,95 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         _state.update { it.copy(queued = store.loadQueue().size) }
+    }
+
+    fun setElevationWorkspaceEnabled(on: Boolean) {
+        store.elevationWorkspaceEnabled = on
+        _state.update { it.copy(elevationWorkspaceEnabled = on) }
+        if (!on) {
+            _state.update {
+                it.copy(showElevation = false, elevationEngagementId = null, elevationDetail = null, elevationCommand = null, elevationError = null)
+            }
+        }
+    }
+
+    fun openElevation() {
+        _state.update { it.copy(showElevation = true, selected = null, showSettings = false, showPageList = false, openPage = null) }
+        refreshElevationCommand()
+    }
+
+    fun closeElevation() {
+        _state.update { it.copy(showElevation = false, elevationEngagementId = null, elevationDetail = null) }
+    }
+
+    fun setElevationSearch(value: String) {
+        _state.update { it.copy(elevationSearch = value) }
+        refreshElevationCommand()
+    }
+
+    fun refreshElevationCommand() {
+        val host = activeHost ?: primaryHost() ?: return
+        if (!_state.value.elevationWorkspaceEnabled) return
+        viewModelScope.launch {
+            _state.update { it.copy(elevationLoading = true, elevationError = null) }
+            try {
+                val command = client.elevationCommandCenter(host.baseUrl, host.token)
+                _state.update { it.copy(elevationLoading = false, elevationCommand = command, elevationError = if (command == null) "Could not load Command Center from the laptop." else null) }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                _state.update { it.copy(elevationLoading = false, elevationError = error.message ?: "Elevation HFC is offline.") }
+            }
+        }
+    }
+
+    fun openElevationEngagement(id: String) {
+        _state.update { it.copy(elevationEngagementId = id) }
+        refreshElevationDetail(id)
+    }
+
+    fun closeElevationEngagement() {
+        _state.update { it.copy(elevationEngagementId = null, elevationDetail = null, elevationHaloText = "") }
+    }
+
+    private fun refreshElevationDetail(id: String) {
+        val host = activeHost ?: primaryHost() ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(elevationLoading = true, elevationError = null) }
+            try {
+                val detail = client.elevationEngagement(host.baseUrl, host.token, id)
+                val checklist = client.elevationChecklist(host.baseUrl, host.token, id)
+                val documents = client.elevationDocuments(host.baseUrl, host.token, id)
+                val approvals = client.elevationApprovals(host.baseUrl, host.token)
+                _state.update {
+                    it.copy(
+                        elevationLoading = false,
+                        elevationDetail = detail,
+                        elevationChecklist = checklist,
+                        elevationDocuments = documents,
+                        elevationApprovals = approvals,
+                        elevationError = if (detail == null) "Engagement not found on the laptop." else null,
+                    )
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                _state.update { it.copy(elevationLoading = false, elevationError = error.message ?: "Could not load engagement.") }
+            }
+        }
+    }
+
+    fun runElevationHalo() {
+        val host = activeHost ?: primaryHost() ?: return
+        val id = _state.value.elevationEngagementId ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(elevationHaloLoading = true) }
+            try {
+                val text = client.elevationHaloRun(host.baseUrl, host.token, id, "sde-ebitda-review")
+                _state.update { it.copy(elevationHaloLoading = false, elevationHaloText = text) }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                _state.update { it.copy(elevationHaloLoading = false, elevationHaloText = "", elevationError = error.message) }
+            }
+        }
     }
 
     override fun onCleared() {
