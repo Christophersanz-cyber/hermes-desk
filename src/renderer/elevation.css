@@ -277,6 +277,38 @@
 .elevation-import-preview { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .elevation-inline-check { display: inline-flex; align-items: center; gap: 6px; }
 
+.elevation-halo-panel { display: flex; flex-direction: column; gap: 12px; }
+.elevation-halo-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.elevation-halo-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.elevation-halo-chip {
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 12%, var(--elevated));
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.elevation-halo-chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+.elevation-halo-chip:disabled { opacity: 0.6; cursor: wait; }
+.elevation-halo-response {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--panel) 88%, #020617);
+}
+.elevation-halo-response .markdown { color: var(--text); }
+.elevation-halo-actions { flex-wrap: wrap; margin-top: 10px; }
+.elevation-halo-shortcut { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.elevation-halo-skill-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.elevation-halo-skill-row:last-child { border-bottom: none; }
+
 @media (max-width: 1100px) {
   .elevation-kpis { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
   .elevation-split { grid-template-columns: 1fr; }

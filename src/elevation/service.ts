@@ -89,12 +89,32 @@ import { financialSummaryMarkdown, injectFinancialSummary, reorderCimSections, t
 import type {
   ElevationCimExportOptions,
   ElevationCimSection,
+  ElevationHaloRunRequest,
+  ElevationHaloRunResult,
+  ElevationHaloSkillsSnapshot,
+  ElevationHaloSkillView,
   ElevationImportPreview,
   ElevationPeriodMetrics,
   ElevationStatementType,
   ElevationWorkbookBundle,
   ElevationWorkbookExportOptions,
 } from "../shared/elevation";
+import {
+  buildHaloEngagementContext,
+  buildHaloPromptBundle,
+  mergeHaloSkills,
+  type ElevationHaloPromptBundle,
+} from "./halo";
+import type { ElevationHaloSkillRow } from "../shared/elevation";
+import {
+  defaultHaloSkillRows,
+  loadRemoteActiveSkills,
+  readLocalHaloSkills,
+  saveRemoteActiveSkills,
+  writeLocalHaloSkills,
+} from "./data-halo";
+import { runHaloPrompt, type HaloLocalRun } from "./halo-runner";
+import type { ModelAvailability } from "../shared/models";
 
 export type ElevationFileHost = {
   pickFiles: () => Promise<string[]>;
@@ -104,6 +124,13 @@ export type ElevationFileHost = {
   gdriveSearch: (query: string) => Promise<{ id: string; name: string }[]>;
   gdriveDownload: (id: string) => Promise<{ name: string; bytes: Buffer; mimeType: string } | null>;
   printHtmlToPdf: (html: string, filePath: string) => Promise<void>;
+};
+
+export type ElevationHaloHost = {
+  deskBrain: () => string;
+  haloEngine: () => import("../shared/elevation").ElevationHaloEngine;
+  modelAvailability: () => Promise<ModelAvailability>;
+  runLocal: HaloLocalRun;
 };
 
 export type ElevationSignInResult =
@@ -122,10 +149,11 @@ export class ElevationService {
   private readonly cimCache: CimCacheStore;
 
   constructor(
-    dataDir: string,
+    private readonly dataDir: string,
     cipher: Cipher | undefined,
     private readonly getConfig: () => ElevationWorkspaceConfig,
     private readonly files: ElevationFileHost,
+    private readonly haloHost?: ElevationHaloHost,
   ) {
     this.sessions = new ElevationSessionStore(dataDir, cipher);
     this.workbookCache = new WorkbookCacheStore(dataDir, cipher);
@@ -912,6 +940,119 @@ export class ElevationService {
   openLocalFile(filePath: string): Promise<void> {
     const target = elevationLocalFilePath(filePath);
     return shell.openPath(target).then(() => undefined);
+  }
+
+  haloSkills(): Promise<ElevationDataResult<ElevationHaloSkillsSnapshot>> {
+    return this.wrapHalo(async () => {
+      const local = readLocalHaloSkills(this.dataDir);
+      let remote: ElevationHaloSkillRow[] | null = null;
+      if (this.client && (await this.signedIn())) {
+        const { userId } = await this.actor();
+        if (userId) {
+          try {
+            remote = await loadRemoteActiveSkills(this.client, userId);
+          } catch {
+            remote = null;
+          }
+        }
+      }
+      const skills = mergeHaloSkills(local, remote);
+      return {
+        skills: skills as ElevationHaloSkillView[],
+        source: remote && remote.length ? "remote" : local.length ? "local" : "merged",
+      };
+    });
+  }
+
+  haloSaveSkills(rows: ElevationHaloSkillRow[]): Promise<ElevationDataResult<ElevationHaloSkillsSnapshot>> {
+    return this.wrapHalo(async () => {
+      const clean = rows.length ? rows : defaultHaloSkillRows();
+      writeLocalHaloSkills(this.dataDir, clean);
+      if (this.client && (await this.signedIn())) {
+        const { userId } = await this.actor();
+        if (userId) {
+          try {
+            await saveRemoteActiveSkills(this.client, userId, clean);
+          } catch {
+            /* keep local copy */
+          }
+        }
+      }
+      const skills = mergeHaloSkills(clean, null);
+      return { skills: skills as ElevationHaloSkillView[], source: "local" };
+    });
+  }
+
+  haloRun(
+    engagementId: string,
+    request: ElevationHaloRunRequest,
+    onDelta?: (text: string) => void,
+  ): Promise<ElevationHaloRunResult> {
+    return this.haloRunInner(engagementId, request, onDelta).catch((error: unknown) => ({
+      ok: false,
+      message: error instanceof Error ? error.message.slice(0, 280) : "Halo could not run on this computer.",
+    }));
+  }
+
+  private async haloRunInner(
+    engagementId: string,
+    request: ElevationHaloRunRequest,
+    onDelta?: (text: string) => void,
+  ): Promise<ElevationHaloRunResult> {
+    if (!this.haloHost) return { ok: false, message: "Halo is not wired on this build." };
+    const snapshot = await this.haloSkills();
+    if (!snapshot.ok) return { ok: false, message: snapshot.message };
+    if (!this.client) throw new Error("signed out");
+    const detail = await this.requireEngagement(engagementId);
+    const workspaceId = await this.workspace();
+    const documents = await listEngagementDocuments(this.client, this.tableCache, workspaceId, engagementId).catch(() => [] as ElevationDocument[]);
+    const [checklist, gates, workbook, cim] = await Promise.all([
+      loadChecklist(this.client, this.tableCache, workspaceId, engagementId, documents.map((row) => row.name)).catch(() => [] as ElevationChecklistItem[]),
+      listApprovalGates(this.client, this.tableCache, workspaceId).catch(() => [] as ElevationApprovalGate[]),
+      this.loadWorkbookMerged(engagementId).catch(() => null),
+      this.loadCimList(engagementId).catch(() => [] as ElevationCimSection[]),
+    ]);
+    const cimSection = request.cimSectionId
+      ? cim.find((row) => row.id === request.cimSectionId) ?? null
+      : null;
+    const context = buildHaloEngagementContext({
+      detail,
+      checklist,
+      documents,
+      gates,
+      metrics: workbook ? this.bundle(workbook.workbook, workbook.source).metrics : [],
+      importPreview: request.importPreview ?? null,
+      cimSection,
+    });
+    const bundle = buildHaloPromptBundle(snapshot.data.skills, {
+      skillId: request.skillId,
+      customPrompt: request.customPrompt,
+      context,
+    });
+    if ("ok" in bundle && bundle.ok === false) return { ok: false, message: bundle.message };
+    const promptBundle = bundle as ElevationHaloPromptBundle;
+    const availability = await this.haloHost.modelAvailability();
+    const engine = this.haloHost.haloEngine();
+    const reply = await runHaloPrompt(
+      engine,
+      this.haloHost.deskBrain(),
+      promptBundle,
+      availability,
+      this.haloHost.runLocal,
+      onDelta,
+    );
+    if (!reply.ok) return { ok: false, message: reply.message };
+    return {
+      ok: true,
+      text: reply.text,
+      provider: reply.provider,
+      skillId: promptBundle.skillId,
+      draftOnlyEmail: promptBundle.draftOnlyEmail,
+    };
+  }
+
+  private wrapHalo<T>(fn: () => Promise<T>): Promise<ElevationDataResult<T>> {
+    return wrapElevation(fn);
   }
 
   private async requireEngagement(id: string): Promise<ElevationEngagementDetail> {

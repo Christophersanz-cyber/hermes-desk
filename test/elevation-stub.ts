@@ -66,6 +66,22 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     cimInsertFinancialSummary: async () => err("signed-out"),
     cimExport: async () => err("signed-out"),
     openLocalFile: async () => undefined,
+    haloSkills: async () => ({
+      ok: true,
+      data: {
+        skills: [],
+        source: "merged",
+      },
+    }),
+    haloSaveSkills: async () => ({
+      ok: true,
+      data: {
+        skills: [],
+        source: "local",
+      },
+    }),
+    haloRun: async () => ({ ok: false, message: "Not available in test." }),
+    onHaloStream: () => () => undefined,
   };
   return { ...base, ...overrides };
 }

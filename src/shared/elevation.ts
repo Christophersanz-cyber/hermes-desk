@@ -2,7 +2,48 @@ export const ELEVATION_SUPABASE_URL_DEFAULT = "https://rqlvfntrijwxxhufzffi.supa
 export const ELEVATION_CLIENT_PORTAL_URL = "https://elevate-os-rose.vercel.app";
 export const ELEVATION_LOCAL_FOLDER_DEFAULT = "C:\\Elevation HFC\\Deals";
 
-export type ElevationHaloEngine = "claude-code" | "codex" | "ollama";
+export type ElevationHaloEngine = "default" | "claude-code" | "codex" | "ollama";
+
+export type ElevationHaloSkillId =
+  | "financial-extraction"
+  | "sde-ebitda-review"
+  | "cim-section-draft"
+  | "client-checklist-followup"
+  | "deal-readiness-red-flags";
+
+export type ElevationHaloSkillView = {
+  id: ElevationHaloSkillId;
+  name: string;
+  description: string;
+  enabled: boolean;
+  systemPrompt: string;
+  userPromptTemplate: string;
+  draftOnlyEmail: boolean;
+};
+
+export type ElevationHaloSkillRow = {
+  id: ElevationHaloSkillId;
+  enabled: boolean;
+  systemPrompt?: string;
+  userPromptTemplate?: string;
+};
+
+export type ElevationHaloRunRequest = {
+  requestId: string;
+  skillId?: ElevationHaloSkillId;
+  customPrompt?: string;
+  cimSectionId?: string;
+  importPreview?: ElevationImportPreview;
+};
+
+export type ElevationHaloRunResult =
+  | { ok: true; text: string; provider: string; skillId: ElevationHaloSkillId | "custom"; draftOnlyEmail: boolean }
+  | { ok: false; message: string };
+
+export type ElevationHaloSkillsSnapshot = {
+  skills: ElevationHaloSkillView[];
+  source: "merged" | "local" | "remote";
+};
 
 export type ElevationWorkspaceConfig = {
   supabaseUrl: string;
@@ -202,10 +243,10 @@ export type ElevationCommandCenter = {
   uploads: ElevationUpload[];
 };
 
-const HALO_ENGINES = new Set<ElevationHaloEngine>(["claude-code", "codex", "ollama"]);
+const HALO_ENGINES = new Set<ElevationHaloEngine>(["default", "claude-code", "codex", "ollama"]);
 
 export function cleanHaloEngine(value: unknown): ElevationHaloEngine {
-  return typeof value === "string" && HALO_ENGINES.has(value as ElevationHaloEngine) ? (value as ElevationHaloEngine) : "claude-code";
+  return typeof value === "string" && HALO_ENGINES.has(value as ElevationHaloEngine) ? (value as ElevationHaloEngine) : "default";
 }
 
 export function cleanLocalFolder(value: unknown, strict = false): string {
@@ -241,7 +282,7 @@ export function defaultElevationWorkspaceConfig(): ElevationWorkspaceConfig {
     supabaseUrl: ELEVATION_SUPABASE_URL_DEFAULT,
     supabaseAnonKey: "",
     localWorkingFolder: ELEVATION_LOCAL_FOLDER_DEFAULT,
-    haloEngine: "claude-code",
+    haloEngine: "default",
   };
 }
 

@@ -282,6 +282,14 @@ const api: DeskApi = {
     cimInsertFinancialSummary: (engagementId, sectionId) => ipcRenderer.invoke("elevation:cim-insert-financial", engagementId, sectionId),
     cimExport: (engagementId, options) => ipcRenderer.invoke("elevation:cim-export", engagementId, options),
     openLocalFile: (filePath) => ipcRenderer.invoke("elevation:open-local-file", filePath),
+    haloSkills: () => ipcRenderer.invoke("elevation:halo-skills"),
+    haloSaveSkills: (rows) => ipcRenderer.invoke("elevation:halo-skills-save", rows),
+    haloRun: (engagementId, request) => ipcRenderer.invoke("elevation:halo-run", engagementId, request),
+    onHaloStream: (listener) => {
+      const wrapped = (_event: unknown, payload: { requestId: string; text: string }) => listener(payload);
+      ipcRenderer.on("elevation:halo-stream", wrapped);
+      return () => ipcRenderer.removeListener("elevation:halo-stream", wrapped);
+    },
   },
 };
 

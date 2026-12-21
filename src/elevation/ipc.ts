@@ -55,4 +55,32 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:cim-insert-financial", wrap((engagementId, sectionId) => service.cimInsertFinancialSummary(String(engagementId ?? ""), String(sectionId ?? ""))));
   ipcMain.handle("elevation:cim-export", wrap((engagementId, options) => service.cimExport(String(engagementId ?? ""), options as never)));
   ipcMain.handle("elevation:open-local-file", wrap((filePath) => service.openLocalFile(String(filePath ?? ""))));
+  ipcMain.handle("elevation:halo-skills", wrap(() => service.haloSkills()));
+  ipcMain.handle("elevation:halo-skills-save", wrap((rows) => service.haloSaveSkills(Array.isArray(rows) ? rows as never : [])));
+}
+
+export function registerElevationHaloRunIpc(
+  ipcMain: IpcMain,
+  service: ElevationService,
+  redact: (value: string) => string,
+): void {
+  ipcMain.handle("elevation:halo-run", async (event, engagementId, request) => {
+    try {
+      const body = (request ?? {}) as { requestId?: string; skillId?: string; customPrompt?: string; cimSectionId?: string; importPreview?: unknown };
+      const requestId = String(body.requestId ?? "");
+      return await service.haloRun(String(engagementId ?? ""), {
+        requestId,
+        skillId: body.skillId as never,
+        customPrompt: typeof body.customPrompt === "string" ? body.customPrompt : undefined,
+        cimSectionId: typeof body.cimSectionId === "string" ? body.cimSectionId : undefined,
+        importPreview: body.importPreview as never,
+      }, (text) => {
+        if (event.sender.isDestroyed()) return;
+        event.sender.send("elevation:halo-stream", { requestId, text });
+      });
+    } catch (error) {
+      const message = redact(error instanceof Error ? error.message : "Halo could not run.");
+      throw new Error(message.slice(0, 300), { cause: error });
+    }
+  });
 }

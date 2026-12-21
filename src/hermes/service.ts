@@ -1272,6 +1272,36 @@ export function createDesk(options: {
     invalidateModelCache() {
       modelCache.invalidate();
     },
+    /** One-shot local advisor turn for Elevation Halo (no chat history, subscription-only). */
+    async runHaloAdvisor(input: {
+      brain: BrainId;
+      prompt: string;
+      onDelta?: (text: string) => void;
+    }): Promise<{ ok: true; text: string; provider: string } | { ok: false; message: string }> {
+      const controller = new AbortController();
+      const haloSlug = "__elevation-halo__";
+      const priorDelta = deltas.get(haloSlug);
+      if (input.onDelta) deltas.set(haloSlug, input.onDelta);
+      try {
+        const result = await askWithFallback(
+          input.brain,
+          "",
+          input.prompt,
+          controller.signal,
+          haloSlug,
+          undefined,
+          "summary",
+          haloSlug,
+        );
+        if (result.ok) return { ok: true, text: result.text, provider: result.model || result.brain };
+        return { ok: false, message: result.error };
+      } finally {
+        if (input.onDelta) {
+          if (priorDelta) deltas.set(haloSlug, priorDelta);
+          else deltas.delete(haloSlug);
+        }
+      }
+    },
     /** Slug check, profile on disk, not hidden. Does not read chat files. */
     botVisible(slug: string): { slug: string; protected: boolean } | null {
       if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(slug)) return null;

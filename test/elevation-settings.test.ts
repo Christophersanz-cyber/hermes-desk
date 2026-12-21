@@ -5,6 +5,7 @@ import { cleanLocalFolder, defaultElevationWorkspaceConfig, elevationOpenFolderP
 describe("elevation workspace settings", () => {
   it("defaults elevationWorkspaceEnabled to false", () => {
     expect(defaultSettings().elevationWorkspaceEnabled).toBe(false);
+    expect(defaultSettings().elevation?.haloEngine).toBe("default");
     expect(defaultSettings().elevation).toEqual(defaultElevationWorkspaceConfig());
   });
 

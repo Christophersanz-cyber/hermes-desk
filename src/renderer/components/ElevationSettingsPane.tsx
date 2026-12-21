@@ -5,9 +5,13 @@ import {
   cleanElevationWorkspaceConfig,
   type ElevationAuthStatus,
   type ElevationHaloEngine,
+  type ElevationHaloSkillRow,
+  type ElevationHaloSkillView,
 } from "../../shared/elevation";
+import { ELEVATION_ROUTINE_TEMPLATES } from "../../shared/elevation-routines";
 import type { ConnectorView } from "../../shared/connectors";
-import type { DeskSettings } from "../../shared/types";
+import type { DeskRoutine, DeskSettings } from "../../shared/types";
+import { ORCHESTRATOR_ID } from "../../shared/registry";
 
 function StatusPill({ on, label }: { on: boolean; label: string }) {
   return <span className={on ? "elevation-status-pill on" : "elevation-status-pill"}><i aria-hidden="true" />{label}</span>;
@@ -35,6 +39,8 @@ export function ElevationSettingsPane({
   const [supabaseUrl, setSupabaseUrl] = useState(cfg.supabaseUrl);
   const [anonKey, setAnonKey] = useState(cfg.supabaseAnonKey);
   const [folder, setFolder] = useState(cfg.localWorkingFolder);
+  const [haloSkills, setHaloSkills] = useState<ElevationHaloSkillView[]>([]);
+  const [routines, setRoutines] = useState<DeskRoutine[]>([]);
 
   useEffect(() => {
     const next = cleanElevationWorkspaceConfig(settings.elevation);
@@ -47,6 +53,14 @@ export function ElevationSettingsPane({
   useEffect(() => {
     void window.hermesDesk.elevation?.authStatus().then(setAuth).catch(() => setAuth(null));
   }, [settings.elevationWorkspaceEnabled, settings.elevation?.supabaseAnonKey, settings.elevation?.supabaseUrl]);
+
+  useEffect(() => {
+    if (!settings.elevationWorkspaceEnabled) return;
+    void window.hermesDesk.elevation?.haloSkills().then((snapshot) => {
+      if (snapshot.ok) setHaloSkills(snapshot.data.skills);
+    });
+    void window.hermesDesk.routines(ORCHESTRATOR_ID).then(setRoutines).catch(() => setRoutines([]));
+  }, [settings.elevationWorkspaceEnabled]);
 
   const gdrive = connectors?.find((row) => row.connectorId === "gdrive" && row.status === "connected");
 
@@ -62,6 +76,63 @@ export function ElevationSettingsPane({
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not save.");
     }
+  }
+
+  async function persistHaloSkill(row: ElevationHaloSkillView, patch: Partial<ElevationHaloSkillRow>) {
+    const rows: ElevationHaloSkillRow[] = haloSkills.map((skill) => ({
+      id: skill.id,
+      enabled: skill.id === row.id && patch.enabled !== undefined ? patch.enabled : skill.enabled,
+      systemPrompt: skill.id === row.id && patch.systemPrompt !== undefined ? patch.systemPrompt : skill.systemPrompt,
+      userPromptTemplate: skill.id === row.id && patch.userPromptTemplate !== undefined ? patch.userPromptTemplate : skill.userPromptTemplate,
+    }));
+    const saved = await window.hermesDesk.elevation?.haloSaveSkills(rows);
+    if (saved?.ok) {
+      setHaloSkills(saved.data.skills);
+      setNotice("Halo skills saved.");
+    } else if (saved && !saved.ok) {
+      setNotice(saved.message);
+    }
+  }
+
+  function routineForTemplate(templateId: string): DeskRoutine | undefined {
+    const template = ELEVATION_ROUTINE_TEMPLATES.find((row) => row.id === templateId);
+    if (!template) return undefined;
+    return routines.find((row) => row.match === template.match && row.slug === ORCHESTRATOR_ID);
+  }
+
+  async function registerRoutine(templateId: string) {
+    const template = ELEVATION_ROUTINE_TEMPLATES.find((row) => row.id === templateId);
+    if (!template) return;
+    const existing = routineForTemplate(templateId);
+    const saved = await window.hermesDesk.saveRoutine(ORCHESTRATOR_ID, {
+      id: existing?.id,
+      name: template.name,
+      match: template.match,
+      prompt: template.prompt,
+      enabled: existing?.enabled ?? false,
+    });
+    setRoutines((rows) => {
+      const next = rows.filter((row) => row.id !== saved.id);
+      return [...next, saved];
+    });
+    setNotice(`Routine "${saved.name}" saved (off until you enable it).`);
+  }
+
+  async function toggleRoutine(templateId: string) {
+    const existing = routineForTemplate(templateId);
+    if (!existing) {
+      await registerRoutine(templateId);
+      return;
+    }
+    const saved = await window.hermesDesk.saveRoutine(ORCHESTRATOR_ID, {
+      id: existing.id,
+      name: existing.name,
+      match: existing.match,
+      prompt: existing.prompt,
+      enabled: !existing.enabled,
+    });
+    setRoutines((rows) => rows.map((row) => (row.id === saved.id ? saved : row)));
+    setNotice(saved.enabled ? `Routine "${saved.name}" enabled.` : `Routine "${saved.name}" turned off.`);
   }
 
   return (
@@ -183,21 +254,82 @@ export function ElevationSettingsPane({
 
           <div className="set-row stack">
             <div className="grow">
-              <strong>Halo default local engine</strong>
-              <p>Runs on your own subscriptions on this laptop. No paid API usage.</p>
+              <strong>Halo local engine</strong>
+              <p>Runs on your own subscriptions on this laptop. No paid xAI or cloud API keys.</p>
             </div>
-            <select aria-label="Halo default local engine" value={haloEngine} onChange={(event) => {
+            <select aria-label="Halo local engine" value={haloEngine} onChange={(event) => {
               const value = event.target.value as ElevationHaloEngine;
               setHaloEngine(value);
               void persistConfig({ haloEngine: value });
             }}>
-              <option value="claude-code">Claude Code (Subscription)</option>
+              <option value="default">Follow My Bot default</option>
+              <option value="claude-code">Claude Code</option>
               <option value="codex">Codex</option>
               <option value="ollama">Ollama</option>
             </select>
           </div>
         </div>
       </Group>
+
+      {settings.elevationWorkspaceEnabled && (
+        <Group label="Halo skills">
+          <div className="set-card elevation-settings-card">
+            <p className="meta">Toggle advisor skills and edit prompts. Syncs with analysis_active_skills when signed in; falls back to %APPDATA%\\My Bot\\elevation\\halo-skills.json.</p>
+            {haloSkills.map((skill) => (
+              <div key={skill.id} className="elevation-halo-skill-row">
+                <button
+                  className={skill.enabled ? "toggle on" : "toggle"}
+                  type="button"
+                  aria-pressed={skill.enabled}
+                  aria-label={`${skill.enabled ? "Disable" : "Enable"} ${skill.name}`}
+                  onClick={() => void persistHaloSkill(skill, { enabled: !skill.enabled })}
+                >
+                  <i />
+                </button>
+                <div>
+                  <strong>{skill.name}</strong>
+                  <p className="meta">{skill.description}{skill.draftOnlyEmail ? " · Draft-only email" : ""}</p>
+                  <label className="field"><span>System prompt</span>
+                    <textarea rows={3} value={skill.systemPrompt} onChange={(event) => {
+                      setHaloSkills((rows) => rows.map((row) => (row.id === skill.id ? { ...row, systemPrompt: event.target.value } : row)));
+                    }} onBlur={() => void persistHaloSkill(skill, { systemPrompt: skill.systemPrompt })} />
+                  </label>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Group>
+      )}
+
+      {settings.elevationWorkspaceEnabled && (
+        <Group label="Elevation routines">
+          <div className="set-card elevation-settings-card">
+            <p className="meta">Optional My Bot routines for deal digests. Nothing is created until you click Register.</p>
+            {ELEVATION_ROUTINE_TEMPLATES.map((template) => {
+              const saved = routineForTemplate(template.id);
+              return (
+                <div key={template.id} className="set-row stack">
+                  <div className="grow">
+                    <strong>{template.name}</strong>
+                    <p>{template.description}</p>
+                    <p className="meta">Trigger phrase · {template.match}</p>
+                  </div>
+                  <div className="row-actions">
+                    {!saved && (
+                      <button className="text-btn" type="button" onClick={() => void registerRoutine(template.id)}>Register routine</button>
+                    )}
+                    {saved && (
+                      <button className="text-btn" type="button" onClick={() => void toggleRoutine(template.id)}>
+                        {saved.enabled ? "Disable" : "Enable"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Group>
+      )}
       {notice && <p className="meta" role="status">{notice}</p>}
     </>
   );
