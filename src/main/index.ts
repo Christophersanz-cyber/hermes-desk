@@ -67,7 +67,7 @@ import { agentIdOk, asksToMerge, githubPull, progressNote, repoUrlAllowed, safeH
 import { electronCipher } from "../hermes/secret-box";
 import { cleanElevationWorkspaceConfig } from "../shared/elevation";
 import { gdriveDownloadFile, gdriveSearchFiles } from "../elevation/gdrive";
-import { registerElevationIpc } from "../elevation/ipc";
+import { registerElevationHaloRunIpc, registerElevationIpc } from "../elevation/ipc";
 import { ElevationService } from "../elevation/service";
 import { rejectJDrive } from "../elevation/paths";
 import { signInConnector } from "./oauth-session";
@@ -1148,7 +1148,10 @@ function wireIpc(): void {
     }
     return true;
   });
-  if (elevationService) registerElevationIpc(ipcMain, wrap, elevationService);
+  if (elevationService) {
+    registerElevationIpc(ipcMain, wrap, elevationService);
+    registerElevationHaloRunIpc(ipcMain, elevationService, redact);
+  }
 }
 
 function revealMainWindow(): void {
@@ -1620,6 +1623,12 @@ app.whenReady().then(async () => {
         if (!token) return null;
         return gdriveDownloadFile(token, id);
       },
+    },
+    {
+      deskBrain: () => desk.getSettings().brain || "claude",
+      haloEngine: () => cleanElevationWorkspaceConfig(desk.getSettings().elevation).haloEngine,
+      modelAvailability: () => loadCurrentModels(),
+      runLocal: async ({ brain, prompt, onDelta }) => desk.runHaloAdvisor({ brain, prompt, onDelta }),
     },
   );
   wireIpc();

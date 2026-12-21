@@ -1,0 +1,302 @@
+import type {
+  ElevationApprovalGate,
+  ElevationChecklistItem,
+  ElevationCimSection,
+  ElevationDocument,
+  ElevationEngagementDetail,
+  ElevationHaloEngine,
+  ElevationHaloSkillId,
+  ElevationImportPreview,
+  ElevationPeriodMetrics,
+} from "../shared/elevation";
+import type { BrainId } from "../shared/brain";
+
+export type { ElevationHaloSkillId };
+
+export type ElevationHaloSkill = {
+  id: ElevationHaloSkillId;
+  name: string;
+  description: string;
+  enabled: boolean;
+  systemPrompt: string;
+  userPromptTemplate: string;
+  draftOnlyEmail: boolean;
+};
+
+export type ElevationHaloSkillRow = {
+  id: ElevationHaloSkillId;
+  enabled: boolean;
+  systemPrompt?: string;
+  userPromptTemplate?: string;
+};
+
+export type ElevationHaloEngagementContext = {
+  businessName: string;
+  clientName: string;
+  stage: string;
+  closingDate: string | null;
+  closingStatus: string;
+  dealValue: string;
+  summary: string;
+  workbookKpis: string;
+  openChecklistItems: string[];
+  pendingApprovalGates: string[];
+  documentTitles: string[];
+  importHint?: string;
+  cimSectionTitle?: string;
+};
+
+export type ElevationHaloRunInput = {
+  skillId?: ElevationHaloSkillId;
+  customPrompt?: string;
+  context: ElevationHaloEngagementContext;
+};
+
+export type ElevationHaloPromptBundle = {
+  system: string;
+  user: string;
+  draftOnlyEmail: boolean;
+  skillId: ElevationHaloSkillId | "custom";
+};
+
+const BUILTIN_HALO_SKILLS: ElevationHaloSkill[] = [
+  {
+    id: "financial-extraction",
+    name: "Financial Extraction & Normalization",
+    description: "Map extracted PDF, CSV, or Excel text into P&L, balance sheet, and add-back suggestions. Flag scanned PDFs that need OCR before mapping.",
+    enabled: true,
+    draftOnlyEmail: false,
+    systemPrompt:
+      "You are Halo, Elevation HFC's advisor for sell-side M&A. Normalize messy financial extracts into structured line items. Never invent numbers; label uncertain mappings and suggest review steps.",
+    userPromptTemplate:
+      "Using the engagement context below, propose how to map imported labels into income statement, balance sheet, cash flow, debt schedule, and add-back lines. If importHint mentions a scanned PDF or needs_ocr, explain OCR and extraction steps before mapping.\n\nContext:\n{{context}}",
+  },
+  {
+    id: "sde-ebitda-review",
+    name: "SDE & Adjusted EBITDA Review",
+    description: "Review margins, add-backs, DSCR, leverage, and flag anomalies across workbook periods.",
+    enabled: true,
+    draftOnlyEmail: false,
+    systemPrompt:
+      "You are Halo, Elevation HFC's financial advisor. Review SDE, adjusted EBITDA, coverage, and leverage. Flag anomalies with concise bullets and suggested follow-up questions.",
+    userPromptTemplate:
+      "Review the workbook KPIs and engagement context. Comment on margin trends, add-backs, DSCR, debt/EBITDA, and valuation range if present. Flag anything that looks inconsistent or incomplete.\n\nContext:\n{{context}}",
+  },
+  {
+    id: "cim-section-draft",
+    name: "CIM Section Drafting",
+    description: "Draft or polish a CIM section using live workbook metrics and deal metadata.",
+    enabled: true,
+    draftOnlyEmail: false,
+    systemPrompt:
+      "You are Halo, Elevation HFC's CIM writer. Produce polished Markdown suitable for a Confidential Information Memorandum section. Use only facts from context; mark placeholders where data is missing.",
+    userPromptTemplate:
+      "Draft or improve the CIM section named in context (cimSectionTitle). Tie in workbook KPIs where relevant. Output Markdown only.\n\nContext:\n{{context}}",
+  },
+  {
+    id: "client-checklist-followup",
+    name: "Client Checklist Follow-Up Draft",
+    description: "Draft a polite client email listing missing or requested checklist items. Draft only — never send.",
+    enabled: true,
+    draftOnlyEmail: true,
+    systemPrompt:
+      "You are Halo, Elevation HFC's client communications advisor. Output email drafts only. Never instruct the user to auto-send; never include SMTP, API send, or mailto execution steps.",
+    userPromptTemplate:
+      "Draft a short, professional follow-up email to the client listing open checklist items from context. Use bullet lists for missing items. End with a courteous sign-off placeholder. Label the output as a draft for review.\n\nContext:\n{{context}}",
+  },
+  {
+    id: "deal-readiness-red-flags",
+    name: "Deal Readiness & Red Flags",
+    description: "Audit checklist gaps, pending approval gates, closing dates, and missing documents.",
+    enabled: true,
+    draftOnlyEmail: false,
+    systemPrompt:
+      "You are Halo, Elevation HFC's deal readiness auditor. Summarize blockers, red flags, and near-term priorities without deleting or changing any engagement data.",
+    userPromptTemplate:
+      "Assess deal readiness from context: checklist gaps, approval gates, closing timeline, and document coverage. Return a prioritized Markdown checklist for the advisor.\n\nContext:\n{{context}}",
+  },
+];
+
+export function builtInHaloSkills(): ElevationHaloSkill[] {
+  return BUILTIN_HALO_SKILLS.map((row) => ({ ...row }));
+}
+
+export function mergeHaloSkills(
+  overrides: ElevationHaloSkillRow[] | null | undefined,
+  remoteRows: ElevationHaloSkillRow[] | null | undefined,
+): ElevationHaloSkill[] {
+  const byId = new Map<ElevationHaloSkillId, ElevationHaloSkill>();
+  for (const base of builtInHaloSkills()) byId.set(base.id, { ...base });
+  for (const row of remoteRows ?? []) {
+    if (!byId.has(row.id)) continue;
+    const current = byId.get(row.id)!;
+    byId.set(row.id, {
+      ...current,
+      enabled: row.enabled,
+      systemPrompt: row.systemPrompt?.trim() || current.systemPrompt,
+      userPromptTemplate: row.userPromptTemplate?.trim() || current.userPromptTemplate,
+    });
+  }
+  for (const row of overrides ?? []) {
+    if (!byId.has(row.id)) continue;
+    const current = byId.get(row.id)!;
+    byId.set(row.id, {
+      ...current,
+      enabled: row.enabled,
+      systemPrompt: row.systemPrompt?.trim() || current.systemPrompt,
+      userPromptTemplate: row.userPromptTemplate?.trim() || current.userPromptTemplate,
+    });
+  }
+  return [...byId.values()];
+}
+
+export function formatEngagementContext(context: ElevationHaloEngagementContext): string {
+  const lines = [
+    `Business: ${context.businessName}`,
+    `Client: ${context.clientName || "—"}`,
+    `Stage: ${context.stage}`,
+    `Closing: ${context.closingDate ?? "Not set"} (${context.closingStatus})`,
+    `Deal value: ${context.dealValue}`,
+    `Summary: ${context.summary || "—"}`,
+    `Workbook KPIs:\n${context.workbookKpis || "No workbook metrics loaded."}`,
+    `Open checklist items: ${context.openChecklistItems.length ? context.openChecklistItems.join("; ") : "None"}`,
+    `Pending approval gates: ${context.pendingApprovalGates.length ? context.pendingApprovalGates.join("; ") : "None"}`,
+    `Documents: ${context.documentTitles.length ? context.documentTitles.join("; ") : "None listed"}`,
+  ];
+  if (context.importHint) lines.push(`Import hint: ${context.importHint}`);
+  if (context.cimSectionTitle) lines.push(`CIM section focus: ${context.cimSectionTitle}`);
+  return lines.join("\n");
+}
+
+export function buildHaloPromptBundle(
+  skills: ElevationHaloSkill[],
+  input: ElevationHaloRunInput,
+): ElevationHaloPromptBundle | { ok: false; message: string } {
+  const contextText = formatEngagementContext(input.context);
+  if (input.skillId) {
+    const skill = skills.find((row) => row.id === input.skillId);
+    if (!skill) return { ok: false, message: "That Halo skill is not available." };
+    if (!skill.enabled) return { ok: false, message: `Enable "${skill.name}" in Settings → Workspaces → Elevation HFC.` };
+    const user = skill.userPromptTemplate.replaceAll("{{context}}", contextText);
+    const extra = input.customPrompt?.trim();
+    return {
+      system: skill.systemPrompt,
+      user: extra ? `${user}\n\nAdditional advisor instruction:\n${extra}` : user,
+      draftOnlyEmail: skill.draftOnlyEmail,
+      skillId: skill.id,
+    };
+  }
+  const custom = input.customPrompt?.trim();
+  if (!custom) return { ok: false, message: "Pick a Halo skill or enter an advisor prompt." };
+  return {
+    system: "You are Halo, Elevation HFC's sell-side M&A advisor inside My Bot. Use only the structured engagement context provided. Never request or use external paid API keys.",
+    user: `${custom}\n\nContext:\n${contextText}`,
+    draftOnlyEmail: false,
+    skillId: "custom",
+  };
+}
+
+export function assembleHaloPrompt(bundle: ElevationHaloPromptBundle): string {
+  return `System:\n${bundle.system}\n\nUser:\n${bundle.user}`;
+}
+
+export const HALO_EMAIL_SEND_PATTERNS = [
+  /\bsend\s+(the\s+)?email\b/i,
+  /\bmailto:/i,
+  /\bsmtp\b/i,
+  /\bauto[- ]?send\b/i,
+  /\bposted\s+to\s+outlook\b/i,
+];
+
+export function haloDraftEmailGuardrail(skillId: ElevationHaloSkillId | "custom", text: string): { ok: true } | { ok: false; message: string } {
+  if (skillId !== "client-checklist-followup") return { ok: true };
+  for (const pattern of HALO_EMAIL_SEND_PATTERNS) {
+    if (pattern.test(text)) {
+      return {
+        ok: false,
+        message: "Halo blocked language that looks like an automatic email send. This skill is draft-only — copy the draft and send from your mail client after review.",
+      };
+    }
+  }
+  return { ok: true };
+}
+
+/** Halo advisor runs are prompt-only; no mail connector is invoked (draft emails stay in the UI). */
+export function haloRunTriggersEmailSend(): boolean {
+  return false;
+}
+
+export function resolveHaloBrain(engine: ElevationHaloEngine, deskBrain: string): BrainId {
+  if (engine === "claude-code") return "claude";
+  if (engine === "codex") return "chatgpt";
+  if (engine === "ollama") return "ollama";
+  if (deskBrain === "chatgpt") return "chatgpt";
+  if (deskBrain === "ollama") return "ollama";
+  return "claude";
+}
+
+export function haloEngineLabel(engine: ElevationHaloEngine): string {
+  if (engine === "default") return "Follow My Bot default";
+  if (engine === "claude-code") return "Claude Code";
+  if (engine === "codex") return "Codex";
+  return "Ollama";
+}
+
+export function haloProviderUnavailableMessage(engine: ElevationHaloEngine, brain: BrainId): string {
+  const setting = engine === "default"
+    ? "Settings → My Bot → choose Claude Code, Codex, or Ollama as your default brain, and sign in or start Ollama."
+    : `Settings → Workspaces → Elevation HFC → Halo engine (${haloEngineLabel(engine)}), then My Bot settings to sign in to ${brain === "chatgpt" ? "Codex" : brain === "ollama" ? "Ollama" : "Claude Code"}.`;
+  if (brain === "ollama") return `Ollama is not running or has no models. Open ${setting}`;
+  if (brain === "chatgpt") return `Codex is not available on this laptop. Open ${setting}`;
+  return `Claude Code is not available on this laptop. Open ${setting}`;
+}
+
+export type BuildHaloContextInput = {
+  detail: ElevationEngagementDetail;
+  checklist?: ElevationChecklistItem[];
+  documents?: ElevationDocument[];
+  gates?: ElevationApprovalGate[];
+  metrics?: ElevationPeriodMetrics[];
+  importPreview?: ElevationImportPreview | null;
+  cimSection?: ElevationCimSection | null;
+};
+
+export function buildHaloEngagementContext(input: BuildHaloContextInput): ElevationHaloEngagementContext {
+  const { detail, checklist = [], documents = [], gates = [], metrics = [], importPreview, cimSection } = input;
+  const openChecklist = checklist
+    .filter((row) => row.status === "requested" || row.status === "uploaded")
+    .map((row) => `${row.title} (${row.status})`);
+  const pendingGates = gates
+    .filter((row) => !row.status || /pending|await/i.test(row.status))
+    .map((row) => `${row.workflowName}: ${row.gateName}`);
+  const kpiLines = metrics.slice(0, 6).map((row) => {
+    const parts = [
+      row.revenue !== null ? `Rev ${row.revenue}` : null,
+      row.adjustedEbitda !== null ? `Adj. EBITDA ${row.adjustedEbitda}` : null,
+      row.sde !== null ? `SDE ${row.sde}` : null,
+      row.dscr !== null ? `DSCR ${row.dscr?.toFixed(2)}` : null,
+    ].filter(Boolean);
+    return `${row.periodId}: ${parts.join(", ") || "metrics pending"}`;
+  });
+  let importHint: string | undefined;
+  if (importPreview) {
+    importHint = importPreview.pdfStatus === "needs_ocr"
+      ? `Scanned PDF "${importPreview.sourceName}" likely needs OCR before extraction.`
+      : `Import preview from ${importPreview.sourceName} (${importPreview.sourceKind}).`;
+  }
+  return {
+    businessName: detail.name,
+    clientName: detail.clientName,
+    stage: detail.stage,
+    closingDate: detail.closingDate,
+    closingStatus: detail.closingStatus,
+    dealValue: detail.value !== null && Number.isFinite(detail.value) ? String(detail.value) : "—",
+    summary: detail.summary,
+    workbookKpis: kpiLines.join("\n"),
+    openChecklistItems: openChecklist,
+    pendingApprovalGates: pendingGates,
+    documentTitles: documents.map((row) => row.name).slice(0, 40),
+    importHint,
+    cimSectionTitle: cimSection?.title,
+  };
+}

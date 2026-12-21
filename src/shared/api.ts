@@ -75,6 +75,10 @@ import type {
   ElevationExportFileResult,
   ElevationWorkbookExportOptions,
   ElevationCimExportOptions,
+  ElevationHaloSkillsSnapshot,
+  ElevationHaloRunRequest,
+  ElevationHaloRunResult,
+  ElevationHaloSkillRow,
 } from "./elevation";
 
 export type ElevationDeskApi = {
@@ -140,6 +144,10 @@ export type ElevationDeskApi = {
   cimInsertFinancialSummary: (engagementId: string, sectionId: string) => Promise<ElevationDataResult<ElevationCimSection[]>>;
   cimExport: (engagementId: string, options: ElevationCimExportOptions) => Promise<ElevationDataResult<ElevationExportFileResult>>;
   openLocalFile: (filePath: string) => Promise<void>;
+  haloSkills: () => Promise<ElevationDataResult<ElevationHaloSkillsSnapshot>>;
+  haloSaveSkills: (rows: ElevationHaloSkillRow[]) => Promise<ElevationDataResult<ElevationHaloSkillsSnapshot>>;
+  haloRun: (engagementId: string, request: ElevationHaloRunRequest) => Promise<ElevationHaloRunResult>;
+  onHaloStream: (listener: (payload: { requestId: string; text: string }) => void) => () => void;
 };
 
 export type BootInfo = {

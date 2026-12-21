@@ -3,12 +3,14 @@ import {
   formatMoney,
   type ElevationCimSection,
   type ElevationEngagementDetail,
+  type ElevationHaloSkillId,
   type ElevationImportPreview,
   type ElevationStatementType,
   type ElevationWorkbookBundle,
   type ElevationWorkspaceConfig,
   type CimSectionStatus,
 } from "../../shared/elevation";
+import type { ElevationHaloLaunch } from "./ElevationHaloPanel";
 
 type SubView = "workbook" | "cim";
 
@@ -27,11 +29,13 @@ export function ElevationWorkbookCim({
   config,
   onNotice,
   onOpenSettings,
+  onAskHalo,
 }: {
   detail: ElevationEngagementDetail;
   config: ElevationWorkspaceConfig;
   onNotice: (message: string) => void;
   onOpenSettings: () => void;
+  onAskHalo?: (launch: ElevationHaloLaunch) => void;
 }) {
   const api = window.hermesDesk.elevation;
   const [subView, setSubView] = useState<SubView>("workbook");
@@ -117,6 +121,10 @@ export function ElevationWorkbookCim({
 
   const activeCim = cimSections.find((row) => row.id === activeCimId) ?? cimSections[0];
 
+  function launchHalo(skillId: ElevationHaloSkillId, extra?: Partial<ElevationHaloLaunch>) {
+    onAskHalo?.({ skillId, ...extra });
+  }
+
   if (loading) return <p className="meta">Loading workbook & CIM…</p>;
   if (error && !bundle) {
     return (
@@ -174,6 +182,18 @@ export function ElevationWorkbookCim({
                 onNotice(`Exported to ${result.data.filePath}`);
               });
             }}>Export CSV</button>
+            <button className="text-btn elevation-halo-shortcut" type="button" onClick={() => launchHalo("sde-ebitda-review")}>
+              Review spreads with Halo
+            </button>
+            {importPreview?.pdfStatus === "needs_ocr" && (
+              <button
+                className="text-btn elevation-halo-shortcut"
+                type="button"
+                onClick={() => launchHalo("financial-extraction", { importPreview })}
+              >
+                Extract with Halo
+              </button>
+            )}
           </div>
           <p className="meta">Deal folder · {config.localWorkingFolder}\\{detail.name}\\Exports</p>
           <table className="elevation-table elevation-fin-table">
@@ -262,6 +282,14 @@ export function ElevationWorkbookCim({
                   onNotice("Financial summary inserted.");
                 });
               }}>Insert Financial Summary from Workbook</button>
+              <button
+                className="text-btn elevation-halo-shortcut"
+                type="button"
+                disabled={!activeCim}
+                onClick={() => launchHalo("cim-section-draft", { cimSectionId: activeCim?.id })}
+              >
+                Draft section with Halo
+              </button>
               <button className="text-btn" type="button" onClick={() => {
                 void api?.cimExport(detail.id, { format: "docx", uploadToDocuments: uploadAfterExport }).then((result) => {
                   if (!result.ok) { onNotice(result.message); return; }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ElevationWorkbookCim } from "./ElevationWorkbookCim";
+import { ElevationHaloPanel, type ElevationHaloLaunch } from "./ElevationHaloPanel";
+import type { ElevationCimSection } from "../../shared/elevation";
 import {
   ELEVATION_CLIENT_PORTAL_URL,
   formatMoney,
@@ -13,7 +15,7 @@ import {
   type ElevationWorkspaceConfig,
 } from "../../shared/elevation";
 
-type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook";
+type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook" | "halo";
 
 const DEAL_TABS: { id: DealTab; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -24,6 +26,7 @@ const DEAL_TABS: { id: DealTab; label: string }[] = [
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit Log" },
   { id: "workbook", label: "Workbook & CIM" },
+  { id: "halo", label: "Halo AI" },
 ];
 
 function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -85,13 +88,15 @@ export function ElevationEngagementRoom({
   const api = window.hermesDesk.elevation;
   const [tab, setTab] = useState<DealTab>(initialTab);
   const [notice, setNotice] = useState("");
+  const [haloLaunch, setHaloLaunch] = useState<ElevationHaloLaunch | null>(null);
   const [docFolder, setDocFolder] = useState("Advisor uploads");
   const documents = useDealLoad(tab === "documents" || tab === "checklist", () => api?.documents(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const checklist = useDealLoad(tab === "checklist", () => api?.checklist(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const contacts = useDealLoad(tab === "contacts", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const portal = useDealLoad(tab === "portal", () => api?.portalState(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const audit = useDealLoad(tab === "audit", () => api?.auditLog(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
-  const gates = useDealLoad(tab === "approvals", () => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const gates = useDealLoad(tab === "approvals" || tab === "halo", () => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const cimForHalo = useDealLoad(tab === "halo", () => api?.cimLoad(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
 
   const savedFolder = `${config.localWorkingFolder}\\${detail.name}`;
 
@@ -115,6 +120,35 @@ export function ElevationEngagementRoom({
           config={config}
           onNotice={setNotice}
           onOpenSettings={onOpenSettings}
+          onAskHalo={(launch) => {
+            setHaloLaunch(launch);
+            setTab("halo");
+          }}
+        />
+      );
+    }
+    if (tab === "halo") {
+      return (
+        <ElevationHaloPanel
+          detail={detail}
+          launch={haloLaunch}
+          cimSections={cimForHalo.data ?? []}
+          onNotice={setNotice}
+          onApplyCim={(sectionId, markdown) => {
+            const section = (cimForHalo.data ?? []).find((row) => row.id === sectionId);
+            if (!section || !api) return;
+            const next: ElevationCimSection = {
+              ...section,
+              bodyMarkdown: section.bodyMarkdown.trim()
+                ? `${section.bodyMarkdown.trim()}\n\n${markdown}`
+                : markdown,
+            };
+            void api.cimSaveSection(detail.id, next).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              cimForHalo.reload();
+              setNotice("Halo draft appended to CIM section.");
+            });
+          }}
         />
       );
     }
