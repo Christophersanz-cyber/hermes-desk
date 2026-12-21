@@ -55,7 +55,6 @@ import { endpointAllowed } from "../shared/registry";
 import { claudeDesktopConfigPath, claudeDesktopLaunch, writeClaudeDesktopConfig } from "../hermes/claude-desktop";
 import { ConnectorVault } from "../hermes/connector-store";
 import { handleMcp, mcpToolName } from "../hermes/mcp-server";
-import { removeMcpSession } from "../hermes/stdio-bridge";
 import { desktopBridgeLaunch } from "../hermes/node-bridge";
 import { startMcpHttp } from "../hermes/mcp-host";
 import { googleOAuthServer, microsoftOAuthServer, packToken, revokeAccessToken, tokenFromResponse, unpackToken, type SavedToken } from "../hermes/oauth-flow";
@@ -75,6 +74,7 @@ import { describeDesktopLaunch, findDesktopApp } from "../shared/desktop-app";
 import { createT3Host } from "./t3-host";
 import { fixWsl, inspectWsl } from "./wsl-config";
 import { resolveTrayIconPath, TRAY_FALLBACK_DATA_URL } from "./tray-icon";
+import { cleanupBeforeQuit } from "./cleanup-before-quit";
 
 const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "My Bot");
 app.setPath("userData", dataDir);
@@ -1464,11 +1464,7 @@ app.whenReady().then(async () => {
   const sessionFile = path.join(dataDir, "mcp-session.json");
   writeFileSync(sessionFile, JSON.stringify({ port: mcpHost.port, token: sessionToken }), { mode: 0o600 });
   app.once("before-quit", () => {
-    desk.releaseWarm();
-    desk.stopMailRecaps();
-    imagination.closeOutputs();
-    void mcpHost.close();
-    removeMcpSession(sessionFile);
+    cleanupBeforeQuit({ desk, imagination, mcpHost, mcpSessionFile: sessionFile });
   });
   const cursorStops = new Map<string, AbortController>();
   beginCursorWatch = (id: string) => {
@@ -1667,7 +1663,11 @@ app.whenReady().then(async () => {
   if (capture && appContents) void captureShots(appContents);
 });
 
-app.on("before-quit", () => { quitting = true; desk.releaseWarm(); void companion?.shutdown(); });
+app.on("before-quit", () => {
+  quitting = true;
+  const liveDesk = desk as Desk | undefined;
+  cleanupBeforeQuit({ desk: liveDesk, companion });
+});
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
