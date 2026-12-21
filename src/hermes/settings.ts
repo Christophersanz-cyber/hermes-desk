@@ -18,6 +18,7 @@ import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
 import { cleanT3Settings, DEFAULT_T3 } from "../shared/t3";
 import { cleanElevationWorkspaceConfig, cleanLocalFolder, defaultElevationWorkspaceConfig } from "../shared/elevation";
 import { RAIL_TOOL_IDS, normalizeToolList } from "../shared/tools";
+import { clampLeftRailWidth, clampRightRailWidth, cleanRightRailOrder } from "../shared/rail-layout";
 import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors";
 import { atomicWrite } from "./atomic";
 import { defaultHermesBin, defaultHermesHome } from "./paths";
@@ -91,7 +92,17 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     bots: {},
     drafts: {},
     readAt: {},
-    window: { width: 1280, height: 840, maximized: false, rightOpen: true, leftOpen: true, compact: false },
+    window: {
+      width: 1280,
+      height: 840,
+      maximized: false,
+      rightOpen: true,
+      leftOpen: true,
+      compact: false,
+      leftRailWidth: clampLeftRailWidth(undefined),
+      rightRailWidth: clampRightRailWidth(undefined),
+      rightRailOrder: cleanRightRailOrder(undefined),
+    },
     lastProfile: null,
     brain: "claude",
     claudeModel: DEFAULT_CLAUDE_MODEL,
@@ -183,6 +194,9 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
         rightOpen: parsed.window?.rightOpen !== false,
         leftOpen: parsed.window?.leftOpen !== false,
         compact: parsed.window?.compact === true,
+        leftRailWidth: clampLeftRailWidth(parsed.window?.leftRailWidth ?? base.window.leftRailWidth),
+        rightRailWidth: clampRightRailWidth(parsed.window?.rightRailWidth ?? base.window.rightRailWidth),
+        rightRailOrder: cleanRightRailOrder(parsed.window?.rightRailOrder ?? base.window.rightRailOrder),
       },
       sections: Array.isArray(parsed.sections) ? parsed.sections : [],
       pinned: Array.isArray(parsed.pinned) ? parsed.pinned.map(String) : [],
@@ -344,6 +358,9 @@ export function patchSettings(
       rightOpen: merged.rightOpen !== false,
       leftOpen: merged.leftOpen !== false,
       compact: merged.compact === true,
+      leftRailWidth: clampLeftRailWidth(merged.leftRailWidth),
+      rightRailWidth: clampRightRailWidth(merged.rightRailWidth),
+      rightRailOrder: cleanRightRailOrder(merged.rightRailOrder),
     };
   }
   if (typeof patch.brain === "string" && brainAllowed(patch.brain)) next.brain = patch.brain;

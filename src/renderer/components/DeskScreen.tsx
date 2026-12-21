@@ -41,6 +41,43 @@ import { signInProvider } from "../../shared/fallback";
 import { useVoice } from "../use-voice";
 import { ElevationWorkspace } from "./ElevationWorkspace";
 import { cleanElevationWorkspaceConfig } from "../../shared/elevation";
+import { SplitPaneDivider } from "./SplitPaneDivider";
+import { MyBotRightRail, useRightRailOrder } from "./MyBotRightRail";
+import {
+  clampLeftRailWidth,
+  clampRightRailWidth,
+  clampRailsForViewport,
+  cleanRightRailOrder,
+  LEFT_RAIL_DEFAULT_PX,
+  RIGHT_RAIL_DEFAULT_PX,
+  type RightRailSectionId,
+} from "../../shared/rail-layout";
+
+function rightRailOrderEqual(a: string[] | undefined, b: string[]): boolean {
+  const left = cleanRightRailOrder(a);
+  const right = cleanRightRailOrder(b);
+  return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+
+function windowChromeNeedsPersist(
+  stored: DeskSettings["window"],
+  next: {
+    rightOpen: boolean;
+    compact: boolean;
+    leftRailWidth: number;
+    rightRailWidth: number;
+    rightRailOrder: RightRailSectionId[];
+  },
+): boolean {
+  const compactStored = sidebarCompact(stored);
+  return (
+    stored.rightOpen !== next.rightOpen
+    || compactStored !== next.compact
+    || clampLeftRailWidth(stored.leftRailWidth) !== next.leftRailWidth
+    || clampRightRailWidth(stored.rightRailWidth) !== next.rightRailWidth
+    || !rightRailOrderEqual(stored.rightRailOrder, next.rightRailOrder)
+  );
+}
 
 const REACTIONS = ["👍", "👎", "♥", "✔", "?"];
 /** Starter chips on an empty chat. A tap only fills the message box; nothing is sent. */
@@ -212,6 +249,10 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [groupName, setGroupName] = useState("");
   const [groupMembers, setGroupMembers] = useState<string[]>(["my-bot"]);
   const [compact, setCompact] = useState(sidebarCompact(settings.window));
+  const [leftRailWidth, setLeftRailWidth] = useState(() => clampLeftRailWidth(settings.window.leftRailWidth));
+  const [rightRailWidth, setRightRailWidth] = useState(() => clampRightRailWidth(settings.window.rightRailWidth));
+  const railOrder = useRightRailOrder(settings.window.rightRailOrder);
+  const [railOrderLocal, setRailOrderLocal] = useState<RightRailSectionId[]>(railOrder);
   const [accountName, setAccountName] = useState("Account");
   const [account, setAccount] = useState<AccountProfile>({ schema: 1, displayName: "Account", avatar: "" });
   const [accountOpen, setAccountOpen] = useState(false);
@@ -375,8 +416,32 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const windowState = useRef(settings.window);
   windowState.current = settings.window;
   useEffect(() => {
-    void window.hermesDesk.updateSettings({ window: { ...windowState.current, rightOpen, leftOpen: true, compact } });
-  }, [rightOpen, compact]);
+    setRailOrderLocal(railOrder);
+  }, [railOrder]);
+
+  useEffect(() => {
+    const next = {
+      rightOpen,
+      compact,
+      leftRailWidth,
+      rightRailWidth,
+      rightRailOrder: railOrderLocal,
+    };
+    if (!windowChromeNeedsPersist(windowState.current, next)) return;
+    void window.hermesDesk.updateSettings({
+      window: {
+        ...windowState.current,
+        rightOpen,
+        leftOpen: true,
+        compact,
+        leftRailWidth,
+        rightRailWidth,
+        rightRailOrder: railOrderLocal,
+      },
+    });
+  }, [rightOpen, compact, leftRailWidth, rightRailWidth, railOrderLocal]);
+
+  const shellWidths = useMemo(() => clampRailsForViewport(window.innerWidth, leftRailWidth, rightRailWidth, rightOpen), [leftRailWidth, rightRailWidth, rightOpen]);
 
   useEffect(() => {
     const capture = (phase: string) => {
@@ -914,7 +979,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     });
   }
   return (
-    <div className={compact ? "shell compact" : "shell"}>
+    <div
+      className={compact ? "shell compact" : "shell"}
+      style={{
+        "--sidebar-width": `${shellWidths.left}px`,
+        "--info-width": `${shellWidths.right}px`,
+      } as CSSProperties}
+    >
       <aside className="sidebar" aria-label="Bots">
         <div className="sidebar-top">
           <button className="search-launch" aria-label="Search" aria-expanded={switcher} onClick={() => setSwitcher((open) => !open)}><SearchIcon /></button>
@@ -1056,6 +1127,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           </div>
         </div>
       </aside>
+      {!compact && (
+        <SplitPaneDivider
+          side="left"
+          onResize={(delta) => setLeftRailWidth((current) => clampLeftRailWidth(current + delta))}
+          onReset={() => setLeftRailWidth(LEFT_RAIL_DEFAULT_PX)}
+        />
+      )}
       <main className="chat">
         {launchToast && (
           <button type="button" className="launch-toast" role="status" aria-label="Dismiss notice" onClick={() => setLaunchToast("")}>{launchToast}</button>
@@ -1370,7 +1448,23 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       {textsOpen && texts.available && (
         <TextsPanel list={texts.list} available={texts.available} botName={bot?.displayName ?? "Your bot"} onClose={() => setTextsOpen(false)} onRefresh={() => void texts.refresh()} />
       )}
-      {mode === "hermes" && bot && !pagesOpen && !textsOpen && (
+      {mode === "hermes" && bot && !pagesOpen && !textsOpen && rightOpen && !compact && (
+        <SplitPaneDivider
+          side="right"
+          onResize={(delta) => setRightRailWidth((current) => clampRightRailWidth(current + delta))}
+          onReset={() => setRightRailWidth(RIGHT_RAIL_DEFAULT_PX)}
+        />
+      )}
+      {mode === "hermes" && bot && !pagesOpen && !textsOpen && bot.slug === "my-bot" && (
+        <MyBotRightRail
+          order={railOrderLocal}
+          onOrder={setRailOrderLocal}
+          rightOpen={rightOpen}
+          onClose={() => setRightOpen(false)}
+          onPersistOrder={(next) => void window.hermesDesk.updateSettings({ window: { ...settings.window, rightRailOrder: next } })}
+        />
+      )}
+      {mode === "hermes" && bot && !pagesOpen && !textsOpen && bot.slug !== "my-bot" && (
         <InfoPane
           className={rightOpen ? "" : "closed"}
           bot={bot}

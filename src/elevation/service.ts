@@ -136,13 +136,14 @@ export type ElevationHaloHost = {
 
 export type ElevationSignInResult =
   | { ok: true; mfaRequired: false }
-  | { ok: true; mfaRequired: true; factorId: string }
+  | { ok: true; mfaRequired: true; factorId: string; email?: string; status?: "mfa_required" }
   | { ok: false; message: string };
 
 export class ElevationService {
   private client: SupabaseClient | null = null;
   private clientKey = "";
   private pendingFactorId: string | null = null;
+  private pendingEmail: string | null = null;
   private workspaceId: string | null = null;
   private readonly tableCache: Record<string, string> = {};
   private readonly sessions: ElevationSessionStore;
@@ -236,7 +237,7 @@ export class ElevationService {
         userId: null,
         mfaRequired: Boolean(this.pendingFactorId),
         factorId: this.pendingFactorId,
-        detail: "Signed out",
+        detail: this.pendingEmail ? `MFA required for ${this.pendingEmail}` : "Signed out",
         projectRef: ref,
       };
     }
@@ -252,23 +253,47 @@ export class ElevationService {
     };
   }
 
+  private async totpFactorId(client: SupabaseClient): Promise<string | null> {
+    const factors = await client.auth.mfa.listFactors();
+    return factors.data?.totp?.find((row) => row.status === "verified")?.id ?? null;
+  }
+
+  private async needsTotpStep(client: SupabaseClient): Promise<{ needed: boolean; factorId: string | null }> {
+    const aal = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+    const factorId = await this.totpFactorId(client);
+    const needed = Boolean(
+      factorId
+      && aal.data?.nextLevel === "aal2"
+      && aal.data.currentLevel !== "aal2",
+    );
+    return { needed, factorId };
+  }
+
   async signIn(email: string, password: string): Promise<ElevationSignInResult> {
     const client = this.buildClient();
-    if (!client) return { ok: false, message: "Supabase URL and anon key are required in Settings." };
-    const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    if (!client) return { ok: false, message: "Enter your Supabase public anon key in Settings → Elevation HFC first." };
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return { ok: false, message: "Enter your advisor email." };
+    if (!password) return { ok: false, message: "Enter your password." };
+    const { data, error } = await client.auth.signInWithPassword({ email: trimmedEmail, password });
     if (error) return { ok: false, message: error.message.slice(0, 240) };
-    if (data.session) {
-      this.persistSession(data.session);
-      this.pendingFactorId = null;
-      return { ok: true, mfaRequired: false };
+    if (!data.session) return { ok: false, message: "Sign-in did not return a session." };
+    const mfa = await this.needsTotpStep(client);
+    if (mfa.needed && mfa.factorId) {
+      this.pendingFactorId = mfa.factorId;
+      this.pendingEmail = trimmedEmail;
+      return {
+        ok: true,
+        mfaRequired: true,
+        factorId: mfa.factorId,
+        email: trimmedEmail,
+        status: "mfa_required",
+      };
     }
-    const factors = await client.auth.mfa.listFactors();
-    const totp = factors.data?.totp?.find((row) => row.status === "verified");
-    if (totp?.id) {
-      this.pendingFactorId = totp.id;
-      return { ok: true, mfaRequired: true, factorId: totp.id };
-    }
-    return { ok: false, message: "Sign-in did not return a session." };
+    this.persistSession(data.session);
+    this.pendingFactorId = null;
+    this.pendingEmail = null;
+    return { ok: true, mfaRequired: false };
   }
 
   async verifyMfa(code: string, factorId?: string): Promise<ElevationSignInResult> {
@@ -276,23 +301,28 @@ export class ElevationService {
     if (!client) return { ok: false, message: "Supabase is not configured." };
     const id = factorId || this.pendingFactorId;
     if (!id) return { ok: false, message: "No MFA factor is pending." };
-    const challenge = await client.auth.mfa.challenge({ factorId: id });
-    if (challenge.error) return { ok: false, message: challenge.error.message };
-    const verify = await client.auth.mfa.verify({
-      factorId: id,
-      challengeId: challenge.data.id,
-      code: code.trim(),
-    });
+    const trimmed = code.trim();
+    if (!/^\d{6}$/.test(trimmed)) return { ok: false, message: "Enter the 6-digit code from your authenticator app." };
+    const verify = await client.auth.mfa.challengeAndVerify({ factorId: id, code: trimmed });
     if (verify.error) return { ok: false, message: verify.error.message };
     const { data } = await client.auth.getSession();
     if (!data.session) return { ok: false, message: "MFA succeeded but no session was stored." };
     this.persistSession(data.session);
     this.pendingFactorId = null;
+    this.pendingEmail = null;
     return { ok: true, mfaRequired: false };
+  }
+
+  cancelPendingMfa(): void {
+    this.pendingFactorId = null;
+    this.pendingEmail = null;
+    void this.client?.auth.signOut();
+    this.sessions.clear();
   }
 
   async signOut(): Promise<void> {
     this.pendingFactorId = null;
+    this.pendingEmail = null;
     this.workspaceId = null;
     for (const key of Object.keys(this.tableCache)) delete this.tableCache[key];
     if (this.client) await this.client.auth.signOut();

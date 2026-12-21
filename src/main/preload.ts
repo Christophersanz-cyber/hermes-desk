@@ -60,6 +60,7 @@ const api: DeskApi = {
   addCapability: (input) => ipcRenderer.invoke("orchestrator:add", input),
   removeCapability: (id) => ipcRenderer.invoke("orchestrator:remove", id),
   tasks: () => ipcRenderer.invoke("tasks:list"),
+  deskBrief: () => ipcRenderer.invoke("desk:brief"),
   cancelTask: (id) => ipcRenderer.invoke("tasks:cancel", id),
   connectors: () => ipcRenderer.invoke("connectors:list"),
   saveConnectorKey: (id, secret) => ipcRenderer.invoke("connectors:save-key", id, secret),

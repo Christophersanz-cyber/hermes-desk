@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ElevationAskHaloDrawer } from "./ElevationAskHaloDrawer";
+import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-context";
+import type { ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
 import { ElevationEngagementRoom } from "./ElevationEngagementRoom";
 import {
   formatMoney,
@@ -101,6 +104,35 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   const libraryLoad = useLoad(() => api?.library(librarySearch, libraryCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, librarySearch, libraryCategory, auth?.signedIn]);
   const auditLoad = useLoad(() => api?.auditLog() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
 
+  const workspaceSnapshot = useCallback((): ElevationWorkspaceSnapshot => ({
+    view: {
+      area: openEngagementId ? "engagement" : "list",
+      tab,
+      engagementId: openEngagementId,
+      dealTab: dealInitialTab,
+    },
+    engagementsSummary: (engagementsLoad.data ?? command.data?.engagements ?? []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      stage: row.stage,
+      value: row.value ?? undefined,
+    })),
+    activeEngagement: detail ? {
+      id: detail.id,
+      name: detail.name,
+      stage: detail.stage,
+      nextStep: detail.nextStep,
+      notes: detail.summary,
+    } : null,
+    pendingApprovals: (approvalGatesLoad.data ?? []).slice(0, 8).map((row) => ({
+      id: row.id,
+      title: row.gateName,
+      status: row.status,
+    })),
+    cimSections: [],
+    haloSkills: [],
+  }), [approvalGatesLoad.data, command.data?.engagements, dealInitialTab, detail, engagementsLoad.data, openEngagementId, tab]);
+
   const openEngagement = useCallback((id: string, initialTab: "overview" | "workbook" = "overview") => {
     setOpenEngagementId(id);
     setDealInitialTab(initialTab);
@@ -117,6 +149,27 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
       if (result.ok && result.data) setDetail(result.data);
     });
   }, [openEngagementId, api]);
+
+  const onHaloNavigate = useCallback((action: Extract<ElevationHaloWorkspaceAction, { type: "navigate" }>) => {
+    if (action.engagementId) {
+      const map: Record<string, "overview" | "workbook"> = {
+        "deal-room": "overview",
+        workbook: "workbook",
+        cim: "workbook",
+        checklists: "overview",
+        documents: "overview",
+        approvals: "overview",
+        "command-center": "overview",
+        halo: "overview",
+      };
+      openEngagement(action.engagementId, map[action.tab] ?? "overview");
+    }
+    if (action.tab === "command-center") {
+      setOpenEngagementId(null);
+      setDetail(null);
+      setTab("command");
+    }
+  }, [openEngagement]);
 
   function openSettings() {
     onOpenSettings();
@@ -265,6 +318,12 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
       {notice && <p className="elevation-notice" role="status">{notice}</p>}
       <div className="elevation-body">{renderBody()}</div>
       <footer className="elevation-footer meta">Live advisor data from Supabase · files from {config.localWorkingFolder} or Elevation Google Drive</footer>
+      <ElevationAskHaloDrawer
+        snapshot={workspaceSnapshot}
+        engagementId={openEngagementId}
+        onNavigate={onHaloNavigate}
+        onNotice={setNotice}
+      />
     </div>
   );
 }

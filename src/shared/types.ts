@@ -9,7 +9,7 @@ import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.16.0";
+export const APP_VERSION = "0.16.1";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -43,6 +43,9 @@ export type WindowState = {
   rightOpen: boolean;
   leftOpen?: boolean;
   compact?: boolean;
+  leftRailWidth?: number;
+  rightRailWidth?: number;
+  rightRailOrder?: string[];
 };
 
 export type DeskSettings = {

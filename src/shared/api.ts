@@ -43,6 +43,7 @@ import type { DesktopLaunch } from "./desktop-app";
 import type { T3Status } from "./t3";
 import type { PhoneTextsApi } from "./phone-texts";
 import type { WslMemoryReport } from "./wsl-memory";
+import type { DeskBriefSnapshot } from "./desk-brief";
 import type {
   ElevationApproval,
   ElevationAuthStatus,
@@ -291,6 +292,7 @@ export type DeskApi = {
   addCapability: (input: CapabilityDraft) => Promise<RegistryTool>;
   removeCapability: (id: string) => Promise<void>;
   tasks: () => Promise<TaskView[]>;
+  deskBrief: () => Promise<DeskBriefSnapshot>;
   cancelTask: (id: string) => Promise<TaskView[]>;
   connectors: () => Promise<ConnectorView[]>;
   saveConnectorKey: (id: string, secret: string) => Promise<boolean>;
