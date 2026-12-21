@@ -53,6 +53,19 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     decideApprovalGate: async () => err("signed-out"),
     portalState: async () => err("signed-out"),
     setPortalAccess: async () => err("signed-out"),
+    workbookLoad: async () => err("signed-out"),
+    workbookSaveCell: async () => err("signed-out"),
+    workbookSaveAssumptions: async () => err("signed-out"),
+    workbookImportFromLocal: async () => err("signed-out"),
+    workbookImportFromGdrive: async () => err("signed-out"),
+    workbookApplyImport: async () => err("signed-out"),
+    workbookExport: async () => err("signed-out"),
+    cimLoad: async () => err("signed-out"),
+    cimSaveSection: async () => err("signed-out"),
+    cimReorder: async () => err("signed-out"),
+    cimInsertFinancialSummary: async () => err("signed-out"),
+    cimExport: async () => err("signed-out"),
+    openLocalFile: async () => undefined,
   };
   return { ...base, ...overrides };
 }

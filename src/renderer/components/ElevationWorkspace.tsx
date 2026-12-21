@@ -84,6 +84,7 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   const [libraryCategory, setLibraryCategory] = useState("all");
   const [newName, setNewName] = useState("");
   const [notice, setNotice] = useState("");
+  const [dealInitialTab, setDealInitialTab] = useState<"overview" | "workbook">("overview");
 
   const refreshAuth = useCallback(() => {
     void api?.authStatus().then(setAuth);
@@ -100,8 +101,9 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   const libraryLoad = useLoad(() => api?.library(librarySearch, libraryCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, librarySearch, libraryCategory, auth?.signedIn]);
   const auditLoad = useLoad(() => api?.auditLog() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
 
-  const openEngagement = useCallback((id: string) => {
+  const openEngagement = useCallback((id: string, initialTab: "overview" | "workbook" = "overview") => {
     setOpenEngagementId(id);
+    setDealInitialTab(initialTab);
     setTab("engagements");
     if (!api) return;
     void api.engagement(id).then((result) => {
@@ -135,7 +137,8 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
         <ElevationEngagementRoom
           detail={detail}
           config={config}
-          onBack={() => { setOpenEngagementId(null); setDetail(null); }}
+          initialTab={dealInitialTab}
+          onBack={() => { setOpenEngagementId(null); setDetail(null); setDealInitialTab("overview"); }}
           onOpenSettings={openSettings}
           onRefreshDetail={() => {
             void api?.engagement(openEngagementId).then((result) => {
@@ -148,7 +151,15 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
     if (tab === "command") {
       if (command.error) return <ErrorPanel state={command.error} onRetry={command.reload} />;
       if (command.loading) return <p className="meta">Loading command center…</p>;
-      return <CommandCenterView data={command.data!} folder={config.localWorkingFolder} onNew={() => setTab("engagements")} onOpenEngagement={openEngagement} />;
+      return (
+        <CommandCenterView
+          data={command.data!}
+          folder={config.localWorkingFolder}
+          onNew={() => setTab("engagements")}
+          onOpenEngagement={openEngagement}
+          onOpenWorkbook={() => setTab("workbook")}
+        />
+      );
     }
     if (tab === "engagements") {
       if (engagementsLoad.error) return <ErrorPanel state={engagementsLoad.error} onRetry={engagementsLoad.reload} />;
@@ -206,12 +217,29 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
       if (auditLoad.error) return <ErrorPanel state={auditLoad.error} onRetry={auditLoad.reload} />;
       return <AuditLogView items={auditLoad.data ?? []} loading={auditLoad.loading} />;
     }
-    return (
-      <div className="elevation-placeholder">
-        <strong>{TABS.find((row) => row.id === tab)?.label}</strong>
-        <p>Financial analysis workbook and CIM builder arrive in Phase 3.</p>
-      </div>
-    );
+    if (tab === "workbook") {
+      if (engagementsLoad.error) return <ErrorPanel state={engagementsLoad.error} onRetry={engagementsLoad.reload} />;
+      return (
+        <section className="elevation-panel">
+          <h2>Financial Workbook & CIM</h2>
+          <p className="meta">Open an engagement to edit spreads, import financials from C:\ or Elevation Google Drive, and build the CIM.</p>
+          <table className="elevation-table">
+            <thead><tr><th>Engagement</th><th>Stage</th><th></th></tr></thead>
+            <tbody>
+              {(engagementsLoad.data ?? []).map((row) => (
+                <tr key={row.id}>
+                  <td>{row.name}</td>
+                  <td>{row.stage}</td>
+                  <td><button className="text-btn primary" type="button" onClick={() => openEngagement(row.id, "workbook")}>Open Workbook & CIM</button></td>
+                </tr>
+              ))}
+              {(engagementsLoad.data ?? []).length === 0 && <tr><td colSpan={3}>No engagements yet.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+      );
+    }
+    return null;
   }
 
   return (
@@ -241,7 +269,13 @@ export function ElevationWorkspace({ config, onOpenSettings }: { config: Elevati
   );
 }
 
-function CommandCenterView({ data, folder, onNew, onOpenEngagement }: { data: ElevationCommandCenter; folder: string; onNew: () => void; onOpenEngagement: (id: string) => void }) {
+function CommandCenterView({ data, folder, onNew, onOpenEngagement, onOpenWorkbook }: {
+  data: ElevationCommandCenter;
+  folder: string;
+  onNew: () => void;
+  onOpenEngagement: (id: string) => void;
+  onOpenWorkbook: () => void;
+}) {
   const { kpis } = data;
   return (
     <div className="elevation-command">
@@ -252,6 +286,7 @@ function CommandCenterView({ data, folder, onNew, onOpenEngagement }: { data: El
         </div>
         <div className="row-actions">
           <button className="text-btn" type="button" onClick={() => void window.hermesDesk.elevation?.openFolder(folder)}>Import from C:\</button>
+          <button className="text-btn" type="button" onClick={onOpenWorkbook}>Workbook & CIM</button>
           <button className="text-btn" type="button" onClick={() => void window.hermesDesk.openSettings()}>Elevation Google Drive</button>
           <button className="text-btn primary" type="button" onClick={onNew}>+ New Engagement</button>
         </div>

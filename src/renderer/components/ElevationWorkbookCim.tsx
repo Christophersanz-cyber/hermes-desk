@@ -1,0 +1,386 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  formatMoney,
+  type ElevationCimSection,
+  type ElevationEngagementDetail,
+  type ElevationImportPreview,
+  type ElevationStatementType,
+  type ElevationWorkbookBundle,
+  type ElevationWorkspaceConfig,
+  type CimSectionStatus,
+} from "../../shared/elevation";
+
+type SubView = "workbook" | "cim";
+
+function formatPct(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(1)}%`;
+}
+
+function formatRatio(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(2)}x`;
+}
+
+export function ElevationWorkbookCim({
+  detail,
+  config,
+  onNotice,
+  onOpenSettings,
+}: {
+  detail: ElevationEngagementDetail;
+  config: ElevationWorkspaceConfig;
+  onNotice: (message: string) => void;
+  onOpenSettings: () => void;
+}) {
+  const api = window.hermesDesk.elevation;
+  const [subView, setSubView] = useState<SubView>("workbook");
+  const [statement, setStatement] = useState<ElevationStatementType>("income");
+  const [bundle, setBundle] = useState<ElevationWorkbookBundle | null>(null);
+  const [cimSections, setCimSections] = useState<ElevationCimSection[]>([]);
+  const [activeCimId, setActiveCimId] = useState<string>("");
+  const [importPreview, setImportPreview] = useState<ElevationImportPreview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [uploadAfterExport, setUploadAfterExport] = useState(false);
+
+  const reload = useCallback(() => {
+    if (!api) return;
+    setLoading(true);
+    void Promise.all([api.workbookLoad(detail.id), api.cimLoad(detail.id)]).then(([workbook, cim]) => {
+      if (workbook.ok) {
+        setBundle(workbook.data);
+        setError(null);
+      } else {
+        setBundle(null);
+        setError(workbook.message);
+      }
+      if (cim.ok) {
+        setCimSections(cim.data);
+        setActiveCimId((prev) => prev || cim.data[0]?.id || "");
+      }
+      setLoading(false);
+    });
+  }, [api, detail.id]);
+
+  useEffect(() => { reload(); }, [reload]);
+
+  const periods = useMemo(
+    () => (bundle ? [...bundle.workbook.periods].sort((a, b) => a.sortOrder - b.sortOrder) : []),
+    [bundle],
+  );
+
+  const lineDefs = useMemo(() => {
+    if (!bundle) return [];
+    const keys: Record<ElevationStatementType, Array<{ key: string; label: string; editable: boolean }>> = {
+      income: [
+        { key: "revenue", label: "Revenue", editable: true },
+        { key: "cogs", label: "COGS", editable: true },
+        { key: "gross_profit", label: "Gross profit", editable: false },
+        { key: "operating_expenses", label: "Operating expenses", editable: true },
+        { key: "ebitda", label: "EBITDA", editable: true },
+        { key: "owner_compensation", label: "Owner compensation", editable: true },
+        { key: "net_income", label: "Net income", editable: false },
+      ],
+      balance: [
+        { key: "current_assets", label: "Current assets", editable: true },
+        { key: "current_liabilities", label: "Current liabilities", editable: true },
+        { key: "working_capital", label: "Working capital", editable: false },
+        { key: "total_debt", label: "Total debt", editable: true },
+      ],
+      cashflow: [
+        { key: "cfo", label: "Cash from operations", editable: true },
+        { key: "capex", label: "CapEx", editable: true },
+        { key: "fcf", label: "Free cash flow", editable: false },
+      ],
+      debt: [
+        { key: "principal", label: "Principal", editable: true },
+        { key: "interest", label: "Interest", editable: true },
+        { key: "total_debt_service", label: "Total debt service", editable: false },
+      ],
+      addbacks: [],
+    };
+    return keys[statement];
+  }, [bundle, statement]);
+
+  function saveCell(lineKey: string, periodId: string, raw: string) {
+    if (!api || !bundle) return;
+    const cleaned = raw.trim().replace(/[$,]/g, "");
+    const value = cleaned === "" ? null : Number(cleaned);
+  if (cleaned !== "" && !Number.isFinite(value)) return;
+    void api.workbookSaveCell(detail.id, statement, lineKey, periodId, value).then((result) => {
+      if (!result.ok) { onNotice(result.message); return; }
+      setBundle(result.data);
+      onNotice("Saved to workbook.");
+    });
+  }
+
+  const activeCim = cimSections.find((row) => row.id === activeCimId) ?? cimSections[0];
+
+  if (loading) return <p className="meta">Loading workbook & CIM…</p>;
+  if (error && !bundle) {
+    return (
+      <div className="elevation-error" role="alert">
+        <p>{error}</p>
+        <button className="text-btn primary" type="button" onClick={reload}>Retry</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="elevation-workbook-cim">
+      <nav className="elevation-subtabs" aria-label="Workbook views">
+        <button type="button" className={subView === "workbook" ? "on" : ""} onClick={() => setSubView("workbook")}>Financial Workbook</button>
+        <button type="button" className={subView === "cim" ? "on" : ""} onClick={() => setSubView("cim")}>CIM Builder</button>
+      </nav>
+      {bundle?.workbook.syncPending && <p className="meta">Offline / pending sync · cached under %APPDATA%\\My Bot\\elevation\\workbooks</p>}
+      {subView === "workbook" ? (
+        <section className="elevation-panel">
+          <div className="elevation-toolbar">
+            <button className="text-btn primary" type="button" onClick={() => {
+              void api?.workbookImportFromLocal(detail.id).then((result) => {
+                if (!result.ok) { onNotice(result.message); return; }
+                setImportPreview(result.data);
+              });
+            }}>Import from C:\</button>
+            <button className="text-btn" type="button" onClick={() => {
+              void api?.gdriveStatus().then((status) => {
+                if (!status.connected) { onOpenSettings(); onNotice(status.detail); return; }
+                void api?.workbookImportFromGdrive(detail.id).then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  setImportPreview(result.data);
+                });
+              });
+            }}>Import from Elevation Google Drive</button>
+            <select aria-label="Statement" value={statement} onChange={(event) => setStatement(event.target.value as ElevationStatementType)}>
+              <option value="income">Income statement</option>
+              <option value="balance">Balance sheet</option>
+              <option value="cashflow">Cash flow</option>
+              <option value="debt">Debt schedule</option>
+            </select>
+            <label className="meta elevation-inline-check">
+              <input type="checkbox" checked={uploadAfterExport} onChange={(event) => setUploadAfterExport(event.target.checked)} />
+              Also upload to Deal Room
+            </label>
+            <button className="text-btn" type="button" onClick={() => {
+              void api?.workbookExport(detail.id, { format: "xlsx", uploadToDocuments: uploadAfterExport }).then((result) => {
+                if (!result.ok) { onNotice(result.message); return; }
+                onNotice(`Exported to ${result.data.filePath}`);
+              });
+            }}>Export Excel</button>
+            <button className="text-btn" type="button" onClick={() => {
+              void api?.workbookExport(detail.id, { format: "csv", uploadToDocuments: uploadAfterExport }).then((result) => {
+                if (!result.ok) { onNotice(result.message); return; }
+                onNotice(`Exported to ${result.data.filePath}`);
+              });
+            }}>Export CSV</button>
+          </div>
+          <p className="meta">Deal folder · {config.localWorkingFolder}\\{detail.name}\\Exports</p>
+          <table className="elevation-table elevation-fin-table">
+            <thead>
+              <tr>
+                <th>Line item</th>
+                {periods.map((period) => <th key={period.id}>{period.label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {lineDefs.map((line) => (
+                <tr key={line.key}>
+                  <td>{line.label}</td>
+                  {periods.map((period) => {
+                    const value = bundle?.workbook.cells[statement]?.[line.key]?.[period.id] ?? null;
+                    return (
+                      <td key={period.id}>
+                        {line.editable ? (
+                          <input
+                            className="elevation-fin-input"
+                            defaultValue={value === null ? "" : String(value)}
+                            onBlur={(event) => saveCell(line.key, period.id, event.target.value)}
+                          />
+                        ) : (
+                          <span className="elevation-fin-figure">{formatMoney(value)}</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h3>Derived metrics</h3>
+          <table className="elevation-table elevation-fin-table">
+            <thead>
+              <tr>
+                <th>Period</th><th>Rev growth</th><th>Gross margin</th><th>EBITDA</th><th>Adj. EBITDA</th><th>SDE</th><th>DSCR</th><th>Valuation range</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bundle?.metrics.map((row) => {
+                const period = periods.find((p) => p.id === row.periodId)?.label ?? row.periodId;
+                const range = row.valuationLow !== null && row.valuationHigh !== null
+                  ? `${formatMoney(row.valuationLow)} – ${formatMoney(row.valuationHigh)}`
+                  : "—";
+                return (
+                  <tr key={row.periodId}>
+                    <td>{period}</td>
+                    <td>{formatPct(row.revenueGrowthPct)}</td>
+                    <td>{formatPct(row.grossMarginPct)}</td>
+                    <td>{formatMoney(row.ebitda)}</td>
+                    <td>{formatMoney(row.adjustedEbitda)}</td>
+                    <td>{formatMoney(row.sde)}</td>
+                    <td>{formatRatio(row.dscr)}</td>
+                    <td>{range}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {importPreview && (
+            <ImportPreviewPanel
+              preview={importPreview}
+              onMapping={(mappings) => setImportPreview({ ...importPreview, mappings })}
+              onCancel={() => setImportPreview(null)}
+              onApply={() => {
+                void api?.workbookApplyImport(detail.id, importPreview).then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  setBundle(result.data);
+                  setImportPreview(null);
+                  onNotice("Import applied to workbook.");
+                });
+              }}
+            />
+          )}
+        </section>
+      ) : (
+        <div className="elevation-split">
+          <section className="elevation-panel">
+            <div className="elevation-toolbar">
+              <button className="text-btn" type="button" onClick={() => {
+                void api?.cimInsertFinancialSummary(detail.id, activeCim?.id ?? "").then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  setCimSections(result.data);
+                  onNotice("Financial summary inserted.");
+                });
+              }}>Insert Financial Summary from Workbook</button>
+              <button className="text-btn" type="button" onClick={() => {
+                void api?.cimExport(detail.id, { format: "docx", uploadToDocuments: uploadAfterExport }).then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  onNotice(`CIM DOCX saved to ${result.data.filePath}`);
+                });
+              }}>Export DOCX</button>
+              <button className="text-btn" type="button" onClick={() => {
+                void api?.cimExport(detail.id, { format: "pdf", uploadToDocuments: uploadAfterExport }).then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  onNotice(`CIM PDF saved to ${result.data.filePath}`);
+                  void api?.openLocalFile(result.data.filePath);
+                });
+              }}>Export PDF</button>
+            </div>
+            <ul className="elevation-list">
+              {[...cimSections].sort((a, b) => a.sortOrder - b.sortOrder).map((section) => (
+                <li key={section.id}>
+                  <button className="text-btn" type="button" onClick={() => setActiveCimId(section.id)}>{section.title}</button>
+                  <span className="elevation-pill">{section.status}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section className="elevation-panel">
+            {activeCim ? (
+              <>
+                <label className="elevation-field">Title
+                  <input value={activeCim.title} onChange={(event) => {
+                    const next = { ...activeCim, title: event.target.value };
+                    setCimSections((rows) => rows.map((row) => (row.id === next.id ? next : row)));
+                  }} />
+                </label>
+                <label className="elevation-field">Status
+                  <select value={activeCim.status} onChange={(event) => {
+                    const next = { ...activeCim, status: event.target.value as CimSectionStatus };
+                    setCimSections((rows) => rows.map((row) => (row.id === next.id ? next : row)));
+                  }}>
+                    <option value="draft">draft</option>
+                    <option value="review">review</option>
+                    <option value="approved">approved</option>
+                  </select>
+                </label>
+                <label className="elevation-field">Body (Markdown)
+                  <textarea rows={16} value={activeCim.bodyMarkdown} onChange={(event) => {
+                    const next = { ...activeCim, bodyMarkdown: event.target.value };
+                    setCimSections((rows) => rows.map((row) => (row.id === next.id ? next : row)));
+                  }} />
+                </label>
+                <button className="text-btn primary" type="button" onClick={() => {
+                  void api?.cimSaveSection(detail.id, activeCim).then((result) => {
+                    if (!result.ok) { onNotice(result.message); return; }
+                    setCimSections(result.data);
+                    onNotice("CIM section saved.");
+                  });
+                }}>Save section</button>
+              </>
+            ) : <p className="meta">No CIM sections yet.</p>}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ImportPreviewPanel({
+  preview,
+  onMapping,
+  onCancel,
+  onApply,
+}: {
+  preview: ElevationImportPreview;
+  onMapping: (mappings: ElevationImportPreview["mappings"]) => void;
+  onCancel: () => void;
+  onApply: () => void;
+}) {
+  return (
+    <div className="elevation-import-preview" role="region" aria-label="Import preview">
+      <h3>Import preview · {preview.sourceName}</h3>
+      {preview.pdfStatus === "needs_ocr" && (
+        <p className="elevation-error">This PDF looks scanned or image-only. Queue it for Halo AI extraction (Phase 4) or enter values manually.</p>
+      )}
+      <table className="elevation-table elevation-fin-table">
+        <thead><tr><th>Source row</th><th>Map to line key</th><th>Use</th></tr></thead>
+        <tbody>
+          {preview.rows.map((row) => {
+            const mapping = preview.mappings.find((item) => item.rowIndex === row.rowIndex);
+            return (
+              <tr key={row.rowIndex}>
+                <td>{row.label}</td>
+                <td>
+                  <input
+                    value={mapping?.lineKey ?? ""}
+                    onChange={(event) => {
+                      const mappings = preview.mappings.map((item) =>
+                        item.rowIndex === row.rowIndex ? { ...item, lineKey: event.target.value } : item);
+                      onMapping(mappings);
+                    }}
+                  />
+                </td>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={mapping?.enabled ?? false}
+                    onChange={(event) => {
+                      const mappings = preview.mappings.map((item) =>
+                        item.rowIndex === row.rowIndex ? { ...item, enabled: event.target.checked } : item);
+                      onMapping(mappings);
+                    }}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="elevation-toolbar">
+        <button className="text-btn primary" type="button" onClick={onApply}>Apply to spread</button>
+        <button className="text-btn" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}

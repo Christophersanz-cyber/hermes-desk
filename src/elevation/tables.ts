@@ -15,3 +15,5 @@ export const PORTAL_ACCESS_TABLES = ["portal_access"] as const;
 export const PORTAL_INVITATION_TABLES = ["portal_invitations"] as const;
 export const PORTAL_EVENT_TABLES = ["portal_access_events"] as const;
 export const WORKSPACE_MEMBER_TABLES = ["workspace_members"] as const;
+export const FINANCIAL_WORKBOOK_TABLES = ["financial_workbooks", "deal_financials", "financial_statements"] as const;
+export const CIM_TABLES = ["cim_sections"] as const;

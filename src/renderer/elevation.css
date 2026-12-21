@@ -255,6 +255,28 @@
 
 .elevation-notice { color: var(--accent); margin: 0; font-size: 13px; }
 
+.elevation-fin-table { font-variant-numeric: tabular-nums; }
+.elevation-fin-table th,
+.elevation-fin-table td { text-align: right; }
+.elevation-fin-table th:first-child,
+.elevation-fin-table td:first-child { text-align: left; }
+.elevation-fin-input {
+  width: 100%;
+  min-width: 72px;
+  background: var(--elevated);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.elevation-fin-figure { font-variant-numeric: tabular-nums; }
+.elevation-workbook-cim { display: flex; flex-direction: column; gap: 12px; }
+.elevation-import-preview { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.elevation-inline-check { display: inline-flex; align-items: center; gap: 6px; }
+
 @media (max-width: 1100px) {
   .elevation-kpis { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
   .elevation-split { grid-template-columns: 1fr; }

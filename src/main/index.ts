@@ -1581,6 +1581,33 @@ app.whenReady().then(async () => {
           }
         });
       },
+      pickFinancialFiles: async () => {
+        const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
+        const filters = [{ name: "Financial files", extensions: ["xlsx", "xls", "csv", "pdf"] }];
+        const picked = parent
+          ? await dialog.showOpenDialog(parent, { properties: ["openFile"], filters })
+          : await dialog.showOpenDialog({ properties: ["openFile"], filters });
+        return picked.filePaths.filter((file) => {
+          try {
+            rejectJDrive(file);
+            return existsSync(file) && statSync(file).isFile();
+          } catch {
+            return false;
+          }
+        });
+      },
+      printHtmlToPdf: async (html, filePath) => {
+        rejectJDrive(filePath);
+        const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+        try {
+          await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+          const pdf = await win.webContents.printToPDF({ printBackground: true });
+          mkdirSync(path.dirname(filePath), { recursive: true });
+          writeFileSync(filePath, pdf);
+        } finally {
+          win.destroy();
+        }
+      },
       readFile: async (filePath) => readFileSync(filePath),
       gdriveToken: preferredGdriveToken,
       gdriveSearch: async (query) => {
