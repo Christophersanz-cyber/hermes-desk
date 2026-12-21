@@ -17,7 +17,7 @@ export function explainFeedError(detail: string): string {
   return detail;
 }
 
-export type UpdatePhase = "idle" | "checking" | "current" | "downloading" | "ready" | "blocked" | "error";
+export type UpdatePhase = "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "blocked" | "error";
 
 export type UpdateView = {
   phase: UpdatePhase;
@@ -79,7 +79,14 @@ export function reduceUpdate(state: UpdateView, event: FeedEvent, secret: string
     return { ...state, phase: "checking", detail: "Checking for a newer My Bot.", percent: null };
   }
   if (event.type === "available") {
-    return { ...state, phase: "downloading", latest: event.latest, notes: event.notes, detail: "Downloading.", percent: 0 };
+    return {
+      ...state,
+      phase: "available",
+      latest: event.latest,
+      notes: event.notes,
+      detail: `Update available (v${event.latest}).`,
+      percent: null,
+    };
   }
   if (event.type === "progress") {
     return { ...state, phase: "downloading", percent: Math.max(0, Math.min(100, Math.round(event.percent))), detail: `Downloading ${Math.round(event.percent)}%.` };
@@ -95,4 +102,18 @@ export function reduceUpdate(state: UpdateView, event: FeedEvent, secret: string
 
 export function canInstall(state: UpdateView): boolean {
   return state.phase === "ready" && state.packaged && !state.portable;
+}
+
+export function updateRailVisible(phase: UpdatePhase): boolean {
+  return phase === "available" || phase === "downloading" || phase === "ready";
+}
+
+export function updateRailTitle(view: Pick<UpdateView, "phase" | "latest" | "percent">): string {
+  const version = view.latest ? `v${view.latest}` : "";
+  if (view.phase === "ready") return version ? `Restart to install ${version}` : "Restart to install update";
+  if (view.phase === "downloading") {
+    return view.percent != null ? `Downloading update… ${view.percent}%` : "Downloading update…";
+  }
+  if (view.phase === "available") return version ? `Update available (${version})` : "Update available";
+  return "";
 }

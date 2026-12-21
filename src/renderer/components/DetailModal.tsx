@@ -44,7 +44,7 @@ export function DetailModal({
   );
 }
 
-export function CalendarDetailBody({ event, onOpenSource }: {
+export function CalendarDetailBody({ event }: {
   event: DeskCalendarEvent;
   onOpenSource?: () => void;
 }) {
@@ -60,12 +60,6 @@ export function CalendarDetailBody({ event, onOpenSource }: {
         <p><span className="meta">Attendees · </span>{event.attendees.join(", ")}</p>
       ) : null}
       {event.description && <div className="detail-scroll"><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{event.description}</p></div>}
-      <MotionLinkRow url={event.meetingUrl} label="Join meeting" />
-      {event.sourceUrl || event.htmlLink ? (
-        <button className="text-btn primary" type="button" onClick={() => { onOpenSource?.(); void window.hermesDesk.openExternal(event.sourceUrl || event.htmlLink!); }}>
-          {calendarOpenLabel(event)}
-        </button>
-      ) : null}
     </>
   );
 }
@@ -192,11 +186,19 @@ export function sourceActionFor(
   if (detail.kind === "notification" && detail.item.botId && handlers.goToBot) {
     return <button className="text-btn" type="button" onClick={() => handlers.goToBot?.(detail.item.botId!)}>Open approval chat</button>;
   }
-  if (detail.kind === "calendar" && (detail.event.sourceUrl || detail.event.htmlLink)) {
+  if (detail.kind === "calendar") {
+    const event = detail.event;
     return (
-      <button className="text-btn" type="button" onClick={() => void window.hermesDesk.openExternal(detail.event.sourceUrl || detail.event.htmlLink!)}>
-        {calendarOpenLabel(detail.event)}
-      </button>
+      <>
+        {event.meetingUrl ? (
+          <button className="text-btn" type="button" onClick={() => void window.hermesDesk.openExternal(event.meetingUrl!)}>Join meeting</button>
+        ) : null}
+        {(event.sourceUrl || event.htmlLink) ? (
+          <button className="text-btn" type="button" onClick={() => void window.hermesDesk.openExternal(event.sourceUrl || event.htmlLink!)}>
+            {calendarOpenLabel(event)}
+          </button>
+        ) : null}
+      </>
     );
   }
   return null;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import type { BackupSyncStatus, BootInfo, ConnectionReport, MobileStatus } from "../../shared/api";
 import type { ConnectorView } from "../../shared/connectors";
+import { settingsHashForPage, settingsPageFromHash } from "../../shared/settings-route";
 import { NO_TOKEN_DETAIL, type UpdateView } from "../../shared/updates";
 import { UpdatePanel } from "./UpdatePanel";
 import { cleanImagination, type ImaginationSettings } from "../../shared/imagination";
@@ -113,8 +114,13 @@ function ImaginationSettings({ settings, save }: { settings: DeskSettings; save:
   );
 }
 
+function initialSettingsPage(): Page {
+  const fromHash = settingsPageFromHash(window.location.hash);
+  return (fromHash && PAGES.includes(fromHash as Page) ? fromHash : "General") as Page;
+}
+
 export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; onClose?: () => void }) {
-  const [page, setPage] = useState<Page>("General");
+  const [page, setPage] = useState<Page>(initialSettingsPage);
   const [boot, setBoot] = useState<BootInfo | null>(null);
   const [gateway, setGateway] = useState<GatewaySnapshot | null>(null);
   const [usage, setUsage] = useState<UsageReport | null>(null);
@@ -146,6 +152,21 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
   const [elevationConnectors, setElevationConnectors] = useState<ConnectorView[] | null>(null);
 
   useEffect(() => { void window.hermesDesk.boot().then(setBoot); }, []);
+  useEffect(() => {
+    const sync = () => {
+      const fromHash = settingsPageFromHash(window.location.hash);
+      if (fromHash && PAGES.includes(fromHash as Page)) setPage(fromHash as Page);
+    };
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  function goPage(next: Page) {
+    setPage(next);
+    const nextHash = settingsHashForPage(next);
+    if (window.location.hash !== nextHash) window.location.hash = nextHash;
+  }
   useEffect(() => {
     const synth = window.speechSynthesis;
     if (!synth?.getVoices) return undefined;
@@ -224,7 +245,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
         {PAGES.map((item) => {
           const Icon = ICONS[item];
           return (
-            <button key={item} className={page === item ? "on" : ""} onClick={() => setPage(item)}>
+            <button key={item} className={page === item ? "on" : ""} onClick={() => goPage(item)}>
               <Icon />
               <span>{item === "Usage" ? "Usage & Billing" : item}</span>
             </button>
@@ -849,7 +870,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               settings={settings}
               save={save}
               connectors={elevationConnectors}
-              onOpenConnectors={() => setPage("Connectors")}
+              onOpenConnectors={() => goPage("Connectors")}
               onOpenElevation={() => window.dispatchEvent(new Event("hermes:open-elevation"))}
             />
           )}

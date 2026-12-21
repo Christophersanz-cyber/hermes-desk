@@ -489,6 +489,33 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .account-copy { min-width: 0; display: flex; flex-direction: column; }
 .account-copy strong { font-size: 14px; font-weight: 600; }
 .account-bar .icon-btn { background: var(--elevated); }
+.account-bar .rail-connectors-btn,
+.account-bar .rail-update-btn {
+  position: relative;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.account-bar .rail-connectors-btn:hover,
+.account-bar .rail-update-btn:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--elevated));
+}
+.rail-update-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--sidebar), 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent);
+  animation: rail-update-pulse 1.6s ease-in-out infinite;
+}
+@keyframes rail-update-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.15); opacity: 0.85; }
+}
 .account-copy span { font-size: var(--fs-meta); color: var(--text-soft); }
 .menu {
   position: absolute;

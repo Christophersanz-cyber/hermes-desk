@@ -19,7 +19,7 @@ import { toolOverlayHidden } from "../../shared/tool-overlay";
 import { clampToolBounds } from "../../shared/tool-bounds";
 import { conversationText } from "../../shared/share";
 import { ModelPicker } from "./ModelPicker";
-import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, GridIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
+import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
 import { ChatHeader } from "./ChatHeader";
 import { InfoPane } from "./InfoPane";
@@ -42,6 +42,7 @@ import { useVoice } from "../use-voice";
 import { ElevationWorkspace } from "./ElevationWorkspace";
 import { cleanElevationWorkspaceConfig } from "../../shared/elevation";
 import { SplitPaneDivider } from "./SplitPaneDivider";
+import { LeftRailFooter } from "./LeftRailFooter";
 import { MyBotRightRail, useRightRailOrder } from "./MyBotRightRail";
 import {
   clampLeftRailWidth,
@@ -1119,24 +1120,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             )}
           </section>
         </div>
-        <div className="account-wrap">
-          {accountOpen && (
-            <>
-            <button type="button" className="menu-dismiss" aria-label="Close account menu" onMouseDown={(event) => { event.preventDefault(); setAccountOpen(false); }} />
-            <div className="menu" role="menu">
-              <button onClick={() => { setAccountOpen(false); void window.hermesDesk.openSettings(); }}>Settings</button>
-              <button onClick={() => { setAccountOpen(false); setShortcutsOpen(true); }}>Keyboard shortcuts</button>
-            </div>
-            </>
-          )}
-          <div className="account-bar">
-            <button className="account" aria-label="Account" aria-expanded={accountOpen} onClick={() => setAccountOpen((open) => !open)}>
-              <AvatarFace value={account.avatar} name={account.displayName || accountName} />
-              <span className="account-copy"><strong>{account.displayName || accountName}</strong></span>
-            </button>
-            <button className="icon-btn" aria-label="Menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((open) => !open)}><GridIcon /></button>
-          </div>
-        </div>
+        <LeftRailFooter
+          account={account}
+          accountName={accountName}
+          accountOpen={accountOpen}
+          onToggleAccount={() => setAccountOpen((open) => !open)}
+          onCloseAccount={() => setAccountOpen(false)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+        />
       </aside>
       {!compact && (
         <SplitPaneDivider
