@@ -231,6 +231,27 @@
   padding: 8px 10px;
 }
 
+.elevation-portal-stack { display: flex; flex-direction: column; gap: 12px; }
+.elevation-client-link h3,
+.elevation-client-link-copy,
+.elevation-client-link-status p,
+.elevation-client-link-url,
+.elevation-client-link .elevation-field,
+.elevation-panel h3 {
+  color: var(--text);
+}
+.elevation-client-link-copy { margin: 0 0 8px; color: var(--text); }
+.elevation-client-link-url {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-weight: 600;
+}
+.elevation-client-link-error {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-weight: 700;
+}
 .elevation-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .elevation-search,
 .elevation-toolbar input {

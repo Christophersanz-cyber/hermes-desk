@@ -1744,6 +1744,41 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01611") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await clickText("tbody tr", "Acme HVAC");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await clickText(".elevation-subtabs button", "Elevate Web OS");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await contents.executeJavaScript(`(() => {
+      const section = document.querySelector(".elevation-client-link");
+      if (section) section.scrollIntoView({ block: "start" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const shot = process.env.HERMES_DESK_CLIENT_LINK_SHOT || "01-client-link-none.png";
+    await save(shot);
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01610") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

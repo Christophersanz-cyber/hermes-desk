@@ -1,0 +1,168 @@
+import type { ElevationDataResult } from "../shared/elevation";
+import {
+  CLIENT_LINK_COPY,
+  CLIENT_LINK_ENDPOINT,
+  CLIENT_LINK_ORIGIN,
+  CLIENT_LINK_TIMEOUT_MS,
+  allowedClientLinkUrl,
+  draftUrlsAllowed,
+  looksLikeEmail,
+  type ClientLinkDraft,
+  type ClientLinkRecord,
+  type ClientLinkRequest,
+  type ClientLinkSnapshot,
+  type ClientLinkStatus,
+} from "../shared/client-link";
+
+type FetchLike = typeof fetch;
+
+function fail(message: string, retryable = false, code: "signed-out" | "offline" | "error" = "error"): ElevationDataResult<ClientLinkSnapshot> {
+  return { ok: false, code, message, retryable };
+}
+
+function isHtml(contentType: string, body: string): boolean {
+  const type = contentType.toLowerCase();
+  const trimmed = body.trim().slice(0, 32).toLowerCase();
+  return type.includes("text/html") || trimmed.startsWith("<!doctype") || trimmed.startsWith("<html") || trimmed.startsWith("<");
+}
+
+function mapWebsiteCode(code: string, message: string): ElevationDataResult<ClientLinkSnapshot> {
+  if (code === "invalid") return fail(CLIENT_LINK_COPY.invalid);
+  if (code === "signed_out") return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out");
+  if (code === "mfa_required") return fail(CLIENT_LINK_COPY.mfa, false, "signed-out");
+  if (code === "forbidden") return fail(CLIENT_LINK_COPY.forbidden);
+  if (code === "deal") return fail(CLIENT_LINK_COPY.deal);
+  if (code === "exists") return fail(CLIENT_LINK_COPY.exists);
+  const safe = message.trim().slice(0, 180);
+  if (safe && !/https?:\/\//i.test(safe) && !/bearer\s+/i.test(safe) && !/eyJ/.test(safe)) {
+    return fail(safe, true);
+  }
+  return fail(CLIENT_LINK_COPY.generic, true);
+}
+
+function parseStatus(value: unknown): ClientLinkStatus | null {
+  if (value === "active" || value === "expired" || value === "revoked") return value;
+  return null;
+}
+
+function parseLink(value: unknown): ClientLinkRecord | null | "unsafe" {
+  if (value == null) return null;
+  if (!value || typeof value !== "object") return "unsafe";
+  const row = value as Record<string, unknown>;
+  const url = allowedClientLinkUrl(typeof row.url === "string" ? row.url : "");
+  const email = typeof row.email === "string" ? row.email.trim() : "";
+  const expiresAt = typeof row.expiresAt === "string" ? row.expiresAt : "";
+  const status = parseStatus(row.status);
+  if (!url || !email || !expiresAt || !status) return "unsafe";
+  return { url, email, expiresAt, status };
+}
+
+function parseDraft(value: unknown): ClientLinkDraft | null | "unsafe" {
+  if (value == null) return null;
+  if (!value || typeof value !== "object") return "unsafe";
+  const row = value as Record<string, unknown>;
+  const draft: ClientLinkDraft = {
+    to: typeof row.to === "string" ? row.to : "",
+    subject: typeof row.subject === "string" ? row.subject : "",
+    body: typeof row.body === "string" ? row.body : "",
+  };
+  if (!draftUrlsAllowed(draft)) return "unsafe";
+  return draft;
+}
+
+export function cleanClientLinkRequest(input: ClientLinkRequest): ClientLinkRequest | ElevationDataResult<ClientLinkSnapshot> {
+  const action = input.action;
+  const dealId = String(input.dealId ?? "").trim();
+  if (action !== "get" && action !== "create" && action !== "replace") return fail(CLIENT_LINK_COPY.invalid);
+  if (!dealId) return fail(CLIENT_LINK_COPY.deal);
+  const email = input.email?.trim() ?? "";
+  const contactName = input.contactName?.trim() ?? "";
+  const organization = input.organization?.trim() ?? "";
+  if (action !== "get") {
+    if (!looksLikeEmail(email)) return fail(CLIENT_LINK_COPY.badEmail);
+  }
+  return {
+    action,
+    dealId,
+    ...(email ? { email } : {}),
+    ...(contactName ? { contactName } : {}),
+    ...(organization ? { organization } : {}),
+  };
+}
+
+export async function requestClientLink(options: {
+  token: string;
+  request: ClientLinkRequest;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}): Promise<ElevationDataResult<ClientLinkSnapshot>> {
+  const cleaned = cleanClientLinkRequest(options.request);
+  if ("ok" in cleaned) return cleaned;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? CLIENT_LINK_TIMEOUT_MS;
+  let response: Response;
+  try {
+    response = await fetchImpl(CLIENT_LINK_ENDPOINT, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        Authorization: `Bearer ${options.token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(cleaned),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message.toLowerCase() : "";
+    if (message.includes("abort") || message.includes("timeout")) return fail(CLIENT_LINK_COPY.timeout, true, "offline");
+    return fail(CLIENT_LINK_COPY.offline, true, "offline");
+  }
+
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+    return fail(CLIENT_LINK_COPY.redirect);
+  }
+  if (response.url) {
+    try {
+      const finalUrl = new URL(response.url);
+      if (finalUrl.origin !== CLIENT_LINK_ORIGIN) return fail(CLIENT_LINK_COPY.redirect);
+    } catch {
+      return fail(CLIENT_LINK_COPY.redirect);
+    }
+  }
+
+  let body: string;
+  try {
+    body = await response.text();
+  } catch {
+    return fail(CLIENT_LINK_COPY.generic, true);
+  }
+  const contentType = response.headers.get("content-type") ?? "";
+  if (response.status === 404 || response.status === 405 || (response.status === 403 && isHtml(contentType, body))) {
+    return fail(CLIENT_LINK_COPY.missing, true);
+  }
+  if (isHtml(contentType, body)) return fail(CLIENT_LINK_COPY.html, true);
+
+  let parsed: unknown;
+  try {
+    parsed = body ? JSON.parse(body) : null;
+  } catch {
+    if (response.status === 404 || response.status === 405) return fail(CLIENT_LINK_COPY.missing, true);
+    return fail(CLIENT_LINK_COPY.html, true);
+  }
+
+  if (!parsed || typeof parsed !== "object") return fail(CLIENT_LINK_COPY.generic, true);
+  const payload = parsed as Record<string, unknown>;
+  if (payload.ok === false) {
+    return mapWebsiteCode(String(payload.code ?? "error"), String(payload.message ?? ""));
+  }
+  if (response.status === 401) return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out");
+  if (response.status === 403) return fail(CLIENT_LINK_COPY.forbidden);
+  if (!response.ok || payload.ok !== true) return fail(CLIENT_LINK_COPY.generic, true);
+
+  const link = parseLink(payload.link);
+  if (link === "unsafe") return fail(CLIENT_LINK_COPY.unsafeUrl);
+  const draft = parseDraft(payload.draft);
+  if (draft === "unsafe") return fail(CLIENT_LINK_COPY.unsafeUrl);
+  return { ok: true, data: { link, draft } };
+}

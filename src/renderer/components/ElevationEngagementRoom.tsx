@@ -16,6 +16,14 @@ import {
   type ElevationWorkspaceConfig,
 } from "../../shared/elevation";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
+import {
+  CLIENT_LINK_COPY,
+  clientLinkStatusLabel,
+  formatClientLinkExpiry,
+  looksLikeEmail,
+  realContactName,
+  type ClientLinkSnapshot,
+} from "../../shared/client-link";
 
 type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook" | "package" | "halo";
 
@@ -97,6 +105,7 @@ export function ElevationEngagementRoom({
   const checklist = useDealLoad(tab === "checklist", () => api?.checklist(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const contacts = useDealLoad(tab === "contacts", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const portal = useDealLoad(tab === "portal", () => api?.portalState(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const clientLink = useDealLoad(tab === "portal", () => api?.clientLink({ action: "get", dealId: detail.id }) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const audit = useDealLoad(tab === "audit", () => api?.auditLog(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const gates = useDealLoad(tab === "approvals" || tab === "halo", () => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const cimForHalo = useDealLoad(tab === "halo", () => api?.cimLoad(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
@@ -165,11 +174,12 @@ export function ElevationEngagementRoom({
       );
     }
     if (tab === "documents") {
-      if (documents.error) return <ErrorPanel message={documents.error} onRetry={documents.reload} />;
       return (
         <DocumentsTab
           rows={documents.data ?? []}
           loading={documents.loading}
+          error={documents.error}
+          onRefresh={documents.reload}
           folder={docFolder}
           onFolder={setDocFolder}
           savedFolder={savedFolder}
@@ -266,13 +276,59 @@ export function ElevationEngagementRoom({
       );
     }
     if (tab === "portal") {
-      if (portal.error) return <ErrorPanel message={portal.error} onRetry={portal.reload} />;
-      return <PortalTab state={portal.data} loading={portal.loading} onOpenLive={() => void api?.openPortal()} onToggle={(accessId, revoked) => {
-        void api?.setPortalAccess(accessId, revoked).then((result) => {
-          if (!result.ok) { setNotice(result.message); return; }
-          portal.reload();
-        });
-      }} />;
+      return (
+        <PortalTab
+          detail={detail}
+          state={portal.data}
+          loading={portal.loading}
+          accessError={portal.error}
+          snapshot={clientLink.data}
+          linkLoading={clientLink.loading}
+          linkError={clientLink.error}
+          onRefresh={() => { portal.reload(); clientLink.reload(); }}
+          onOpenLive={() => void api?.openPortal()}
+          onToggle={(accessId, revoked) => {
+            void api?.setPortalAccess(accessId, revoked).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              portal.reload();
+            });
+          }}
+          onCreate={(email, contactName) => {
+            void api?.clientLink({ action: "create", dealId: detail.id, email, contactName, organization: detail.name }).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(CLIENT_LINK_COPY.created);
+              clientLink.reload();
+              portal.reload();
+            });
+          }}
+          onReplace={(email, contactName) => {
+            void api?.clientLink({ action: "replace", dealId: detail.id, email, contactName, organization: detail.name }).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(CLIENT_LINK_COPY.replaced);
+              clientLink.reload();
+              portal.reload();
+            });
+          }}
+          onCopyLink={(url) => {
+            void api?.copyClientLink(url).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(CLIENT_LINK_COPY.copiedLink);
+            });
+          }}
+          onOpenLink={(url) => {
+            void api?.openClientLink(url).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(CLIENT_LINK_COPY.opened);
+            });
+          }}
+          onCopyDraft={(draft) => {
+            void api?.copyClientLinkDraft(draft).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(CLIENT_LINK_COPY.copiedDraft);
+            });
+          }}
+        />
+      );
     }
     if (tab === "audit") {
       if (audit.error) return <ErrorPanel message={audit.error} onRetry={audit.reload} />;
@@ -320,10 +376,12 @@ export function ElevationEngagementRoom({
 }
 
 function DocumentsTab({
-  rows, loading, folder, onFolder, savedFolder, onUploadLocal, onSaveLocal, onGdrive,
+  rows, loading, error, onRefresh, folder, onFolder, savedFolder, onUploadLocal, onSaveLocal, onGdrive,
 }: {
   rows: ElevationDocument[];
   loading: boolean;
+  error: string | null;
+  onRefresh: () => void;
   folder: string;
   onFolder: (value: string) => void;
   savedFolder: string;
@@ -336,10 +394,11 @@ function DocumentsTab({
       <div className="elevation-toolbar">
         <button className="text-btn primary" type="button" onClick={onUploadLocal}>Add from C:\</button>
         <button className="text-btn" type="button" onClick={onGdrive}>Sync Elevation Google Drive</button>
+        <button className="text-btn" type="button" onClick={onRefresh}>Refresh</button>
         <input aria-label="Upload folder" value={folder} onChange={(event) => onFolder(event.target.value)} />
       </div>
-      <p className="meta">Export target · {savedFolder}</p>
-      {loading ? <p className="meta">Loading documents…</p> : (
+      <p className="elevation-client-link-copy">Export target · {savedFolder}</p>
+      {error ? <ErrorPanel message={error} onRetry={onRefresh} /> : loading ? <p className="elevation-client-link-copy">Loading documents…</p> : (
         <table className="elevation-table">
           <thead><tr><th>Name</th><th>Folder</th><th>Size</th><th></th></tr></thead>
           <tbody>
@@ -467,35 +526,120 @@ function ChecklistToolbar({ title, group, onTitle, onGroup, onAdd }: {
   );
 }
 
-function PortalTab({ state, loading, onOpenLive, onToggle }: { state: ElevationPortalState | null; loading: boolean; onOpenLive: () => void; onToggle: (accessId: string, revoked: boolean) => void }) {
+function PortalTab({
+  detail, state, loading, accessError, snapshot, linkLoading, linkError, onRefresh, onOpenLive, onToggle, onCreate, onReplace, onCopyLink, onOpenLink, onCopyDraft,
+}: {
+  detail: ElevationEngagementDetail;
+  state: ElevationPortalState | null;
+  loading: boolean;
+  accessError: string | null;
+  snapshot: ClientLinkSnapshot | null;
+  linkLoading: boolean;
+  linkError: string | null;
+  onRefresh: () => void;
+  onOpenLive: () => void;
+  onToggle: (accessId: string, revoked: boolean) => void;
+  onCreate: (email: string, contactName: string) => void;
+  onReplace: (email: string, contactName: string) => void;
+  onCopyLink: (url: string) => void;
+  onOpenLink: (url: string) => void;
+  onCopyDraft: (draft: NonNullable<ClientLinkSnapshot["draft"]>) => void;
+}) {
+  const [email, setEmail] = useState(detail.contactEmail ?? "");
+  const [contactName, setContactName] = useState(realContactName(detail.clientName));
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const link = snapshot?.link ?? null;
+  const draft = snapshot?.draft ?? null;
+  const emailChanged = Boolean(link && email.trim().toLowerCase() !== link.email.trim().toLowerCase());
+  const needsReplace = Boolean(link && (link.status !== "active" || emailChanged));
+
+  function submitLink() {
+    if (!looksLikeEmail(email)) return;
+    if (needsReplace) {
+      setConfirmReplace(true);
+      return;
+    }
+    onCreate(email.trim(), contactName.trim());
+  }
+
   return (
-    <section className="elevation-panel">
-      <div className="elevation-toolbar">
-        <button className="text-btn primary" type="button" onClick={onOpenLive}>Open Elevate Web OS</button>
-        <span className="meta">{ELEVATION_CLIENT_PORTAL_URL}</span>
-      </div>
-      <h3>Elevate Web OS preview</h3>
-      {loading ? <p className="meta">Loading Elevate Web OS access…</p> : (
-        <>
-          <p className="meta">{state?.invitationsPending ?? 0} pending invitation(s)</p>
-          <table className="elevation-table">
-            <thead><tr><th>Contact</th><th>Email</th><th>Tier</th><th>Status</th><th></th></tr></thead>
-            <tbody>
-              {(state?.access ?? []).map((row) => (
-                <tr key={row.id}>
-                  <td>{row.contactName}</td>
-                  <td>{row.email}</td>
-                  <td>{row.tier}</td>
-                  <td>{row.revoked ? "Revoked" : "Active"}</td>
-                  <td><button className="text-btn" type="button" onClick={() => onToggle(row.id, !row.revoked)}>{row.revoked ? "Restore" : "Revoke"}</button></td>
-                </tr>
-              ))}
-              {(state?.access ?? []).length === 0 && <tr><td colSpan={5}>No Elevate Web OS access rows yet.</td></tr>}
-            </tbody>
-          </table>
-        </>
-      )}
-    </section>
+    <div className="elevation-portal-stack">
+      <section className="elevation-panel elevation-client-link">
+        <div className="elevation-toolbar">
+          <h3>Client upload link</h3>
+          <button className="text-btn" type="button" onClick={onRefresh}>Refresh</button>
+        </div>
+        <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.anyone}</p>
+        <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.sendYourself}</p>
+        <label className="elevation-field">Client email
+          <input aria-label="Client email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="elevation-field">Contact name
+          <input aria-label="Contact name" value={contactName} onChange={(event) => setContactName(event.target.value)} />
+        </label>
+        {linkLoading ? <p className="elevation-client-link-copy">Loading the client upload link…</p> : null}
+        {linkError ? <p className="elevation-client-link-error" role="alert">{linkError}</p> : null}
+        {!linkLoading && !linkError && !link ? <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.none}</p> : null}
+        {link ? (
+          <div className="elevation-client-link-status">
+            <p className="elevation-client-link-copy">Link for {link.email}</p>
+            <p className="elevation-client-link-copy">Expires {formatClientLinkExpiry(link.expiresAt)}</p>
+            <p className="elevation-client-link-copy">Status · {clientLinkStatusLabel(link.status)}</p>
+            <p className="elevation-client-link-url">{link.url}</p>
+            <div className="elevation-toolbar">
+              {link.status === "active" ? <button className="text-btn primary" type="button" onClick={() => onCopyLink(link.url)}>Copy link</button> : null}
+              <button className="text-btn" type="button" onClick={() => onOpenLink(link.url)}>Open client view</button>
+              {draft ? <button className="text-btn" type="button" onClick={() => onCopyDraft(draft)}>Copy email text</button> : null}
+            </div>
+          </div>
+        ) : null}
+        <div className="elevation-toolbar">
+          {!link ? (
+            <button className="text-btn primary" type="button" disabled={!looksLikeEmail(email)} onClick={submitLink}>Create link</button>
+          ) : (link.status !== "active" || emailChanged) ? (
+            <button className="text-btn primary" type="button" disabled={!looksLikeEmail(email)} onClick={submitLink}>Replace link</button>
+          ) : null}
+        </div>
+        {confirmReplace ? (
+          <div className="elevation-dialog" role="dialog" aria-label="Replace upload link">
+            <h3>Replace this upload link?</h3>
+            <p>{CLIENT_LINK_COPY.replaceConfirm}</p>
+            <div className="elevation-toolbar">
+              <button className="text-btn primary" type="button" onClick={() => { setConfirmReplace(false); onReplace(email.trim(), contactName.trim()); }}>Replace link</button>
+              <button className="text-btn" type="button" onClick={() => setConfirmReplace(false)}>Cancel</button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+      <section className="elevation-panel">
+        <div className="elevation-toolbar">
+          <button className="text-btn primary" type="button" onClick={onOpenLive}>Open Elevate Web OS</button>
+          <button className="text-btn" type="button" onClick={onRefresh}>Refresh</button>
+          <span className="elevation-client-link-copy">{ELEVATION_CLIENT_PORTAL_URL}</span>
+        </div>
+        <h3>Elevate Web OS preview</h3>
+        {accessError ? <ErrorPanel message={accessError} onRetry={onRefresh} /> : loading ? <p className="elevation-client-link-copy">Loading Elevate Web OS access…</p> : (
+          <>
+            <p className="elevation-client-link-copy">{state?.invitationsPending ?? 0} pending invitation(s)</p>
+            <table className="elevation-table">
+              <thead><tr><th>Contact</th><th>Email</th><th>Tier</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {(state?.access ?? []).map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.contactName}</td>
+                    <td>{row.email}</td>
+                    <td>{row.tier}</td>
+                    <td>{row.revoked ? "Revoked" : "Active"}</td>
+                    <td><button className="text-btn" type="button" onClick={() => onToggle(row.id, !row.revoked)}>{row.revoked ? "Restore" : "Revoke"}</button></td>
+                  </tr>
+                ))}
+                {(state?.access ?? []).length === 0 && <tr><td colSpan={5}>No Elevate Web OS access rows yet.</td></tr>}
+              </tbody>
+            </table>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 
