@@ -19,7 +19,7 @@ import { ConnectorsPage } from "./ConnectorPane";
 import { T3Panel } from "./T3Panel";
 import { OrchestratorSettings } from "./OrchestratorSettings";
 import { FallbackSettings } from "./FallbackSettings";
-import { ChartIcon, CloseIcon, GearIcon, HeaderButtonIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon } from "../icons";
+import { ChartIcon, CloseIcon, DriveIcon, GearIcon, HeaderButtonIcon, LinkIcon, MemoryIcon, MonitorIcon, PhoneIcon, ShieldIcon, SkillIcon, ToolsIcon, UpdateIcon } from "../icons";
 import { ComputerPane } from "./ComputerPane";
 import { MemoryPane } from "./MemoryPane";
 import { SharedMemory } from "./SharedMemory";
@@ -28,8 +28,9 @@ import { ToolFace, ToolForm, ToolMenu } from "./ToolBits";
 import type { ToolSpec } from "../../shared/tools";
 import { reviewLines } from "../../shared/review";
 import { ElevationSettingsPane } from "./ElevationSettingsPane";
+import { DrivesSettings } from "./DrivesSettings";
 
-const PAGES = ["General", "Computer", "Permissions", "Tools", "Imagination", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates", "Elevation HFC"] as const;
+const PAGES = ["General", "Computer", "Permissions", "Tools", "Imagination", "Drives", "Connectors", "Memory", "Skills", "Mobile", "Usage", "Updates", "Elevation HFC"] as const;
 type Page = (typeof PAGES)[number];
 
 const ICONS = {
@@ -38,6 +39,7 @@ const ICONS = {
   Permissions: ShieldIcon,
   Tools: ToolsIcon,
   Imagination: MonitorIcon,
+  Drives: DriveIcon,
   Connectors: LinkIcon,
   Memory: MemoryIcon,
   Skills: SkillIcon,
@@ -669,6 +671,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
           {page === "Connectors" && <ConnectorsPage settings={settings} save={save} />}
           {page === "Connectors" && <T3Panel settings={settings} save={save} />}
           {page === "Imagination" && <ImaginationSettings settings={settings} save={save} />}
+          {page === "Drives" && <DrivesSettings settings={settings} save={save} />}
           {page === "Tools" && (
             <>
               <OrchestratorSettings settings={settings} save={save} />

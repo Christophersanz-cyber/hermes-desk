@@ -4,12 +4,13 @@ import type { FallbackSettings } from "./fallback";
 import type { ImaginationSettings } from "./imagination";
 import type { T3Settings } from "./t3";
 import type { ElevationWorkspaceConfig } from "./elevation";
+import type { DrivesSettings } from "./drives";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.16.6";
+export const APP_VERSION = "0.16.7";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -114,6 +115,7 @@ export type DeskSettings = {
   /** When false (default), standard My Bot is unchanged — no Workspaces rail item. */
   elevationWorkspaceEnabled?: boolean;
   elevation?: ElevationWorkspaceConfig;
+  drives?: DrivesSettings;
 };
 
 export type BotSummary = {

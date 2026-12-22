@@ -39,6 +39,7 @@ import type { CursorAgentView, CursorWatch } from "./cursor";
 import type { Connection, RegistryTool, Risk, ToolKind } from "./registry";
 import type { MicPrivacy } from "./voice";
 import type { ImaginationStatus } from "./imagination";
+import type { DrivesStatus, LaptopDrive } from "./drives";
 import type { DesktopLaunch } from "./desktop-app";
 import type { T3Status } from "./t3";
 import type { PhoneTextsApi } from "./phone-texts";
@@ -321,6 +322,9 @@ export type DeskApi = {
   resetComputer: (slug: string, confirmation: string) => Promise<ComputerStatus>;
   openComputerTerminal: (slug: string) => Promise<boolean>;
   pickFolder: () => Promise<string | null>;
+  drivesList: () => Promise<LaptopDrive[]>;
+  drivesStatus: () => Promise<DrivesStatus>;
+  drivesOpen: (targetPath: string) => Promise<void>;
   pickFile: () => Promise<string | null>;
   memories: (slug: string) => Promise<MemorySnapshot>;
   addMemory: (slug: string, kind: "memory" | "user", text: string) => Promise<void>;

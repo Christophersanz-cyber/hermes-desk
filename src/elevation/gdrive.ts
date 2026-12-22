@@ -1,4 +1,40 @@
 const DRIVE = "https://www.googleapis.com/drive/v3";
+export const GDRIVE_VERIFY_TIMEOUT_MS = 6000;
+
+export type GdriveLiveCheck =
+  | { ok: true; email: string; displayName: string }
+  | { ok: false; reason: string };
+
+/** Live Google Drive about check. oauth is verified only for @elevationhfc.com. */
+export async function verifyElevationGdriveToken(
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = GDRIVE_VERIFY_TIMEOUT_MS,
+): Promise<GdriveLiveCheck> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`${DRIVE}/about?fields=user(emailAddress,displayName)`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, reason: "Not connected — sign in again" };
+    }
+    if (!response.ok) return { ok: false, reason: "Not connected — couldn't verify" };
+    const body = await response.json() as { user?: { emailAddress?: unknown; displayName?: unknown } };
+    const email = typeof body.user?.emailAddress === "string" ? body.user.emailAddress.trim() : "";
+    const displayName = typeof body.user?.displayName === "string" ? body.user.displayName.trim() : "";
+    if (!email.toLowerCase().endsWith("@elevationhfc.com")) {
+      return { ok: false, reason: "Not connected — sign in with an @elevationhfc.com account" };
+    }
+    return { ok: true, email, displayName };
+  } catch {
+    return { ok: false, reason: "Not connected — couldn't verify" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function gdriveSearchFiles(token: string, query = ""): Promise<{ id: string; name: string }[]> {
   const q = query.trim() ? `name contains '${query.replace(/'/g, "")}'` : "trashed = false";

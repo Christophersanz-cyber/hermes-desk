@@ -2153,3 +2153,58 @@ body.split-dragging { user-select: none; cursor: col-resize; }
 .detail-scroll { max-height: 280px; overflow: auto; margin-top: 8px; padding-right: 4px; }
 .elevation-signed-in-panel { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .detail-scroll { max-height: 40vh; overflow: auto; }
+
+.drives-settings { display: flex; flex-direction: column; gap: 16px; }
+.drives-lead { margin: 0; color: var(--text); font-size: 14px; line-height: 1.45; }
+.drives-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #ffb4b4;
+  background: #3a1212;
+  color: #ffe8e8;
+  font-size: 14px;
+  font-weight: 600;
+}
+.drives-card { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.drives-card-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.drives-card strong { display: block; font-size: 16px; font-weight: 650; color: var(--text); }
+.drives-path { margin: 6px 0 0; color: var(--text); font-size: 14px; line-height: 1.4; word-break: break-all; }
+.drives-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  border: 1px solid #f0c36a;
+  background: #3a2a10;
+  color: #ffe7b0;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.drives-status-pill i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f0c36a;
+  display: inline-block;
+}
+.drives-status-pill.on {
+  border-color: #7ddeb0;
+  background: #123526;
+  color: #d9ffe9;
+}
+.drives-status-pill.on i { background: #3ecf8e; }
+.drives-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.drives-chip {
+  border: 1px solid var(--text);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.drives-chip:hover { background: var(--hover); }

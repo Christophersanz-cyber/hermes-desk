@@ -245,6 +245,16 @@ export function ChartIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function DriveIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <rect x="3.5" y="6.5" width="17" height="11" rx="2" />
+      <path d="M7 17.5v2M17 17.5v2" />
+      <circle cx="16.5" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function UpdateIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>
