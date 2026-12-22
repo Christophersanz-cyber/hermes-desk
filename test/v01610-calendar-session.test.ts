@@ -6,8 +6,10 @@ import { ConnectorVault } from "../src/hermes/connector-store";
 import { refreshConnectorAccessToken } from "../src/hermes/connector-token";
 import { memoryCipher } from "../src/hermes/secret-box";
 import { defaultSettings, loadSettings, patchSettings, saveSettings } from "../src/hermes/settings";
-import { fetchDeskCalendarSnapshot } from "../src/hermes/desk-brief-calendar";
+import { fetchDeskCalendarSnapshot, fetchGoogleCalendarResult } from "../src/hermes/desk-brief-calendar";
+import { callConnector } from "../src/hermes/connector-api";
 import { classifyCalendarHttpFailure } from "../src/shared/desk-calendar";
+import { eventOccursOnDay, listEventsForView } from "../src/renderer/components/calendar-rail-utils";
 import { emptyProbe } from "../src/shared/registry";
 import { ElevationService } from "../src/elevation/service";
 import { ElevationSessionStore } from "../src/elevation/session-store";
@@ -183,6 +185,116 @@ describe("v0.16.10 calendar sources and connector status", () => {
   it("classifies Google permission and offline failures without using response bodies as UI text", () => {
     expect(classifyCalendarHttpFailure("gcalendar", 403, { error: { errors: [{ reason: "insufficientPermissions" }] } })).toBe("permission");
     expect(classifyCalendarHttpFailure("gcalendar", 503, { error: { message: "backend" } })).toBe("offline");
+  });
+
+  it("reads every Google Calendar account instead of skipping when several are connected", async () => {
+    const window = monthCalendarWindow(new Date("2026-12-15T12:00:00.000Z"));
+    const seenTokens: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      seenTokens.push(headers.get("authorization") ?? "");
+      return jsonResponse(true, 200, {
+        items: [{
+          id: "g-1",
+          summary: "Primary hold",
+          start: { dateTime: "2026-12-16T14:00:00.000Z" },
+          end: { dateTime: "2026-12-16T14:45:00.000Z" },
+        }],
+      });
+    }) as unknown as typeof fetch;
+
+    const snap = await fetchDeskCalendarSnapshot({
+      tokenForConnector: async () => "",
+      listAccounts: async () => [
+        { id: "gcalendar", connectorId: "gcalendar", label: "Home", identity: "home@example.com", status: "connected" },
+        { id: "gcalendar-2", connectorId: "gcalendar", label: "Work", identity: "work@example.com", status: "connected" },
+      ],
+      tokenForAccount: async (id) => (id === "gcalendar" ? "token-home" : "token-work"),
+    }, window, fetchImpl);
+
+    expect(seenTokens).toEqual(expect.arrayContaining(["Bearer token-home", "Bearer token-work"]));
+    expect(snap.events).toHaveLength(2);
+    expect(snap.events.map((event) => event.sourceId).sort()).toEqual(["gcalendar", "gcalendar-2"]);
+  });
+
+  it("follows Google nextPageToken so later events in the rail window are not dropped", async () => {
+    const window = monthCalendarWindow(new Date("2026-12-15T12:00:00.000Z"));
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (String(url).includes("pageToken=page-2")) {
+        return jsonResponse(true, 200, {
+          items: [{
+            id: "later",
+            summary: "Today on Google",
+            start: { dateTime: "2026-12-22T16:00:00.000Z" },
+            end: { dateTime: "2026-12-22T16:30:00.000Z" },
+          }],
+        });
+      }
+      return jsonResponse(true, 200, {
+        nextPageToken: "page-2",
+        items: [{
+          id: "early",
+          summary: "Earlier in the window",
+          start: { dateTime: "2026-12-01T16:00:00.000Z" },
+          end: { dateTime: "2026-12-01T16:30:00.000Z" },
+        }],
+      });
+    }) as unknown as typeof fetch;
+
+    const result = await fetchGoogleCalendarResult("token", window, fetchImpl);
+    expect(result.failure).toBeNull();
+    expect(result.events.map((event) => event.title)).toEqual(["Earlier in the window", "Today on Google"]);
+    expect(String((fetchImpl as ReturnType<typeof vi.fn>).mock.calls[0]?.[0])).toContain("timeMax=");
+    expect(String((fetchImpl as ReturnType<typeof vi.fn>).mock.calls[0]?.[0])).toContain("calendars/primary/events");
+  });
+
+  it("makes the Google Calendar Test read the same primary-calendar window as the rail", async () => {
+    const calls: string[] = [];
+    const text = await callConnector({
+      connectorId: "gcalendar",
+      action: "test",
+      input: "",
+      token: "token-value",
+      fetchImpl: async (url) => {
+        calls.push(String(url));
+        return jsonResponse(true, 200, {
+          items: [{
+            id: "g-1",
+            summary: "Lender follow-up",
+            start: { dateTime: "2026-12-22T14:00:00.000Z" },
+            end: { dateTime: "2026-12-22T14:45:00.000Z" },
+          }],
+        }) as unknown as Response;
+      },
+    });
+    expect(calls[0]).toContain("https://www.googleapis.com/calendar/v3/calendars/primary/events");
+    expect(calls[0]).toContain("timeMin=");
+    expect(calls[0]).toContain("timeMax=");
+    expect(calls[0]).toContain("singleEvents=true");
+    expect(text).toContain("Read the primary calendar");
+    expect(text).toContain("Lender follow-up");
+    expect(text).not.toContain("token-value");
+  });
+
+  it("places Google all-day events on the local calendar day", () => {
+    const previous = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      const day = new Date(2026, 11, 22);
+      const event = {
+        id: "google:gcalendar:all-day",
+        title: "All-day hold",
+        start: "2026-12-22",
+        end: "2026-12-23",
+        provider: "google" as const,
+      };
+      expect(new Date("2026-12-22").getDate()).toBe(21);
+      expect(eventOccursOnDay(event, day)).toBe(true);
+      expect(listEventsForView("month", day, day, [event])).toHaveLength(1);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
   });
 });
 

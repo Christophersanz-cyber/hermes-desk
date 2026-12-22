@@ -1,5 +1,11 @@
 import { connectorById } from "../shared/connectors";
 import { endpointAllowed } from "../shared/registry";
+import { defaultDeskCalendarWindow } from "../shared/desk-calendar-window";
+import {
+  calendarReadTestSummary,
+  fetchGoogleCalendarResult,
+  fetchOutlookCalendarResult,
+} from "./desk-brief-calendar";
 
 type FetchLike = typeof fetch;
 
@@ -256,7 +262,11 @@ async function gmail(action: string, fields: ConnectorFields, token: string, fet
 
 async function gcalendar(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike): Promise<string> {
   const base = "https://www.googleapis.com/calendar/v3";
-  if (action === "test" || action === "list" || action === "search" || action === "ask") {
+  if (action === "test") {
+    const result = await fetchGoogleCalendarResult(token, defaultDeskCalendarWindow(), fetchImpl);
+    return calendarReadTestSummary("gcalendar", result);
+  }
+  if (action === "list" || action === "search" || action === "ask") {
     const listed = await callJson(`${base}/calendars/primary/events?maxResults=5&singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(new Date().toISOString())}`, token, fetchImpl);
     if (!listed.ok) return failed(listed.status);
     const items = ((listed.body as { items?: { summary?: string; start?: { dateTime?: string; date?: string } }[] } | null)?.items) ?? [];
@@ -380,7 +390,11 @@ async function outlook(action: string, fields: ConnectorFields, token: string, f
 
 async function outlookCalendar(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike): Promise<string> {
   const base = "https://graph.microsoft.com/v1.0/me";
-  if (action === "test" || action === "list" || action === "search" || action === "ask") {
+  if (action === "test") {
+    const result = await fetchOutlookCalendarResult(token, defaultDeskCalendarWindow(), fetchImpl);
+    return calendarReadTestSummary("outlook-calendar", result);
+  }
+  if (action === "list" || action === "search" || action === "ask") {
     const listed = await callJson(`${base}/events?$top=5&$orderby=start/dateTime&$select=subject,start`, token, fetchImpl);
     if (!listed.ok) return failed(listed.status);
     const items = ((listed.body as { value?: { subject?: string; start?: { dateTime?: string } }[] } | null)?.value) ?? [];

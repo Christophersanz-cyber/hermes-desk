@@ -207,3 +207,23 @@ export function classifyCalendarThrownFailure(error: unknown): DeskCalendarFailu
 export function isCalendarConnectorId(value: string): value is DeskCalendarConnectorId {
   return value === "gcalendar" || value === "outlook-calendar";
 }
+
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function isDateOnlyCalendarValue(value: string): boolean {
+  return DATE_ONLY.test(value);
+}
+
+/** Google all-day events use YYYY-MM-DD. Parse those as a local calendar day, not UTC midnight. */
+export function parseCalendarInstant(value: string): Date {
+  const match = DATE_ONLY.exec(value);
+  if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return new Date(value);
+}
+
+export function formatCalendarInstant(value: string): string {
+  const date = parseCalendarInstant(value);
+  if (Number.isNaN(date.getTime())) return value;
+  if (isDateOnlyCalendarValue(value)) return date.toLocaleDateString();
+  return date.toLocaleString();
+}

@@ -6,6 +6,7 @@ import {
   calendarSourceTitle,
   classifyCalendarHttpFailure,
   classifyCalendarThrownFailure,
+  parseCalendarInstant,
   resolveCalendarPrefs,
   type DeskCalendarAccount,
   type DeskCalendarConnectorId,
@@ -15,6 +16,11 @@ import {
   type DeskCalendarSourceFailure,
   type DeskCalendarSourceView,
 } from "../shared/desk-calendar";
+
+const GOOGLE_PAGE_SIZE = 250;
+const GOOGLE_MAX_PAGES = 10;
+const OUTLOOK_PAGE_SIZE = 100;
+const OUTLOOK_MAX_PAGES = 10;
 
 type FetchLike = typeof fetch;
 
@@ -44,6 +50,7 @@ async function callJson(
 function parseGoogleEvents(body: unknown, calendarName = "Primary", sourceId = "gcalendar"): DeskCalendarEvent[] {
   const items = ((body as { items?: Record<string, unknown>[] } | null)?.items) ?? [];
   return items.flatMap((row) => {
+    if (row.status === "cancelled") return [];
     const id = typeof row.id === "string" ? row.id : "";
     const title = typeof row.summary === "string" ? row.summary : "Untitled";
     const startObj = row.start as { dateTime?: string; date?: string } | undefined;
@@ -136,18 +143,49 @@ export async function fetchGoogleCalendarResult(
   sourceId = "gcalendar",
 ): Promise<CalendarFetchResult> {
   if (!token) return { events: [], failure: "sign-in" };
-  const timeMin = encodeURIComponent(window.startIso);
-  const timeMax = encodeURIComponent(window.endIso);
-  const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=100&singleEvents=true&orderBy=startTime&timeMin=${timeMin}&timeMax=${timeMax}`;
+  const events: DeskCalendarEvent[] = [];
+  const seen = new Set<string>();
+  let pageToken = "";
   try {
-    const listed = await callJson(url, token, fetchImpl);
-    if (!listed.ok) {
-      return { events: [], failure: classifyCalendarHttpFailure("gcalendar", listed.status, listed.body) };
+    for (let page = 0; page < GOOGLE_MAX_PAGES; page += 1) {
+      const params = new URLSearchParams({
+        maxResults: String(GOOGLE_PAGE_SIZE),
+        singleEvents: "true",
+        orderBy: "startTime",
+        timeMin: window.startIso,
+        timeMax: window.endIso,
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`;
+      const listed = await callJson(url, token, fetchImpl);
+      if (!listed.ok) {
+        return { events, failure: classifyCalendarHttpFailure("gcalendar", listed.status, listed.body) };
+      }
+      for (const event of parseGoogleEvents(listed.body, calendarName, sourceId)) {
+        if (seen.has(event.id)) continue;
+        seen.add(event.id);
+        events.push(event);
+      }
+      const next = (listed.body as { nextPageToken?: unknown } | null)?.nextPageToken;
+      if (typeof next !== "string" || !next) return { events, failure: null };
+      pageToken = next;
     }
-    return { events: parseGoogleEvents(listed.body, calendarName, sourceId), failure: null };
+    return { events, failure: null };
   } catch (error) {
     return { events: [], failure: classifyCalendarThrownFailure(error) };
   }
+}
+
+function outlookNextLink(body: unknown): string {
+  const next = (body as { "@odata.nextLink"?: unknown } | null)?.["@odata.nextLink"];
+  if (typeof next !== "string" || !next) return "";
+  try {
+    const parsed = new URL(next);
+    if (parsed.protocol === "https:" && parsed.hostname === "graph.microsoft.com") return next;
+  } catch {
+    return "";
+  }
+  return "";
 }
 
 export async function fetchOutlookCalendarResult(
@@ -160,16 +198,42 @@ export async function fetchOutlookCalendarResult(
   if (!token) return { events: [], failure: "sign-in" };
   const start = encodeURIComponent(window.startIso);
   const end = encodeURIComponent(window.endIso);
-  const url = `https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=${start}&endDateTime=${end}&$top=100&$orderby=start/dateTime&$select=id,subject,start,end,location,bodyPreview,body,webLink,onlineMeetingUrl,organizer,attendees`;
+  let url = `https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=${start}&endDateTime=${end}&$top=${OUTLOOK_PAGE_SIZE}&$orderby=start/dateTime&$select=id,subject,start,end,location,bodyPreview,body,webLink,onlineMeetingUrl,organizer,attendees`;
+  const events: DeskCalendarEvent[] = [];
+  const seen = new Set<string>();
   try {
-    const listed = await callJson(url, token, fetchImpl);
-    if (!listed.ok) {
-      return { events: [], failure: classifyCalendarHttpFailure("outlook-calendar", listed.status, listed.body) };
+    for (let page = 0; page < OUTLOOK_MAX_PAGES; page += 1) {
+      const listed = await callJson(url, token, fetchImpl);
+      if (!listed.ok) {
+        return { events, failure: classifyCalendarHttpFailure("outlook-calendar", listed.status, listed.body) };
+      }
+      for (const event of parseOutlookEvents(listed.body, calendarName, sourceId)) {
+        if (seen.has(event.id)) continue;
+        seen.add(event.id);
+        events.push(event);
+      }
+      const next = outlookNextLink(listed.body);
+      if (!next) return { events, failure: null };
+      url = next;
     }
-    return { events: parseOutlookEvents(listed.body, calendarName, sourceId), failure: null };
+    return { events, failure: null };
   } catch (error) {
     return { events: [], failure: classifyCalendarThrownFailure(error) };
   }
+}
+
+export function calendarReadTestSummary(
+  connectorId: DeskCalendarConnectorId,
+  result: CalendarFetchResult,
+): string {
+  if (result.failure) {
+    const copy = calendarFailureCopy(result.failure, connectorId);
+    return `${copy.message} ${copy.nextStep}`;
+  }
+  const calendar = connectorId === "gcalendar" ? "primary calendar" : "calendar";
+  if (!result.events.length) return `Read the ${calendar}. No events in the current calendar window.`;
+  const first = result.events[0]!;
+  return `Read the ${calendar}. ${result.events.length} event(s) in the current calendar window. Next: ${first.title} ${first.start}.`;
 }
 
 export async function fetchGoogleCalendarEvents(
@@ -252,16 +316,13 @@ export async function fetchDeskCalendarSnapshot(
     const result = account.connectorId === "gcalendar"
       ? await fetchGoogleCalendarResult(token, window, fetchImpl, calendarName, account.id)
       : await fetchOutlookCalendarResult(token, window, fetchImpl, calendarName, account.id);
-    if (result.failure) {
-      if (visible) failures.push(failureFor(account, result.failure));
-      return;
-    }
+    if (result.failure && visible) failures.push(failureFor(account, result.failure));
     if (visible) events.push(...result.events);
   }));
 
   const mainId = prefs.main;
   events.sort((a, b) => {
-    const delta = new Date(a.start).getTime() - new Date(b.start).getTime();
+    const delta = parseCalendarInstant(a.start).getTime() - parseCalendarInstant(b.start).getTime();
     if (delta) return delta;
     if (a.sourceId === mainId && b.sourceId !== mainId) return -1;
     if (b.sourceId === mainId && a.sourceId !== mainId) return 1;

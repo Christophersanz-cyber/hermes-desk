@@ -5,6 +5,7 @@ import type { DeskBriefDetail, DeskBriefSnapshot, DeskBriefSubItem, DeskCalendar
 import type { DeskCalendarPrefs, DeskCalendarRailSnapshot, DeskCalendarSourceFailure, DeskCalendarSourceView } from "../../shared/desk-calendar";
 import { CalendarRailWidget } from "./CalendarRailWidget";
 import { listEventsForView } from "./calendar-rail-utils";
+import { formatCalendarInstant } from "../../shared/desk-calendar";
 import { DEFAULT_RIGHT_RAIL_ORDER, type RightRailSectionId } from "../../shared/rail-layout";
 import { CloseIcon } from "../icons";
 import {
@@ -290,7 +291,7 @@ function CalendarSection({
         <li key={event.id}>
           <button type="button" className="rail-item-btn" onClick={() => onOpen(event)}>
             <strong>{event.title}</strong>
-            <span className="meta">{new Date(event.start).toLocaleString()}</span>
+            <span className="meta">{formatCalendarInstant(event.start)}</span>
             <span className="calendar-event-source">{sourceLabel(event, sources)}</span>
           </button>
         </li>
