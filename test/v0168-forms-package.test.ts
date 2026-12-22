@@ -287,6 +287,20 @@ describe("v0.16.8 forms, deal package, and Halo saves", () => {
     };
     const blankRows = await loadChecklist(memoryClient(blankOnly), {}, "ws-1", "deal-1", ["custom-abcd1234-blank.pdf"]);
     expect(blankRows.find((row) => row.id === "custom-abcd1234")?.status).toBe("requested");
+
+    const sameNameReturn: Store = {
+      tables: {
+        documents: [{ id: "blank-1", workspace_id: "ws-1", deal_id: "deal-1", name: "blank-nda.pdf", folder: "Requested forms" }],
+        activity_events: [
+          { id: "c1", workspace_id: "ws-1", kind: "Advisor checklist items", entity_id: "deal-1", created_at: "2026-12-21T00:00:00.000Z", detail: JSON.stringify({ items: [{ id: "custom-abcd1234", title: "Buyer NDA", group: "Requested forms", notes: "" }] }) },
+          { id: "c2", workspace_id: "ws-1", kind: "Checklist filings", entity_id: "deal-1", created_at: "2026-12-21T00:00:01.000Z", detail: JSON.stringify({ filed: { "custom-abcd1234": ["blank-nda.pdf"] }, waived: {} }) },
+          { id: "c3", workspace_id: "ws-1", kind: "Document checklist", entity_type: "deal", entity_id: "deal-1", created_at: "2026-12-21T00:00:02.000Z", detail: JSON.stringify({ labels: {}, added: [{ id: "custom-abcd1234", label: "Buyer NDA", requested: true, blankDocumentId: "blank-1" }] }) },
+        ],
+      },
+      files: {},
+    };
+    const returned = await loadChecklist(memoryClient(sameNameReturn), {}, "ws-1", "deal-1", ["blank-nda.pdf"]);
+    expect(returned.find((row) => row.id === "custom-abcd1234")?.status).toBe("uploaded");
   });
 
   it("reports a partial request and does not claim success", async () => {

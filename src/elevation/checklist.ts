@@ -113,7 +113,7 @@ export function buildChecklist(input: {
   const blanks = new Set((input.blankDocumentNames ?? []).map((name) => name.trim()).filter(Boolean));
   return catalogRows(input.overrides).map((row) => {
     const waived = input.filings.waived[row.id];
-    const filed = (input.filings.filed[row.id] ?? []).filter((name) => !blanks.has(name));
+    const filed = input.filings.filed[row.id] ?? [];
     const matched = input.documentNames.filter((name) => {
       if (blanks.has(name) && !filed.includes(name)) return false;
       return name.includes(row.id) || filed.includes(name);
