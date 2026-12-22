@@ -16,6 +16,7 @@ export function AvatarFace({
   children?: ReactNode;
 }) {
   const letter = (name || "?").trim().slice(0, 1).toUpperCase() || "?";
+  const haloMark = value === "halo";
   const stored = value.startsWith("avatars/");
   const [loaded, setLoaded] = useState("");
   const [failed, setFailed] = useState("");
@@ -33,10 +34,10 @@ export function AvatarFace({
   const shown = stored ? loaded : value;
   const photo = shown.startsWith("data:image/");
   const color = /^#[0-9a-f]{6}$/i.test(shown);
-  const className = `avatar${large ? " lg" : ""}${small ? " sm" : ""}${photo ? " photo" : ""}`;
+  const className = `avatar${large ? " lg" : ""}${small ? " sm" : ""}${photo ? " photo" : ""}${haloMark ? " halo-mark" : ""}`;
   return (
     <span className={className} style={color ? { background: shown } : undefined} aria-hidden="true" title={failed || undefined}>
-      {photo ? <img src={shown} alt="" /> : color || !shown ? letter : shown}
+      {haloMark ? null : photo ? <img src={shown} alt="" /> : color || !shown ? letter : shown}
       {children}
     </span>
   );

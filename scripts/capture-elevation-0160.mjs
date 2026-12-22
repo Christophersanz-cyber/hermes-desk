@@ -20,7 +20,7 @@ function profile(slug, files) {
 }
 
 profile("my-bot", {
-  "SOUL.md": "You are My Bot on this capture VM.\n",
+  "SOUL.md": "You are Elevate OS on this capture VM.\n",
   "config.yaml": "model:\n  provider: claude\n",
   "profile.yaml": "description: Orchestrator\ntitle: Orchestrator\n",
 });
@@ -50,7 +50,7 @@ writeFileSync(path.join(data, "settings.json"), JSON.stringify({
     haloEngine: "default",
   },
   bots: {
-    "my-bot": { displayName: "My Bot", title: "Orchestrator", avatar: "M" },
+    "my-bot": { displayName: "Elevate OS", title: "Orchestrator", avatar: "M" },
     space: { displayName: "Space", title: "Chat", avatar: "S" },
   },
   tools: { hidden: [], order: [], specs: {} },

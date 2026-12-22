@@ -503,7 +503,7 @@ export function mergeSnapshot(options: SyncMergeOptions): SyncSummary {
   const { dataDir, hermesHome } = options;
   const summary: SyncSummary = { messagesAdded: 0, messagesUpdated: 0, threadsChanged: 0, groupsAdded: 0, botsCreated: 0, botsMetaFilled: 0, rejected: 0, backupDir: null };
   const snapshot = options.snapshot;
-  if (!isRecord(snapshot) || snapshot.schema !== SYNC_SCHEMA) throw new Error("That is not a My Bot sync snapshot.");
+  if (!isRecord(snapshot) || snapshot.schema !== SYNC_SCHEMA) throw new Error("That is not an Elevate OS sync snapshot.");
   const backups = new Backups(options.backupDir ?? path.join(dataDir, "sync-backups", stamp()));
 
   // Tombstones (cleared chats & deleted groups).

@@ -24,7 +24,7 @@ function spoken(messages: readonly ChatTurn[]): ChatTurn[] {
 }
 
 function who(turn: ChatTurn): string {
-  return turn.role === "user" ? "User" : "My Bot";
+  return turn.role === "user" ? "User" : "Elevate OS";
 }
 
 function clip(text: string, cap: number): string {

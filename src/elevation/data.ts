@@ -241,7 +241,7 @@ async function loadCompositeInbox(client: SupabaseClient, cache: TableCache, wor
         ...mapped,
         id: `doc:${mapped.id}`,
         source: "client_upload",
-        subtitle: mapped.subtitle || (folder ? `Folder · ${folder}` : "Client portal file"),
+        subtitle: mapped.subtitle || (folder ? `Folder · ${folder}` : "Elevate Web OS file"),
       });
     }
   }
@@ -263,7 +263,7 @@ async function loadCompositeInbox(client: SupabaseClient, cache: TableCache, wor
       const email = String(loose.email ?? loose.invitee_email ?? "Client invite");
       items.push({
         id: `invite:${String(loose.id ?? "")}`,
-        title: "Portal invitation pending",
+        title: "Elevate Web OS invitation pending",
         subtitle: email,
         createdAt: String(loose.created_at ?? "") || null,
         status: "pending",

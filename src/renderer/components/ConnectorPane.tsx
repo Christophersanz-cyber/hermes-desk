@@ -230,7 +230,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
                 <label className="check-row">
                   <input
                     type="checkbox"
-                    aria-label={`My Bot may use ${account.label || account.identity || account.name}`}
+                    aria-label={`Elevate OS may use ${account.label || account.identity || account.name}`}
                     checked={(Array.isArray(settings.bots["my-bot"]?.connectorAccounts)
                       ? settings.bots["my-bot"]?.connectorAccounts
                       : items.filter((row) => row.status === "connected").map((row) => row.id)
@@ -242,7 +242,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
                       void save({ bots: { "my-bot": { connectorAccounts: next } } }).then(reload);
                     }}
                   />
-                  My Bot may use this
+                  Elevate OS may use this
                 </label>
                 <div className="row-actions">
                   {account.status !== "connected" && <button className="text-btn primary" type="button" onClick={() => openConsent(account)}>Connect</button>}
@@ -337,7 +337,7 @@ export function ConnectorsPage({ settings, save }: { settings: DeskSettings; sav
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Disconnect account">
           <div className="modal consent-sheet">
             <h2>Disconnect {drop.label || drop.identity || drop.name}?</h2>
-            <p>{connectorById(drop.connectorId) ? connectorDisconnect(connectorById(drop.connectorId)!) : "My Bot will delete the saved sign-in."}</p>
+            <p>{connectorById(drop.connectorId) ? connectorDisconnect(connectorById(drop.connectorId)!) : "Elevate OS will delete the saved sign-in."}</p>
             <div className="row-actions">
               <button className="text-btn" type="button" onClick={() => setDrop(null)}>Cancel</button>
               <button className="text-btn primary" type="button" onClick={() => void window.hermesDesk.disconnectConnector(drop.id).then(() => { setDrop(null); reload(); }).catch((error: unknown) => setNotice(plainError(error, "The account was not disconnected.")))}>Disconnect</button>
@@ -426,9 +426,9 @@ function ConsentSheet({
       <div className="modal consent-sheet">
         <h2>{item.name}</h2>
         <p>{consent?.accountType}</p>
-        <p>My Bot will be able to</p>
+        <p>Elevate OS will be able to</p>
         <ul>{(consent?.allows ?? []).map((line) => <li key={line}>{line}</li>)}</ul>
-        <p>My Bot will not</p>
+        <p>Elevate OS will not</p>
         <ul>{(consent?.denies ?? []).map((line) => <li key={line}>{line}</li>)}</ul>
         <button className="text-btn" type="button" aria-expanded={details} onClick={onDetails}>Details</button>
         {details && (
@@ -443,7 +443,7 @@ function ConsentSheet({
           <label className="field"><span>API key</span><input aria-label="API key" type="password" value={apiKey} onChange={(event) => onKey(event.target.value)} /></label>
         )}
         {error && <p className="consent-error" role="alert">{error}</p>}
-        <label className="check-row"><input type="checkbox" checked={allowMine} onChange={(event) => onAllow(event.target.checked)} /> Let My Bot use this account</label>
+        <label className="check-row"><input type="checkbox" checked={allowMine} onChange={(event) => onAllow(event.target.checked)} /> Let Elevate OS use this account</label>
         <div className="row-actions">
           <button className="text-btn" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
           <button className="text-btn primary" type="button" onClick={onContinue} disabled={continueDisabled}>

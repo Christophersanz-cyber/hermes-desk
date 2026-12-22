@@ -12,7 +12,7 @@ export const API_SONNET_MODEL = "claude-sonnet-4-6";
 /** What 0.11.x and 0.12.0 stored when the user had not picked a Claude model. */
 export const LEGACY_DEFAULT_CLAUDE_MODEL = API_OPUS_MODEL;
 
-/** The model My Bot asks the subscription CLI for, until a turn records that the CLI rejected it. */
+/** The model Elevate OS asks the subscription CLI for, until a turn records that the CLI rejected it. */
 export const DEFAULT_CLAUDE_MODEL = PREFERRED_OPUS_MODEL;
 export const DEFAULT_SONNET_MODEL = PREFERRED_SONNET_MODEL;
 

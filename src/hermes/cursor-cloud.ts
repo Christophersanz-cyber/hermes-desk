@@ -74,7 +74,7 @@ async function cursorJson(key: string, path: string, init: { method?: string; bo
   try {
     return JSON.parse(response.text) as unknown;
   } catch {
-    throw new CursorRequestError(response.status, "Cursor returned a response My Bot could not read.");
+    throw new CursorRequestError(response.status, "Cursor returned a response Elevate OS could not read.");
   }
 }
 

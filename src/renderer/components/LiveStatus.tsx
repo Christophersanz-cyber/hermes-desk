@@ -20,7 +20,7 @@ export function ElapsedTimer({ startedAt, now }: { startedAt: string | null | un
  * The line under the chat while a bot works. It shows the latest step the brain really reported
  * (a tool call, a command, a file it opened) with a light sweep across the text, or "Thinking…"
  * when the brain has not reported a step. It never makes one up. The counter beside it counts
- * from the real start of the work (the time My Bot received the message).
+ * from the real start of the work (the time Elevate OS received the message).
  */
 export function LiveStatus({ text, startedAt, now, color }: { text: string | null | undefined; startedAt?: string | null; now?: number; color?: string }) {
   const line = liveStatusText(text);

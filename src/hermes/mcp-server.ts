@@ -38,7 +38,7 @@ export async function handleMcp(message: unknown, ctx: {
     call: (tool: PhoneToolName, args: Record<string, unknown>) => Promise<string>;
   };
 }): Promise<unknown | null> {
-  if (!message || typeof message !== "object") return failure(null, "My Bot could not read that request.");
+  if (!message || typeof message !== "object") return failure(null, "Elevate OS could not read that request.");
   const body = message as { id?: unknown; method?: unknown; params?: unknown };
   const method = typeof body.method === "string" ? body.method : "";
   if (!method) return null;
@@ -96,5 +96,5 @@ export async function handleMcp(message: unknown, ctx: {
     }
   }
   if (body.id === undefined) return null;
-  return { jsonrpc: "2.0", id: body.id, error: { code: -32601, message: "My Bot does not support that method." } };
+  return { jsonrpc: "2.0", id: body.id, error: { code: -32601, message: "Elevate OS does not support that method." } };
 }

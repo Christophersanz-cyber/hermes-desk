@@ -189,8 +189,8 @@ describe("real connectors", () => {
   });
 
   it("names the Credential Manager target per account", () => {
-    expect(connectorCredentialTarget("gmail")).toBe("My Bot connector gmail");
-    expect(connectorCredentialTarget("gmail-2")).toBe("My Bot connector gmail-2");
+    expect(connectorCredentialTarget("gmail")).toBe("Elevate OS connector gmail");
+    expect(connectorCredentialTarget("gmail-2")).toBe("Elevate OS connector gmail-2");
   });
 
   it("asks which account when several are connected and none is the default", () => {

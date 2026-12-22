@@ -41,12 +41,12 @@ describe("same-version second launch", () => {
     expect(runningWindowActions({ minimized: false, visible: true })).toEqual(["show", "focus"]);
   });
 
-  it("kills a running My Bot before a silent NSIS overwrite", () => {
+  it("kills a running Elevate OS before a silent NSIS overwrite", () => {
     const builder = readFileSync("electron-builder.yml", "utf8");
     const installer = readFileSync("build/installer.nsh", "utf8");
     expect(builder).toContain("productName: My Bot");
     expect(builder).toContain("executableName: MyBot");
-    expect(builder).toContain("shortcutName: My Bot");
+    expect(builder).toContain("shortcutName: Elevate OS");
     expect(builder).toContain("include: build/installer.nsh");
     expect(installer).toContain("!macro customInit");
     expect(installer).toContain("!macro customCheckAppRunning");

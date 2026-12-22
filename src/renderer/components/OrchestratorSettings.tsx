@@ -82,7 +82,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
           <div className="set-row">
             <div className="grow">
               <strong>Use my Grok subscription</strong>
-              <p>Grok Build on this computer answers Grok chats. The grok CLI is required. My Bot does not call xAI without it.</p>
+              <p>Grok Build on this computer answers Grok chats. The grok CLI is required. Elevate OS does not call xAI without it.</p>
               <p className="sub-auth" aria-label="Grok subscription status">{auth ? authStatusLabel(auth.grok) : "Checking sign-in"}</p>
             </div>
             <button type="button" className="text-btn sign-in" aria-label="Sign in to Grok" onClick={() => { void window.hermesDesk.subscriptionLogin("grok").then(() => loadAuth()).catch((error: Error) => setNotice(error.message)); }}>Sign in</button>
@@ -111,7 +111,7 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
           <div className="set-row">
             <div className="grow">
               <strong>Answer plain messages in one call</strong>
-              <p>A message that does not name a tool skips the planner. Turn this off to plan every My Bot message.</p>
+              <p>A message that does not name a tool skips the planner. Turn this off to plan every Elevate OS message.</p>
             </div>
             <button type="button" className={settings.fastMyBot !== false ? "toggle on" : "toggle"} aria-label="Answer plain messages in one call" aria-pressed={settings.fastMyBot !== false} onClick={() => save({ fastMyBot: settings.fastMyBot === false })}><i /></button>
           </div>
@@ -157,11 +157,11 @@ export function OrchestratorSettings({ settings, save }: { settings: DeskSetting
             }}>Remove key</button>
             <button className="text-btn" onClick={() => {
               void window.hermesDesk.connectClaudeDesktop().then((result) => {
-                setNotice(result.backup ? "Added My Bot to Claude Desktop. Other entries were left in place. A backup is next to the config file. Restart Claude Desktop to load it." : "Added My Bot to Claude Desktop. Restart Claude Desktop to load it.");
+                setNotice(result.backup ? "Added Elevate OS to Claude Desktop. Other entries were left in place. A backup is next to the config file. Restart Claude Desktop to load it." : "Added Elevate OS to Claude Desktop. Restart Claude Desktop to load it.");
               }).catch((error: Error) => setNotice(error.message));
             }}>Connect to Claude Desktop</button>
           </div>
-          <p className="meta">Claude Desktop can call My Bot’s tools. The button merges one entry and leaves every other entry in place.</p>
+          <p className="meta">Claude Desktop can call Elevate OS’s tools. The button merges one entry and leaves every other entry in place.</p>
           <label className="field">
             <span>Cursor key</span>
             <input aria-label="Cursor key" type="password" value={cursorKey} autoComplete="off" onChange={(event) => setCursorKey(event.target.value)} />

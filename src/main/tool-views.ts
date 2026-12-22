@@ -57,7 +57,7 @@ function attachGuards(contents: WebContents, id: string): void {
       action: "allow",
       overrideBrowserWindowOptions: {
         autoHideMenuBar: true,
-        title: tool?.name ?? "My Bot",
+        title: tool?.name ?? "Elevate OS",
         webPreferences: preferences(id),
       },
     };

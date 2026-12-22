@@ -51,16 +51,16 @@ const COMPANION_ROOT_FLAG = "--set-path=/";
 export function serveOffFor(onArgs: readonly string[]): string[] {
   const mount = onArgs.find((arg) => arg.startsWith("--set-path=")) ?? COMPANION_ROOT_FLAG;
   if (mount !== COMPANION_PATH_FLAG && mount !== COMPANION_ROOT_FLAG) {
-    throw new Error("My Bot will not remove that Tailscale Serve path.");
+    throw new Error("Elevate OS will not remove that Tailscale Serve path.");
   }
   for (const arg of onArgs) {
     if (arg.startsWith("--https=") || arg.startsWith("--http=") || arg.startsWith("--tcp=") || arg.startsWith("--tls-terminated-tcp=")) {
-      throw new Error("My Bot will not remove a Tailscale Serve listener on another port.");
+      throw new Error("Elevate OS will not remove a Tailscale Serve listener on another port.");
     }
   }
   const off = ["serve", COMPANION_HTTPS_FLAG, mount, "off"];
   if (off.some((arg) => arg === "reset" || arg === "--yes" || arg.includes("funnel") || /(^|[^\d])(3847|8791)([^\d]|$)/.test(arg))) {
-    throw new Error("My Bot will not reset Tailscale Serve.");
+    throw new Error("Elevate OS will not reset Tailscale Serve.");
   }
   return off;
 }

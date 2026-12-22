@@ -12,7 +12,7 @@ data class Bot(
     val preview: String = "",
     val protected: Boolean = false,
     val unread: Int = 0,
-    /** "#RRGGBB" from My Bot 0.13.0 and later; blank from an older laptop (the phone then picks the default). */
+    /** "#RRGGBB" from Elevate OS 0.13.0 and later; blank from an older laptop (the phone then picks the default). */
     val color: String = "",
 )
 
@@ -29,10 +29,10 @@ data class ChatMessage(
     val draft: OutgoingDraft? = null,
     val clarify: ClarifyState? = null,
     val page: PageRef? = null,
-    /** A bot My Bot created from this chat, with an Open bot button. */
+    /** A bot Elevate OS created from this chat, with an Open bot button. */
     val bot: BotRef? = null,
     val attachments: List<ChatAttachment> = emptyList(),
-    /** In a group chat: the member who wrote this reply (My Bot 0.14.1 and later), else null. */
+    /** In a group chat: the member who wrote this reply (Elevate OS 0.14.1 and later), else null. */
     val speaker: Speaker? = null,
 )
 

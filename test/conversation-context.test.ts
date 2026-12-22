@@ -33,7 +33,7 @@ describe("conversation context", () => {
       { role: "user", text: "first" },
       { role: "assistant", text: "reply" },
       { role: "user", text: "second" },
-    ])).toBe("User: first\nMy Bot: reply");
+    ])).toBe("User: first\nElevate OS: reply");
     expect(chatContext([])).toBe("");
   });
 
@@ -46,7 +46,7 @@ describe("conversation context", () => {
       { role: "user", text: "yes" },
     ];
     const missed = contextSinceOwnReply(chat, (label) => label === "stepfun/step-3.7-flash:free");
-    expect(missed).toBe("User: text Aleyda 143\nMy Bot: Draft ready. Send it?");
+    expect(missed).toBe("User: text Aleyda 143\nElevate OS: Draft ready. Send it?");
   });
 });
 

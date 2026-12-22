@@ -127,9 +127,9 @@ export async function exchangeCredential(action: "read" | "write" | "delete", ta
   if (secret && args.some((arg) => arg.includes(secret))) throw new Error("The token must stay off the command line.");
   const result = await launch("powershell.exe", args, action === "write" ? secret : "");
   if (secret && (result.stderr.includes(secret) || result.stdout.includes(secret) && action === "write")) {
-    throw new Error(action === "write" ? "My Bot could not store the GitHub token." : "My Bot could not read the GitHub token.");
+    throw new Error(action === "write" ? "Elevate OS could not store the GitHub token." : "Elevate OS could not read the GitHub token.");
   }
-  if (result.code !== 0) throw new Error(action === "write" ? "My Bot could not store the GitHub token." : "My Bot could not read the GitHub token.");
+  if (result.code !== 0) throw new Error(action === "write" ? "Elevate OS could not store the GitHub token." : "Elevate OS could not read the GitHub token.");
   const value = result.stdout.trim();
   return value || null;
 }
@@ -143,7 +143,7 @@ export function launchPowerShell(command: string, args: string[], stdin: string)
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => { stdout += chunk; });
     child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.on("error", () => reject(new Error("My Bot could not open Credential Manager.")));
+    child.on("error", () => reject(new Error("Elevate OS could not open Credential Manager.")));
     child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
     child.stdin.write(stdin);
     child.stdin.end();

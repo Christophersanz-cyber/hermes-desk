@@ -1,5 +1,5 @@
 /**
- * Reads "create a new bot named X with these rules and skills" from the My Bot chat.
+ * Reads "create a new bot named X with these rules and skills" from the Elevate OS chat.
  * A plain parser, no model call: what it returns is only what the message said.
  * Nothing is invented. A missing title, description, rule, or skill stays empty.
  */
@@ -57,7 +57,7 @@ export function nextFreeSlug(slug: string, taken: (candidate: string) => boolean
 const NAMELESS =
   /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:create|make|build|set\s*up|add|spin\s+up)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:(?:new\s+(?:hermes\s+)?(?:bot|agent|profile)\b(?:\s+(?:for\s+me|please))?[.!?]?\s*$)|(?:new\s+)?(?:hermes\s+)?bot\s+with\s+(?:these\s+|the\s+following\s+|some\s+)?(?:rules|skills)\b)/i;
 
-/** True when a message is asking My Bot to create a bot (named or not). */
+/** True when a message is asking Elevate OS to create a bot (named or not). */
 export function looksLikeBotRequest(text: string): boolean {
   return TRIGGER.test(text) || NAMELESS.test(text);
 }

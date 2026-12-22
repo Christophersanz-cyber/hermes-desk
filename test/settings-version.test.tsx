@@ -30,7 +30,7 @@ describe("Settings shows the running binary version", () => {
     expect(displayVersion(undefined, "0.9.7")).toBe("0.9.7");
   });
 
-  it("prints My Bot APP_VERSION from boot, not a stale 0.9.4 string", async () => {
+  it("prints Elevate OS APP_VERSION from boot, not a stale 0.9.4 string", async () => {
     window.hermesDesk = {
       boot: async () => ({
         version: APP_VERSION,
@@ -52,9 +52,9 @@ describe("Settings shows the running binary version", () => {
       }),
     } as DeskApi;
     await render(<SettingsScreen settings={defaultSettings()} />);
-    expect(document.body.textContent).toContain(`My Bot ${APP_VERSION}`);
+    expect(document.body.textContent).toContain(`Elevate OS ${APP_VERSION}`);
     expect(document.body.textContent).toContain("C:\\Users\\chris\\AppData\\Local\\Programs\\My Bot\\MyBot.exe");
     expect(document.body.textContent).not.toContain("0.9.4");
-    expect(APP_VERSION).toBe("0.16.8");
+    expect(APP_VERSION).toBe("0.16.9");
   });
 });

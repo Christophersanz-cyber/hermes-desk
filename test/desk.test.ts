@@ -616,7 +616,7 @@ describe("clear chat", () => {
     expect(createDesk({ dataDir: data, env, runner: scripted(() => ({ stdout: "" })) }).getSettings().headerIcon).toBe("bell");
   });
 
-  it("answers a cloud-agent request on a Hermes bot and on My Bot", async () => {
+  it("answers a cloud-agent request on a Hermes bot and on Elevate OS", async () => {
     const { home, data } = tempHome();
     writeProfile(home, "front-desk", { "SOUL.md": "Hi\n" });
     const urls: string[] = [];
@@ -710,7 +710,7 @@ describe("clear chat", () => {
     expect(pages).toHaveLength(1);
     expect(desk.page(pages[0].pageId).body).toBe("The build is green.");
     const saved = [];
-    for await (const event of desk.streamChat("my-bot", "save a file named notes.txt: Sample line from My Bot.", [])) saved.push(event);
+    for await (const event of desk.streamChat("my-bot", "save a file named notes.txt: Sample line from Elevate OS.", [])) saved.push(event);
     expect(saved.some((event) => event.type === "done" && event.text.includes("notes.txt"))).toBe(true);
     expect(desk.library("my-bot").some((item) => item.kind === "file" && item.name === "notes.txt")).toBe(true);
     expect(desk.messages("front-desk")[0]?.text).toBe("write a page called Weekly note");

@@ -150,7 +150,7 @@ export async function callX(options: {
 }): Promise<string> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const token = options.token.trim();
-  if (!token) return "Connect X in Settings, on the Connectors page. My Bot does not use an xAI key.";
+  if (!token) return "Connect X in Settings, on the Connectors page. Elevate OS does not use an xAI key.";
   const sending = /\b(post|tweet|send)\b/i.test(options.input);
   const path = sending ? "/tweets" : "/users/me";
   const controller = new AbortController();

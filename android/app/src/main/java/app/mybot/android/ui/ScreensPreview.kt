@@ -20,7 +20,7 @@ import app.mybot.android.data.ChatModelOption
 import app.mybot.android.data.LinkStatus
 
 internal val sampleBots = listOf(
-    Bot("my-bot", "My Bot", pinned = true, preview = "Here's your plan for tomorrow…"),
+    Bot("my-bot", "Elevate OS", pinned = true, preview = "Here's your plan for tomorrow…"),
     Bot("front-desk", "Front Desk", pinned = true, preview = "2 new patient requests", unread = 2),
     Bot("mail", "Mail", pinned = true, preview = "Drafted a reply to Dr. Patel", unread = 1),
     Bot("grok", "Research", preview = "Summary of the CMS rule change"),

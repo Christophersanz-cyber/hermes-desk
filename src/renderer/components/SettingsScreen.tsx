@@ -268,12 +268,12 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     <AvatarFace value={account?.avatar || ""} name={account?.displayName || boot?.accountName || "Account"} />
                     <div className="grow">
                       <strong>{account?.displayName || boot?.accountName || "This computer"}</strong>
-                      <p>My Bot {version}. Local account. There is no sign-in to My Bot itself.</p>
+                      <p>Elevate OS {version}. Local account. There is no sign-in to Elevate OS itself.</p>
                       {boot?.execPath && <p className="meta">{boot.execPath}{boot.packaged === false ? " · local build" : ""}</p>}
                     </div>
                     <button className="pill" onClick={() => setProfileOpen(true)}>Edit profile</button>
                   </div>
-                  <p>Bots run on Hermes on this laptop. The model comes from each Hermes profile. The usual setup is Nous first, with ChatGPT as the fallback. My Bot does not change that unless you save a different provider on that bot.</p>
+                  <p>Bots run on Hermes on this laptop. The model comes from each Hermes profile. The usual setup is Nous first, with ChatGPT as the fallback. Elevate OS does not change that unless you save a different provider on that bot.</p>
                   <p>Tool bots keep their own website logins. The Grok site tile stays grok.com. Grok in the model picker uses the grok CLI (Grok Build) when it is installed.</p>
                 </div>
               </Group>
@@ -282,12 +282,12 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   <div className="set-row">
                     <div className="grow">
                       <strong>Icon next to Share</strong>
-                      <p>This is the round notifications button. Opening it clears the blue dot. The default icon is the My Bot Halo mark. The tray uses that same mark. The window and taskbar keep their own icon.</p>
+                      <p>This is the round notifications button. Opening it clears the blue dot. The default icon is the Elevate OS Halo mark. The tray uses that same mark. The window and taskbar keep their own icon.</p>
                     </div>
                   </div>
                   <div className="icon-choices" role="radiogroup" aria-label="Notifications button icon">
                     {([
-                      ["logo", "My Bot"],
+                      ["logo", "Elevate OS"],
                       ["bell", "Bell"],
                       ["mic", "Mic"],
                     ] as const).map(([choice, label]) => {
@@ -405,7 +405,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     </select>
                   </Row>
                   ) : (
-                  <Row title="Accent" sub={`The accent comes with the ${settings.themeColors === "cortana" ? "Cortana" : "My Bot"} colour set.`}>
+                  <Row title="Accent" sub={`The accent comes with the ${settings.themeColors === "cortana" ? "Cortana" : "Elevate OS"} colour set.`}>
                     <span className="set-value">{settings.themeColors === "cortana" ? "Halo blue" : "Periwinkle"}</span>
                   </Row>
                   )}
@@ -428,10 +428,10 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       {mics.map((mic) => <option key={mic} value={mic}>{mic}</option>)}
                     </select>
                   </Row>
-                  <Row title="Open at login" sub="Windows opens My Bot when you sign in.">
+                  <Row title="Open at login" sub="Windows opens Elevate OS when you sign in.">
                     <Toggle on={settings.openAtLogin} label="Open at login" onClick={() => void save({ openAtLogin: !settings.openAtLogin })} />
                   </Row>
-                  <Row title="Use hardware acceleration" sub={boot && boot.hardwareAcceleration !== settings.hardwareAcceleration ? "Restart My Bot to apply this." : undefined}>
+                  <Row title="Use hardware acceleration" sub={boot && boot.hardwareAcceleration !== settings.hardwareAcceleration ? "Restart Elevate OS to apply this." : undefined}>
                     <Toggle on={settings.hardwareAcceleration} label="Use hardware acceleration" onClick={() => void save({ hardwareAcceleration: !settings.hardwareAcceleration })} />
                   </Row>
                 </div>
@@ -507,8 +507,8 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             <>
               <Group label="Your computer">
                 <div className="set-card">
-                  <Row title="Execution on this computer" sub="My Bot opens files and runs tasks through Hermes on this computer. Approvals still wait for Once or Deny." />
-                  <Row title="Route traffic through this computer" sub="My Bot does not route other apps' traffic. It talks only to the Hermes gateway already running here." />
+                  <Row title="Execution on this computer" sub="Elevate OS opens files and runs tasks through Hermes on this computer. Approvals still wait for Once or Deny." />
+                  <Row title="Route traffic through this computer" sub="Elevate OS does not route other apps' traffic. It talks only to the Hermes gateway already running here." />
                 </div>
               </Group>
               <Group label="Manage devices">
@@ -524,7 +524,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       <button className="icon-btn" type="button" aria-expanded={deviceMenu} aria-label="About this computer" onClick={() => setDeviceMenu((open) => !open)}>···</button>
                     </div>
                   )}
-                  {deviceMenu && <p className="meta">My Bot is attached only to the Hermes gateway on this computer. It will not start a second gateway. There is no device list to manage.</p>}
+                  {deviceMenu && <p className="meta">Elevate OS is attached only to the Hermes gateway on this computer. It will not start a second gateway. There is no device list to manage.</p>}
                 </div>
               </Group>
               <Group label="Bot's computer">
@@ -570,7 +570,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             <>
               <Group label="Brain access">
                 <div className="set-card">
-                  <p className="meta">Claude Code keeps its destructive-command blocklist. Codex and Grok do not have a command blocklist in Full access. Sending, deploying, and deleting through My Bot tools still need your OK.</p>
+                  <p className="meta">Claude Code keeps its destructive-command blocklist. Codex and Grok do not have a command blocklist in Full access. Sending, deploying, and deleting through Elevate OS tools still need your OK.</p>
                   {(() => {
                     const current = settings.brainAccess ?? DEFAULT_BRAIN_ACCESS;
                     const full = current === "full";
@@ -578,7 +578,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                       <div className="set-row">
                         <div className="grow">
                           <strong>Full access (no prompts)</strong>
-                          <p>Claude and Codex work on this computer without permission prompts. Claude keeps its destructive-command blocklist; Codex and Grok run without a command blocklist. Sending, deploying, and deleting through My Bot tools still need your OK.</p>
+                          <p>Claude and Codex work on this computer without permission prompts. Claude keeps its destructive-command blocklist; Codex and Grok run without a command blocklist. Sending, deploying, and deleting through Elevate OS tools still need your OK.</p>
                         </div>
                         <button
                           className={full ? "toggle on" : "toggle"}
@@ -595,7 +595,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     const detail = level === "readonly"
                       ? "Read and search any file. No commands."
                       : level === "full"
-                        ? "No permission prompts. Claude keeps its destructive-command blocklist; Codex and Grok have no command blocklist. Sending, deploying, and deleting through My Bot tools still need your OK."
+                        ? "No permission prompts. Claude keeps its destructive-command blocklist; Codex and Grok have no command blocklist. Sending, deploying, and deleting through Elevate OS tools still need your OK."
                         : "Read anywhere, plus safe commands (npx, node, npm, git without force-push, python, dir/ls) without a prompt.";
                     return (
                       <div key={level} className="set-row">
@@ -770,7 +770,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
             <>
               <Group label="Mobile">
                 <div className="set-card">
-                  <Row title="Phone companion" sub="Off until you turn it on. The phone reaches this computer through Tailscale. My Bot does not open it to the public internet.">
+                  <Row title="Phone companion" sub="Off until you turn it on. The phone reaches this computer through Tailscale. Elevate OS does not open it to the public internet.">
                     <Toggle on={Boolean(mobile?.enabled)} label="Phone companion" onClick={() => void window.hermesDesk.setMobileEnabled(!mobile?.enabled).then(setMobile)} />
                   </Row>
                   {mobile?.listening && <p className="meta">Listening on this computer only{mobile.port ? ` (${mobile.port})` : ""}.</p>}
@@ -783,9 +783,9 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                   <div className="set-card">
                     {mobile.qrDataUrl
                       ? <img src={mobile.qrDataUrl} alt="Pairing code" width={220} height={220} />
-                      : <p>A code appears here once My Bot has a private address on your tailnet.</p>}
+                      : <p>A code appears here once Elevate OS has a private address on your tailnet.</p>}
                     {mobile.pairingCode && <p className="pairing-code" style={{ fontSize: 28, fontWeight: 700, letterSpacing: "0.12em", color: "#ffffff", margin: "12px 0 4px" }}>{mobile.pairingCode}</p>}
-                    <p className="meta">Scan the code in the My Bot app, or type the short code there. You do not have to be next to this computer. The code works once, for about 10 minutes. The phone needs Tailscale and this computer must stay on.</p>
+                    <p className="meta">Scan the code in the Elevate OS app, or type the short code there. You do not have to be next to this computer. The code works once, for about 10 minutes. The phone needs Tailscale and this computer must stay on.</p>
                   </div>
                 </Group>
               )}
@@ -810,7 +810,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     }}>Set up</button>
                     <button className="pill" disabled={!backup?.configured || backup.syncing} onClick={() => void window.hermesDesk.backupSyncNow().then(setBackup)}>Sync now</button>
                   </div>
-                  <p className="meta">On the backup computer, open My Bot Mobile settings (or run the pairing command) to get a code. It works once, for about 10 minutes.</p>
+                  <p className="meta">On the backup computer, open Elevate OS Mobile settings (or run the pairing command) to get a code. It works once, for about 10 minutes.</p>
                 </div>
               </Group>
               <Group label="Paired phones">
@@ -844,7 +844,7 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
               </Group>
               <div className="set-card">
                 <div className="set-row">
-                  <strong>My Bot usage</strong>
+                  <strong>Elevate OS usage</strong>
                   <div className="segmented" role="group" aria-label="Usage breakdown">
                     <button className={usageSplit === "source" ? "on" : ""} onClick={() => setUsageSplit("source")}>By source</button>
                     <button className={usageSplit === "bot" ? "on" : ""} onClick={() => setUsageSplit("bot")}>By bot</button>

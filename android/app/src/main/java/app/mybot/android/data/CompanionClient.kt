@@ -70,7 +70,7 @@ class CompanionClient(
         http.newCall(request).execute().use { response ->
             val json = response.json()
             if (!response.isSuccessful) throw CompanionException(json.optString("error", "That pairing code is not valid."), response.code)
-            json.optString("token").ifBlank { throw CompanionException("My Bot did not return a pairing token.") }
+            json.optString("token").ifBlank { throw CompanionException("Elevate OS did not return a pairing token.") }
         }
     }
 
@@ -126,7 +126,7 @@ class CompanionClient(
         }
     }
 
-    /** Group chats (My Bot 0.14.1). An older computer answers 404, which callers treat as no groups. */
+    /** Group chats (Elevate OS 0.14.1). An older computer answers 404, which callers treat as no groups. */
     suspend fun groups(baseUrl: String, token: String): List<Group> = withContext(Dispatchers.IO) {
         parseGroupList(authed(baseUrl, token, "/api/groups"))
     }
@@ -144,7 +144,7 @@ class CompanionClient(
 
     /**
      * Bytes of one attachment on one chat message (an image a bot made, for example). The
-     * computer only serves files My Bot stored itself. Refuses anything over [REPLY_FILE_MAX_BYTES].
+     * computer only serves files Elevate OS stored itself. Refuses anything over [REPLY_FILE_MAX_BYTES].
      */
     suspend fun attachment(baseUrl: String, token: String, slug: String, messageId: String, index: Int): ByteArray = withContext(Dispatchers.IO) {
         val request = Request.Builder()
@@ -203,7 +203,7 @@ class CompanionClient(
             if (response.code == 401) throw CompanionException("This phone is not paired.", 401)
             if (!response.isSuccessful) {
                 val error = runCatching { response.body?.string().orEmpty() }.getOrDefault("")
-                throw CompanionException(errorMessage(error, "My Bot could not send that."), response.code)
+                throw CompanionException(errorMessage(error, "Elevate OS could not send that."), response.code)
             }
             val source = response.body?.source() ?: return@use
             val event = StringBuilder()
@@ -399,7 +399,7 @@ class CompanionClient(
     private fun Response.requireJson(token: String): JSONObject {
         val json = json()
         if (code == 401) throw CompanionException("This phone is not paired.", 401)
-        if (!isSuccessful) throw CompanionException(json.optString("error", "My Bot could not do that."), code)
+        if (!isSuccessful) throw CompanionException(json.optString("error", "Elevate OS could not do that."), code)
         return json
     }
 
@@ -423,7 +423,7 @@ class CompanionClient(
         return try {
             prepareRequestUrl(base + suffix)
         } catch (_: CleartextRefused) {
-            throw CompanionException("My Bot only uses HTTP on this phone, localhost, and your tailnet.", 400)
+            throw CompanionException("Elevate OS only uses HTTP on this phone, localhost, and your tailnet.", 400)
         }
     }
 

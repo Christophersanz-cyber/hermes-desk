@@ -76,7 +76,7 @@ fun ElevationSettingsCard(
         }
         Spacer(Modifier.height(10.dp))
         Text("Laptop workspace: ${if (state.elevationLaptopEnabled) "On" else "Off"}", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Text(state.elevationStatusDetail.ifBlank { "Pair with My Bot to see advisor connection status." }, color = FgSoft, fontSize = 13.sp, lineHeight = 18.sp)
+        Text(state.elevationStatusDetail.ifBlank { "Pair with Elevate OS to see advisor connection status." }, color = FgSoft, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 

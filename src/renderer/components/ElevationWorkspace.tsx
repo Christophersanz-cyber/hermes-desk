@@ -461,12 +461,12 @@ export function ElevationWorkspace({
           <span className="elevation-mark" aria-hidden="true">E</span>
           <div>
             <h1>Elevation HFC</h1>
-            <p>Native workspace in My Bot · runs locally on this laptop</p>
+            <p>Native workspace in Elevate OS · runs locally on this laptop</p>
           </div>
         </div>
         <div className="elevation-header-status">
           <span className="elevation-live-pill">{auth?.signedIn ? `Supabase Synced · ${auth.projectRef}` : "Supabase · Sign in"}</span>
-          <span className="elevation-live-pill">Client Portal Live</span>
+          <span className="elevation-live-pill">Elevate Web OS live</span>
         </div>
       </header>
       <nav className="elevation-tabs" aria-label="Elevation sections">
@@ -501,7 +501,7 @@ function CommandCenterView({ data, onNew, onOpenEngagement, onOpenWorkbook, onIm
       <div className="elevation-command-head">
         <div>
           <h2>Command Center</h2>
-          <p>Live KPIs, active engagements and recent client portal uploads.</p>
+          <p>Live KPIs, active engagements and recent Elevate Web OS uploads.</p>
         </div>
         <div className="row-actions">
           <button className="text-btn" type="button" onClick={onImportFromLocal}>Import from C:\</button>
@@ -513,7 +513,7 @@ function CommandCenterView({ data, onNew, onOpenEngagement, onOpenWorkbook, onIm
       <div className="elevation-kpis">
         <KpiCard title="Active Engagements" value={String(kpis.activeEngagements)} note={kpis.activeEngagementsNote} />
         <KpiCard title="Pipeline Value" value={formatMoney(kpis.pipelineValue)} note={`Across ${kpis.pipelineOpportunities} opportunities`} />
-        <KpiCard title="New Portal Uploads" value={String(kpis.newPortalUploads)} note="Recent client files" />
+        <KpiCard title="New Elevate Web OS Uploads" value={String(kpis.newPortalUploads)} note="Recent client files" />
         <KpiCard title="Awaiting Approval" value={String(kpis.awaitingApproval)} note="Client documents" />
       </div>
       <div className="elevation-split">
@@ -559,7 +559,7 @@ function EngagementTable({ title, rows, onOpen }: { title: string; rows: Elevati
 function UploadList({ uploads }: { uploads: ElevationCommandCenter["uploads"] }) {
   return (
     <section className="elevation-panel">
-      <h3>Recent client portal uploads</h3>
+      <h3>Recent Elevate Web OS uploads</h3>
       <ul className="elevation-uploads">
         {uploads.map((row) => (
           <li key={row.id}>
@@ -670,7 +670,7 @@ function InboxView({ items, loading, onOpen }: { items: ElevationInboxItem[]; lo
           ))}
           {items.length === 0 && (
             <li className="meta elevation-inbox-empty">
-              No unread client uploads or inbound messages yet — new client portal files and approvals will appear here.
+              No unread client uploads or inbound messages yet — new Elevate Web OS files and approvals will appear here.
             </li>
           )}
         </ul>

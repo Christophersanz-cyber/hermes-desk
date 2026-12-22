@@ -10,7 +10,7 @@ import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.16.8";
+export const APP_VERSION = "0.16.9";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -91,7 +91,7 @@ export type DeskSettings = {
   lastProfile: string | null;
   brain?: BrainId;
   claudeModel?: string;
-  /** Plain My Bot messages skip the planner. Default on. Off restores the always-plan path. */
+  /** Plain Elevate OS messages skip the planner. Default on. Off restores the always-plan path. */
   fastMyBot?: boolean;
   /** Send every shared fact and the full other-chat digest. Default off. */
   sendAllMemory?: boolean;
@@ -112,7 +112,7 @@ export type DeskSettings = {
   googleClientId?: string;
   googleClientSecret?: string;
   microsoftClientId?: string;
-  /** When false (default), standard My Bot is unchanged — no Workspaces rail item. */
+  /** When false (default), standard Elevate OS is unchanged — no Workspaces rail item. */
   elevationWorkspaceEnabled?: boolean;
   elevation?: ElevationWorkspaceConfig;
   drives?: DrivesSettings;
@@ -192,7 +192,7 @@ export type DeskMessage = {
   question?: DeskQuestion;
   clarify?: DeskClarify;
   page?: { id: string; title: string };
-  /** A bot that My Bot created from this chat, with an Open button. */
+  /** A bot that Elevate OS created from this chat, with an Open button. */
   bot?: { slug: string; displayName: string };
   secretForm?: { name: string; state: "open" | "saved" };
   /** Real start (the user's message) and end (the reply) of the work behind this reply. */

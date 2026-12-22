@@ -101,11 +101,11 @@ class AttachmentUiTest {
         state = DeskUiState(
             status = LinkStatus.LaptopOffline,
             selected = Bot("front-desk", "Front Desk"),
-            notice = "The laptop is offline, so that file was not sent. Try again when My Bot on the laptop is on.",
+            notice = "The laptop is offline, so that file was not sent. Try again when Elevate OS on the laptop is on.",
             pending = listOf(PendingAttachment("a", "FAKE-note.txt", 24, "")),
         )
         show()
-        compose.onNodeWithText("The laptop is offline, so that file was not sent. Try again when My Bot on the laptop is on.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("The laptop is offline, so that file was not sent. Try again when Elevate OS on the laptop is on.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("FAKE-note.txt").assertIsDisplayed()
     }
 }

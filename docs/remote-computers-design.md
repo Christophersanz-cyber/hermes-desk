@@ -1,16 +1,16 @@
-# Remote computers for My Bot: design
+# Remote computers for Elevate OS: design
 
 Status: proposal, not built. Nothing in `src/` changes in this PR.
-Written against `main` at `cf262f2` (My Bot 0.9.7, Hermes Agent 0.23.x).
+Written against `main` at `cf262f2` (Elevate OS 0.9.7, Hermes Agent 0.23.x).
 Everything below that says "exists" or "today" was read from that commit and from the two cloud branches (`cursor/mybot-cloud-server`, `claude/mybot-cloud-laptop`). Nothing was run on a Windows PC.
 
 ## 1. Goal
 
-My Bot should be able to run commands on, and read and write files on, **other computers the user owns**. That is how Grok Bot's desktop app works: the small app on the far computer connects **out**, waits, shows or relays an approval for each risky command, runs it, and streams the output back.
+Elevate OS should be able to run commands on, and read and write files on, **other computers the user owns**. That is how Grok Bot's desktop app works: the small app on the far computer connects **out**, waits, shows or relays an approval for each risky command, runs it, and streams the output back.
 
 Concretely:
 
-- A Hermes bot (or My Bot itself) can say "run `npm test` on the office PC" or "read `C:\Work\notes.txt` on the laptop".
+- A Hermes bot (or Elevate OS itself) can say "run `npm test` on the office PC" or "read `C:\Work\notes.txt` on the laptop".
 - The user approves on the desk, or on the phone, before anything risky runs.
 - The far computer opens no inbound port.
 - Every action is logged on both ends.
@@ -23,8 +23,8 @@ The code already uses "computer" for something else. `src/hermes/computer.ts` an
 
 | Word | Meaning |
 |---|---|
-| **Desk** | the My Bot Electron app, running Hermes on the user's main PC |
-| **Node** | the small helper, "My Bot Node", on another computer |
+| **Desk** | the Elevate OS Electron app, running Hermes on the user's main PC |
+| **Node** | the small helper, "Elevate OS Node", on another computer |
 | **Remote computer** | the user-facing word for a paired node (Settings, Computers) |
 | **Sandbox** | the existing per-bot Docker computer (keep the current UI word "Computer" for now, rename later) |
 
@@ -66,13 +66,13 @@ Conclusion: **make Tailscale WebSocket the primary transport (Phases 1 to 3). Tr
 
 ### 3.2 A zero-code first step: Hermes' own SSH backend
 
-Hermes already has `terminal.backend: ssh` (documented: `TERMINAL_SSH_HOST`, `TERMINAL_SSH_USER`, `TERMINAL_SSH_PORT`, `TERMINAL_SSH_KEY`; connects with `BatchMode=yes`). My Bot's `computer.ts` writes `terminal.backend` already, so "this bot runs its commands on the office PC over SSH" is a small change.
+Hermes already has `terminal.backend: ssh` (documented: `TERMINAL_SSH_HOST`, `TERMINAL_SSH_USER`, `TERMINAL_SSH_PORT`, `TERMINAL_SSH_KEY`; connects with `BatchMode=yes`). Elevate OS's `computer.ts` writes `terminal.backend` already, so "this bot runs its commands on the office PC over SSH" is a small change.
 
 It is worth shipping as **Phase 0** because it works in days, but it is not the goal:
 
 - It needs an **inbound** SSH server on the far computer (OpenSSH Server on Windows, or Tailscale SSH on macOS/Linux). That is the opposite of "connects out".
 - It is all-or-nothing per bot profile. Every shell command that bot runs goes to that machine. A bot cannot choose between machines per call.
-- My Bot sees only Hermes' own approval frames. It has no per-machine allowlist, no audit log of its own, no file scoping.
+- Elevate OS sees only Hermes' own approval frames. It has no per-machine allowlist, no audit log of its own, no file scoping.
 
 ## 4. Architecture
 
@@ -91,8 +91,8 @@ It is worth shipping as **Phase 0** because it works in days, but it is not the 
                         │ WebSocket over Tailscale (wss via serve, or ws on the 100.x IP)
                         │  ▲ connects OUT from the node; no inbound port on the node
                   ┌─────┴──┴────────┐          Phase 4 fallback: same frames, end-to-end
-                  │  My Bot Node    │          encrypted, carried as jobs through
-                  │ exec · fs       │          My Bot Cloud (PR #2) when the node cannot
+                  │  Elevate OS Node    │          encrypted, carried as jobs through
+                  │ exec · fs       │          Elevate OS Cloud (PR #2) when the node cannot
                   │ local ceiling   │          join the tailnet.
                   │ local audit     │
                   └─────────────────┘
@@ -108,7 +108,7 @@ Roles:
 
 - **Primary:** WebSocket, subprotocol `mybot-node-v1` (same naming style as `hermes-gateway-v1`), to `wss://<desk>.<tailnet>.ts.net/mybot/api/node/ws`. If the tailnet does not allow `serve`, fall back to `ws://100.x.y.z:18791/api/node/ws`. That is the same fallback `Companion.expose()` already uses. Tailscale already encrypts that hop with WireGuard.
 - `Companion` is a plain `http.createServer`. Add `server.on("upgrade", …)` on both listeners, running the same `allowedClient()` check and the same bearer check. The node route needs `role === "node"` (5.1).
-- **Fallback (Phase 4):** the same JSON frames wrapped in an AES-GCM or XChaCha envelope and carried as `node_msg` jobs through My Bot Cloud.
+- **Fallback (Phase 4):** the same JSON frames wrapped in an AES-GCM or XChaCha envelope and carried as `node_msg` jobs through Elevate OS Cloud.
 - Open item to spike first: confirm Tailscale Serve passes the WebSocket upgrade on a path mount (`/mybot`). I expect it does; verify in Phase 1 day 1. If it does not, the node uses the 100.x fallback.
 
 ### 4.2 Connection lifecycle
@@ -311,7 +311,7 @@ Regex deny-lists are bypassable, so they are a safety net, not the control. The 
 
 ### 8.1 Recommended: the desk's MCP server, registered in each opted-in bot's `config.yaml`
 
-Hermes supports `mcp_servers:` in a profile's `config.yaml`, for both stdio (`command`, `args`, `env`) and HTTP (`url`, `headers`). It discovers the tools and offers them to the model like any other tool. My Bot already hosts an MCP endpoint and a stdio bridge. Today nothing registers it with Hermes (that code serves subscription CLIs and Claude Desktop). So:
+Hermes supports `mcp_servers:` in a profile's `config.yaml`, for both stdio (`command`, `args`, `env`) and HTTP (`url`, `headers`). It discovers the tools and offers them to the model like any other tool. Elevate OS already hosts an MCP endpoint and a stdio bridge. Today nothing registers it with Hermes (that code serves subscription CLIs and Claude Desktop). So:
 
 1. **Per-bot opt-in.** New setting `bots[slug].computers: { enabled: boolean }`, plus the node grants in 7.1. `saveComputerAccess(profileDir, slug, enabled)` in `src/hermes/computer.ts` writes or removes this block with the same yaml `Document` approach and backup as `saveComputer()`:
 
@@ -329,7 +329,7 @@ mcp_servers:
 
    Why stdio and not `url:`. The HTTP host binds a random port and a **new random token on every launch**, so a `url` plus `Authorization` header in `config.yaml` would go stale at every restart. The stdio form has no secret in the config and survives restarts. `claude-desktop.ts` already does the same for Claude Desktop.
 
-2. **Fix the bridge so it survives a desk restart.** `runStdioBridge()` reads `mcp-session.json` once at start. Hermes keeps the stdio child alive across turns, so after My Bot restarts, every call fails with "Open My Bot first" until Hermes recycles the child. Change it to re-read the session file when a request fails, and retry once. (Hermes' `idle_timeout_seconds` is not a reliable fix.)
+2. **Fix the bridge so it survives a desk restart.** `runStdioBridge()` reads `mcp-session.json` once at start. Hermes keeps the stdio child alive across turns, so after Elevate OS restarts, every call fails with "Open Elevate OS first" until Hermes recycles the child. Change it to re-read the session file when a request fails, and retry once. (Hermes' `idle_timeout_seconds` is not a reliable fix.)
 
 3. **Know which bot is calling.** Today the MCP host authenticates the *bridge* but has no idea which bot or turn is calling. Add a `--bot <slug>` argument on the bridge that becomes an `x-mybot-bot` header. `handleMcp` passes `{bot}` to the tool handler, which checks the grant. It is self-declared by a local process that already holds the session file, which is acceptable (same user, same machine), and the audit log records it as such. The mail profile is rejected unconditionally.
 
@@ -348,7 +348,7 @@ mcp_servers:
 
 6. **Ship a skill.** Add a small `remote-computers` skill (a `SKILL.md` in the bot's skills folder, which `src/hermes/skills.ts` already manages) that tells the bot to list computers first, prefer `argv`, run read-only checks before changes, and never chain destructive steps without asking. The skill is guidance only. The policy is enforced in code.
 
-7. **Approval card for a Hermes-originated call.** `externalCall()` posts its approval into the *My Bot* orchestrator chat. For bot-attributed calls, post it in **that bot's chat** instead, with the bot's avatar, so the phone's existing approval bubble shows it, and also fire `approval:pending` plus an OS notification (today `onExternalApproval` only goes to the renderer, so a hidden window means a missed prompt).
+7. **Approval card for a Hermes-originated call.** `externalCall()` posts its approval into the *Elevate OS* orchestrator chat. For bot-attributed calls, post it in **that bot's chat** instead, with the bot's avatar, so the phone's existing approval bubble shows it, and also fire `approval:pending` plus an OS notification (today `onExternalApproval` only goes to the renderer, so a hidden window means a missed prompt).
 
 If Hermes were running inside WSL on the user's PC, the Windows path in `command:` would not work from there. On the user's PC, Hermes is a native Windows install, so this is fine. Add a check that refuses to write the block when `settings.hermesBin` is not a Windows path, and tell the user why.
 
@@ -356,11 +356,11 @@ If Hermes were running inside WSL on the user's PC, the Windows path in `command
 
 | Option | Verdict |
 |---|---|
-| Hermes `terminal.backend: ssh` | Phase 0 stop-gap only (3.2): inbound SSH, one machine per bot, no My Bot approvals or audit |
+| Hermes `terminal.backend: ssh` | Phase 0 stop-gap only (3.2): inbound SSH, one machine per bot, no Elevate OS approvals or audit |
 | `url:` MCP entry in `config.yaml` | stale token and port after every restart |
 | A Hermes skill that shells out to `ssh` | the model chooses the command with no approval path of ours; no scoping or audit |
 | Node implements the Hermes gateway protocol | huge scope, and would mean a second gateway per machine, which the repo explicitly forbids (`forbidden-calls.test.ts`) |
-| Make "run on computer X" a chat-level concept in the orchestrator (`src/hermes/orchestrator.ts` plan steps) | good Phase 5 follow-up: My Bot's own planner could target a node. It still goes through the same `NodeTools` |
+| Make "run on computer X" a chat-level concept in the orchestrator (`src/hermes/orchestrator.ts` plan steps) | good Phase 5 follow-up: Elevate OS's own planner could target a node. It still goes through the same `NodeTools` |
 
 ## 9. Approval UX
 
@@ -387,7 +387,7 @@ The phone already has an approval bubble, but it only appears inside a chat the 
 - `GET /api/approvals` (pending, newest first) and an event stream or short poll so the phone learns of a new approval without opening a chat.
 - `POST /api/approval` keeps `{id, choice}` and gains `hash`. The desk rejects the answer if the hash does not match the pending request.
 - An Approvals tab in `mobile/app.js` and the Android app (`android/`), with a high-contrast card and Once/Deny only (no "always" from the phone in v1).
-- Out-of-app notification: there is none today. Options, in order of effort: the PWA web push (needs a push endpoint, so cloud), the Android app polling while foregrounded, or My Bot Cloud's `devices.push_token` column (exists in the PR #2 schema). Phase 2 ships foreground polling and the Approvals tab. Real push waits for the cloud.
+- Out-of-app notification: there is none today. Options, in order of effort: the PWA web push (needs a push endpoint, so cloud), the Android app polling while foregrounded, or Elevate OS Cloud's `devices.push_token` column (exists in the PR #2 schema). Phase 2 ships foreground polling and the Approvals tab. Real push waits for the cloud.
 
 ### 9.3 On the target (optional)
 
@@ -458,12 +458,12 @@ A separate small package, not another copy of Electron.
 - **CI:** a matrix job in `.github/workflows/ci.yml` (the box's `gh` token has `workflow` scope), run on version tags like the existing package jobs. Runners: `windows-latest`, `macos-latest`, `ubuntu-latest`, and an ARM Ubuntu runner. Publishes assets plus `SHA256SUMS` to a GitHub Release. Packaging jobs stay off for normal pushes, as today.
 - **Commands:** `mybot-node pair --desk <url> --code ABCD-EFGH`, `run`, `status`, `config`, `install-service`, `uninstall-service`, `unpair`, `approvals`.
 - **Run as a user service, not root:**
-  - Windows: a per-user Scheduled Task "My Bot Node" at logon with restart on failure (no admin needed). A real Windows Service later if wanted.
+  - Windows: a per-user Scheduled Task "Elevate OS Node" at logon with restart on failure (no admin needed). A real Windows Service later if wanted.
   - macOS: `~/Library/LaunchAgents/com.christophersanz.mybot-node.plist` with `KeepAlive`.
   - Linux: `~/.config/systemd/user/mybot-node.service` (note `loginctl enable-linger` for running when logged out).
 - **Config and data dirs:** `%APPDATA%\MyBotNode`, `~/Library/Application Support/MyBotNode`, `~/.config/mybot-node`.
 - **Signing (a real cost and lead time):** Windows needs an Authenticode certificate to avoid SmartScreen warnings. macOS needs a Developer ID and notarization, otherwise Gatekeeper blocks the download. Until then, document `curl`/`irm` install with a checksum and `xattr -d com.apple.quarantine` on macOS. Budget this separately.
-- **Alternative for Windows PCs that already run My Bot:** a `--node` mode of the existing Electron app, so those machines need no second install. It costs about 150 MB of resident memory for a helper, so keep it as an option, not the default.
+- **Alternative for Windows PCs that already run Elevate OS:** a `--node` mode of the existing Electron app, so those machines need no second install. It costs about 150 MB of resident memory for a helper, so keep it as an option, not the default.
 - **Same computer as the desk:** pair the desk to itself over loopback for testing. The node route accepts loopback, so Phase 1 can be developed on one machine.
 
 ## 13. Build plan

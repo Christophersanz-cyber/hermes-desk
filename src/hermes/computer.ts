@@ -90,7 +90,7 @@ export function terminalPlans(slug: string): { file: string; args: string[] }[] 
   const execArgs = ["exec", "-it", name, "bash"];
   return [
     { file: "wt.exe", args: ["-w", "0", "nt", "docker", ...execArgs] },
-    { file: "cmd.exe", args: ["/d", "/c", "start", "My Bot computer", "docker", ...execArgs] },
+    { file: "cmd.exe", args: ["/d", "/c", "start", "Elevate OS computer", "docker", ...execArgs] },
   ];
 }
 

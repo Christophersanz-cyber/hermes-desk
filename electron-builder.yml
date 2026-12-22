@@ -43,8 +43,8 @@ nsis:
   oneClick: true
   perMachine: false
   allowElevation: false
-  shortcutName: My Bot
-  uninstallDisplayName: My Bot
+  shortcutName: Elevate OS
+  uninstallDisplayName: Elevate OS
   include: build/installer.nsh
   artifactName: MyBot-${version}-win-x64-setup.exe
 portable:

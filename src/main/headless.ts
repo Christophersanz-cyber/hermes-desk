@@ -1,5 +1,5 @@
 /**
- * My Bot headless node: runs the phone companion server (port 18791) without Electron,
+ * Elevate OS headless node: runs the phone companion server (port 18791) without Electron,
  * for an always-on Linux box such as the Oracle Always Free VM.
  *
  * Same /api routes, pairing and Tailscale-only access as the desktop app. No window, no tray,
@@ -147,13 +147,13 @@ async function main(): Promise<void> {
     dataDir,
     staticDir: mobileDir(),
     version: version(),
-    accountName: () => `My Bot node (${os.hostname()})`,
+    accountName: () => `Elevate OS node (${os.hostname()})`,
     desk,
     tools: () => [],
   });
 
   const mcpHost = await startHeadlessMcp({ dataDir, phone: () => companion.phone });
-  // Hermes reads mcp_servers when its gateway starts. This writes only the My Bot entry (mail profile skipped, backups kept).
+  // Hermes reads mcp_servers when its gateway starts. This writes only the Elevate OS entry (mail profile skipped, backups kept).
   try {
     desk.syncPhoneMcp();
   } catch (error) {

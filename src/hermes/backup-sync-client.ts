@@ -134,7 +134,7 @@ export class BackupSyncClient {
         signal: AbortSignal.timeout(PULL_TIMEOUT_MS),
       });
     } catch {
-      throw new Error("My Bot could not reach the backup computer. Check the address and that Tailscale is on.");
+      throw new Error("Elevate OS could not reach the backup computer. Check the address and that Tailscale is on.");
     }
     let body: { token?: unknown; error?: unknown } = {};
     try { body = await response.json() as typeof body; } catch { body = {}; }

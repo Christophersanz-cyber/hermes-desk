@@ -52,21 +52,21 @@ export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }
         setMemory(String(next.memoryMb));
         setShared(next.sharedFolder);
       } catch (error) {
-        if (!cancel) setNotice(error instanceof Error ? error.message : "My Bot could not read this computer.");
+        if (!cancel) setNotice(error instanceof Error ? error.message : "Elevate OS could not read this computer.");
       }
     })();
     return () => { cancel = true; };
   }, [slug]);
 
   function fail(error: unknown) {
-    setNotice(plainError(error, "My Bot could not change this computer."));
+    setNotice(plainError(error, "Elevate OS could not change this computer."));
   }
 
   if (slug === "my-bot") {
     return (
       <div>
         <h3>Computer</h3>
-        <p>My Bot runs on this computer. It does not use a Hermes container.</p>
+        <p>Elevate OS runs on this computer. It does not use a Hermes container.</p>
       </div>
     );
   }
@@ -74,7 +74,7 @@ export function ComputerPane({ slug, locked }: { slug: string; locked: boolean }
   return (
     <div>
       <h3>Computer</h3>
-      {locked && <div className="lock">The mail profile stays on this laptop. My Bot will not move it into a container.</div>}
+      {locked && <div className="lock">The mail profile stays on this laptop. Elevate OS will not move it into a container.</div>}
       {config && config.backend !== "local" && config.backend !== "docker" && (
         <p className="meta">Hermes is using {config.backend}. Saving here switches this bot to this laptop or its own container.</p>
       )}

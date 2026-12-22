@@ -12,10 +12,10 @@ export type OAuthBrand = "Google" | "Microsoft";
 const MICROSOFT_HOST = /login\.microsoftonline\.com|login\.microsoft\.com|sts\.windows\.net/i;
 
 export const GOOGLE_REDIRECT_HELP =
-  "Google rejected the redirect URI. My Bot uses http://127.0.0.1 with a random port. That is allowed for Desktop clients. Web clients need the exact URI. Recreate the client as type Desktop app.";
+  "Google rejected the redirect URI. Elevate OS uses http://127.0.0.1 with a random port. That is allowed for Desktop clients. Web clients need the exact URI. Recreate the client as type Desktop app.";
 
 export const MICROSOFT_REDIRECT_HELP =
-  "Microsoft rejected the redirect URI (AADSTS50011). My Bot sends http://localhost:<port>/callback. In Azure → App registration → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows.";
+  "Microsoft rejected the redirect URI (AADSTS50011). Elevate OS sends http://localhost:<port>/callback. In Azure → App registration → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows.";
 
 export function oauthBrand(server: OAuthServer): OAuthBrand {
   const haystack = `${server.authorizationEndpoint}\n${server.tokenEndpoint}`;
@@ -107,7 +107,7 @@ export function readCallback(raw: string, expectedState: string, brand: OAuthBra
   try {
     url = new URL(raw);
   } catch {
-    return { error: "Sign-in did not return to My Bot." };
+    return { error: "Sign-in did not return to Elevate OS." };
   }
   const denied = url.searchParams.get("error")?.trim() || "";
   if (denied) {
@@ -176,7 +176,7 @@ export async function registerClient(server: OAuthServer, redirect: string, fetc
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      client_name: "My Bot",
+      client_name: "Elevate OS",
       redirect_uris: [redirect],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -186,7 +186,7 @@ export async function registerClient(server: OAuthServer, redirect: string, fetc
   const body = await readJson(response);
   const clientId = body && typeof body === "object" ? (body as { client_id?: unknown }).client_id : "";
   if (!response.ok || typeof clientId !== "string" || !clientId.trim()) {
-    throw new Error("That service did not accept My Bot’s sign-in. Paste an API key instead.");
+    throw new Error("That service did not accept Elevate OS’s sign-in. Paste an API key instead.");
   }
   return clientId.trim();
 }
@@ -244,7 +244,7 @@ export function tokenExchangeError(status: number, body: unknown, brand: OAuthBr
   const combined = `${code} ${detail}`.toLowerCase();
   const resolved = resolveOAuthBrand(brand, code, detail);
   if (resolved === "Google" && (status === 401 || code === "invalid_client" || combined.includes("client_secret"))) {
-    return "Google rejected the client. Desktop OAuth JSON includes a client secret (GOCSPX-…). Paste it under Sign-in apps. Google still labels it a secret, but it is not treated as confidential for installed apps. My Bot already sends PKCE.";
+    return "Google rejected the client. Desktop OAuth JSON includes a client secret (GOCSPX-…). Paste it under Sign-in apps. Google still labels it a secret, but it is not treated as confidential for installed apps. Elevate OS already sends PKCE.";
   }
   if (redirectUriFailed(code, detail)) {
     return redirectMismatchMessage(resolved);

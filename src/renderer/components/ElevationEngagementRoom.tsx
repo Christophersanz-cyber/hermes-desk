@@ -24,7 +24,7 @@ const DEAL_TABS: { id: DealTab; label: string }[] = [
   { id: "documents", label: "Documents" },
   { id: "contacts", label: "Contacts & Closing" },
   { id: "checklist", label: "Checklist" },
-  { id: "portal", label: "Client Portal" },
+  { id: "portal", label: "Elevate Web OS" },
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit Log" },
   { id: "workbook", label: "Workbook & CIM" },
@@ -471,11 +471,11 @@ function PortalTab({ state, loading, onOpenLive, onToggle }: { state: ElevationP
   return (
     <section className="elevation-panel">
       <div className="elevation-toolbar">
-        <button className="text-btn primary" type="button" onClick={onOpenLive}>Open Live Client Portal</button>
+        <button className="text-btn primary" type="button" onClick={onOpenLive}>Open Elevate Web OS</button>
         <span className="meta">{ELEVATION_CLIENT_PORTAL_URL}</span>
       </div>
-      <h3>Client Portal Preview</h3>
-      {loading ? <p className="meta">Loading portal access…</p> : (
+      <h3>Elevate Web OS preview</h3>
+      {loading ? <p className="meta">Loading Elevate Web OS access…</p> : (
         <>
           <p className="meta">{state?.invitationsPending ?? 0} pending invitation(s)</p>
           <table className="elevation-table">
@@ -490,7 +490,7 @@ function PortalTab({ state, loading, onOpenLive, onToggle }: { state: ElevationP
                   <td><button className="text-btn" type="button" onClick={() => onToggle(row.id, !row.revoked)}>{row.revoked ? "Restore" : "Revoke"}</button></td>
                 </tr>
               ))}
-              {(state?.access ?? []).length === 0 && <tr><td colSpan={5}>No portal access rows yet.</td></tr>}
+              {(state?.access ?? []).length === 0 && <tr><td colSpan={5}>No Elevate Web OS access rows yet.</td></tr>}
             </tbody>
           </table>
         </>

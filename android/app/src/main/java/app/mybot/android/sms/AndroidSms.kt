@@ -216,7 +216,7 @@ object SmsRuntime {
         if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Texts to confirm", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "When My Bot wants to send a text and needs your OK."
+                    description = "When Elevate OS wants to send a text and needs your OK."
                 },
             )
         }
@@ -225,7 +225,7 @@ object SmsRuntime {
         val tap = PendingIntent.getActivity(app, NOTE_ID, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val note = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("My Bot wants to send a text")
+            .setContentTitle("Elevate OS wants to send a text")
             .setContentText("Tap to review it. Nothing is sent until you tap Send.")
             .setContentIntent(tap)
             .setAutoCancel(true)

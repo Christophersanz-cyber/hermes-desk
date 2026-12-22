@@ -126,7 +126,7 @@ describe("Edit bot dialog", () => {
 describe("bot colours in the desk", () => {
   it("rings each bot in its colour, tints its replies, and updates after a save", async () => {
     window.innerWidth = 1400;
-    const bots = [bot("my-bot", "My Bot"), bot("mail", "Mail"), bot("scout", "Scout", "#A78BFA")];
+    const bots = [bot("my-bot", "Elevate OS"), bot("mail", "Mail"), bot("scout", "Scout", "#A78BFA")];
     let refresh: (payload: { slug: string }) => void = () => undefined;
     const history: Record<string, DeskMessage[]> = {
       mail: [message("u1", "user", "Any news?"), message("a1", "assistant", "Three new messages.")],

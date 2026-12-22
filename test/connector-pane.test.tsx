@@ -170,7 +170,7 @@ describe("Gmail consent Continue", () => {
     stubDesk({
       items: [view({ connectorId: "outlook" })],
       connect: async () => {
-        throw new Error("Microsoft rejected the redirect URI (AADSTS50011). My Bot sends http://localhost:<port>/callback. In Azure → App registration → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows.");
+        throw new Error("Microsoft rejected the redirect URI (AADSTS50011). Elevate OS sends http://localhost:<port>/callback. In Azure → App registration → Authentication → Mobile and desktop applications, add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows.");
       },
     });
     const settings = defaultSettings();

@@ -94,7 +94,7 @@ class TimerAndBackgroundTest {
         assertNull(replyNote("front-desk", "Front Desk", done, messages, "a2", null, foreground = false))
         assertNull(replyNote("front-desk", "Front Desk", done, listOf(old), "local-x", "Old answer", foreground = false))
         assertNull(replyNote("front-desk", "Front Desk", done, emptyList(), null, null, foreground = false))
-        assertEquals("My Bot replied", replyNote("my-bot", "", done, messages, null, null, foreground = false)?.title)
+        assertEquals("Elevate OS replied", replyNote("my-bot", "", done, messages, null, null, foreground = false)?.title)
     }
 
     @Test

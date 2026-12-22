@@ -42,7 +42,7 @@ function bot(slug: string, name: string, pinned: boolean): BotSummary {
 }
 
 const bots = [
-  bot("my-bot", "My Bot", true),
+  bot("my-bot", "Elevate OS", true),
   bot("front-desk", "Front Desk", true),
   bot("mail", "Mail", false),
 ];
@@ -172,20 +172,20 @@ describe("clear chat menu", () => {
     await render(<DeskScreen settings={settings()} />);
     expect(document.body.textContent).toContain("Bring the notes to the desk.");
     expect(document.body.textContent).not.toContain("Gmail");
-    await act(async () => { rightClick("My Bot"); });
-    const menu = document.querySelector("[aria-label=\"My Bot actions\"]");
+    await act(async () => { rightClick("Elevate OS"); });
+    const menu = document.querySelector("[aria-label=\"Elevate OS actions\"]");
     expect(menu?.textContent).toContain("Clear chat");
     expect(menu?.textContent).not.toContain("Delete");
     await act(async () => {
       [...(menu?.querySelectorAll("button") ?? [])].find((item) => item.textContent === "Clear chat")?.click();
     });
-    expect(document.body.textContent).toContain("Clear all messages with My Bot? This can't be undone.");
+    expect(document.body.textContent).toContain("Clear all messages with Elevate OS? This can't be undone.");
     await act(async () => {
       [...document.querySelectorAll("button")].find((item) => item.textContent === "Cancel")?.click();
     });
     expect(cleared).toEqual([]);
     expect(document.body.textContent).toContain("Bring the notes to the desk.");
-    await act(async () => { rightClick("My Bot"); });
+    await act(async () => { rightClick("Elevate OS"); });
     await act(async () => {
       [...document.querySelectorAll("button")].find((item) => item.textContent === "Clear chat")?.click();
     });
@@ -194,7 +194,7 @@ describe("clear chat menu", () => {
     });
     expect(cleared).toEqual(["my-bot"]);
     expect(document.body.textContent).not.toContain("Bring the notes to the desk.");
-    expect(document.body.textContent).toContain("Ask My Bot to search, code, or check a tool.");
+    expect(document.body.textContent).toContain("Ask Elevate OS to search, code, or check a tool.");
     await act(async () => { rightClick("Front Desk"); });
     expect(document.querySelector("[aria-label=\"Front Desk actions\"]")?.textContent).toContain("Clear chat");
     await act(async () => { rightClick("Mail"); });

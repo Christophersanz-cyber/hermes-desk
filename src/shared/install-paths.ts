@@ -79,3 +79,44 @@ export function looksLikeMyBotExe(execPath: string): boolean {
   if (/\\hermes desk\.exe$/i.test(path) || /\\hermes-desk\.exe$/i.test(path)) return true;
   return /\\programs\\hermes-desk\\/i.test(path) || /\\programs\\hermes desk\\/i.test(path);
 }
+
+/** Start Menu / Desktop shortcut this installer writes. productName stays My Bot. */
+export const CURRENT_SHORTCUT_FILE = "Elevate OS.lnk";
+/** Shortcut name written by 0.16.7 and 0.16.8. */
+export const LEGACY_SHORTCUT_FILE = "My Bot.lnk";
+
+export function standardLegacyShortcutPath(folder: string): string {
+  return `${folder.replace(/[\\/]+$/, "")}\\${LEGACY_SHORTCUT_FILE}`;
+}
+
+export function standardCurrentShortcutPath(folder: string): string {
+  return `${folder.replace(/[\\/]+$/, "")}\\${CURRENT_SHORTCUT_FILE}`;
+}
+
+/** True when the shortcut target is this app's installed executable. */
+export function shortcutTargetsThisApp(targetPath: string, appExe: string): boolean {
+  if (!targetPath.trim() || !appExe.trim()) return false;
+  return normalize(targetPath) === normalize(appExe);
+}
+
+/**
+ * Delete a leftover My Bot.lnk only at this installer's own Desktop or Start Menu
+ * Programs path, only after Elevate OS.lnk exists there, and only when the link
+ * targets this app. Other folders, pinned taskbar items, and foreign targets stay.
+ */
+export function shouldRemoveLegacyShortcut(options: {
+  linkPath: string;
+  targetPath: string;
+  desktop: string;
+  startMenuPrograms: string;
+  appExe: string;
+  newShortcutExists: boolean;
+}): boolean {
+  if (!options.newShortcutExists) return false;
+  const allowed = [
+    standardLegacyShortcutPath(options.desktop),
+    standardLegacyShortcutPath(options.startMenuPrograms),
+  ].map(normalize);
+  if (!allowed.includes(normalize(options.linkPath))) return false;
+  return shortcutTargetsThisApp(options.targetPath, options.appExe);
+}

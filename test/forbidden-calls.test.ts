@@ -44,7 +44,7 @@ describe("source does not start a second gateway", () => {
     const readme = readFileSync(path.resolve("README.md"), "utf8");
     expect(readme).not.toMatch(/never passes[^.]*`gateway start`/);
     expect(readme).toContain("`hermes gateway start` once");
-    expect(readme).not.toContain("My Bot does not bind a port.");
+    expect(readme).not.toContain("Elevate OS does not bind a port.");
     expect(readme).toContain("127.0.0.1:18791");
   });
 });

@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * One palette per system theme. Dark is the primary look; light follows the phone setting.
- * Two colour sets: "My Bot" (default, periwinkle accent) and "Match desktop", whose values
+ * Two colour sets: "Elevate OS" (default, periwinkle accent) and "Match desktop", whose values
  * come from the desk app's src/renderer/theme.css so the phone and laptop match.
  */
 @Immutable
@@ -170,7 +170,7 @@ val CortanaLightPalette = Palette(
 
 /** Colour sets the user can pick in Settings. Stored by [id]. */
 enum class ThemeColors(val id: String, val label: String) {
-    MyBot("mybot", "My Bot"),
+    MyBot("mybot", "Elevate OS"),
     Desktop("desktop", "Match desktop"),
     Cortana("cortana", "Cortana");
 
@@ -188,7 +188,7 @@ fun paletteFor(colors: ThemeColors, dark: Boolean): Palette = when (colors) {
 /** One line under each colour set in Settings. */
 fun themeHint(colors: ThemeColors): String = when (colors) {
     ThemeColors.MyBot -> "Periwinkle accent, deep black"
-    ThemeColors.Desktop -> "Same colours as My Bot on the laptop"
+    ThemeColors.Desktop -> "Same colours as Elevate OS on the laptop"
     ThemeColors.Cortana -> "Navy glass with a blue halo"
 }
 

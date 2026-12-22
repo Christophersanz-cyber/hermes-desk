@@ -798,8 +798,8 @@ export async function setPortalRevoked(
       workspaceId,
       actorId,
       kind: "Portal",
-      title: revoked ? "Portal access revoked" : "Portal access restored",
-      detail: `Client portal access ${revoked ? "revoked" : "restored"}.`,
+      title: revoked ? "Elevate Web OS access revoked" : "Elevate Web OS access restored",
+      detail: `Elevate Web OS access ${revoked ? "revoked" : "restored"}.`,
       entityType: "deal",
       entityId: dealId,
     });

@@ -1,4 +1,4 @@
-; Kill leftover My Bot / hermes-desk processes, then retire Programs\hermes-desk.
+; Kill leftover Elevate OS / hermes-desk processes, then retire Programs\hermes-desk.
 ; 0.9.4 oneClick used productName hermes-desk → %LOCALAPPDATA%\Programs\hermes-desk.
 ; electron-builder oneClick per-user still uses package.json name as APP_FILENAME
 ; (hermes-desk) and reuses HKCU InstallLocation, so /S would keep writing into
@@ -70,13 +70,17 @@
   nsExec::Exec '"$SYSDIR\cmd.exe" /C ""$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Install -NewDir "$R9" -NewExe "$R9\MyBot.exe""'
   Pop $0
   IfFileExists "$R9\MyBot.exe" 0 skip_links
-    CreateShortCut "$SMPROGRAMS\My Bot.lnk" "$R9\MyBot.exe"
-    CreateShortCut "$DESKTOP\My Bot.lnk" "$R9\MyBot.exe"
+    CreateShortCut "$SMPROGRAMS\Elevate OS.lnk" "$R9\MyBot.exe"
+    CreateShortCut "$DESKTOP\Elevate OS.lnk" "$R9\MyBot.exe"
+    nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode CleanupShortcuts -NewExe "$R9\MyBot.exe" -Desktop "$DESKTOP" -StartMenuPrograms "$SMPROGRAMS"'
+    Pop $0
   skip_links:
 !macroend
 
 !macro customUnInstall
   !insertmacro DeployRetireScript
-  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Uninstall'
+  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Uninstall -NewExe "$LOCALAPPDATA\Programs\My Bot\MyBot.exe" -Desktop "$DESKTOP" -StartMenuPrograms "$SMPROGRAMS"'
   Pop $0
+  Delete "$SMPROGRAMS\Elevate OS.lnk"
+  Delete "$DESKTOP\Elevate OS.lnk"
 !macroend

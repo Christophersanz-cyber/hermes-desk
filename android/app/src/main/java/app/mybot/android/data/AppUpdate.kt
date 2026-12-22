@@ -14,16 +14,16 @@ const val UPDATE_OWNER = "Christophersanz-cyber"
 const val UPDATE_REPO = "hermes-desk"
 const val UPDATE_USER_AGENT = "MyBot-Android"
 
-const val NO_RELEASE_DETAIL = "No GitHub Release is published for My Bot yet."
+const val NO_RELEASE_DETAIL = "No GitHub Release is published for Elevate OS yet."
 const val NETWORK_DETAIL = "Could not reach GitHub to check for a Release."
 const val NO_APK_DETAIL = "A newer Android version is published, but this release has no Android package."
 const val NO_VERSION_DETAIL = "This release did not include an Android version."
 const val UP_TO_DATE_DETAIL = "You're up to date."
 const val AVAILABLE_DETAIL = "Update available."
-const val CHECKING_DETAIL = "Checking for a newer My Bot."
+const val CHECKING_DETAIL = "Checking for a newer Elevate OS."
 const val READY_DETAIL = "Ready. Install when you want the new version."
-const val UNKNOWN_APPS_TITLE = "Allow install from My Bot"
-const val UNKNOWN_APPS_DETAIL = "Android blocks this update until you allow My Bot to install unknown apps. On the next screen, turn on Allow from this source for My Bot. Then come back and tap Install."
+const val UNKNOWN_APPS_TITLE = "Allow install from Elevate OS"
+const val UNKNOWN_APPS_DETAIL = "Android blocks this update until you allow Elevate OS to install unknown apps. On the next screen, turn on Allow from this source for Elevate OS. Then come back and tap Install."
 
 private const val RELEASES_LATEST = "https://api.github.com/repos/$UPDATE_OWNER/$UPDATE_REPO/releases/latest"
 private const val DOWNLOAD_PREFIX = "https://github.com/$UPDATE_OWNER/$UPDATE_REPO/releases/download/"
@@ -154,7 +154,7 @@ fun looksLikeZip(header: ByteArray): Boolean =
 private fun releaseNotes(body: String): String {
     val lines = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
     for (line in lines) {
-        if (line.startsWith("My Bot ", ignoreCase = true) && line.length < 40) continue
+        if ((line.startsWith("My Bot ", ignoreCase = true) || line.startsWith("Elevate OS ", ignoreCase = true)) && line.length < 40) continue
         if (androidBody.containsMatchIn(line) && line.length < 48) continue
         return line.take(240)
     }
@@ -228,7 +228,7 @@ class PhoneUpdateClient(
     }
 
     fun download(url: String, dest: File, onProgress: (Int) -> Unit) {
-        if (!isReleaseDownload(url)) throw UpdateCheckException("That download is not a My Bot release.")
+        if (!isReleaseDownload(url)) throw UpdateCheckException("That download is not an Elevate OS release.")
         dest.parentFile?.mkdirs()
         val partial = File(dest.parentFile, dest.name + ".part")
         if (partial.exists()) partial.delete()

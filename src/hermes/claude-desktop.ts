@@ -27,10 +27,10 @@ export function mergeClaudeConfig(raw: string | null, entry: ClaudeDesktopEntry)
     try {
       value = JSON.parse(raw);
     } catch {
-      throw new Error("Claude Desktop’s config is not valid JSON. My Bot did not change it.");
+      throw new Error("Claude Desktop’s config is not valid JSON. Elevate OS did not change it.");
     }
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error("Claude Desktop’s config is not a JSON object. My Bot did not change it.");
+      throw new Error("Claude Desktop’s config is not a JSON object. Elevate OS did not change it.");
     }
     parsed = value as Record<string, unknown>;
   }

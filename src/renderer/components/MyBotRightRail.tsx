@@ -149,7 +149,7 @@ export function MyBotRightRail({
 
   return (
     <>
-      <aside className={rightOpen ? "info mybot-rail" : "info mybot-rail closed"} aria-label="My Bot briefing rail" aria-hidden={!rightOpen}>
+      <aside className={rightOpen ? "info mybot-rail" : "info mybot-rail closed"} aria-label="Elevate OS briefing rail" aria-hidden={!rightOpen}>
         <div className="info-top">
           <button className="icon-btn" aria-label="Close briefing rail" onClick={onClose}><CloseIcon /></button>
         </div>

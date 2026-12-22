@@ -77,7 +77,7 @@ describe("what is sent to Hermes", () => {
   it("sends just the message when there is no background, and uses the missed turns for a resumed session", () => {
     expect(gatewayTurnText({ fresh: true, text: "hi" })).toBe("hi");
     expect(gatewayTurnText({ fresh: false, history: "ignored", text: "hi" })).toBe("hi");
-    const resumed = gatewayTurnText({ fresh: false, missed: "User: a\nMy Bot: b", text: "hi" });
+    const resumed = gatewayTurnText({ fresh: false, missed: "User: a\nElevate OS: b", text: "hi" });
     expect(resumed).toContain("since your last reply");
     expect(resumed.endsWith("hi")).toBe(true);
   });
@@ -111,7 +111,7 @@ describe("the route line under the chat name", () => {
     expect(chatRouteLabel({ mode: "auto", provider: "claude", model: "x" }, settings, { slug: "default", model: "stepfun/step-3.7-flash:free" })).toBe("Own model");
     expect(chatRouteLabel({ mode: "auto", provider: "claude", model: "x" }, settings, { slug: "default" })).toBe("Own model");
   });
-  it("still names the brain for a picked model and for My Bot", () => {
+  it("still names the brain for a picked model and for Elevate OS", () => {
     expect(chatRouteLabel({ mode: "manual", provider: "claude", model: "claude-opus-5-5" }, settings, { slug: "default", model: "m" })).toBe("Claude, your subscription");
     expect(chatRouteLabel({ mode: "auto", provider: "claude", model: "x" }, settings, { slug: "my-bot" })).toBe("Claude, your subscription");
   });

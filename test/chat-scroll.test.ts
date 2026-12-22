@@ -61,7 +61,7 @@ describe("chat stays put while you read older messages", () => {
     expect(phoneButton).toContain("border: 2px solid var(--text)");
     expect(desk).toContain(".jump-badge");
     expect(phone).toContain(".jump-badge");
-    // White on the My Bot black, and black on that white. Either way the arrow is easy to see.
+    // White on the Elevate OS black, and black on that white. Either way the arrow is easy to see.
     expect(contrast("#f4f4f5", "#0b0b0c")).toBeGreaterThan(7);
     expect(contrast("#0b0b0c", "#f4f4f5")).toBeGreaterThan(7);
   });

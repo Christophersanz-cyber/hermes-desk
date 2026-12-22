@@ -747,7 +747,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                 applyCatalog(client.setModel(base, token, bot.slug, mode, provider, model))
                 refreshMeter(bot.slug)
             } catch (error: Exception) {
-                _state.update { it.copy(notice = error.message ?: "My Bot could not change the model.", showModelPicker = false) }
+                _state.update { it.copy(notice = error.message ?: "Elevate OS could not change the model.", showModelPicker = false) }
             }
         }
     }
@@ -956,13 +956,13 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: Exception) {
                 if (files.isNotEmpty()) {
                     val detail = if (queueAfterSendFailure(httpCodeOf(error))) ATTACHMENT_OFFLINE
-                        else error.message?.takeIf { it.isNotBlank() } ?: "My Bot could not send that."
+                        else error.message?.takeIf { it.isNotBlank() } ?: "Elevate OS could not send that."
                     restoreSend(clean, files, detail, localId)
                 } else if (queueAfterSendFailure(httpCodeOf(error))) {
                     enqueue(bot.slug, clean)
                     _state.update { it.copy(notice = "Saved. I'll send this when the laptop is back.") }
                 } else {
-                    val detail = error.message?.takeIf { it.isNotBlank() } ?: "My Bot could not send that."
+                    val detail = error.message?.takeIf { it.isNotBlank() } ?: "Elevate OS could not send that."
                     _state.update { it.copy(notice = detail) }
                 }
             } finally {
@@ -1143,7 +1143,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** "Open bot" on a bot My Bot just created: reload the list so it shows, then open its chat. */
+    /** "Open bot" on a bot Elevate OS just created: reload the list so it shows, then open its chat. */
     fun openCreatedBot(slug: String) {
         val clean = slug.trim()
         if (clean.isEmpty()) return
@@ -1384,7 +1384,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                     store.saveQueue(pending)
                     break
                 } else if (sameOpenChat(_state.value.selected?.slug, item.slug)) {
-                    val detail = error.message?.takeIf { it.isNotBlank() } ?: "My Bot could not send that."
+                    val detail = error.message?.takeIf { it.isNotBlank() } ?: "Elevate OS could not send that."
                     _state.update { it.copy(notice = detail) }
                 }
             }

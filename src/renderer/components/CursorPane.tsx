@@ -27,7 +27,7 @@ export function CursorPane() {
   return (
     <div className="cursor-page">
       <h2>Cursor</h2>
-      <p>Cloud agents use the Cursor key in Settings. Progress from a watched agent also appears in the My Bot chat, where a follow-up can be sent. Merging a pull request waits for Approve.</p>
+      <p>Cloud agents use the Cursor key in Settings. Progress from a watched agent also appears in the Elevate OS chat, where a follow-up can be sent. Merging a pull request waits for Approve.</p>
       <p>{status?.connected ? "Connected" : "Not connected"}{status?.account ? ` · ${status.account}` : ""}</p>
       {!status?.connected && <p>Add the Cursor API key in Settings, Connectors. The Cursor app on this computer does not use that key.</p>}
       {note && <div className="banner">{note}</div>}

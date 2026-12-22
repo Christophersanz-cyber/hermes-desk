@@ -3,6 +3,7 @@ import type { ConnectorView } from "../../shared/connectors";
 import type { BotSummary, DeskSettings } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../../shared/deadline";
+import { assistantAvatar } from "../../shared/brand";
 import { AvatarFace, ColorChoices, avatarForEditor, resizedAvatar } from "./AvatarFace";
 import { CloseIcon } from "../icons";
 import { BOT_COLOR_SWATCHES, botColor, cleanBotColor, defaultBotColor } from "../../shared/bot-color";
@@ -31,7 +32,7 @@ export function BotEditDialog({
   const [provider, setProvider] = useState<"nous" | "openai-codex" | "ollama">(bot.provider === "openai-codex" || bot.provider === "ollama" ? bot.provider : "nous");
   const [model, setModel] = useState(bot.model ?? "");
   const notesOn = settings.bots[bot.slug]?.notifications !== false;
-  const avatar = avatarForEditor(bot.avatar);
+  const avatar = avatarForEditor(bot.slug === "my-bot" ? assistantAvatar(bot.avatar) : bot.avatar);
   const [accounts, setAccounts] = useState<ConnectorView[]>([]);
   useEffect(() => {
     void window.hermesDesk.connectors().then((list) => setAccounts(list.filter((item) => item.status === "connected"))).catch(() => setAccounts([]));
@@ -123,7 +124,7 @@ export function BotEditDialog({
           </select>
         </label>
         <label className="field"><span>Model</span><input aria-label="Model" disabled={bot.protected} value={model} onChange={(event) => setModel(event.target.value)} placeholder={bot.model || "Leave blank to keep Hermes’s model"} /></label>
-        <p className="meta">Currently {bot.provider || "no provider reported"}{bot.model ? ` · ${bot.model}` : ""}. Saving is the only way a provider changes. Nous stays the usual choice, with ChatGPT as the fallback. My Bot does not store an xAI key.</p>
+        <p className="meta">Currently {bot.provider || "no provider reported"}{bot.model ? ` · ${bot.model}` : ""}. Saving is the only way a provider changes. Nous stays the usual choice, with ChatGPT as the fallback. Elevate OS does not store an xAI key.</p>
         {provider === "ollama" && <p className="meta">Ollama stays on this computer at 127.0.0.1 port 11434. Local models are slower and less capable. Mail cannot be switched.</p>}
         <button className="text-btn primary" type="button" disabled={bot.protected} onClick={() => void window.hermesDesk.setModel(bot.slug, provider, model || null).then(() => { setNotice("Hermes saved the model."); onChanged(); }).catch((error: Error) => setNotice(error.message))}>Save model</button>
         <h3>Persona</h3>

@@ -1,15 +1,15 @@
 /**
  * One place for what every new bot starts with, used by the New bot form and by
- * "create a new bot named …" in the My Bot chat. A bot made either way gets the
+ * "create a new bot named …" in the Elevate OS chat. A bot made either way gets the
  * same rail entry, settings options, notifications, model default, and persona footer.
  */
 import { AVATAR_CHOICES, type BotAppearance, type DeskSettings } from "../shared/types";
 import { avatarAllowed } from "../shared/profile";
 import { patchSettings } from "./settings";
 
-/** The standard lines at the end of every bot persona that My Bot writes. */
+/** The standard lines at the end of every bot persona that Elevate OS writes. */
 export const PERSONA_FOOTER = [
-  "You are a Hermes profile opened from My Bot.",
+  "You are a Hermes profile opened from Elevate OS.",
   "Speak plainly. Do not invent mail, money, or meetings.",
 ];
 

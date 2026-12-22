@@ -3,10 +3,12 @@
 # InstallLocation). Do not delete that live tree until MyBot.exe is in My Bot.
 # Do not touch C:\Project\hermes-desk. Leftover home copy: My Bot .6.
 param(
-  [ValidateSet("Kill", "Install", "Uninstall")]
+  [ValidateSet("Kill", "Install", "Uninstall", "CleanupShortcuts")]
   [string]$Mode = "Install",
   [string]$NewDir = "",
-  [string]$NewExe = ""
+  [string]$NewExe = "",
+  [string]$Desktop = "",
+  [string]$StartMenuPrograms = ""
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -201,6 +203,43 @@ function Remove-OldUninstallKeys {
   }
 }
 
+function Get-ShortcutTarget([string]$path) {
+  if (-not $path -or -not (Test-Path -LiteralPath $path)) { return "" }
+  $shell = New-Object -ComObject WScript.Shell
+  return [string]$shell.CreateShortcut($path).TargetPath
+}
+
+function Test-ThisAppTarget([string]$target, [string]$exe) {
+  if (-not $target -or -not $exe) { return $false }
+  return $target.TrimEnd("\").Equals($exe.TrimEnd("\"), "OrdinalIgnoreCase")
+}
+
+function Remove-OwnedLegacyShortcut([string]$folder, [string]$exe, [bool]$requireNew) {
+  if (-not $folder -or -not $exe) { return }
+  $legacy = Join-Path $folder "My Bot.lnk"
+  $current = Join-Path $folder "Elevate OS.lnk"
+  if ($requireNew -and -not (Test-Path -LiteralPath $current)) { return }
+  if (-not (Test-Path -LiteralPath $legacy)) { return }
+  $target = Get-ShortcutTarget $legacy
+  if (-not (Test-ThisAppTarget $target $exe)) { return }
+  Remove-Item -LiteralPath $legacy -Force
+}
+
+function Clear-OwnedLegacyShortcuts([string]$desktop, [string]$programs, [string]$exe, [bool]$requireNew) {
+  Remove-OwnedLegacyShortcut $desktop $exe $requireNew
+  Remove-OwnedLegacyShortcut $programs $exe $requireNew
+}
+
+function Resolve-DesktopFolder {
+  if ($Desktop) { return $Desktop }
+  return [Environment]::GetFolderPath("Desktop")
+}
+
+function Resolve-StartMenuPrograms {
+  if ($StartMenuPrograms) { return $StartMenuPrograms }
+  return [Environment]::GetFolderPath("Programs")
+}
+
 function New-LegacyJunction([string]$link, [string]$target) {
   if (-not $target -or -not (Test-Path -LiteralPath $target)) { return }
   if (Test-SameDir $link $target) { return }
@@ -215,7 +254,13 @@ if ($Mode -eq "Kill") {
   exit 0
 }
 
+if ($Mode -eq "CleanupShortcuts") {
+  Clear-OwnedLegacyShortcuts (Resolve-DesktopFolder) (Resolve-StartMenuPrograms) $NewExe $true
+  exit 0
+}
+
 if ($Mode -eq "Uninstall") {
+  Clear-OwnedLegacyShortcuts (Resolve-DesktopFolder) (Resolve-StartMenuPrograms) $NewExe $false
   foreach ($dir in $oldDirs) {
     cmd.exe /d /c "rmdir `"$dir`""
   }

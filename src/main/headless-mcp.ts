@@ -22,7 +22,7 @@ export async function startHeadlessMcp(options: { dataDir: string; phone: () => 
       client: info.client,
       // The node has no desktop tools to offer; every client only ever sees the phone's.
       tools: () => [],
-      call: async () => "This node does not run My Bot tools.",
+      call: async () => "This node does not run Elevate OS tools.",
       phone: {
         connected: () => options.phone()?.connected() ?? false,
         call: (tool, args) => options.phone()?.callText(tool, args) ?? Promise.resolve('{"ok":false,"error":"phone_not_connected"}'),

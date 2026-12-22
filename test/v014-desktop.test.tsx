@@ -43,7 +43,7 @@ function bot(slug: string, displayName: string, title: string, preview: string, 
 function owner(extra: Record<string, unknown> = {}) {
   const calls: { name: string; args: unknown[] }[] = [];
   const bots = [
-    bot("my-bot", "My Bot", "Orchestrator", ""),
+    bot("my-bot", "Elevate OS", "Orchestrator", ""),
     bot("hermes", "Hermes", "Chief of staff", "Done. I drafted the reply."),
     bot("front-desk", "Front Desk", "Calls and visitors", "Two showings booked."),
     bot("mail", "Mail", "Inbox helper", "3 new from the lender."),
@@ -97,7 +97,7 @@ const sidebar = () => document.querySelector<HTMLElement>(".sidebar")!;
 const after = (a: Element | null, b: Element | null) => Boolean(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
 
 describe("0.14 rail", () => {
-  it("runs My Bot, Bots, Groups, Tools, then the account at the bottom", async () => {
+  it("runs Elevate OS, Bots, Groups, Tools, then the account at the bottom", async () => {
     window.innerWidth = 1440;
     const { settings } = owner();
     await render(<DeskScreen settings={settings} />);
@@ -106,11 +106,11 @@ describe("0.14 rail", () => {
     const groups = sidebar().querySelector('section[aria-label="Groups"]');
     const tools = sidebar().querySelector('section[aria-label="Tools"]');
     const account = sidebar().querySelector(".account-wrap");
-    expect(brand?.textContent).toContain("My Bot");
+    expect(brand?.textContent).toContain("Elevate OS");
     expect(after(brand, bots) && after(bots, groups) && after(groups, tools) && after(tools, account)).toBe(true);
     expect(bots?.querySelector("h2")?.textContent).toBe("Bots");
     expect(tools?.querySelector("h2")?.textContent).toBe("Tools");
-    // Bots as rows: ring + name + last message, and My Bot is not repeated there.
+    // Bots as rows: ring + name + last message, and Elevate OS is not repeated there.
     const rows = [...bots!.querySelectorAll(".bot-row")];
     expect(rows.map((row) => row.querySelector(".bot-name")?.textContent)).toEqual(["Hermes", "Front Desk", "Mail", "Text Message Manager"]);
     expect(rows[0].querySelector(".bot-preview")?.textContent).toBe("Done. I drafted the reply.");
@@ -302,7 +302,7 @@ describe("0.14 connector cards", () => {
     await flush();
     expect(calls).toContainEqual({ name: "saveConnectorKey", args: ["vercel", "vercel-token"] });
 
-    // Manage opens the per-account controls (nickname, My Bot access, Disconnect, add account).
+    // Manage opens the per-account controls (nickname, Elevate OS access, Disconnect, add account).
     await act(async () => { card("Gmail").querySelector<HTMLButtonElement>('[aria-label="Manage Gmail"]')!.click(); });
     expect(card("Gmail").querySelector('[aria-label="Nickname for Gmail"]')).toBeTruthy();
     expect([...card("Gmail").querySelectorAll("button")].map((node) => node.textContent)).toEqual(expect.arrayContaining(["Disconnect", "Add another account"]));

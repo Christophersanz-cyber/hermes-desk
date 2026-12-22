@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { haloSizeClass, type HaloState } from "../../shared/halo-state";
 
 /**
- * The My Bot halo: a twin ring with a light sweep (halo.css). [color] is the bot's colour,
+ * The Elevate OS halo: a twin ring with a light sweep (halo.css). [color] is the bot's colour,
  * [state] picks the motion. Children (an avatar letter or picture) sit in the hollow centre.
  */
 export function Halo({

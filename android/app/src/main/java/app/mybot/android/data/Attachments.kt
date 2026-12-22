@@ -14,14 +14,14 @@ import java.util.UUID
 const val ATTACHMENT_MAX_BYTES = 4_000_000L
 const val PDF_MAX_BYTES = 12_000_000L
 const val ATTACHMENT_MAX_COUNT = 8
-const val ATTACHMENT_LIMIT_TEXT = "My Bot reads PDFs up to 12 MB and other attachments up to 4 MB."
+const val ATTACHMENT_LIMIT_TEXT = "Elevate OS reads PDFs up to 12 MB and other attachments up to 4 MB."
 
 fun attachmentByteLimit(name: String): Long = if (extensionOf(name) == "pdf") PDF_MAX_BYTES else ATTACHMENT_MAX_BYTES
-const val ATTACHMENT_TYPE = "My Bot can attach a PDF, Word document, Excel sheet, text file, CSV, or photo."
-const val ATTACHMENT_TOO_MANY = "My Bot can attach up to 8 files at a time."
+const val ATTACHMENT_TYPE = "Elevate OS can attach a PDF, Word document, Excel sheet, text file, CSV, or photo."
+const val ATTACHMENT_TOO_MANY = "Elevate OS can attach up to 8 files at a time."
 const val ATTACHMENT_EMPTY = "That file is empty."
 const val ATTACHMENT_UNREADABLE = "That file could not be read."
-const val ATTACHMENT_OFFLINE = "The laptop is offline, so that file was not sent. Try again when My Bot on the laptop is on."
+const val ATTACHMENT_OFFLINE = "The laptop is offline, so that file was not sent. Try again when Elevate OS on the laptop is on."
 
 val ATTACHMENT_MIME = arrayOf(
     "application/pdf",
@@ -37,7 +37,7 @@ private val ALLOWED = setOf("pdf", "docx", "txt", "csv", "xlsx", "png", "jpg", "
 
 /**
  * A file on a chat message. [served] is true when the computer will hand the file to this phone
- * (GET /api/attachment), which is the case for files My Bot stored itself: phone uploads and
+ * (GET /api/attachment), which is the case for files Elevate OS stored itself: phone uploads and
  * files a bot made during a reply, such as an image from image_generate.
  */
 data class ChatAttachment(val name: String, val bytes: Long = 0, val image: Boolean = false, val served: Boolean = false)

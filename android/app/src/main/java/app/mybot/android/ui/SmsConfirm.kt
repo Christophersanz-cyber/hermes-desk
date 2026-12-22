@@ -36,7 +36,7 @@ fun SmsConfirmDialog(card: SmsConfirmCard?, onSend: (String) -> Unit, onCancel: 
                 Text("Message", color = FgSoft, fontSize = 12.sp)
                 Text(card.body, color = Fg, fontSize = 15.sp, lineHeight = 22.sp)
                 Spacer(Modifier.height(12.dp))
-                Text("You can also approve this in My Bot on your computer.", color = FgSoft, fontSize = 13.sp)
+                Text("You can also approve this in Elevate OS on your computer.", color = FgSoft, fontSize = 13.sp)
             }
         },
         confirmButton = {

@@ -11,8 +11,8 @@
 
 ### Who owns which path
 
-- Main chat and orchestrator (Claude Code, Codex, Grok Build CLIs, Nous, Ollama): My Bot's `runWithFallback`.
-- Hermes bot profiles (gateway): Hermes's own `fallback_providers`. My Bot writes that list into each profile's `config.yaml` (not the protected mail profile), keeps a backup under `.hermes-desk-backups`, removes any legacy `fallback_model`, and shows Hermes's `status.update` kind `fallback` notice in the chat. Entries come only from an allowlist: `anthropic` (only with an OAuth login in Hermes's credential pool), `openai-codex`, `xai-oauth`, `nous`, and `custom` at `http://127.0.0.1:11434/v1` for Ollama. Only section names and `auth_type` are read from Hermes `auth.json`; token values are never read out.
+- Main chat and orchestrator (Claude Code, Codex, Grok Build CLIs, Nous, Ollama): Elevate OS's `runWithFallback`.
+- Hermes bot profiles (gateway): Hermes's own `fallback_providers`. Elevate OS writes that list into each profile's `config.yaml` (not the protected mail profile), keeps a backup under `.hermes-desk-backups`, removes any legacy `fallback_model`, and shows Hermes's `status.update` kind `fallback` notice in the chat. Entries come only from an allowlist: `anthropic` (only with an OAuth login in Hermes's credential pool), `openai-codex`, `xai-oauth`, `nous`, and `custom` at `http://127.0.0.1:11434/v1` for Ollama. Only section names and `auth_type` are read from Hermes `auth.json`; token values are never read out.
 
 ## Usage meter
 

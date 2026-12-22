@@ -101,7 +101,7 @@ export function SkillEditor({ slug, locked, structureLocked = locked }: { slug: 
 
   return (
     <div className="skill-editor">
-      {locked && <div className="lock">The mail profile is read-only. You can read its skills. My Bot will not edit, rename, disable, or remove them.</div>}
+      {locked && <div className="lock">The mail profile is read-only. You can read its skills. Elevate OS will not edit, rename, disable, or remove them.</div>}
       {!locked && structureLocked && <div className="lock">Mail's schedule, persona, and model stay locked. Skill files can be edited. Disable, rename, and remove stay off so filing is not taken out from under its job.</div>}
       {configError && <div className="banner">{configError}</div>}
       <label className="field"><span>Search</span><input aria-label="Search skills" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, description, or category" /></label>
@@ -131,7 +131,7 @@ export function SkillEditor({ slug, locked, structureLocked = locked }: { slug: 
             </select>
           </label>
           {binary ? (
-            <div className="banner">This file is not text. My Bot will not open it in the editor.</div>
+            <div className="banner">This file is not text. Elevate OS will not open it in the editor.</div>
           ) : (
             <>
               <textarea className="editor" value={text} readOnly={locked} onChange={(event) => setText(event.target.value)} spellCheck={false} aria-label="Skill file editor" />
@@ -182,7 +182,7 @@ export function SkillEditor({ slug, locked, structureLocked = locked }: { slug: 
         <div className="modal-back" role="dialog" aria-modal="true" aria-label="Remove skill">
           <div className="modal">
             <h2>Move {selected.name} to trash?</h2>
-            <p>The skill folder moves into .trash in the Hermes home. My Bot keeps it there.</p>
+            <p>The skill folder moves into .trash in the Hermes home. Elevate OS keeps it there.</p>
             <div className="row-actions">
               <button className="text-btn danger" onClick={() => void window.hermesDesk.removeSkill(slug, selected.folder).then(async () => { setConfirmRemove(false); setNotice("Moved to the profile trash."); await reload(null); })}>Move to trash</button>
               <button className="text-btn" onClick={() => setConfirmRemove(false)}>Cancel</button>

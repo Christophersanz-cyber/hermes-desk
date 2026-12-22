@@ -18,7 +18,7 @@ export function SharedMemory() {
     <section className="set-group" aria-label="Shared memory">
       <h2><span>Shared with every bot</span></h2>
       <div className="set-card">
-        <p className="meta">These facts are stored on this computer and sent with every Hermes bot and with My Bot. They are not a cloud account.</p>
+        <p className="meta">These facts are stored on this computer and sent with every Hermes bot and with Elevate OS. They are not a cloud account.</p>
         {!facts.length && <p className="meta">No shared facts yet.</p>}
         {facts.map((fact) => (
           <article key={fact.id} className="memory-item">

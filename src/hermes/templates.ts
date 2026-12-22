@@ -44,11 +44,11 @@ export function parseTemplate(raw: string): BotTemplate {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new Error("That file is not a My Bot template.");
+    throw new Error("That file is not an Elevate OS template.");
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("That file is not a My Bot template.");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("That file is not an Elevate OS template.");
   const record = parsed as Record<string, unknown>;
-  if (record.kind !== "my-bot-template") throw new Error("That file is not a My Bot template.");
+  if (record.kind !== "my-bot-template") throw new Error("That file is not an Elevate OS template.");
   const template = templateDocument({
     displayName: text(record.displayName, 80),
     title: text(record.title, 80),

@@ -53,7 +53,7 @@ export type ConnectorDef = {
   tools: ConnectorToolInfo[];
 };
 
-const STORAGE = "On Windows the token is stored in Windows Credential Manager for that account. A second encrypted copy stays in My Bot’s connector file so a refresh can run. Disconnect deletes both.";
+const STORAGE = "On Windows the token is stored in Windows Credential Manager for that account. A second encrypted copy stays in Elevate OS’s connector file so a refresh can run. Disconnect deletes both.";
 const REVOKE_GOOGLE = "Disconnect asks Google to revoke the token, then deletes the copy on this computer.";
 const REVOKE_LOCAL = "Disconnect deletes the saved key on this computer. Remove it in the service too if you want that service to forget it.";
 
@@ -407,10 +407,10 @@ export const MICROSOFT_REDIRECT_URIS = [
 
 export function oauthClientHelp(provider: ConnectorProvider): string {
   if (provider === "google") {
-    return "Add a Google client ID in Settings → Connectors → Sign-in apps. Create an OAuth client ID of type Desktop app (not Web, not an AI agent). Enable the Gmail API. A second Gmail uses the same Client ID — do not replace it. If the consent screen is in Testing, add every Gmail as a Test user on the OAuth consent Audience page. Desktop JSON also has a client secret (GOCSPX-…); paste that too if Google signed you in but returned no token. My Bot uses http://127.0.0.1 on a loopback port with PKCE.";
+    return "Add a Google client ID in Settings → Connectors → Sign-in apps. Create an OAuth client ID of type Desktop app (not Web, not an AI agent). Enable the Gmail API. A second Gmail uses the same Client ID — do not replace it. If the consent screen is in Testing, add every Gmail as a Test user on the OAuth consent Audience page. Desktop JSON also has a client secret (GOCSPX-…); paste that too if Google signed you in but returned no token. Elevate OS uses http://127.0.0.1 on a loopback port with PKCE.";
   }
   if (provider === "microsoft") {
-    return "Add a Microsoft client ID in Settings → Connectors → Sign-in apps. In Azure register a public client (Mobile and desktop applications) and paste the Application (client) ID — a GUID, not a Google client ID. Under Authentication add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows. My Bot sends http://localhost:<random-port>/callback. Azure matches any port on http://localhost for public clients; http://127.0.0.1 does not. Continue does not open Microsoft until that ID is saved.";
+    return "Add a Microsoft client ID in Settings → Connectors → Sign-in apps. In Azure register a public client (Mobile and desktop applications) and paste the Application (client) ID — a GUID, not a Google client ID. Under Authentication add http://localhost and http://localhost/callback (no trailing slash). Turn on Allow public client flows. Elevate OS sends http://localhost:<random-port>/callback. Azure matches any port on http://localhost for public clients; http://127.0.0.1 does not. Continue does not open Microsoft until that ID is saved.";
   }
   return "Add the client ID in Settings → Connectors → Sign-in apps before connecting.";
 }
@@ -475,7 +475,7 @@ export function pickConnectorAccount(accounts: AccountPick[], requested: string)
       || item.identity.toLowerCase() === named);
     if (!found) {
       const names = accounts.map((item) => item.label || item.identity || item.id).join(", ");
-      return { ask: names ? `My Bot does not have that account. Connected accounts: ${names}.` : "Connect an account in Settings, on the Connectors page." };
+      return { ask: names ? `Elevate OS does not have that account. Connected accounts: ${names}.` : "Connect an account in Settings, on the Connectors page." };
     }
     return { id: found.id };
   }
@@ -483,10 +483,10 @@ export function pickConnectorAccount(accounts: AccountPick[], requested: string)
   const preferred = accounts.find((item) => item.preferred);
   if (preferred) return { id: preferred.id };
   const names = accounts.map((item) => item.label || item.identity || item.id).join(", ");
-  return { ask: `Which account should My Bot use? ${names}. Set a default on the Connectors page, or name one.` };
+  return { ask: `Which account should Elevate OS use? ${names}. Set a default on the Connectors page, or name one.` };
 }
 
 export function connectorCredentialTarget(accountId: string): string {
   const id = accountId.replace(/[^a-z0-9-]/gi, "").slice(0, 40);
-  return `My Bot connector ${id}`;
+  return `Elevate OS connector ${id}`;
 }

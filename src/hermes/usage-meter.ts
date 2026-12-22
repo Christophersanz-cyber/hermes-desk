@@ -74,7 +74,7 @@ export function readCodexRollout(env: NodeJS.ProcessEnv = process.env, now = Dat
 
 /**
  * Ask Codex for the live plan windows: `codex app-server` → `account/rateLimits/read`.
- * Codex reads its own login; My Bot never touches Codex's auth file.
+ * Codex reads its own login; Elevate OS never touches Codex's auth file.
  */
 export const probeCodexAppServer: CodexProbe = async () => {
   const launch = await resolveCliLaunch("codex", ["app-server"]);

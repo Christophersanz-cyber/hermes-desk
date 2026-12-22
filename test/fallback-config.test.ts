@@ -99,7 +99,7 @@ describe("syncHermesFallback", () => {
     const parsed = parse(text) as Record<string, unknown>;
     expect(parsed.fallback_providers).toEqual([{ provider: "anthropic", model: "claude-sonnet-4-6" }]);
     expect(parsed.fallback_model).toBeUndefined();
-    expect(text).toContain("Written by My Bot: subscription and free brains only, never a paid API key.");
+    expect(text).toContain("Written by Elevate OS: subscription and free brains only, never a paid API key.");
     expect(text).toContain("# keep me");
     expect((parsed.agent as { max_turns: number }).max_turns).toBe(40);
     expect(text).not.toContain(SECRET);

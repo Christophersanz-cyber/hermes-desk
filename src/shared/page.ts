@@ -198,8 +198,8 @@ export function pageFollowUp(text: string): boolean {
 
 export function pagePromptHint(existing?: { id: string; title: string } | null): string {
   const edit = existing
-    ? `You are updating the existing My Bot Page "${existing.title}" (id ${existing.id}). Emit one full replacement document. Keep checklist item text identical when that item should keep its tick.`
-    : "If the user wants a Page, a checklist, a to-do, a packing list, a shopping or grocery list, something they can check off, a dashboard, or a comparison with a table or chart, emit a My Bot Page.";
+    ? `You are updating the existing Elevate OS Page "${existing.title}" (id ${existing.id}). Emit one full replacement document. Keep checklist item text identical when that item should keep its tick.`
+    : "If the user wants a Page, a checklist, a to-do, a packing list, a shopping or grocery list, something they can check off, a dashboard, or a comparison with a table or chart, emit an Elevate OS Page.";
   return `${edit} For a checklist, group items by aisle or category. Put a markdown section with a heading before each group, or set the optional title on each checklist section. Use checklist items, not a table of rows. Do not write an HTML file, a visualize call, or a canvas file on this computer. Do not print tool-call text. The person reads a short sentence, and the only structured output is one fenced block tagged page. End your reply with a fenced block tagged page containing JSON: {"title":"...","sections":[{"type":"markdown","body":"## Produce"},{"type":"checklist","title":"Produce","items":[{"text":"kale","done":false}]},{"type":"table","columns":["A","B"],"rows":[["1","2"]]},{"type":"chart","kind":"bar","labels":["A","B"],"series":[{"name":"n","values":[1,2]}]},{"type":"callout","tone":"info","body":"..."},{"type":"stat","label":"...","value":"..."}]}`;
 }
 

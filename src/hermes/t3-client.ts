@@ -535,7 +535,7 @@ export async function runT3Job(deps: T3Deps, job: T3Job): Promise<string> {
   let status = "";
   while (now() < deadline) {
     if (signal.aborted) {
-      await session.interrupt({ threadId, stop: true, reason: "Stopped in My Bot." }).catch(() => undefined);
+      await session.interrupt({ threadId, stop: true, reason: "Stopped in Elevate OS." }).catch(() => undefined);
       return T3_STOPPED;
     }
     let waited: Record<string, unknown>;
@@ -543,7 +543,7 @@ export async function runT3Job(deps: T3Deps, job: T3Job): Promise<string> {
       waited = asRecord(await session.wait({ threadId, ...(runId ? { runId } : {}), timeoutMs: 25_000 }, signal));
     } catch (error) {
       if (signal.aborted) {
-        await session.interrupt({ threadId, stop: true, reason: "Stopped in My Bot." }).catch(() => undefined);
+        await session.interrupt({ threadId, stop: true, reason: "Stopped in Elevate OS." }).catch(() => undefined);
         return T3_STOPPED;
       }
       throw error;

@@ -42,7 +42,7 @@ describe("GitHub updates", () => {
     await expect(exchangeCredential("write", CREDENTIAL_TARGET, SECRET, async (_command, argv, stdin) => {
       launched.push({ stdin, args: argv });
       return { code: 1, stdout: "", stderr: `failed ${SECRET}` };
-    })).rejects.toThrow("My Bot could not store the GitHub token.");
+    })).rejects.toThrow("Elevate OS could not store the GitHub token.");
     expect(launched[0]?.stdin).toBe(SECRET);
     expect(launched[0]?.args.join("\n").includes(SECRET)).toBe(false);
 

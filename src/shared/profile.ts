@@ -37,7 +37,7 @@ export function avatarRejection(value: string): string | null {
   if (avatarAllowed(value)) return null;
   const photo = value.startsWith("data:image/png") || value.startsWith("data:image/jpeg") || value.startsWith("data:image/webp");
   if (photo && value.length > AVATAR_DATA_LIMIT) {
-    return "That picture is too large to store. My Bot saves a 256 pixel image as a file instead.";
+    return "That picture is too large to store. Elevate OS saves a 256 pixel image as a file instead.";
   }
   return "That avatar cannot be saved.";
 }

@@ -84,7 +84,7 @@ describe("reply files", () => {
     expect(stripDeliveredMedia("a MEDIA:/x/y.png b", ["/x/z.png"])).toBe("a MEDIA:/x/y.png b");
   });
 
-  it("knows image tools and content types, and serves only My Bot's own attachments", () => {
+  it("knows image tools and content types, and serves only Elevate OS's own attachments", () => {
     expect(isImageTool("image_generate")).toBe(true);
     expect(isImageTool("terminal")).toBe(false);
     expect(attachmentContentType("a.PNG")).toBe("image/png");

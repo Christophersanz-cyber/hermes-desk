@@ -22,11 +22,11 @@ export function MemoryPane({ slug, locked }: { slug: string; locked: boolean }) 
   return (
     <div>
       <h3>Memory</h3>
-      {locked && <div className="lock">The mail profile is read-only. You can read its memory. My Bot will not add, edit, or remove it.</div>}
+      {locked && <div className="lock">The mail profile is read-only. You can read its memory. Elevate OS will not add, edit, or remove it.</div>}
       {!snapshot && <p className="meta">Reading this profile’s memory…</p>}
       {snapshot && snapshot.entries.length === 0 && <div className="empty">No memories yet</div>}
       {snapshot?.untouched.map((file) => (
-        <p key={file} className="meta">{file} has notes that are not list entries. My Bot left that text in place.</p>
+        <p key={file} className="meta">{file} has notes that are not list entries. Elevate OS left that text in place.</p>
       ))}
       <div className="memory-list">
         {snapshot?.entries.map((entry) => (

@@ -89,7 +89,7 @@ export function claudePrintArgs(
   if (mcp) args.push("--mcp-config", options.mcpConfig as string);
   args.push(...claudeAccessArgs(cleanBrainAccess(access), extraDirs));
   // Standard and Read-only list the allowed tools, and headless `claude -p` refuses anything else
-  // without asking. My Bot's phone tools must be on that list, or texting fails at the first call.
+  // without asking. Elevate OS's phone tools must be on that list, or texting fails at the first call.
   // (sendSms still only sends after the owner taps Send on the phone.)
   if (mcp) args.push("--allowedTools", `mcp__${MYBOT_MCP_NAME}`);
   return args;
@@ -139,7 +139,7 @@ export function subscriptionInput(prompt: string, history: string, resume: boole
 
 /**
  * The chat turns after this brain's last reply, without the new message (the last one). `routes` are
- * the labels My Bot saved on this brain's replies (for example "Claude, your subscription"). When the
+ * the labels Elevate OS saved on this brain's replies (for example "Claude, your subscription"). When the
  * brain never answered in this chat, the recent messages are returned, as for a new session.
  */
 export function missedTranscript(messages: { role: string; text: string; model?: string | null }[], routes: readonly string[]): string {
@@ -152,9 +152,9 @@ export function earlierTranscript(messages: { role: string; text: string }[], bu
 }
 
 export function subscriptionNotice(provider: "claude" | "chatgpt" | "grok", reason: "missing" | "signed-out" | "limit" | "offline", _hasKey = false): string {
-  // My Bot never falls back to a paid API key, so the notice says only what happened.
+  // Elevate OS never falls back to a paid API key, so the notice says only what happened.
   if (provider === "grok") {
-    if (reason === "missing") return "Grok Build is not installed. My Bot does not call xAI without the grok CLI.";
+    if (reason === "missing") return "Grok Build is not installed. Elevate OS does not call xAI without the grok CLI.";
     if (reason === "signed-out") return "Grok Build is not signed in. Sign in from Settings.";
     if (reason === "offline") return "Grok Build could not reach xAI.";
     return "Grok Build hit its plan limit.";
@@ -170,7 +170,7 @@ export function failureKind(result: CliResult): SubscriptionReason | null {
   const text = `${result.stderr}\n${result.stdout}`;
   if (/usage limit|rate limit|hit your|plan limit|quota|too many requests|\b429\b|extra usage/i.test(text)) return "limit";
   // Signed-out is not inferred from turn text. A permission denial, a 401/403, or the word "sign"
-  // used to match here and My Bot switched brains. Only an auth-status probe may say signed-out.
+  // used to match here and Elevate OS switched brains. Only an auth-status probe may say signed-out.
   if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network (is )?unreachable|could not resolve host|getaddrinfo|no internet|you are offline|connection (refused|reset|timed out)|failed to connect/i.test(text)) return "offline";
   return null;
 }
@@ -440,7 +440,7 @@ export async function runSubscriptionTurn(options: {
   partial?: boolean;
   /** Planner and summary calls do not resume or persist the user's session. */
   persist?: boolean;
-  /** My Bot's own MCP bridge for this turn (the phone tools). Claude reads the file, Codex the `-c` args; Grok has no MCP wiring. */
+  /** Elevate OS's own MCP bridge for this turn (the phone tools). Claude reads the file, Codex the `-c` args; Grok has no MCP wiring. */
   mcp?: { claudeConfig: string; codexArgs: string[] };
   /** How long the CLI may run. Default 2 minutes; a turn with the phone tools waits for the owner's tap on Send. */
   timeoutMs?: number;

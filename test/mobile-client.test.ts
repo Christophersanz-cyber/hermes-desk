@@ -142,7 +142,7 @@ describe("phone pairing page", () => {
       window.fetch = async (input) => {
         const url = String(input);
         if (url.includes("/api/bots")) {
-          return new Response(JSON.stringify({ bots: [{ slug: "my-bot", displayName: "My Bot" }, { slug: "mail", displayName: "Mail", unread: 2 }] }), { status: 200 });
+          return new Response(JSON.stringify({ bots: [{ slug: "my-bot", displayName: "Elevate OS" }, { slug: "mail", displayName: "Mail", unread: 2 }] }), { status: 200 });
         }
         if (url.includes("/api/messages")) {
           const slug = new URL(url).searchParams.get("slug") || "";
@@ -178,7 +178,7 @@ describe("phone pairing page", () => {
       const history = Array.from({ length: 8 }, (_, i) => ({ id: `m${i}`, role: i % 2 ? "assistant" : "user", text: `note ${i}` }));
       window.fetch = async (input) => {
         const url = String(input);
-        if (url.includes("/api/bots")) return new Response(JSON.stringify({ bots: [{ slug: "my-bot", displayName: "My Bot" }] }), { status: 200 });
+        if (url.includes("/api/bots")) return new Response(JSON.stringify({ bots: [{ slug: "my-bot", displayName: "Elevate OS" }] }), { status: 200 });
         if (url.includes("/api/messages")) return new Response(JSON.stringify({ messages: history }), { status: 200 });
         if (url.includes("/api/models")) return new Response(JSON.stringify({ label: "Auto", groups: [] }), { status: 200 });
         return new Response(JSON.stringify({ tools: [] }), { status: 200 });
@@ -234,7 +234,7 @@ describe("phone pairing page", () => {
     expect(window.__mybot?.md("snake_case_name")).toBe("<p>snake_case_name</p>");
   });
 
-  it("uses Cortana by default and remembers Match desktop and My Bot from Settings", async () => {
+  it("uses Cortana by default and remembers Match desktop and Elevate OS from Settings", async () => {
     window.fetch = async () => new Response("{}", { status: 200 });
     await loadApp("http://127.0.0.1:18791/");
     expect(document.documentElement.dataset.colors).toBe("cortana");
@@ -258,11 +258,11 @@ describe("phone pairing page", () => {
     expect(document.documentElement.dataset.colors).toBe("desktop");
     expect(window.__mybot?.getState().colors).toBe("desktop");
 
-    // An explicit My Bot is stored and kept after reloads (it is never migrated back to Cortana).
+    // An explicit Elevate OS is stored and kept after reloads (it is never migrated back to Cortana).
     const again = window.__mybot?.getState();
     if (again) again.screen = "settings";
     window.__mybot?.render();
-    (document.querySelector('[aria-label="Theme colors My Bot"]') as HTMLButtonElement).click();
+    (document.querySelector('[aria-label="Theme colors Elevate OS"]') as HTMLButtonElement).click();
     expect(document.documentElement.dataset.colors).toBeUndefined();
     expect(localStorage.getItem("mybot-colors")).toBe("mybot");
     await loadApp("http://127.0.0.1:18791/", true);

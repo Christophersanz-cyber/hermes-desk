@@ -35,7 +35,7 @@ function mockDesk(over: Record<string, unknown> = {}) {
   const checkUpdates = vi.fn(async () => blankUpdate("0.16.3", true));
   const api: Record<string, unknown> = {
     listBots: async () => [{
-      slug: "my-bot", displayName: "My Bot", title: "", description: "", avatar: "M", protected: true,
+      slug: "my-bot", displayName: "Elevate OS", title: "", description: "", avatar: "M", protected: true,
       pinned: true, hidden: false, sectionId: null, preview: "", previewAt: null, unread: 0, model: null, provider: null, directory: "",
     }],
     groups: async () => [],

@@ -29,7 +29,8 @@ fun replyNote(
     val last = messages.lastOrNull { it.role == "assistant" && it.text.isNotBlank() } ?: return null
     if (!knownId.isNullOrBlank() && last.id == knownId) return null
     if (!knownText.isNullOrBlank() && last.text.trim() == knownText.trim()) return null
-    return ReplyNote("${botName.ifBlank { "My Bot" }} replied", replyPreview(last.text), slug)
+    val shown = botName.trim().let { if (it.isBlank() || it == "My Bot") "Elevate OS" else it }
+    return ReplyNote("$shown replied", replyPreview(last.text), slug)
 }
 
 enum class ResumeAction { KeepStreaming, StopAndReload, Reload }

@@ -1,5 +1,5 @@
 /* Dark-first chat look; light follows the phone setting. One accent colour.
-   Default colours are My Bot's own periwinkle set. Settings > Theme colors can switch to
+   Default colours are Elevate OS's own periwinkle set. Settings > Theme colors can switch to
    "Match desktop" (html[data-colors="desktop"]), which uses the desk app's tokens
    from src/renderer/theme.css so phone and laptop look alike. */
 :root {
@@ -254,7 +254,7 @@ button { cursor: pointer; }
 .thinking i:nth-child(2) { animation-delay: 0.16s; }
 .thinking i:nth-child(3) { animation-delay: 0.32s; }
 /* Live status line: the latest real step with a light sweep moving left to right (a "shimmer").
-   Colours come from the theme tokens, so it matches My Bot colours and Match desktop. */
+   Colours come from the theme tokens, so it matches Elevate OS colours and Match desktop. */
 .live-status { padding: 6px 0; min-width: 0; font-size: 14px; }
 .shimmer-text {
   display: inline-block;
@@ -646,7 +646,7 @@ button { cursor: pointer; }
 .bot-face .avatar { background: color-mix(in srgb, var(--hc) 30%, var(--card)); color: var(--text); }
 .bot-face .avatar[style*="background"] { color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
 .title-row .halo { flex: none; }
-/* 0.14: My Bot with its live status at the top of the list and the drawer; name + role in the chat header. */
+/* 0.14: Elevate OS with its live status at the top of the list and the drawer; name + role in the chat header. */
 .brand { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 4px 6px; border: 0; background: transparent; color: var(--text); text-align: left; border-radius: 16px; }
 .brand-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .brand-copy strong { font-size: 19px; font-weight: 700; }

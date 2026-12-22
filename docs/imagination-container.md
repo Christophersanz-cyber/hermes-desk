@@ -1,6 +1,6 @@
 # Your Imagination in the Docker computer
 
-0.7.6 runs Your Imagination and ComfyUI in one Docker container so neither opens a console on the desktop. My Bot stays on the host. The side-rail page still loads `http://127.0.0.1:7860`.
+0.7.6 runs Your Imagination and ComfyUI in one Docker container so neither opens a console on the desktop. Elevate OS stays on the host. The side-rail page still loads `http://127.0.0.1:7860`.
 
 ## Where it runs
 
@@ -20,7 +20,7 @@ The image does not contain the app or ComfyUI.
 - `C:\Project\Your Imagination Cast` is read-only at `/cast`.
 - A Docker volume at `/var/lib/mybot` holds the installed Python packages and temp files.
 
-J: is not visible inside Docker or WSL. The container never mounts it. My Bot copies each finished file from `C:\ProgramData\MyBot\imagination-staging\output\<same subpath>` to `J:\My Drive\Comfyui Media Hub\output\<same subpath>`. It checks the size and the SHA-256, and only then deletes the staged copy. If J: is offline, the file stays in staging and the next pass tries again. A failed check does not delete the staged file. The mover only deletes files inside the staging output folder. It scans that folder when My Bot opens, watches it while My Bot is open, and checks again every few seconds, so a container started outside My Bot is still copied. Needed files from the hub's `input` folder are copied into `staging\input` when a job names them. That copy does not delete the hub original.
+J: is not visible inside Docker or WSL. The container never mounts it. Elevate OS copies each finished file from `C:\ProgramData\MyBot\imagination-staging\output\<same subpath>` to `J:\My Drive\Comfyui Media Hub\output\<same subpath>`. It checks the size and the SHA-256, and only then deletes the staged copy. If J: is offline, the file stays in staging and the next pass tries again. A failed check does not delete the staged file. The mover only deletes files inside the staging output folder. It scans that folder when Elevate OS opens, watches it while Elevate OS is open, and checks again every few seconds, so a container started outside Elevate OS is still copied. Needed files from the hub's `input` folder are copied into `staging\input` when a job names them. That copy does not delete the hub original.
 
 Ports are published only on the host loopback: `127.0.0.1:7860` and `127.0.0.1:8188`. Inside the container, ComfyUI and the Flask app listen on `0.0.0.0` so the published ports can reach them. Compose does not set a memory limit. Settings, Imagination, can set one, and it stays empty unless you type a value such as `16g`. The compose file requests `gpus: all`.
 
@@ -34,16 +34,16 @@ A job that names `steps=8` and `512x512` sends those values to Your Imagination 
 
 ## Build the image on the laptop
 
-Docker Desktop 29 with the NVIDIA runtime is already installed. From the My Bot repo:
+Docker Desktop 29 with the NVIDIA runtime is already installed. From the Elevate OS repo:
 
 ```
 cd docker\imagination
 docker build -t mybot-imagination:local .
 ```
 
-The first build downloads the CUDA image and the PyTorch CUDA 12.8 wheels, plus `gguf` and `requests`. The image also strips a Windows line ending from `entrypoint.sh` before it runs. Then open My Bot, Settings, Imagination, choose Docker computer, and press Save. Start on the Your Imagination panel runs compose. Python packages for the mounted apps go into a virtual environment on the data volume. That install runs only when `requests` or `gguf` cannot be imported, so a new container does not skip the install just because an old marker file is still on the volume.
+The first build downloads the CUDA image and the PyTorch CUDA 12.8 wheels, plus `gguf` and `requests`. The image also strips a Windows line ending from `entrypoint.sh` before it runs. Then open Elevate OS, Settings, Imagination, choose Docker computer, and press Save. Start on the Your Imagination panel runs compose. Python packages for the mounted apps go into a virtual environment on the data volume. That install runs only when `requests` or `gguf` cannot be imported, so a new container does not skip the install just because an old marker file is still on the volume.
 
-My Bot passes these compose variables. They are Docker Desktop paths, not Windows paths:
+Elevate OS passes these compose variables. They are Docker Desktop paths, not Windows paths:
 
 - `YI_APP` = `/c/Project/your imagination`
 - `YI_COMFY` = `/c/Project/ComfyUI_windows_portable`

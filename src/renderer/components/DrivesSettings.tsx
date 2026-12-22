@@ -93,7 +93,7 @@ export function DrivesSettings({
   return (
     <div className="drives-settings">
       <p className="drives-lead">
-        Point My Bot at the Elevation Google Drive folder on this laptop, and keep the local working folder in the same place.
+        Point Elevate OS at the Elevation Google Drive folder on this laptop, and keep the local working folder in the same place.
         Christopher&apos;s personal drive J:\ is never used.
       </p>
       {error ? <p className="drives-error" role="alert">{error}</p> : null}

@@ -11,7 +11,7 @@ import { elevationDeskStub } from "./elevation-stub";
 
 const myBot: BotSummary = {
   slug: "my-bot",
-  displayName: "My Bot",
+  displayName: "Elevate OS",
   title: "Orchestrator",
   description: "",
   avatar: "M",

@@ -24,7 +24,7 @@ export class HermesGuardError extends Error {
 
 function requireSelectedProfile(profile: string | null): void {
   if (!profile) throw new HermesGuardError("That command needs -p and a profile.");
-  if (isProtectedProfile(profile)) throw new HermesGuardError("The mail profile is read-only in My Bot.");
+  if (isProtectedProfile(profile)) throw new HermesGuardError("The mail profile is read-only in Elevate OS.");
 }
 
 export function assertHermesArgs(args: readonly string[]): void {
@@ -35,7 +35,7 @@ export function assertHermesArgs(args: readonly string[]): void {
     }
   }
   if (args.includes("--start") || args.includes("--recover") || args.includes("--force")) {
-    throw new HermesGuardError("My Bot will not start, recover, or force a Hermes process.");
+    throw new HermesGuardError("Elevate OS will not start, recover, or force a Hermes process.");
   }
   if (args.length === 1 && args[0] === "--version") return;
 
@@ -68,15 +68,15 @@ export function assertHermesArgs(args: readonly string[]): void {
   }
 
   const [cmd, sub, third, fourth] = positional;
-  if (!cmd) throw new HermesGuardError("That Hermes command is not used by My Bot.");
+  if (!cmd) throw new HermesGuardError("That Hermes command is not used by Elevate OS.");
   if (cmd === "update" || cmd === "uninstall" || sub === "update" || sub === "uninstall") {
-    throw new HermesGuardError("My Bot will not update or uninstall Hermes.");
+    throw new HermesGuardError("Elevate OS will not update or uninstall Hermes.");
   }
   if (cmd === "status" || cmd === "usage") return;
 
   if (cmd === "profile") {
     if (!sub || !["list", "show", "create", "describe"].includes(sub)) {
-      throw new HermesGuardError("That profile command is not available in My Bot.");
+      throw new HermesGuardError("That profile command is not available in Elevate OS.");
     }
     if (sub === "create" && third && isProtectedProfile(third)) {
       throw new HermesGuardError("The mail profile cannot be created or replaced.");
@@ -84,7 +84,7 @@ export function assertHermesArgs(args: readonly string[]): void {
     if (sub === "describe") {
       requireSelectedProfile(profile);
       if (third && isProtectedProfile(third)) {
-        throw new HermesGuardError("The mail profile is read-only in My Bot.");
+        throw new HermesGuardError("The mail profile is read-only in Elevate OS.");
       }
     }
     return;
@@ -92,10 +92,10 @@ export function assertHermesArgs(args: readonly string[]): void {
 
   if (cmd === "gateway") {
     if (sub !== "attach" && sub !== "status" && sub !== "list" && sub !== "start") {
-      throw new HermesGuardError("My Bot will not start or stop the gateway.");
+      throw new HermesGuardError("Elevate OS will not start or stop the gateway.");
     }
     if (sub === "start" && args.length !== 2) {
-      throw new HermesGuardError("My Bot will not start or stop the gateway.");
+      throw new HermesGuardError("Elevate OS will not start or stop the gateway.");
     }
     if (sub === "attach" && !args.includes("--json")) {
       throw new HermesGuardError("Gateway attach stays on this computer and returns JSON.");
@@ -105,7 +105,7 @@ export function assertHermesArgs(args: readonly string[]): void {
 
   if (cmd === "cron") {
     if (!sub || !["list", "runs", "status", "create", "pause", "resume"].includes(sub)) {
-      throw new HermesGuardError("That cron command is not available in My Bot.");
+      throw new HermesGuardError("That cron command is not available in Elevate OS.");
     }
     if (sub === "create" || sub === "pause" || sub === "resume") requireSelectedProfile(profile);
     return;
@@ -113,10 +113,10 @@ export function assertHermesArgs(args: readonly string[]): void {
 
   if (cmd === "config") {
     if (sub !== "get" && sub !== "set") {
-      throw new HermesGuardError("That config command is not available in My Bot.");
+      throw new HermesGuardError("That config command is not available in Elevate OS.");
     }
     if (!third || !MODEL_KEYS.has(third)) {
-      throw new HermesGuardError("My Bot only reads or sets the model.");
+      throw new HermesGuardError("Elevate OS only reads or sets the model.");
     }
     if (sub === "set") {
       requireSelectedProfile(profile);
@@ -128,14 +128,14 @@ export function assertHermesArgs(args: readonly string[]): void {
       }
       if (third === "model.default") {
         if (!fourth || fourth.length > 120 || /[\r\n\0]/.test(fourth) || /api[_-]?key|sk-|xai/i.test(fourth)) {
-          throw new HermesGuardError("That model name cannot be saved from My Bot.");
+          throw new HermesGuardError("That model name cannot be saved from Elevate OS.");
         }
       }
     }
     return;
   }
 
-  throw new HermesGuardError("That Hermes command is not used by My Bot.");
+  throw new HermesGuardError("That Hermes command is not used by Elevate OS.");
 }
 
 export function assertProvider(provider: string): void {

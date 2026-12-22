@@ -227,7 +227,7 @@ function mentionsName(text: string, name: string): boolean {
 }
 
 /**
- * True when a My Bot message should go through the planner.
+ * True when an Elevate OS message should go through the planner.
  * A plain question returns false and is answered in one brain call.
  * `extra` holds routine match phrases so a routine still plans.
  */
