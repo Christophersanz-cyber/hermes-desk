@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ElevationEngagement, ElevationLibraryItem } from "../../shared/elevation";
+import { ADD_TO_DEAL_COPY, REQUEST_FROM_CLIENT_COPY } from "../../shared/elevation-portal-copy";
 import { TEMPLATE_CATEGORIES, templateCategoryLabel } from "../../shared/elevation-templates";
 
 export function ElevationFormsTemplates({
@@ -9,6 +10,7 @@ export function ElevationFormsTemplates({
   search,
   category,
   deals,
+  demo = false,
   onSearch,
   onCategory,
   onRetry,
@@ -21,6 +23,7 @@ export function ElevationFormsTemplates({
   search: string;
   category: string;
   deals: ElevationEngagement[];
+  demo?: boolean;
   onSearch: (value: string) => void;
   onCategory: (value: string) => void;
   onRetry: () => void;
@@ -49,9 +52,12 @@ export function ElevationFormsTemplates({
   }
 
   return (
-    <section className="elevation-panel">
+    <section className="elevation-panel elevation-forms-panel">
       <h2>Forms & Templates</h2>
-      <p className="meta">Advisor templates only. Example rows are labelled Example data. Deal files stay in each engagement Data Room.</p>
+      <p className="meta">
+        Advisor templates only. Deal files stay in each engagement Data Room.
+        {demo ? " Example rows are labelled Example data." : ""}
+      </p>
       <div className="elevation-toolbar">
         <input className="elevation-search" aria-label="Search templates" placeholder="Search templates" value={search} onChange={(event) => onSearch(event.target.value)} />
         <select aria-label="Template category" value={category} onChange={(event) => onCategory(event.target.value)}>
@@ -62,6 +68,7 @@ export function ElevationFormsTemplates({
         <div className="elevation-dialog" role="dialog" aria-label="Add to deal">
           <h3>Add to deal</h3>
           <p>Copy <strong>{dealDialog.title}</strong> into a deal. The original stays in Forms & Templates.</p>
+          <p>{ADD_TO_DEAL_COPY}</p>
           <label className="elevation-field">Deal
             <select aria-label="Deal for template copy" value={dealId} onChange={(event) => setDealId(event.target.value)}>
               {deals.map((deal) => <option key={deal.id} value={deal.id}>{deal.name}</option>)}
@@ -71,7 +78,7 @@ export function ElevationFormsTemplates({
             <button className="text-btn primary" type="button" disabled={!dealId} onClick={() => {
               void api?.addTemplateToDeal(dealDialog.id, dealId).then((result) => {
                 if (!result.ok) { onNotice(result.message); return; }
-                onNotice(`Copied ${result.data.name} into the deal Documents tab. The library original is unchanged.`);
+                onNotice(`Copied ${result.data.name} into the deal Documents tab. The library original is unchanged. ${ADD_TO_DEAL_COPY}`);
                 setDealDialog(null);
               });
             }}>Copy to deal documents</button>
@@ -82,8 +89,8 @@ export function ElevationFormsTemplates({
       {requestDialog && (
         <div className="elevation-dialog" role="dialog" aria-label="Request from client">
           <h3>Request from client</h3>
-          <p>Ask for <strong>{requestDialog.title}</strong> on a deal. This files the blank form and a requested checklist item. No email is sent.</p>
-          <p className="meta">The hosted client portal needs a client sign-in. A client can see the blank form only if Documents lists deal files, and can see the request only if the portal reads the deal checklist. The client will not see this library.</p>
+          <p>Ask for <strong>{requestDialog.title}</strong> on a deal. This files the blank form and a requested checklist item.</p>
+          <p>{REQUEST_FROM_CLIENT_COPY}</p>
           <label className="elevation-field">Deal
             <select aria-label="Deal for client request" value={dealId} onChange={(event) => setDealId(event.target.value)}>
               {deals.map((deal) => <option key={deal.id} value={deal.id}>{deal.name}</option>)}
@@ -106,6 +113,7 @@ export function ElevationFormsTemplates({
       )}
       <div className="elevation-template-upload">
         <label className="elevation-field">Title<input aria-label="Template title" maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <p className="meta">Leave the title blank on a single upload to use the file name.</p>
         <label className="elevation-field">Description<input aria-label="Template description" maxLength={400} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
         <label className="elevation-field">Category
           <select aria-label="Upload category" value={uploadCategory} onChange={(event) => setUploadCategory(event.target.value)}>

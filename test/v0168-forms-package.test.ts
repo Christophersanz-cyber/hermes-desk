@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateBuyerFaqAnswers, parseBuyerFaqDetail } from "../src/elevation/buyer-faq";
-import { addTemplateToDeal, listTemplates, requestTemplateFromClient, uploadTemplateItem } from "../src/elevation/data-templates";
+import { addTemplateToDeal, listTemplates, parseDocumentChecklist, requestTemplateFromClient, uploadTemplateItem } from "../src/elevation/data-templates";
+import { loadChecklist } from "../src/elevation/data-deal-room";
 import { loadBuyerFaq, loadListingDraft, saveBuyerFaq, saveListingDraft } from "../src/elevation/data-package";
+import { saveFinancialWorkbook } from "../src/elevation/data-workbook";
 import { applyDealNote, applyWorkbookAdjustment, applyWorkbookNote } from "../src/elevation/halo-actions";
 import { LISTING_FIELDS, listingActivityDetail, listingPastePack, normalizeListingDraft, parseListingActivityDetail } from "../src/elevation/listing";
-import { emptyWorkbook } from "../src/elevation/workbook";
+import { emptyWorkbook, parseWorkbookJson } from "../src/elevation/workbook";
+import { ADD_TO_DEAL_COPY, REQUEST_FROM_CLIENT_COPY } from "../src/shared/elevation-portal-copy";
 import type { LooseRow } from "../src/elevation/row-map";
 
 function missingTable(name: string) {
@@ -16,6 +19,8 @@ type Store = {
   missing?: Set<string>;
   tables: Record<string, LooseRow[]>;
   files: Record<string, Buffer>;
+  failInsert?: (table: string, row: LooseRow) => boolean;
+  clock?: number;
 };
 
 function memoryClient(store: Store): SupabaseClient {
@@ -24,19 +29,35 @@ function memoryClient(store: Store): SupabaseClient {
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
       let inserted: LooseRow[] | null = null;
+      let orderKey = "";
+      let ascending = true;
       const chain: Record<string, unknown> = {};
       const runSelect = () => {
         if (store.missing?.has(table)) return { data: null, error: missingTable(table) };
         if (!store.tables[table]) store.tables[table] = [];
         const source = inserted ?? store.tables[table] ?? [];
         const rows = source.filter((row) => matches(row, filters));
+        if (orderKey) {
+          rows.sort((left, right) => {
+            const cmp = String(left[orderKey] ?? "").localeCompare(String(right[orderKey] ?? ""));
+            return ascending ? cmp : -cmp;
+          });
+        }
         return { data: rows, error: null };
       };
       chain.select = () => chain;
       chain.eq = (key: string, value: unknown) => { filters.push([key, value]); return chain; };
       chain.or = () => chain;
-      chain.order = () => chain;
-      chain.limit = () => Promise.resolve(runSelect());
+      chain.order = (key: string, options?: { ascending?: boolean }) => {
+        orderKey = key;
+        ascending = options?.ascending !== false;
+        return chain;
+      };
+      chain.limit = (count?: number) => {
+        const result = runSelect();
+        if (Array.isArray(result.data) && typeof count === "number") result.data = result.data.slice(0, count);
+        return Promise.resolve(result);
+      };
       chain.maybeSingle = () => {
         const result = runSelect();
         return Promise.resolve({ data: Array.isArray(result.data) ? result.data[0] ?? null : null, error: result.error });
@@ -46,18 +67,22 @@ function memoryClient(store: Store): SupabaseClient {
         return Promise.resolve({ data: Array.isArray(result.data) ? result.data[0] ?? null : null, error: result.error });
       };
       chain.insert = (value: LooseRow | LooseRow[]) => {
-        if (store.missing?.has(table)) {
+        const preview = (Array.isArray(value) ? value : [value])[0] ?? {};
+        if (store.missing?.has(table) || store.failInsert?.(table, preview)) {
           const failed = {
             select: () => failed,
-            single: () => Promise.resolve({ data: null, error: missingTable(table) }),
-            then: (resolve: (value: unknown) => void) => resolve({ data: null, error: missingTable(table) }),
+            single: () => Promise.resolve({ data: null, error: store.missing?.has(table) ? missingTable(table) : { message: "insert failed" } }),
+            limit: () => Promise.resolve({ data: null, error: { message: "insert failed" } }),
+            then: (resolve: (value: unknown) => void) => resolve({ data: null, error: store.missing?.has(table) ? missingTable(table) : { message: "insert failed" } }),
           };
           return failed;
         }
+        store.clock = (store.clock ?? 0) + 1;
+        const stamp = new Date(Date.UTC(2026, 11, 22, 0, 0, store.clock)).toISOString();
         const rows = (Array.isArray(value) ? value : [value]).map((row, index) => ({
           id: row.id ?? `${table}-${(store.tables[table] ?? []).length + index + 1}`,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
+          created_at: stamp,
+          updated_at: stamp,
           ...row,
         }));
         store.tables[table] = [...(store.tables[table] ?? []), ...rows];
@@ -185,13 +210,102 @@ describe("v0.16.8 forms, deal package, and Halo saves", () => {
     const requested = await requestTemplateFromClient(client, {}, "ws-1", "user-1", item.id, "deal-1", "Please complete this week");
     expect(requested.checklistTitle).toBe("Debt schedule");
     expect(requested.document.folder).toBe("Requested forms");
-    expect(requested.portalNote).toMatch(/no email is sent/i);
+    expect(requested.requestId).toMatch(/^custom-[0-9a-f]{8}$/);
+    expect(requested.portalNote).toBe(REQUEST_FROM_CLIENT_COPY);
     const kinds = (store.tables.activity_events ?? []).map((row) => row.kind);
     expect(kinds).toContain("Advisor checklist items");
     expect(kinds).toContain("Document checklist");
     expect(kinds).toContain("Checklist request");
-    const request = (store.tables.activity_events ?? []).find((row) => row.kind === "Checklist request");
+    const request = [...(store.tables.activity_events ?? [])].reverse().find((row) => row.kind === "Checklist request");
     expect(String(request?.detail ?? "")).toContain("\"sent\":false");
+    const advisor = [...(store.tables.activity_events ?? [])].reverse().find((row) => row.kind === "Advisor checklist items");
+    const hosted = parseDocumentChecklist(String([...(store.tables.activity_events ?? [])].reverse().find((row) => row.kind === "Document checklist")?.detail ?? ""));
+    expect(String(advisor?.detail ?? "")).toContain(requested.requestId);
+    expect(hosted.added.some((row) => row.id === requested.requestId && row.blankDocumentId === requested.document.id && row.requested === true)).toBe(true);
+    const checklist = await loadChecklist(client, {}, "ws-1", "deal-1", [requested.document.name]);
+    expect(checklist.find((row) => row.id === requested.requestId)?.status).toBe("requested");
+  });
+
+  it("shares one request id and rejects a duplicate open request", async () => {
+    const store: Store = { tables: { library_items: [], documents: [], activity_events: [] }, files: {} };
+    const client = memoryClient(store);
+    const item = await uploadTemplateItem(client, {}, "ws-1", {
+      title: "Seller questionnaire",
+      description: "Blank",
+      category: "form",
+      fileName: "seller-questionnaire.pdf",
+      bytes: Buffer.from("pdf"),
+    });
+    store.tables.activity_events = [{
+      id: "chk-1",
+      workspace_id: "ws-1",
+      kind: "Document checklist",
+      entity_type: "deal",
+      entity_id: "deal-1",
+      created_at: "2026-12-21T00:00:00.000Z",
+      detail: JSON.stringify({ labels: { doc_pl: "P&L" }, added: [{ id: "custom-keepme", label: "Keep me", extra: "stay" }], source: "hosted" }),
+    }];
+    const first = await requestTemplateFromClient(client, {}, "ws-1", "user-1", item.id, "deal-1", "Need this");
+    const hosted = parseDocumentChecklist(String([...(store.tables.activity_events ?? [])].reverse().find((row) => row.kind === "Document checklist")?.detail ?? ""));
+    expect(hosted.labels.doc_pl).toBe("P&L");
+    expect(hosted.source).toBe("hosted");
+    expect(hosted.added.find((row) => row.id === "custom-keepme")?.extra).toBe("stay");
+    expect(hosted.added.find((row) => row.id === first.requestId)?.note).toBe("Need this");
+    await expect(requestTemplateFromClient(client, {}, "ws-1", "user-1", item.id, "deal-1", "Again")).rejects.toThrow(/already requested/);
+    expect((store.tables.documents ?? []).filter((row) => row.folder === "Requested forms")).toHaveLength(1);
+  });
+
+  it("merges client filings with advisor filings and does not treat the blank form as received", async () => {
+    const store: Store = {
+      tables: {
+        documents: [{ id: "blank-1", workspace_id: "ws-1", deal_id: "deal-1", name: "blank-nda.pdf", folder: "Requested forms" }],
+        activity_events: [
+          { id: "a1", workspace_id: "ws-1", kind: "Advisor checklist filings", entity_id: "deal-1", created_at: "2026-12-21T00:00:00.000Z", detail: JSON.stringify({ filed: { doc_tax_returns: ["advisor-tax.pdf"] }, waived: { "bor-org-docs": "Advisor waived" } }) },
+          { id: "a2", workspace_id: "ws-1", kind: "Advisor checklist approved", entity_id: "deal-1", created_at: "2026-12-21T00:00:01.000Z", detail: JSON.stringify({ doc_pl: "Approved" }) },
+          { id: "a3", workspace_id: "ws-1", kind: "Advisor checklist items", entity_id: "deal-1", created_at: "2026-12-21T00:00:02.000Z", detail: JSON.stringify({ items: [{ id: "custom-abcd1234", title: "Buyer NDA", group: "Requested forms", notes: "Blank form: blank-nda.pdf" }] }) },
+          { id: "a4", workspace_id: "ws-1", kind: "Checklist filings", entity_id: "deal-1", created_at: "2026-12-21T00:00:03.000Z", detail: JSON.stringify({ filed: { "custom-abcd1234": ["signed-nda.pdf"] }, waived: {} }) },
+          { id: "a5", workspace_id: "ws-1", kind: "Document checklist", entity_type: "deal", entity_id: "deal-1", created_at: "2026-12-21T00:00:04.000Z", detail: JSON.stringify({ labels: {}, added: [{ id: "custom-abcd1234", label: "Buyer NDA", requested: true, blankDocumentId: "blank-1" }] }) },
+        ],
+      },
+      files: {},
+    };
+    const rows = await loadChecklist(memoryClient(store), {}, "ws-1", "deal-1", ["blank-nda.pdf", "signed-nda.pdf", "advisor-tax.pdf"]);
+    expect(rows.find((row) => row.id === "custom-abcd1234")?.status).toBe("uploaded");
+    expect(rows.find((row) => row.id === "doc_tax_returns")?.status).toBe("uploaded");
+    expect(rows.find((row) => row.id === "bor-org-docs")?.status).toBe("waived");
+    expect(rows.find((row) => row.id === "doc_pl")?.status).toBe("approved");
+
+    const blankOnly: Store = {
+      tables: {
+        documents: [{ id: "blank-1", workspace_id: "ws-1", deal_id: "deal-1", name: "custom-abcd1234-blank.pdf", folder: "Requested forms" }],
+        activity_events: [
+          { id: "b1", workspace_id: "ws-1", kind: "Advisor checklist items", entity_id: "deal-1", created_at: "2026-12-21T00:00:00.000Z", detail: JSON.stringify({ items: [{ id: "custom-abcd1234", title: "Buyer NDA", group: "Requested forms", notes: "" }] }) },
+          { id: "b2", workspace_id: "ws-1", kind: "Document checklist", entity_type: "deal", entity_id: "deal-1", created_at: "2026-12-21T00:00:01.000Z", detail: JSON.stringify({ labels: {}, added: [{ id: "custom-abcd1234", label: "Buyer NDA", requested: true, blankDocumentId: "blank-1" }] }) },
+        ],
+      },
+      files: {},
+    };
+    const blankRows = await loadChecklist(memoryClient(blankOnly), {}, "ws-1", "deal-1", ["custom-abcd1234-blank.pdf"]);
+    expect(blankRows.find((row) => row.id === "custom-abcd1234")?.status).toBe("requested");
+  });
+
+  it("reports a partial request and does not claim success", async () => {
+    const store: Store = {
+      tables: { library_items: [], documents: [], activity_events: [] },
+      files: {},
+      failInsert: (table, row) => table === "activity_events" && row.kind === "Document checklist",
+    };
+    const client = memoryClient(store);
+    const item = await uploadTemplateItem(client, {}, "ws-1", {
+      title: "Debt schedule",
+      description: "Blank",
+      category: "form",
+      fileName: "debt-schedule.xlsx",
+      bytes: Buffer.from("xlsx"),
+    });
+    await expect(requestTemplateFromClient(client, {}, "ws-1", "user-1", item.id, "deal-1", "")).rejects.toThrow(/Saved blank form .*Not saved: Document checklist, advisor checklist item, checklist request/);
+    expect(store.tables.documents).toHaveLength(1);
+    expect((store.tables.activity_events ?? []).some((row) => row.kind === "Document checklist")).toBe(false);
   });
 
   it("saves Buyer FAQ answers without inventing missing facts", async () => {
@@ -206,7 +320,7 @@ describe("v0.16.8 forms, deal package, and Halo saves", () => {
     expect(parseBuyerFaqDetail(JSON.stringify({ answers: saved }))["Who are the customers?"]).toBe("Needed");
   });
 
-  it("saves the three Halo actions instead of only showing a notice", () => {
+  it("saves the three Halo actions instead of only showing a notice", async () => {
     expect(applyDealNote("  Call the seller  ")).toBe("Call the seller");
     expect(() => applyDealNote("   ")).toThrow(/nothing was saved/);
     const workbook = emptyWorkbook("deal-1");
@@ -215,5 +329,29 @@ describe("v0.16.8 forms, deal package, and Halo saves", () => {
     expect(next.addBacks).toHaveLength(1);
     expect(next.addBacks[0]?.label).toBe("Owner auto");
     expect(() => applyWorkbookAdjustment(workbook, "", Number.NaN)).toThrow(/nothing was saved/);
+
+    const noted = applyWorkbookNote(workbook, "Need tax returns");
+    const adjusted = applyWorkbookAdjustment(noted, "Owner auto", 12000, workbook.periods[0]!.id);
+    const store: Store = { tables: { financial_workbooks: [] }, files: {} };
+    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", adjusted);
+    expect(saved.advisorNote).toBe("Need tax returns");
+    expect(saved.addBacks[0]?.label).toBe("Owner auto");
+    const payload = parseWorkbookJson(String(store.tables.financial_workbooks?.[0]?.payload ?? ""), "deal-1");
+    expect(payload.advisorNote).toBe("Need tax returns");
+    expect(payload.addBacks).toHaveLength(1);
+  });
+
+  it("states who can open a file added to a deal", async () => {
+    const store: Store = { tables: { library_items: [], documents: [], activity_events: [] }, files: {} };
+    const client = memoryClient(store);
+    const item = await uploadTemplateItem(client, {}, "ws-1", {
+      title: "NDA",
+      description: "Blank",
+      category: "form",
+      fileName: "nda.pdf",
+      bytes: Buffer.from("nda-bytes"),
+    });
+    const copied = await addTemplateToDeal(client, {}, "ws-1", "user-1", item.id, "deal-1");
+    expect(copied.portalNote).toBe(ADD_TO_DEAL_COPY);
   });
 });

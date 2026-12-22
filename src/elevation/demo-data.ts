@@ -54,6 +54,7 @@ export function demoAuthStatus(): ElevationAuthStatus {
     factorId: null,
     detail: "Connected as Advisor · Row-Level Security Active",
     projectRef: supabaseProjectRef(ELEVATION_SUPABASE_URL_DEFAULT),
+    demo: true,
   };
 }
 
@@ -145,6 +146,7 @@ export function demoChecklist(): ElevationChecklistItem[] {
     { id: "c2", title: "Federal tax returns (3 years)", group: "Financial", status: "requested", notes: "Waiting on CPA packet" },
     { id: "c3", title: "Equipment fleet list", group: "Operations", status: "approved", notes: "" },
     { id: "c4", title: "Quality of earnings advisor selection", group: "Diligence", status: "waived", notes: "Using prior advisor" },
+    { id: "custom-a1b2c3d4", title: "Example buyer NDA", group: "Requested forms", status: "uploaded", notes: `${EXAMPLE_NOTE} · Client returned Example_Buyer_NDA_signed.pdf` },
   ];
 }
 
@@ -234,6 +236,8 @@ let demoTemplates: ElevationLibraryItem[] = [
   { id: "tpl-2", kind: "template", category: "checklist", title: "Example document checklist", description: `${EXAMPLE_NOTE} · seller document request list`, fileName: "Example_Document_Checklist.md", updatedAt: "2026-12-19T12:00:00.000Z" },
   { id: "tpl-3", kind: "template", category: "workbook", title: "Example deal workbook", description: `${EXAMPLE_NOTE} · blank P&L and SDE bridge`, fileName: "Example_Deal_Workbook.xlsx", updatedAt: "2026-12-18T12:00:00.000Z" },
   { id: "tpl-4", kind: "template", category: "guide", title: "Example CIM guide", description: `${EXAMPLE_NOTE} · CIM section spec, not a filled CIM`, fileName: "Example_CIM_Guide.md", updatedAt: "2026-12-17T12:00:00.000Z" },
+  { id: "tpl-5", kind: "template", category: "form", title: "Example seller questionnaire", description: `${EXAMPLE_NOTE} · blank seller intake form`, fileName: "Example_Seller_Questionnaire.pdf", updatedAt: "2026-12-16T12:00:00.000Z" },
+  { id: "tpl-6", kind: "template", category: "checklist", title: "Example closing checklist", description: `${EXAMPLE_NOTE} · closing document list`, fileName: "Example_Closing_Checklist.md", updatedAt: "2026-12-15T12:00:00.000Z" },
 ];
 
 let demoListing: ElevationListingDraft = {
@@ -336,17 +340,21 @@ export const elevationDemo = {
     const copied = elevationDemo.addTemplateToDeal(itemId, dealId);
     if (!copied.ok) return copied;
     const item = demoTemplates.find((row) => row.id === itemId);
+    const title = item?.title ?? "Requested form";
+    const open = demoDealChecklist.find((row) => row.title === title && row.group === "Requested forms" && row.status === "requested");
+    if (open) return { ok: false as const, code: "error" as const, message: "This form is already requested on that deal.", retryable: false };
     demoDealChecklist = [...demoDealChecklist, {
-      id: `req-${Date.now()}`,
-      title: item?.title ?? "Requested form",
+      id: `custom-${Date.now().toString(16).slice(-8)}`,
+      title,
       group: "Requested forms",
       status: "requested",
       notes: [note, `Blank form: ${copied.data.name}`, EXAMPLE_NOTE].filter(Boolean).join(" · "),
     }];
     return ok({
-      checklistTitle: item?.title ?? "Requested form",
+      checklistTitle: title,
       document: copied.data,
-      portalNote: "Example data. A client can see the blank form only if the portal Documents tab lists deal files. No email is sent.",
+      portalNote: "The blank form is added to this deal, and anyone with client portal access to the deal can open it. The request appears on their Documents page. No email is sent.",
+      requestId: demoDealChecklist[demoDealChecklist.length - 1]!.id,
     });
   },
   dealPackage: (): ElevationDataResult<ElevationDealPackage> => {
@@ -378,19 +386,19 @@ export const elevationDemo = {
     if (action.type === "add_deal_note") {
       demoNote = String(action.note ?? "").trim();
       if (!demoNote) return { ok: false, code: "error", message: "Deal note was empty, so nothing was saved.", retryable: false };
-      return ok({ saved: true, message: `Deal note saved. ${EXAMPLE_NOTE}.` });
+      return ok({ saved: true, message: `Deal note saved only in this demo session on this laptop. ${EXAMPLE_NOTE}.` });
     }
     if (action.type === "update_workbook_note") {
       const bundle = demoWorkbookCache ?? buildDemoWorkbook();
       demoWorkbookCache = { ...bundle, workbook: { ...bundle.workbook, advisorNote: String(action.note ?? "") } };
-      return ok({ saved: true, message: `Workbook note saved. ${EXAMPLE_NOTE}.` });
+      return ok({ saved: true, message: `Workbook note saved only in this demo session on this laptop. ${EXAMPLE_NOTE}.` });
     }
     if (action.type === "add_workbook_adjustment") {
       const bundle = demoWorkbookCache ?? buildDemoWorkbook();
       const periodId = action.periodId || bundle.workbook.periods[0]?.id || "fy";
       const addBacks = [...bundle.workbook.addBacks, { id: `adj-${Date.now()}`, label: String(action.label ?? "Adjustment"), values: { [periodId]: Number(action.amount ?? 0) } }];
       demoWorkbookCache = { ...bundle, workbook: { ...bundle.workbook, addBacks } };
-      return ok({ saved: true, message: `Workbook adjustment saved. ${EXAMPLE_NOTE}.` });
+      return ok({ saved: true, message: `Workbook adjustment saved only in this demo session on this laptop. ${EXAMPLE_NOTE}.` });
     }
     return { ok: false, code: "error", message: "That Halo action is not saved by this demo.", retryable: false };
   },

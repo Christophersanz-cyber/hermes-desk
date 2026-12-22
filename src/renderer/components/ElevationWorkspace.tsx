@@ -412,6 +412,7 @@ export function ElevationWorkspace({
           search={templateSearch}
           category={templateCategory}
           deals={engagementsLoad.data ?? command.data?.engagements ?? []}
+          demo={Boolean(auth?.demo)}
           onSearch={setTemplateSearch}
           onCategory={setTemplateCategory}
           onRetry={templatesLoad.reload}

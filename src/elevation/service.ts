@@ -1090,7 +1090,7 @@ export class ElevationService {
         const next = applyWorkbookNote(workbook, String(row.note ?? ""));
         const saved = await this.persistWorkbookStrict({ ...next, syncPending: true });
         if (saved.advisorNote !== next.advisorNote) throw new Error("Workbook note was not saved.");
-        return { saved: true, message: "Workbook note saved." };
+        return { saved: true, message: "Workbook note saved to Supabase." };
       }
       if (row.type === "add_workbook_adjustment") {
         const { workbook } = await this.loadWorkbookMerged(engagementId);
@@ -1099,7 +1099,7 @@ export class ElevationService {
         if (saved.addBacks.length !== next.addBacks.length) {
           throw new Error("Workbook adjustment was not saved.");
         }
-        return { saved: true, message: "Workbook adjustment saved." };
+        return { saved: true, message: "Workbook adjustment saved to Supabase." };
       }
       throw new Error("That Halo action is not saved here.");
     });

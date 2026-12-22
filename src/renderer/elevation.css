@@ -65,7 +65,7 @@
 }
 .elevation-tabs button.on { color: var(--text); border-color: var(--accent); }
 
-.elevation-body { flex: 1; overflow: auto; min-height: 0; }
+.elevation-body { flex: 1; overflow: auto; min-height: 0; padding-bottom: 96px; }
 .elevation-footer { font-size: 12px; color: var(--text-soft); }
 
 .elevation-error,

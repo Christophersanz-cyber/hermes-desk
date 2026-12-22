@@ -61,6 +61,7 @@ export type ElevationAuthStatus = {
   detail: string;
   projectRef: string;
   workspaceError?: string | null;
+  demo?: boolean;
 };
 
 export type ElevationDataOk<T> = { ok: true; data: T };

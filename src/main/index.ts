@@ -1767,6 +1767,10 @@ async function captureShots(contents: WebContents): Promise<void> {
     await clickText(".elevation-tabs button", "Forms & Templates");
     await new Promise((resolve) => setTimeout(resolve, 800));
     await save("01-forms-and-templates.png");
+    await contents.executeJavaScript(`(() => { const body = document.querySelector(".elevation-body"); if (body) body.scrollTop = body.scrollHeight; })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save("06-forms-scrolled-last-row.png");
+    await contents.executeJavaScript(`(() => { const body = document.querySelector(".elevation-body"); if (body) body.scrollTop = 0; })()`);
     await clickText(".elevation-row-actions .text-btn", "Add to deal");
     await new Promise((resolve) => setTimeout(resolve, 500));
     await contents.executeJavaScript(`(() => { const body = document.querySelector(".elevation-body"); if (body) body.scrollTop = 0; })()`);
@@ -1783,6 +1787,9 @@ async function captureShots(contents: WebContents): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 600));
     await clickText("tbody tr", "Acme HVAC");
     await new Promise((resolve) => setTimeout(resolve, 700));
+    await clickText(".elevation-subtabs button", "Checklist");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("09-request-received.png");
     await clickText(".elevation-subtabs button", "Deal Package");
     await new Promise((resolve) => setTimeout(resolve, 800));
     await save("04-deal-package-bizbuysell.png");
