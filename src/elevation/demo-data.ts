@@ -28,6 +28,7 @@ import {
   CLIENT_LINK_ORIGIN,
   allowedClientLinkUrl,
   looksLikeEmail,
+  type ClientLinkDataResult,
   type ClientLinkRequest,
   type ClientLinkSnapshot,
 } from "../shared/client-link";
@@ -302,12 +303,14 @@ function demoLinkSnapshot(email = "owner@acmehvac.example"): ClientLinkSnapshot 
 }
 
 let demoClientLinkReady = false;
+let demoHiddenUnshownLink = false;
 let demoClientLinkState: { email: string; expiresAt: string; status: "active" | "expired" | "revoked" } | null = null;
 
 function ensureDemoClientLinkState(): void {
   if (demoClientLinkReady) return;
   demoClientLinkReady = true;
   const mode = demoClientLinkMode();
+  demoHiddenUnshownLink = mode === "exists";
   if (mode === "active") demoClientLinkState = { email: "owner@acmehvac.example", expiresAt: "2027-01-21T17:00:00.000Z", status: "active" };
   else if (mode === "expired") demoClientLinkState = { email: "owner@acmehvac.example", expiresAt: "2026-12-01T17:00:00.000Z", status: "expired" };
   else if (mode === "revoked") demoClientLinkState = { email: "owner@acmehvac.example", expiresAt: "2026-12-15T17:00:00.000Z", status: "revoked" };
@@ -316,6 +319,7 @@ function ensureDemoClientLinkState(): void {
 
 export function resetDemoClientLinkForTests(): void {
   demoClientLinkReady = false;
+  demoHiddenUnshownLink = false;
   demoClientLinkState = null;
 }
 
@@ -358,26 +362,30 @@ export const elevationDemo = {
     demoPortalAccess = demoPortalAccess.map((row) => row.id === accessId ? { ...row, revoked } : row);
     return ok(demoPortalAccess.map((row) => ({ ...row })));
   },
-  clientLink: (input: ClientLinkRequest): ElevationDataResult<ClientLinkSnapshot> => {
+  clientLink: (input: ClientLinkRequest): ClientLinkDataResult => {
     ensureDemoClientLinkState();
     const mode = demoClientLinkMode();
     if (mode === "error") {
-      return { ok: false, code: "error", message: CLIENT_LINK_COPY.generic, retryable: true };
+      return { ok: false, code: "error", websiteCode: "error", message: CLIENT_LINK_COPY.generic, retryable: true };
     }
     if (mode === "missing") {
-      return { ok: false, code: "error", message: CLIENT_LINK_COPY.missing, retryable: true };
+      return { ok: false, code: "error", websiteCode: null, message: CLIENT_LINK_COPY.missing, retryable: true };
     }
-    if (input.action === "get") return ok(demoLinkSnapshot());
+    if (demoHiddenUnshownLink && input.action !== "replace") {
+      return { ok: false, code: "error", websiteCode: "exists", message: CLIENT_LINK_COPY.exists, retryable: false };
+    }
+    if (input.action === "get") return { ok: true, data: demoLinkSnapshot() };
     const email = (input.email ?? "").trim();
-    if (!looksLikeEmail(email)) return { ok: false, code: "error", message: CLIENT_LINK_COPY.badEmail, retryable: false };
+    if (!looksLikeEmail(email)) return { ok: false, code: "error", websiteCode: "invalid", message: CLIENT_LINK_COPY.badEmail, retryable: false };
     if (input.action === "create" && demoClientLinkState?.status === "active") {
-      return { ok: false, code: "error", message: CLIENT_LINK_COPY.exists, retryable: false };
+      return { ok: false, code: "error", websiteCode: "exists", message: CLIENT_LINK_COPY.exists, retryable: false };
     }
+    demoHiddenUnshownLink = false;
     demoClientLinkState = { email, expiresAt: "2027-01-21T17:00:00.000Z", status: "active" };
     if (!allowedClientLinkUrl(DEMO_CLIENT_LINK_URL)) {
-      return { ok: false, code: "error", message: CLIENT_LINK_COPY.unsafeUrl, retryable: false };
+      return { ok: false, code: "error", websiteCode: null, message: CLIENT_LINK_COPY.unsafeUrl, retryable: false };
     }
-    return ok(demoLinkSnapshot(email));
+    return { ok: true, data: demoLinkSnapshot(email) };
   },
   checklist: () => ok(demoDealChecklist.map((row) => ({ ...row }))),
   approvalGates: () => ok(demoApprovalGates()),

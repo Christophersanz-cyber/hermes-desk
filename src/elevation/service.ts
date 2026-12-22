@@ -37,9 +37,9 @@ import {
   allowedClientLinkUrl,
   draftUrlsAllowed,
   formatClientLinkDraft,
+  type ClientLinkDataResult,
   type ClientLinkDraft,
   type ClientLinkRequest,
-  type ClientLinkSnapshot,
 } from "../shared/client-link";
 import { requestClientLink } from "./client-link";
 import type { Cipher } from "../hermes/secret-box";
@@ -1231,10 +1231,10 @@ export class ElevationService {
     });
   }
 
-  async clientLink(input: ClientLinkRequest): Promise<ElevationDataResult<ClientLinkSnapshot>> {
+  async clientLink(input: ClientLinkRequest): Promise<ClientLinkDataResult> {
     if (elevationDemoActive()) return elevationDemo.clientLink(input);
     const token = await this.advisorAccessToken();
-    if (!token.ok) return token;
+    if (!token.ok) return { ...token, websiteCode: token.code === "signed-out" ? "signed_out" : null };
     return requestClientLink({ token: token.token, request: input });
   }
 

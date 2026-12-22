@@ -216,13 +216,15 @@ describe("v0.16.11 client upload link UI", () => {
         commandCenter: async () => ({ ok: true, data: { kpis: { activeEngagements: 1, activeEngagementsNote: "", pipelineValue: 0, pipelineOpportunities: 0, newPortalUploads: 0, awaitingApproval: 0 }, engagements: [{ id: "deal-1", name: "Acme HVAC Services", stage: "Diligence", value: 1, nextStep: "", side: "sell" }], uploads: [] } }),
         engagement: async () => ({ ok: true, data: { ...detail, clientName: "Acme Owner LLC" } }),
         portalState: async () => ({ ok: true, data: { liveUrl: CLIENT_LINK_ORIGIN, access: [], invitationsPending: 0 } }),
-        clientLink: async () => ({ ok: false, code: "error", message: CLIENT_LINK_COPY.missing, retryable: true }),
+        clientLink: async () => ({ ok: false, code: "error", websiteCode: null, message: CLIENT_LINK_COPY.missing, retryable: true }),
         documents: async () => ({ ok: true, data: [] }),
       }),
     } as never;
     const host = mount(<ElevationWorkspace config={defaultElevationWorkspaceConfig()} onOpenSettings={() => undefined} />);
     await openPortal(host);
     expect(host.textContent).toContain(CLIENT_LINK_COPY.missing);
+    expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Create link")).toBe(true);
+    expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Replace link")).toBe(false);
     const docs = [...host.querySelectorAll(".elevation-subtabs button")].find((node) => node.textContent === "Documents");
     await act(async () => { (docs as HTMLButtonElement).click(); });
     await flush();
@@ -350,5 +352,78 @@ describe("v0.16.11 client upload link UI", () => {
     await flush();
     await flush();
     expect(host.textContent).not.toContain(CLIENT_LINK_COPY.created);
+  });
+
+  it("offers Replace when get returns exists for a link that cannot be shown again", async () => {
+    window.hermesDesk = {
+      elevation: elevationDeskStub({
+        authStatus: async () => signedIn,
+        commandCenter: async () => ({ ok: true, data: { kpis: { activeEngagements: 1, activeEngagementsNote: "", pipelineValue: 0, pipelineOpportunities: 0, newPortalUploads: 0, awaitingApproval: 0 }, engagements: [{ id: "deal-1", name: "Acme HVAC Services", stage: "Diligence", value: 1, nextStep: "", side: "sell" }], uploads: [] } }),
+        engagement: async () => ({ ok: true, data: { ...detail, clientName: "Acme Owner LLC" } }),
+        portalState: async () => ({ ok: true, data: { liveUrl: CLIENT_LINK_ORIGIN, access: [], invitationsPending: 0 } }),
+        clientLink: async () => ({ ok: false, code: "error", websiteCode: "exists", message: CLIENT_LINK_COPY.exists, retryable: false }),
+      }),
+    } as never;
+    const host = mount(<ElevationWorkspace config={defaultElevationWorkspaceConfig()} onOpenSettings={() => undefined} />);
+    await openPortal(host);
+    expect(host.textContent).toContain(CLIENT_LINK_COPY.exists);
+    expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Create link")).toBe(false);
+    expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Replace link")).toBe(true);
+  });
+
+  it("offers Replace when create returns exists, then shows the new link after replace", async () => {
+    let replaced = false;
+    window.hermesDesk = {
+      elevation: elevationDeskStub({
+        authStatus: async () => signedIn,
+        commandCenter: async () => ({ ok: true, data: { kpis: { activeEngagements: 1, activeEngagementsNote: "", pipelineValue: 0, pipelineOpportunities: 0, newPortalUploads: 0, awaitingApproval: 0 }, engagements: [{ id: "deal-1", name: "Acme HVAC Services", stage: "Diligence", value: 1, nextStep: "", side: "sell" }], uploads: [] } }),
+        engagement: async () => ({ ok: true, data: { ...detail, clientName: "Acme Owner LLC" } }),
+        portalState: async () => ({ ok: true, data: { liveUrl: CLIENT_LINK_ORIGIN, access: [], invitationsPending: 0 } }),
+        clientLink: async (input) => {
+          if (input.action === "replace") {
+            replaced = true;
+            return {
+              ok: true,
+              data: {
+                link: { url: `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`, email: input.email ?? "owner@acmehvac.example", expiresAt: "2027-01-21T17:00:00.000Z", status: "active" },
+                draft: null,
+              },
+            };
+          }
+          if (replaced) {
+            return {
+              ok: true,
+              data: {
+                link: { url: `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`, email: "owner@acmehvac.example", expiresAt: "2027-01-21T17:00:00.000Z", status: "active" },
+                draft: null,
+              },
+            };
+          }
+          if (input.action === "create") {
+            return { ok: false, code: "error", websiteCode: "exists", message: CLIENT_LINK_COPY.exists, retryable: false };
+          }
+          return { ok: true, data: { link: null, draft: null } };
+        },
+      }),
+    } as never;
+    const host = mount(<ElevationWorkspace config={defaultElevationWorkspaceConfig()} onOpenSettings={() => undefined} />);
+    await openPortal(host);
+    expect(host.textContent).toContain(CLIENT_LINK_COPY.none);
+    const create = [...host.querySelectorAll("button")].find((node) => node.textContent === "Create link");
+    await act(async () => { create?.click(); });
+    await flush();
+    await flush();
+    expect(host.textContent).toContain(CLIENT_LINK_COPY.exists);
+    expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Create link")).toBe(false);
+    const replace = [...host.querySelectorAll("button")].find((node) => node.textContent === "Replace link");
+    await act(async () => { replace?.click(); });
+    expect(host.textContent).toContain(CLIENT_LINK_COPY.replaceConfirm);
+    const confirm = [...host.querySelectorAll(".elevation-dialog button")].find((node) => node.textContent === "Replace link");
+    await act(async () => { confirm?.click(); });
+    await flush();
+    await flush();
+    expect(replaced).toBe(true);
+    expect(host.textContent).toContain("Status · Active");
+    expect(host.textContent).toContain("Copy link");
   });
 });

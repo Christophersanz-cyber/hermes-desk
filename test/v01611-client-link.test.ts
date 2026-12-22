@@ -111,7 +111,25 @@ describe("v0.16.11 client upload link contract", () => {
         fetchImpl: (async () => jsonResponse(200, { ok: false, code, message: "" })) as typeof fetch,
       });
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.message).toBe(message);
+      if (!result.ok) {
+        expect(result.message).toBe(message);
+        expect(result.websiteCode).toBe(code);
+      }
+    }
+  });
+
+  it("carries exists from a 409 get or create response", async () => {
+    for (const action of ["get", "create"] as const) {
+      const result = await requestClientLink({
+        token: TOKEN,
+        request: { action, dealId: "demo-acme-hvac", email: "owner@acmehvac.example" },
+        fetchImpl: (async () => jsonResponse(409, { ok: false, code: "exists", message: "hidden" })) as typeof fetch,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.websiteCode).toBe("exists");
+        expect(result.message).toBe(CLIENT_LINK_COPY.exists);
+      }
     }
   });
 
@@ -201,6 +219,14 @@ describe("v0.16.11 demo client link and session refresh", () => {
     const failed = elevationDemo.clientLink({ action: "get", dealId: "demo-acme-hvac" });
     expect(failed.ok).toBe(false);
     if (!failed.ok) expect(failed.message).toBe(CLIENT_LINK_COPY.generic);
+
+    process.env.HERMES_DESK_CLIENT_LINK_DEMO = "exists";
+    resetDemoClientLinkForTests();
+    const hidden = elevationDemo.clientLink({ action: "get", dealId: "demo-acme-hvac" });
+    expect(hidden.ok).toBe(false);
+    if (!hidden.ok) expect(hidden.websiteCode).toBe("exists");
+    const replaced = elevationDemo.clientLink({ action: "replace", dealId: "demo-acme-hvac", email: "owner@acmehvac.example" });
+    expect(replaced.ok && replaced.data.link?.status).toBe("active");
   });
 
   it("refreshes an expiring session and never returns the token", async () => {

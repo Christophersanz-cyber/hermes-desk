@@ -1,4 +1,3 @@
-import type { ElevationDataResult } from "../shared/elevation";
 import {
   CLIENT_LINK_COPY,
   CLIENT_LINK_ENDPOINT,
@@ -6,18 +5,25 @@ import {
   CLIENT_LINK_TIMEOUT_MS,
   allowedClientLinkUrl,
   draftUrlsAllowed,
+  isClientLinkWebsiteCode,
   looksLikeEmail,
+  type ClientLinkDataResult,
   type ClientLinkDraft,
   type ClientLinkRecord,
   type ClientLinkRequest,
-  type ClientLinkSnapshot,
   type ClientLinkStatus,
+  type ClientLinkWebsiteCode,
 } from "../shared/client-link";
 
 type FetchLike = typeof fetch;
 
-function fail(message: string, retryable = false, code: "signed-out" | "offline" | "error" = "error"): ElevationDataResult<ClientLinkSnapshot> {
-  return { ok: false, code, message, retryable };
+function fail(
+  message: string,
+  retryable = false,
+  code: "signed-out" | "offline" | "error" = "error",
+  websiteCode: ClientLinkWebsiteCode | null = null,
+): ClientLinkDataResult {
+  return { ok: false, code, websiteCode, message, retryable };
 }
 
 function isHtml(contentType: string, body: string): boolean {
@@ -26,18 +32,19 @@ function isHtml(contentType: string, body: string): boolean {
   return type.includes("text/html") || trimmed.startsWith("<!doctype") || trimmed.startsWith("<html") || trimmed.startsWith("<");
 }
 
-function mapWebsiteCode(code: string, message: string): ElevationDataResult<ClientLinkSnapshot> {
-  if (code === "invalid") return fail(CLIENT_LINK_COPY.invalid);
-  if (code === "signed_out") return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out");
-  if (code === "mfa_required") return fail(CLIENT_LINK_COPY.mfa, false, "signed-out");
-  if (code === "forbidden") return fail(CLIENT_LINK_COPY.forbidden);
-  if (code === "deal") return fail(CLIENT_LINK_COPY.deal);
-  if (code === "exists") return fail(CLIENT_LINK_COPY.exists);
+function mapWebsiteCode(code: string, message: string): ClientLinkDataResult {
+  const websiteCode = isClientLinkWebsiteCode(code) ? code : "error";
+  if (websiteCode === "invalid") return fail(CLIENT_LINK_COPY.invalid, false, "error", websiteCode);
+  if (websiteCode === "signed_out") return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out", websiteCode);
+  if (websiteCode === "mfa_required") return fail(CLIENT_LINK_COPY.mfa, false, "signed-out", websiteCode);
+  if (websiteCode === "forbidden") return fail(CLIENT_LINK_COPY.forbidden, false, "error", websiteCode);
+  if (websiteCode === "deal") return fail(CLIENT_LINK_COPY.deal, false, "error", websiteCode);
+  if (websiteCode === "exists") return fail(CLIENT_LINK_COPY.exists, false, "error", websiteCode);
   const safe = message.trim().slice(0, 180);
   if (safe && !/https?:\/\//i.test(safe) && !/bearer\s+/i.test(safe) && !/eyJ/.test(safe)) {
-    return fail(safe, true);
+    return fail(safe, true, "error", websiteCode);
   }
-  return fail(CLIENT_LINK_COPY.generic, true);
+  return fail(CLIENT_LINK_COPY.generic, true, "error", websiteCode);
 }
 
 function parseStatus(value: unknown): ClientLinkStatus | null {
@@ -70,7 +77,7 @@ function parseDraft(value: unknown): ClientLinkDraft | null | "unsafe" {
   return draft;
 }
 
-export function cleanClientLinkRequest(input: ClientLinkRequest): ClientLinkRequest | ElevationDataResult<ClientLinkSnapshot> {
+export function cleanClientLinkRequest(input: ClientLinkRequest): ClientLinkRequest | ClientLinkDataResult {
   const action = input.action;
   const dealId = String(input.dealId ?? "").trim();
   if (action !== "get" && action !== "create" && action !== "replace") return fail(CLIENT_LINK_COPY.invalid);
@@ -95,7 +102,7 @@ export async function requestClientLink(options: {
   request: ClientLinkRequest;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
-}): Promise<ElevationDataResult<ClientLinkSnapshot>> {
+}): Promise<ClientLinkDataResult> {
   const cleaned = cleanClientLinkRequest(options.request);
   if ("ok" in cleaned) return cleaned;
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -153,11 +160,11 @@ export async function requestClientLink(options: {
 
   if (!parsed || typeof parsed !== "object") return fail(CLIENT_LINK_COPY.generic, true);
   const payload = parsed as Record<string, unknown>;
-  if (payload.ok === false) {
-    return mapWebsiteCode(String(payload.code ?? "error"), String(payload.message ?? ""));
+  if (payload.ok === false || response.status === 409) {
+    return mapWebsiteCode(String(payload.code ?? (response.status === 409 ? "exists" : "error")), String(payload.message ?? ""));
   }
-  if (response.status === 401) return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out");
-  if (response.status === 403) return fail(CLIENT_LINK_COPY.forbidden);
+  if (response.status === 401) return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out", "signed_out");
+  if (response.status === 403) return fail(CLIENT_LINK_COPY.forbidden, false, "error", "forbidden");
   if (!response.ok || payload.ok !== true) return fail(CLIENT_LINK_COPY.generic, true);
 
   const link = parseLink(payload.link);

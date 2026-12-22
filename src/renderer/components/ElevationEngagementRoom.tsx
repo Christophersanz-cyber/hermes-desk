@@ -9,7 +9,6 @@ import {
   type ElevationChecklistItem,
   type ElevationChecklistStatus,
   type ElevationContact,
-  type ElevationDataResult,
   type ElevationDocument,
   type ElevationEngagementDetail,
   type ElevationPortalState,
@@ -23,6 +22,7 @@ import {
   looksLikeEmail,
   realContactName,
   type ClientLinkSnapshot,
+  type ClientLinkWebsiteCode,
 } from "../../shared/client-link";
 
 type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook" | "package" | "halo";
@@ -49,14 +49,20 @@ function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void
   );
 }
 
-function useDealLoad<T>(enabled: boolean, loader: () => Promise<ElevationDataResult<T>>, deps: unknown[]): {
+function loadErrorCode(result: { code: string; websiteCode?: ClientLinkWebsiteCode | null }): ClientLinkWebsiteCode | string {
+  return result.websiteCode ?? result.code;
+}
+
+function useDealLoad<T>(enabled: boolean, loader: () => Promise<{ ok: true; data: T } | { ok: false; code: string; websiteCode?: ClientLinkWebsiteCode | null; message: string; retryable: boolean }>, deps: unknown[]): {
   data: T | null;
   error: string | null;
+  errorCode: ClientLinkWebsiteCode | string | null;
   reload: () => void;
   loading: boolean;
 } {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<ClientLinkWebsiteCode | string | null>(null);
   const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((value) => value + 1), []);
@@ -69,16 +75,18 @@ function useDealLoad<T>(enabled: boolean, loader: () => Promise<ElevationDataRes
       if (result.ok) {
         setData(result.data);
         setError(null);
+        setErrorCode(null);
       } else {
         setData(null);
         setError(result.message);
+        setErrorCode(loadErrorCode(result));
       }
       setLoading(false);
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, tick, ...deps]);
-  return { data, error, reload, loading };
+  return { data, error, errorCode, reload, loading };
 }
 
 export function ElevationEngagementRoom({
@@ -102,6 +110,7 @@ export function ElevationEngagementRoom({
   const [haloLaunch, setHaloLaunch] = useState<ElevationHaloLaunch | null>(null);
   const [docFolder, setDocFolder] = useState("Advisor uploads");
   const [linkAction, setLinkAction] = useState<"create" | "replace" | null>(null);
+  const [hiddenLink, setHiddenLink] = useState(false);
   const liveDealId = useRef(detail.id);
   const linkActionLock = useRef(false);
   liveDealId.current = detail.id;
@@ -109,13 +118,14 @@ export function ElevationEngagementRoom({
     liveDealId.current = detail.id;
     linkActionLock.current = false;
     setLinkAction(null);
+    setHiddenLink(false);
     return () => { liveDealId.current = ""; };
   }, [detail.id]);
   const documents = useDealLoad(tab === "documents" || tab === "checklist", () => api?.documents(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const checklist = useDealLoad(tab === "checklist", () => api?.checklist(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const contacts = useDealLoad(tab === "contacts", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const portal = useDealLoad(tab === "portal", () => api?.portalState(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
-  const clientLink = useDealLoad(tab === "portal", () => api?.clientLink({ action: "get", dealId: detail.id }) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const clientLink = useDealLoad(tab === "portal", () => api?.clientLink({ action: "get", dealId: detail.id }) ?? Promise.resolve({ ok: false, code: "error", websiteCode: null, message: "Unavailable", retryable: false }), [detail.id, tab]);
   const audit = useDealLoad(tab === "audit", () => api?.auditLog(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const gates = useDealLoad(tab === "approvals" || tab === "halo", () => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const cimForHalo = useDealLoad(tab === "halo", () => api?.cimLoad(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
@@ -296,6 +306,7 @@ export function ElevationEngagementRoom({
           snapshot={clientLink.data}
           linkLoading={clientLink.loading}
           linkError={clientLink.error}
+          hiddenLink={hiddenLink || clientLink.errorCode === "exists"}
           busy={linkAction !== null}
           busyLabel={linkAction === "replace" ? CLIENT_LINK_COPY.replacing : linkAction === "create" ? CLIENT_LINK_COPY.creating : ""}
           onRefresh={() => { portal.reload(); clientLink.reload(); }}
@@ -315,7 +326,12 @@ export function ElevationEngagementRoom({
               if (liveDealId.current !== dealId) return;
               linkActionLock.current = false;
               setLinkAction(null);
-              if (!result.ok) { setNotice(result.message); return; }
+              if (!result.ok) {
+                if (result.websiteCode === "exists") setHiddenLink(true);
+                setNotice(result.message);
+                return;
+              }
+              setHiddenLink(false);
               setNotice(CLIENT_LINK_COPY.created);
               clientLink.reload();
               portal.reload();
@@ -336,6 +352,7 @@ export function ElevationEngagementRoom({
               linkActionLock.current = false;
               setLinkAction(null);
               if (!result.ok) { setNotice(result.message); return; }
+              setHiddenLink(false);
               setNotice(CLIENT_LINK_COPY.replaced);
               clientLink.reload();
               portal.reload();
@@ -564,7 +581,7 @@ function ChecklistToolbar({ title, group, onTitle, onGroup, onAdd }: {
 }
 
 function PortalTab({
-  detail, state, loading, accessError, snapshot, linkLoading, linkError, busy, busyLabel, onRefresh, onOpenLive, onToggle, onCreate, onReplace, onCopyLink, onOpenLink, onCopyDraft,
+  detail, state, loading, accessError, snapshot, linkLoading, linkError, hiddenLink, busy, busyLabel, onRefresh, onOpenLive, onToggle, onCreate, onReplace, onCopyLink, onOpenLink, onCopyDraft,
 }: {
   detail: ElevationEngagementDetail;
   state: ElevationPortalState | null;
@@ -573,6 +590,7 @@ function PortalTab({
   snapshot: ClientLinkSnapshot | null;
   linkLoading: boolean;
   linkError: string | null;
+  hiddenLink: boolean;
   busy: boolean;
   busyLabel: string;
   onRefresh: () => void;
@@ -592,7 +610,7 @@ function PortalTab({
   const link = snapshot?.link ?? null;
   const draft = snapshot?.draft ?? null;
   const emailChanged = Boolean(link && email.trim().toLowerCase() !== link.email.trim().toLowerCase());
-  const needsReplace = Boolean(link && (link.status !== "active" || emailChanged));
+  const needsReplace = Boolean(hiddenLink || (link && (link.status !== "active" || emailChanged)));
 
   useEffect(() => {
     const next = link?.email ?? null;
@@ -634,8 +652,9 @@ function PortalTab({
         </label>
         {linkLoading ? <p className="elevation-client-link-copy">Loading the client upload link…</p> : null}
         {busy && busyLabel ? <p className="elevation-client-link-copy" role="status">{busyLabel}</p> : null}
-        {linkError ? <p className="elevation-client-link-error" role="alert">{linkError}</p> : null}
-        {!linkLoading && !linkError && !link ? <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.none}</p> : null}
+        {linkError && !hiddenLink ? <p className="elevation-client-link-error" role="alert">{linkError}</p> : null}
+        {hiddenLink && !link ? <p className="elevation-client-link-error" role="alert">{CLIENT_LINK_COPY.exists}</p> : null}
+        {!linkLoading && !linkError && !hiddenLink && !link ? <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.none}</p> : null}
         {link ? (
           <div className="elevation-client-link-status">
             <p className="elevation-client-link-copy">Link for {link.email}</p>
@@ -650,9 +669,9 @@ function PortalTab({
           </div>
         ) : null}
         <div className="elevation-toolbar">
-          {!link ? (
+          {!link && !hiddenLink ? (
             <button className="text-btn primary" type="button" disabled={busy || !looksLikeEmail(email)} onClick={submitLink}>Create link</button>
-          ) : (link.status !== "active" || emailChanged) ? (
+          ) : (!link && hiddenLink) || (link && (link.status !== "active" || emailChanged)) ? (
             <button className="text-btn primary" type="button" disabled={busy || !looksLikeEmail(email)} onClick={submitLink}>Replace link</button>
           ) : null}
         </div>

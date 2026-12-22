@@ -35,6 +35,35 @@ export type ClientLinkRequest = {
   organization?: string;
 };
 
+export type ClientLinkWebsiteCode =
+  | "invalid"
+  | "signed_out"
+  | "mfa_required"
+  | "forbidden"
+  | "deal"
+  | "exists"
+  | "error";
+
+export type ClientLinkDataErr = {
+  ok: false;
+  code: "signed-out" | "offline" | "error";
+  websiteCode: ClientLinkWebsiteCode | null;
+  message: string;
+  retryable: boolean;
+};
+
+export type ClientLinkDataResult = { ok: true; data: ClientLinkSnapshot } | ClientLinkDataErr;
+
+export function isClientLinkWebsiteCode(value: string): value is ClientLinkWebsiteCode {
+  return value === "invalid"
+    || value === "signed_out"
+    || value === "mfa_required"
+    || value === "forbidden"
+    || value === "deal"
+    || value === "exists"
+    || value === "error";
+}
+
 export const CLIENT_LINK_COPY = {
   anyone: "Anyone with this link can open the documents on this deal.",
   sendYourself: "You send the link yourself. Elevate OS never emails it.",
@@ -52,7 +81,7 @@ export const CLIENT_LINK_COPY = {
   mfa: "Finish two-factor sign-in for Elevation HFC, then try again.",
   forbidden: "This advisor account cannot create an upload link for this deal.",
   deal: "This deal could not be found on Elevate Web OS.",
-  exists: "An upload link already exists for this deal. Replace it if you need a new one.",
+  exists: "This deal already has a client link that can't be shown again. Replace it if you need a new one.",
   missing: "Elevate Web OS does not have the client upload link service yet. Try again after the website is updated.",
   html: "Elevate Web OS returned a web page instead of the upload-link response. Try again after the website is updated.",
   redirect: "Elevate Web OS tried to send this request somewhere else, so it was stopped.",

@@ -78,6 +78,8 @@ function runCapture(mode, shot) {
   });
 }
 
+writeSettings("dark");
 await runCapture("active", "02-client-link-active.png");
+await runCapture("exists", "06-client-link-exists.png");
 writeSettings("light");
 await runCapture("active", "05-client-link-active-light.png");
