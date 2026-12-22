@@ -290,6 +290,10 @@ const api: DeskApi = {
     decideApprovalGate: (workflowId, gateId, decision, note) => ipcRenderer.invoke("elevation:approval-decide", workflowId, gateId, decision, note),
     portalState: (engagementId) => ipcRenderer.invoke("elevation:portal-state", engagementId),
     setPortalAccess: (accessId, revoked) => ipcRenderer.invoke("elevation:portal-access", accessId, revoked),
+    clientLink: (input) => ipcRenderer.invoke("elevation:client-link", input),
+    openClientLink: (url) => ipcRenderer.invoke("elevation:client-link-open", url),
+    copyClientLink: (url) => ipcRenderer.invoke("elevation:client-link-copy", url),
+    copyClientLinkDraft: (draft) => ipcRenderer.invoke("elevation:client-link-copy-draft", draft),
     workbookLoad: (engagementId) => ipcRenderer.invoke("elevation:workbook-load", engagementId),
     workbookSaveCell: (engagementId, statement, lineKey, periodId, value) =>
       ipcRenderer.invoke("elevation:workbook-save-cell", engagementId, statement, lineKey, periodId, value),

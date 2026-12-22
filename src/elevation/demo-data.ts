@@ -18,9 +18,20 @@ import type {
   ElevationLibraryItem,
   ElevationListingDraft,
   ElevationPipelineStage,
+  ElevationPortalAccess,
+  ElevationPortalState,
   ElevationTemplateUpload,
   ElevationWorkbookBundle,
 } from "../shared/elevation";
+import {
+  CLIENT_LINK_COPY,
+  CLIENT_LINK_ORIGIN,
+  allowedClientLinkUrl,
+  looksLikeEmail,
+  type ClientLinkDataResult,
+  type ClientLinkRequest,
+  type ClientLinkSnapshot,
+} from "../shared/client-link";
 import { generateBuyerFaqAnswers, faqStatus } from "./buyer-faq";
 import { dealPackageStatus } from "./deal-package";
 import { listingStatus, normalizeListingDraft } from "./listing";
@@ -255,6 +266,63 @@ let demoDealChecklist: ElevationChecklistItem[] = demoChecklist();
 let demoNote = "";
 let demoWorkbookCache: ElevationWorkbookBundle | null = null;
 
+const DEMO_CLIENT_LINK_URL = `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`;
+
+let demoPortalAccess: ElevationPortalAccess[] = [
+  {
+    id: "demo-access-1",
+    email: "owner@acmehvac.example",
+    organization: "Acme Owner LLC",
+    contactName: "Acme Owner LLC",
+    tier: "client",
+    role: "owner",
+    revoked: false,
+    ndaSignedAt: "2026-12-01T00:00:00.000Z",
+  },
+];
+
+function demoClientLinkMode(): string {
+  return (process.env.HERMES_DESK_CLIENT_LINK_DEMO ?? "none").trim().toLowerCase();
+}
+
+function demoDraft(email: string, url: string) {
+  return {
+    to: email,
+    subject: "Acme HVAC Services document upload",
+    body: `Please use this link to upload documents for Acme HVAC Services:\n${url}\n\nAnyone with this link can open the documents on this deal.`,
+  };
+}
+
+function demoLinkSnapshot(email = "owner@acmehvac.example"): ClientLinkSnapshot {
+  if (!demoClientLinkState) return { link: null, draft: null };
+  const status = demoClientLinkState.status;
+  return {
+    link: { url: DEMO_CLIENT_LINK_URL, email: demoClientLinkState.email || email, expiresAt: demoClientLinkState.expiresAt, status },
+    draft: demoDraft(demoClientLinkState.email || email, DEMO_CLIENT_LINK_URL),
+  };
+}
+
+let demoClientLinkReady = false;
+let demoHiddenUnshownLink = false;
+let demoClientLinkState: { email: string; expiresAt: string; status: "active" | "expired" | "revoked" } | null = null;
+
+function ensureDemoClientLinkState(): void {
+  if (demoClientLinkReady) return;
+  demoClientLinkReady = true;
+  const mode = demoClientLinkMode();
+  demoHiddenUnshownLink = mode === "exists";
+  if (mode === "active") demoClientLinkState = { email: "owner@acmehvac.example", expiresAt: "2027-01-21T17:00:00.000Z", status: "active" };
+  else if (mode === "expired") demoClientLinkState = { email: "owner@acmehvac.example", expiresAt: "2026-12-01T17:00:00.000Z", status: "expired" };
+  else if (mode === "revoked") demoClientLinkState = { email: "owner@acmehvac.example", expiresAt: "2026-12-15T17:00:00.000Z", status: "revoked" };
+  else demoClientLinkState = null;
+}
+
+export function resetDemoClientLinkForTests(): void {
+  demoClientLinkReady = false;
+  demoHiddenUnshownLink = false;
+  demoClientLinkState = null;
+}
+
 function missingLibrary<T>(): ElevationDataResult<T> {
   return {
     ok: false,
@@ -285,6 +353,40 @@ export const elevationDemo = {
   engagement: (id: string) => ok(demoEngagementDetail(id)),
   pipeline: () => ok(demoPipeline()),
   documents: () => ok(demoDealDocs.map((row) => ({ ...row }))),
+  portalState: (): ElevationDataResult<ElevationPortalState> => ok({
+    liveUrl: CLIENT_LINK_ORIGIN,
+    access: demoPortalAccess.map((row) => ({ ...row })),
+    invitationsPending: 0,
+  }),
+  setPortalAccess: (accessId: string, revoked: boolean): ElevationDataResult<ElevationPortalAccess[]> => {
+    demoPortalAccess = demoPortalAccess.map((row) => row.id === accessId ? { ...row, revoked } : row);
+    return ok(demoPortalAccess.map((row) => ({ ...row })));
+  },
+  clientLink: (input: ClientLinkRequest): ClientLinkDataResult => {
+    ensureDemoClientLinkState();
+    const mode = demoClientLinkMode();
+    if (mode === "error") {
+      return { ok: false, code: "error", websiteCode: "error", message: CLIENT_LINK_COPY.generic, retryable: true };
+    }
+    if (mode === "missing") {
+      return { ok: false, code: "error", websiteCode: null, message: CLIENT_LINK_COPY.missing, retryable: true };
+    }
+    if (demoHiddenUnshownLink && input.action !== "replace") {
+      return { ok: false, code: "error", websiteCode: "exists", message: CLIENT_LINK_COPY.exists, retryable: false };
+    }
+    if (input.action === "get") return { ok: true, data: demoLinkSnapshot() };
+    const email = (input.email ?? "").trim();
+    if (!looksLikeEmail(email)) return { ok: false, code: "error", websiteCode: "invalid", message: CLIENT_LINK_COPY.badEmail, retryable: false };
+    if (input.action === "create" && demoClientLinkState?.status === "active") {
+      return { ok: false, code: "error", websiteCode: "exists", message: CLIENT_LINK_COPY.exists, retryable: false };
+    }
+    demoHiddenUnshownLink = false;
+    demoClientLinkState = { email, expiresAt: "2027-01-21T17:00:00.000Z", status: "active" };
+    if (!allowedClientLinkUrl(DEMO_CLIENT_LINK_URL)) {
+      return { ok: false, code: "error", websiteCode: null, message: CLIENT_LINK_COPY.unsafeUrl, retryable: false };
+    }
+    return { ok: true, data: demoLinkSnapshot(email) };
+  },
   checklist: () => ok(demoDealChecklist.map((row) => ({ ...row }))),
   approvalGates: () => ok(demoApprovalGates()),
   workbookLoad: () => {

@@ -56,6 +56,10 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:approval-decide", wrap((workflowId, gateId, decision, note) => service.decideGate(String(workflowId ?? ""), String(gateId ?? ""), String(decision ?? "") as never, String(note ?? ""))));
   ipcMain.handle("elevation:portal-state", wrap((engagementId) => service.portalState(String(engagementId ?? ""))));
   ipcMain.handle("elevation:portal-access", wrap((accessId, revoked) => service.setPortalAccess(String(accessId ?? ""), Boolean(revoked))));
+  ipcMain.handle("elevation:client-link", wrap((input) => service.clientLink((input ?? {}) as never)));
+  ipcMain.handle("elevation:client-link-open", wrap((url) => service.openClientLink(String(url ?? ""))));
+  ipcMain.handle("elevation:client-link-copy", wrap((url) => service.copyClientLink(String(url ?? ""))));
+  ipcMain.handle("elevation:client-link-copy-draft", wrap((draft) => service.copyClientLinkDraft((draft ?? {}) as never)));
   ipcMain.handle("elevation:workbook-load", wrap((engagementId) => service.workbookLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-save-cell", wrap((engagementId, statement, lineKey, periodId, value) =>
     service.workbookSaveCell(String(engagementId ?? ""), String(statement ?? "income") as never, String(lineKey ?? ""), String(periodId ?? ""), value === null || value === undefined ? null : Number(value))));

@@ -11,7 +11,7 @@ import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.16.10";
+export const APP_VERSION = "0.16.11";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 

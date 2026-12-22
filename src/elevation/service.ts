@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 
 import path from "node:path";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import { shell } from "electron";
+import { clipboard, shell } from "electron";
 import {
   cleanElevationWorkspaceConfig,
   elevationOpenFolderPath,
@@ -32,6 +32,16 @@ import {
   type ElevationWorkspaceConfig,
   supabaseProjectRef,
 } from "../shared/elevation";
+import {
+  CLIENT_LINK_COPY,
+  allowedClientLinkUrl,
+  draftUrlsAllowed,
+  formatClientLinkDraft,
+  type ClientLinkDataResult,
+  type ClientLinkDraft,
+  type ClientLinkRequest,
+} from "../shared/client-link";
+import { requestClientLink } from "./client-link";
 import type { Cipher } from "../hermes/secret-box";
 import {
   addChecklistItem,
@@ -1203,6 +1213,7 @@ export class ElevationService {
   }
 
   portalState(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.portalState());
     return wrapElevation(async (): Promise<ElevationPortalState> => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -1211,12 +1222,71 @@ export class ElevationService {
   }
 
   setPortalAccess(accessId: string, revoked: boolean) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.setPortalAccess(accessId, revoked));
     return wrapElevation(async (): Promise<ElevationPortalAccess[]> => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
       const { userId } = await this.actor();
       return setPortalRevoked(this.client, this.tableCache, workspaceId, accessId, revoked, userId);
     });
+  }
+
+  async clientLink(input: ClientLinkRequest): Promise<ClientLinkDataResult> {
+    if (elevationDemoActive()) return elevationDemo.clientLink(input);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return { ...token, websiteCode: token.code === "signed-out" ? "signed_out" : null };
+    return requestClientLink({ token: token.token, request: input });
+  }
+
+  async openClientLink(url: string): Promise<ElevationDataResult<true>> {
+    const allowed = allowedClientLinkUrl(url);
+    if (!allowed) return { ok: false, code: "error", message: CLIENT_LINK_COPY.unsafeUrl, retryable: false };
+    await shell.openExternal(allowed);
+    return { ok: true, data: true };
+  }
+
+  copyClientLink(url: string): ElevationDataResult<true> {
+    const allowed = allowedClientLinkUrl(url);
+    if (!allowed) return { ok: false, code: "error", message: CLIENT_LINK_COPY.unsafeUrl, retryable: false };
+    clipboard.writeText(allowed);
+    return { ok: true, data: true };
+  }
+
+  copyClientLinkDraft(draft: ClientLinkDraft): ElevationDataResult<true> {
+    if (!draftUrlsAllowed(draft)) return { ok: false, code: "error", message: CLIENT_LINK_COPY.unsafeUrl, retryable: false };
+    clipboard.writeText(formatClientLinkDraft(draft));
+    return { ok: true, data: true };
+  }
+
+  private async advisorAccessToken(): Promise<{ ok: true; token: string } | { ok: false; code: "signed-out" | "offline" | "error"; message: string; retryable: boolean }> {
+    await this.ensureSessionReady();
+    const client = this.client ?? this.buildClient();
+    if (!client) {
+      return { ok: false, code: "signed-out", message: CLIENT_LINK_COPY.signedOut, retryable: false };
+    }
+    const { data } = await client.auth.getSession();
+    let session = data.session;
+    const expiresAtMs = session?.expires_at ? session.expires_at * 1000 : 0;
+    const expiring = !session?.access_token || (expiresAtMs > 0 && expiresAtMs <= Date.now() + 60_000);
+    if (expiring) {
+      try {
+        const refreshed = await client.auth.refreshSession();
+        if (refreshed.data.session?.access_token) {
+          session = refreshed.data.session;
+          this.persistSession(session);
+        } else if (!session?.access_token || (expiresAtMs > 0 && expiresAtMs <= Date.now())) {
+          return { ok: false, code: "signed-out", message: CLIENT_LINK_COPY.signedOut, retryable: false };
+        }
+      } catch {
+        if (!session?.access_token || (expiresAtMs > 0 && expiresAtMs <= Date.now())) {
+          return { ok: false, code: "offline", message: CLIENT_LINK_COPY.offline, retryable: true };
+        }
+      }
+    }
+    if (!session?.access_token) {
+      return { ok: false, code: "signed-out", message: CLIENT_LINK_COPY.signedOut, retryable: false };
+    }
+    return { ok: true, token: session.access_token };
   }
 
   private toApiMetrics(workbook: FinancialWorkbook): ElevationPeriodMetrics[] {
