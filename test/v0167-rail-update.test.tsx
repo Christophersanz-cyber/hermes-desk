@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -53,5 +55,15 @@ describe("left rail Halo update icon v0.16.7", () => {
     await act(async () => { button.click(); });
     expect(window.location.hash).toBe(settingsUpdatesHash());
     expect(installUpdate).not.toHaveBeenCalled();
+    expect(button.querySelector(".halo-update-icon-ring")).toBeTruthy();
+    expect(button.querySelector(".halo-update-icon-arrow")).toBeTruthy();
+  });
+
+  it("spins only the outer Halo ring with a dedicated keyframe", () => {
+    const css = readFileSync(path.join(import.meta.dirname, "../src/renderer/styles.css"), "utf8");
+    expect(css).toContain(".halo-update-icon-ring");
+    expect(css).toContain("@keyframes halo-update-icon-spin");
+    expect(css).toContain("animation: halo-update-icon-spin 4s linear infinite");
+    expect(css).toContain(".halo-update-icon-arrow");
   });
 });

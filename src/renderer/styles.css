@@ -505,12 +505,30 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   display: block;
   color: color-mix(in srgb, var(--accent) 92%, #ffffff);
 }
-.rail-update-btn--glow .halo-update-icon--pulse {
-  animation: halo-update-icon-glow 1.75s ease-in-out infinite;
+.rail-update-btn .halo-update-icon-ring {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  animation: halo-update-icon-spin 4s linear infinite;
+}
+.rail-update-btn .halo-update-icon-arrow {
+  transform: none;
+}
+.rail-update-btn--glow .halo-update-icon--pulse .halo-update-icon-ring {
+  animation: halo-update-icon-spin 4s linear infinite, halo-update-icon-glow 1.75s ease-in-out infinite;
+}
+@keyframes halo-update-icon-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 @keyframes halo-update-icon-glow {
   0%, 100% { filter: drop-shadow(0 0 2px color-mix(in srgb, #3da5ff 55%, transparent)); opacity: 1; }
   50% { filter: drop-shadow(0 0 6px color-mix(in srgb, #3da5ff 90%, transparent)) drop-shadow(0 0 12px color-mix(in srgb, #7ed4ff 45%, transparent)); opacity: 0.92; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-update-btn .halo-update-icon-ring,
+  .rail-update-btn--glow .halo-update-icon--pulse .halo-update-icon-ring {
+    animation: none;
+  }
 }
 .rail-update-badge {
   position: absolute;

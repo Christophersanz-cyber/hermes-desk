@@ -642,7 +642,7 @@ export class ElevationService {
     };
     let oauthConnected = false;
     let account: string | null = null;
-    let oauthReason = "Not connected — sign in again";
+    let oauthReason: string;
     try {
       const token = await this.files.gdriveToken();
       if (!token) {

@@ -1756,6 +1756,25 @@ async function captureShots(contents: WebContents): Promise<void> {
     const save = async (name: string) => {
       writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
     };
+    await contents.executeJavaScript(`(() => {
+      if (window.__hermesUpdateRail) {
+        window.__hermesUpdateRail({
+          phase: "ready",
+          current: "0.16.6",
+          latest: "0.16.7",
+          percent: 100,
+          notes: "Halo rail update icon",
+          detail: "Ready. Restart when you want the new version.",
+          tokenSaved: true,
+          packaged: true,
+          portable: false,
+        });
+      }
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("01-bottom-left-halo-update-icon.png");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await save("01-bottom-left-halo-update-icon-spun.png");
     await contents.executeJavaScript(`location.hash = "#/settings?tab=drives"`);
     await new Promise((resolve) => setTimeout(resolve, 900));
     await save("settings-drives.png");
