@@ -204,9 +204,9 @@ export class ConnectorVault {
       const def = connectorById(account.connectorId)!;
       const endpoint = connectorEndpoint(def);
       let status: ConnectorView["status"] = "not-connected";
-      if (endpoint && this.hasSecret(account.id)) status = "connected";
-      else if (account.status === "needs-sign-in") status = "needs-sign-in";
+      if (account.status === "needs-sign-in") status = "needs-sign-in";
       else if (account.status === "error") status = "error";
+      else if (endpoint && this.hasSecret(account.id)) status = "connected";
       return {
         id: account.id,
         connectorId: account.connectorId,

@@ -18,6 +18,7 @@ describe("desk brief calendar window", () => {
     expect(url).toContain("timeMax=");
     expect(url).toContain("singleEvents=true");
     expect(url).toContain("orderBy=startTime");
+    expect(url).toContain("calendars/primary/events");
   });
 
   it("uses Outlook calendarView with encoded start and end", async () => {

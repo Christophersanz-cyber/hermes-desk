@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import type { DeskBriefDetail, DeskBriefSubItem, DeskBriefTask, DeskCalendarEvent, DeskMailRecapItem, DeskNotificationItem } from "../../shared/desk-brief";
 import { calendarOpenLabel } from "../../shared/desk-brief";
+import { formatCalendarInstant, isDateOnlyCalendarValue } from "../../shared/desk-calendar";
 import { CloseIcon } from "../icons";
 
 export function DetailModal({
@@ -48,12 +49,16 @@ export function CalendarDetailBody({ event }: {
   event: DeskCalendarEvent;
   onOpenSource?: () => void;
 }) {
-  const range = `${new Date(event.start).toLocaleString()} – ${new Date(event.end).toLocaleTimeString()}`;
+  const range = isDateOnlyCalendarValue(event.start)
+    ? `${formatCalendarInstant(event.start)} – ${formatCalendarInstant(event.end)}`
+    : `${new Date(event.start).toLocaleString()} – ${new Date(event.end).toLocaleTimeString()}`;
   return (
     <>
       <p><strong>{event.title}</strong></p>
       <p className="meta">{range}</p>
-      {event.calendarName && <p><span className="meta">Calendar · </span>{event.calendarName}</p>}
+      {(event.calendarName || event.provider) && (
+        <p><span className="meta">Calendar · </span>{event.calendarName || (event.provider === "outlook" ? "Outlook Calendar" : event.provider === "google" ? "Google Calendar" : "Calendar")}</p>
+      )}
       {event.organizer && <p><span className="meta">Organizer · </span>{event.organizer}</p>}
       {event.location && <p><span className="meta">Location · </span>{event.location}</p>}
       {event.attendees?.length ? (
@@ -140,7 +145,7 @@ export function SubItemDetailBody({ item }: { item: DeskBriefSubItem }) {
   return (
     <>
       <p><strong>{item.title}</strong></p>
-      {item.start && <p className="meta">{new Date(item.start).toLocaleString()}{item.end ? ` – ${new Date(item.end).toLocaleTimeString()}` : ""}</p>}
+      {item.start && <p className="meta">{formatCalendarInstant(item.start)}{item.end ? ` – ${formatCalendarInstant(item.end)}` : ""}</p>}
       {item.detail && <div className="detail-scroll"><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{item.detail}</p></div>}
       {item.sourceUrl && (
         <button className="text-btn primary" type="button" onClick={() => void window.hermesDesk.openExternal(item.sourceUrl!)}>Open source</button>

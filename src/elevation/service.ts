@@ -89,6 +89,7 @@ import {
 import { elevationLocalFilePath, engagementDealFolder, rejectJDrive } from "./paths";
 import type { StoredElevationSession } from "./session-store";
 import { ElevationSessionStore } from "./session-store";
+import { classifyElevationRestoreError } from "./auth-errors";
 import { ENGAGEMENT_TABLES } from "./tables";
 import { resolveWorkspaceId } from "./workspace";
 import { loadFinancialWorkbook, loadCimSections, saveCimSections, saveFinancialWorkbook } from "./data-workbook";
@@ -184,6 +185,9 @@ export class ElevationService {
   private pendingEmail: string | null = null;
   private workspaceId: string | null = null;
   private restoreInFlight: Promise<void> = Promise.resolve();
+  private restoreQueued = false;
+  private authHookClient: SupabaseClient | null = null;
+  private lastRestoreFailure: "transient" | "rejected" | null = null;
   private readonly tableCache: Record<string, string> = {};
   private readonly sessions: ElevationSessionStore;
   private readonly workbookCache: WorkbookCacheStore;
@@ -224,23 +228,70 @@ export class ElevationService {
         detectSessionInUrl: false,
       },
     });
+    this.bindAuthPersistence(this.client);
     this.scheduleRestore();
     return this.client;
   }
 
+  private bindAuthPersistence(client: SupabaseClient): void {
+    if (this.authHookClient === client) return;
+    this.authHookClient = client;
+    const auth = client.auth as SupabaseClient["auth"] & {
+      onAuthStateChange?: (callback: (event: string, session: Session | null) => void) => unknown;
+    };
+    auth.onAuthStateChange?.((event, session) => {
+      if (!session || this.pendingFactorId) return;
+      if (event !== "TOKEN_REFRESHED" && event !== "USER_UPDATED") return;
+      if (!this.sessions.read()) return;
+      this.persistSession(session);
+    });
+  }
+
   private scheduleRestore(): void {
-    this.restoreInFlight = this.restoreSession().catch(() => undefined);
+    if (this.restoreQueued) return;
+    this.restoreQueued = true;
+    this.restoreInFlight = this.restoreSession()
+      .catch(() => undefined)
+      .finally(() => {
+        this.restoreQueued = false;
+      });
   }
 
   private async restoreSession(): Promise<void> {
     const stored = this.sessions.read();
     const client = this.client ?? this.buildClient();
     if (!stored || !client) return;
-    const { error } = await client.auth.setSession({
-      access_token: stored.access_token,
-      refresh_token: stored.refresh_token,
-    });
-    if (error) this.sessions.clear();
+    this.bindAuthPersistence(client);
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const { data, error } = await client.auth.setSession({
+          access_token: stored.access_token,
+          refresh_token: stored.refresh_token,
+        });
+        if (!error) {
+          const session = data.session ?? (await client.auth.getSession()).data.session;
+          if (session) this.persistSession(session, stored.aal);
+          this.lastRestoreFailure = null;
+          return;
+        }
+        lastError = error;
+      } catch (error) {
+        lastError = error;
+      }
+      if (classifyElevationRestoreError(lastError) === "rejected") {
+        this.sessions.clear();
+        this.lastRestoreFailure = "rejected";
+        return;
+      }
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      const latest = this.sessions.read();
+      if (latest) {
+        stored.access_token = latest.access_token;
+        stored.refresh_token = latest.refresh_token;
+      }
+    }
+    this.lastRestoreFailure = "transient";
   }
 
   private async ensureSessionReady(): Promise<void> {
@@ -248,6 +299,7 @@ export class ElevationService {
     const stored = this.sessions.read();
     const client = this.client ?? this.buildClient();
     if (!stored || !client) return;
+    this.bindAuthPersistence(client);
     const { data } = await client.auth.getSession();
     if (data.session?.user) return;
     await this.restoreSession();
@@ -275,16 +327,18 @@ export class ElevationService {
     return data.session ?? session;
   }
 
-  private persistSession(session: Session | null): void {
+  private persistSession(session: Session | null, aal?: "aal1" | "aal2"): void {
     if (!session?.access_token || !session.refresh_token || !session.user?.id) {
       this.sessions.clear();
       return;
     }
+    const previous = this.sessions.read();
     const payload: StoredElevationSession = {
       access_token: session.access_token,
       refresh_token: session.refresh_token,
       expires_at: session.expires_at ?? undefined,
       user: { id: session.user.id, email: session.user.email ?? undefined },
+      aal: aal ?? previous?.aal,
     };
     this.sessions.write(payload);
   }
@@ -311,6 +365,22 @@ export class ElevationService {
     const session = data.session;
     if (!session?.user) {
       const pending = Boolean(this.pendingFactorId);
+      const stored = this.sessions.read();
+      if (!pending && stored && this.lastRestoreFailure === "transient") {
+        const fullySignedIn = stored.aal !== "aal1";
+        return {
+          signedIn: fullySignedIn,
+          email: stored.user.email ?? null,
+          userId: stored.user.id,
+          mfaRequired: !fullySignedIn,
+          factorId: fullySignedIn ? null : this.pendingFactorId,
+          detail: fullySignedIn
+            ? "Signed in. Waiting for the network to refresh this advisor session."
+            : "Complete two-factor sign-in when the network is available.",
+          projectRef: ref,
+          workspaceError: null,
+        };
+      }
       return {
         signedIn: false,
         email: this.pendingEmail,
@@ -319,7 +389,7 @@ export class ElevationService {
         factorId: this.pendingFactorId,
         detail: pending && this.pendingEmail
           ? `Complete two-factor sign-in for ${this.pendingEmail}.`
-          : this.sessions.read()
+          : stored
             ? "Restoring your saved advisor session…"
             : "Signed out",
         projectRef: ref,
@@ -341,7 +411,7 @@ export class ElevationService {
         workspaceError: null,
       };
     }
-    this.persistSession(session);
+    this.persistSession(session, "aal2");
     this.pendingFactorId = null;
     this.pendingEmail = null;
     let workspaceError: string | null = null;
@@ -405,7 +475,7 @@ export class ElevationService {
     }
     const upgraded = await this.syncSessionAfterAuth(data.session);
     if (!upgraded) return { ok: false, message: "Sign-in did not persist a session on this device." };
-    this.persistSession(upgraded);
+    this.persistSession(upgraded, "aal2");
     this.pendingFactorId = null;
     this.pendingEmail = null;
     await this.notifyAuthChanged();
@@ -429,7 +499,7 @@ export class ElevationService {
     }
     const upgraded = await this.syncSessionAfterAuth(data.session);
     if (!upgraded) return { ok: false, message: "MFA succeeded but the session could not be restored on this device." };
-    this.persistSession(upgraded);
+    this.persistSession(upgraded, "aal2");
     this.pendingFactorId = null;
     this.pendingEmail = null;
     await this.notifyAuthChanged();
@@ -451,6 +521,7 @@ export class ElevationService {
     for (const key of Object.keys(this.tableCache)) delete this.tableCache[key];
     if (this.client) await this.client.auth.signOut();
     this.sessions.clear();
+    this.lastRestoreFailure = null;
     await this.notifyAuthChanged();
   }
 

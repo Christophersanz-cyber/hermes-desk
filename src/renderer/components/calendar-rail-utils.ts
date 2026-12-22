@@ -1,5 +1,6 @@
 import type { CalendarRailView } from "../../shared/desk-calendar-window";
 import type { DeskCalendarEvent } from "../../shared/desk-brief";
+import { isDateOnlyCalendarValue, parseCalendarInstant } from "../../shared/desk-calendar";
 
 export function startOfDay(date: Date): Date {
   const next = new Date(date);
@@ -13,13 +14,30 @@ export function sameCalendarDay(left: Date, right: Date): boolean {
     && left.getDate() === right.getDate();
 }
 
+function eventBounds(event: DeskCalendarEvent): { start: Date; end: Date } {
+  const start = parseCalendarInstant(event.start);
+  let end = parseCalendarInstant(event.end);
+  if (isDateOnlyCalendarValue(event.end) && end.getTime() <= start.getTime()) {
+    end = new Date(start);
+    end.setDate(end.getDate() + 1);
+  }
+  if (Number.isNaN(end.getTime()) || end.getTime() <= start.getTime()) {
+    end = new Date(start.getTime() + 1);
+  }
+  return { start, end };
+}
+
 export function eventOccursOnDay(event: DeskCalendarEvent, day: Date): boolean {
-  const start = new Date(event.start);
-  return sameCalendarDay(start, day);
+  const { start, end } = eventBounds(event);
+  if (Number.isNaN(start.getTime())) return false;
+  const dayStart = startOfDay(day);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+  return start < dayEnd && end > dayStart;
 }
 
 export function eventsOnDay(events: DeskCalendarEvent[] | undefined, day: Date): DeskCalendarEvent[] {
-  return (events ?? []).filter((event) => eventOccursOnDay(event, day)).sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  return (events ?? []).filter((event) => eventOccursOnDay(event, day)).sort((a, b) => parseCalendarInstant(a.start).getTime() - parseCalendarInstant(b.start).getTime());
 }
 
 export function weekDays(anchor: Date): Date[] {
@@ -62,12 +80,8 @@ export function listEventsForView(view: CalendarRailView, anchor: Date, selected
   if (view === "day") return eventsOnDay(rows, selected);
   if (view === "week") {
     const days = weekDays(anchor);
-    const start = days[0]!.getTime();
-    const end = days[6]!.getTime() + 86_400_000;
-    return rows.filter((event) => {
-      const ts = new Date(event.start).getTime();
-      return ts >= start && ts < end;
-    }).sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+    return rows.filter((event) => days.some((day) => eventOccursOnDay(event, day)))
+      .sort((a, b) => parseCalendarInstant(a.start).getTime() - parseCalendarInstant(b.start).getTime());
   }
   return eventsOnDay(rows, selected);
 }
