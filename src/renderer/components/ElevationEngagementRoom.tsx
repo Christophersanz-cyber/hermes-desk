@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ElevationWorkbookCim } from "./ElevationWorkbookCim";
 import { ElevationDealPackage } from "./ElevationDealPackage";
 import { ElevationHaloPanel, type ElevationHaloLaunch } from "./ElevationHaloPanel";
@@ -101,6 +101,16 @@ export function ElevationEngagementRoom({
   const [notice, setNotice] = useState("");
   const [haloLaunch, setHaloLaunch] = useState<ElevationHaloLaunch | null>(null);
   const [docFolder, setDocFolder] = useState("Advisor uploads");
+  const [linkAction, setLinkAction] = useState<"create" | "replace" | null>(null);
+  const liveDealId = useRef(detail.id);
+  const linkActionLock = useRef(false);
+  liveDealId.current = detail.id;
+  useEffect(() => {
+    liveDealId.current = detail.id;
+    linkActionLock.current = false;
+    setLinkAction(null);
+    return () => { liveDealId.current = ""; };
+  }, [detail.id]);
   const documents = useDealLoad(tab === "documents" || tab === "checklist", () => api?.documents(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const checklist = useDealLoad(tab === "checklist", () => api?.checklist(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const contacts = useDealLoad(tab === "contacts", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
@@ -278,6 +288,7 @@ export function ElevationEngagementRoom({
     if (tab === "portal") {
       return (
         <PortalTab
+          key={detail.id}
           detail={detail}
           state={portal.data}
           loading={portal.loading}
@@ -285,6 +296,8 @@ export function ElevationEngagementRoom({
           snapshot={clientLink.data}
           linkLoading={clientLink.loading}
           linkError={clientLink.error}
+          busy={linkAction !== null}
+          busyLabel={linkAction === "replace" ? CLIENT_LINK_COPY.replacing : linkAction === "create" ? CLIENT_LINK_COPY.creating : ""}
           onRefresh={() => { portal.reload(); clientLink.reload(); }}
           onOpenLive={() => void api?.openPortal()}
           onToggle={(accessId, revoked) => {
@@ -294,19 +307,43 @@ export function ElevationEngagementRoom({
             });
           }}
           onCreate={(email, contactName) => {
-            void api?.clientLink({ action: "create", dealId: detail.id, email, contactName, organization: detail.name }).then((result) => {
+            if (linkActionLock.current) return;
+            const dealId = detail.id;
+            linkActionLock.current = true;
+            setLinkAction("create");
+            void api?.clientLink({ action: "create", dealId, email, contactName, organization: detail.name }).then((result) => {
+              if (liveDealId.current !== dealId) return;
+              linkActionLock.current = false;
+              setLinkAction(null);
               if (!result.ok) { setNotice(result.message); return; }
               setNotice(CLIENT_LINK_COPY.created);
               clientLink.reload();
               portal.reload();
+            }).catch(() => {
+              if (liveDealId.current !== dealId) return;
+              linkActionLock.current = false;
+              setLinkAction(null);
+              setNotice(CLIENT_LINK_COPY.generic);
             });
           }}
           onReplace={(email, contactName) => {
-            void api?.clientLink({ action: "replace", dealId: detail.id, email, contactName, organization: detail.name }).then((result) => {
+            if (linkActionLock.current) return;
+            const dealId = detail.id;
+            linkActionLock.current = true;
+            setLinkAction("replace");
+            void api?.clientLink({ action: "replace", dealId, email, contactName, organization: detail.name }).then((result) => {
+              if (liveDealId.current !== dealId) return;
+              linkActionLock.current = false;
+              setLinkAction(null);
               if (!result.ok) { setNotice(result.message); return; }
               setNotice(CLIENT_LINK_COPY.replaced);
               clientLink.reload();
               portal.reload();
+            }).catch(() => {
+              if (liveDealId.current !== dealId) return;
+              linkActionLock.current = false;
+              setLinkAction(null);
+              setNotice(CLIENT_LINK_COPY.generic);
             });
           }}
           onCopyLink={(url) => {
@@ -527,7 +564,7 @@ function ChecklistToolbar({ title, group, onTitle, onGroup, onAdd }: {
 }
 
 function PortalTab({
-  detail, state, loading, accessError, snapshot, linkLoading, linkError, onRefresh, onOpenLive, onToggle, onCreate, onReplace, onCopyLink, onOpenLink, onCopyDraft,
+  detail, state, loading, accessError, snapshot, linkLoading, linkError, busy, busyLabel, onRefresh, onOpenLive, onToggle, onCreate, onReplace, onCopyLink, onOpenLink, onCopyDraft,
 }: {
   detail: ElevationEngagementDetail;
   state: ElevationPortalState | null;
@@ -536,6 +573,8 @@ function PortalTab({
   snapshot: ClientLinkSnapshot | null;
   linkLoading: boolean;
   linkError: string | null;
+  busy: boolean;
+  busyLabel: string;
   onRefresh: () => void;
   onOpenLive: () => void;
   onToggle: (accessId: string, revoked: boolean) => void;
@@ -546,15 +585,31 @@ function PortalTab({
   onCopyDraft: (draft: NonNullable<ClientLinkSnapshot["draft"]>) => void;
 }) {
   const [email, setEmail] = useState(detail.contactEmail ?? "");
+  const [emailEdited, setEmailEdited] = useState(false);
   const [contactName, setContactName] = useState(realContactName(detail.clientName));
   const [confirmReplace, setConfirmReplace] = useState(false);
+  const previousLinkEmail = useRef<string | null>(null);
   const link = snapshot?.link ?? null;
   const draft = snapshot?.draft ?? null;
   const emailChanged = Boolean(link && email.trim().toLowerCase() !== link.email.trim().toLowerCase());
   const needsReplace = Boolean(link && (link.status !== "active" || emailChanged));
 
+  useEffect(() => {
+    const next = link?.email ?? null;
+    if (!next) {
+      previousLinkEmail.current = null;
+      return;
+    }
+    const replaced = previousLinkEmail.current !== null && previousLinkEmail.current !== next;
+    previousLinkEmail.current = next;
+    if (!emailEdited || replaced) {
+      setEmail(next);
+      if (replaced) setEmailEdited(false);
+    }
+  }, [emailEdited, link?.email]);
+
   function submitLink() {
-    if (!looksLikeEmail(email)) return;
+    if (busy || !looksLikeEmail(email)) return;
     if (needsReplace) {
       setConfirmReplace(true);
       return;
@@ -572,12 +627,13 @@ function PortalTab({
         <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.anyone}</p>
         <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.sendYourself}</p>
         <label className="elevation-field">Client email
-          <input aria-label="Client email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+          <input aria-label="Client email" type="email" value={email} disabled={busy} onChange={(event) => { setEmailEdited(true); setEmail(event.target.value); }} />
         </label>
         <label className="elevation-field">Contact name
           <input aria-label="Contact name" value={contactName} onChange={(event) => setContactName(event.target.value)} />
         </label>
         {linkLoading ? <p className="elevation-client-link-copy">Loading the client upload link…</p> : null}
+        {busy && busyLabel ? <p className="elevation-client-link-copy" role="status">{busyLabel}</p> : null}
         {linkError ? <p className="elevation-client-link-error" role="alert">{linkError}</p> : null}
         {!linkLoading && !linkError && !link ? <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.none}</p> : null}
         {link ? (
@@ -595,9 +651,9 @@ function PortalTab({
         ) : null}
         <div className="elevation-toolbar">
           {!link ? (
-            <button className="text-btn primary" type="button" disabled={!looksLikeEmail(email)} onClick={submitLink}>Create link</button>
+            <button className="text-btn primary" type="button" disabled={busy || !looksLikeEmail(email)} onClick={submitLink}>Create link</button>
           ) : (link.status !== "active" || emailChanged) ? (
-            <button className="text-btn primary" type="button" disabled={!looksLikeEmail(email)} onClick={submitLink}>Replace link</button>
+            <button className="text-btn primary" type="button" disabled={busy || !looksLikeEmail(email)} onClick={submitLink}>Replace link</button>
           ) : null}
         </div>
         {confirmReplace ? (
@@ -605,8 +661,8 @@ function PortalTab({
             <h3>Replace this upload link?</h3>
             <p>{CLIENT_LINK_COPY.replaceConfirm}</p>
             <div className="elevation-toolbar">
-              <button className="text-btn primary" type="button" onClick={() => { setConfirmReplace(false); onReplace(email.trim(), contactName.trim()); }}>Replace link</button>
-              <button className="text-btn" type="button" onClick={() => setConfirmReplace(false)}>Cancel</button>
+              <button className="text-btn primary" type="button" disabled={busy} onClick={() => { if (busy) return; setConfirmReplace(false); onReplace(email.trim(), contactName.trim()); }}>Replace link</button>
+              <button className="text-btn" type="button" disabled={busy} onClick={() => setConfirmReplace(false)}>Cancel</button>
             </div>
           </div>
         ) : null}

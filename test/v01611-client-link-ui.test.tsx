@@ -229,4 +229,126 @@ describe("v0.16.11 client upload link UI", () => {
     await flush();
     expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Refresh")).toBe(true);
   });
+
+  it("fills the email from the loaded link and shows Replace only after the advisor edits it", async () => {
+    window.hermesDesk = {
+      elevation: elevationDeskStub({
+        authStatus: async () => signedIn,
+        commandCenter: async () => ({ ok: true, data: { kpis: { activeEngagements: 1, activeEngagementsNote: "", pipelineValue: 0, pipelineOpportunities: 0, newPortalUploads: 0, awaitingApproval: 0 }, engagements: [{ id: "deal-1", name: "Acme HVAC Services", stage: "Diligence", value: 1, nextStep: "", side: "sell" }], uploads: [] } }),
+        engagement: async () => ({ ok: true, data: { ...detail, clientName: "Acme Owner LLC", contactEmail: "" } }),
+        portalState: async () => ({ ok: true, data: { liveUrl: CLIENT_LINK_ORIGIN, access: [], invitationsPending: 0 } }),
+        clientLink: async () => ({
+          ok: true,
+          data: {
+            link: { url: `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`, email: "other@acmehvac.example", expiresAt: "2027-01-21T17:00:00.000Z", status: "active" },
+            draft: null,
+          },
+        }),
+      }),
+    } as never;
+    const host = mount(<ElevationWorkspace config={defaultElevationWorkspaceConfig()} onOpenSettings={() => undefined} />);
+    await openPortal(host);
+    const email = host.querySelector('input[aria-label="Client email"]') as HTMLInputElement;
+    expect(email.value).toBe("other@acmehvac.example");
+    expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Replace link")).toBe(false);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(email, "new@acmehvac.example");
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Replace link")).toBe(true);
+  });
+
+  it("matches the email field to the new link after replace", async () => {
+    let currentEmail = "owner@acmehvac.example";
+    window.hermesDesk = {
+      elevation: elevationDeskStub({
+        authStatus: async () => signedIn,
+        commandCenter: async () => ({ ok: true, data: { kpis: { activeEngagements: 1, activeEngagementsNote: "", pipelineValue: 0, pipelineOpportunities: 0, newPortalUploads: 0, awaitingApproval: 0 }, engagements: [{ id: "deal-1", name: "Acme HVAC Services", stage: "Diligence", value: 1, nextStep: "", side: "sell" }], uploads: [] } }),
+        engagement: async () => ({ ok: true, data: { ...detail, clientName: "Acme Owner LLC" } }),
+        portalState: async () => ({ ok: true, data: { liveUrl: CLIENT_LINK_ORIGIN, access: [], invitationsPending: 0 } }),
+        clientLink: async (input) => {
+          if (input.action === "replace") currentEmail = "replaced@acmehvac.example";
+          return {
+            ok: true,
+            data: {
+              link: { url: `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`, email: currentEmail, expiresAt: "2027-01-21T17:00:00.000Z", status: "active" },
+              draft: null,
+            },
+          };
+        },
+      }),
+    } as never;
+    const host = mount(<ElevationWorkspace config={defaultElevationWorkspaceConfig()} onOpenSettings={() => undefined} />);
+    await openPortal(host);
+    const email = host.querySelector('input[aria-label="Client email"]') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(email, "next@acmehvac.example");
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const replace = [...host.querySelectorAll("button")].find((node) => node.textContent === "Replace link");
+    await act(async () => { replace?.click(); });
+    const confirm = [...host.querySelectorAll(".elevation-dialog button")].find((node) => node.textContent === "Replace link");
+    await act(async () => { confirm?.click(); });
+    await flush();
+    await flush();
+    const after = host.querySelector('input[aria-label="Client email"]') as HTMLInputElement;
+    expect(after.value).toBe("replaced@acmehvac.example");
+    expect(host.textContent).toContain("Link for replaced@acmehvac.example");
+  });
+
+  it("disables Create while a request is running and ignores a result after leaving the deal", async () => {
+    let createCalls = 0;
+    let finish: ((value: { ok: true; data: { link: { url: string; email: string; expiresAt: string; status: "active" }; draft: null } }) => void) | null = null;
+    window.hermesDesk = {
+      elevation: elevationDeskStub({
+        authStatus: async () => signedIn,
+        commandCenter: async () => ({ ok: true, data: { kpis: { activeEngagements: 1, activeEngagementsNote: "", pipelineValue: 0, pipelineOpportunities: 0, newPortalUploads: 0, awaitingApproval: 0 }, engagements: [{ id: "deal-1", name: "Acme HVAC Services", stage: "Diligence", value: 1, nextStep: "", side: "sell" }], uploads: [] } }),
+        engagements: async () => ({ ok: true, data: [{ id: "deal-1", name: "Acme HVAC Services", stage: "Diligence", value: 1, nextStep: "", side: "sell" }] }),
+        engagement: async () => ({ ok: true, data: { ...detail, clientName: "Acme Owner LLC" } }),
+        portalState: async () => ({ ok: true, data: { liveUrl: CLIENT_LINK_ORIGIN, access: [], invitationsPending: 0 } }),
+        clientLink: async (input) => {
+          if (input.action === "create") {
+            createCalls += 1;
+            return await new Promise((resolve) => { finish = resolve; });
+          }
+          return { ok: true, data: { link: null, draft: null } };
+        },
+      }),
+    } as never;
+    const host = mount(<ElevationWorkspace config={defaultElevationWorkspaceConfig()} onOpenSettings={() => undefined} />);
+    await openPortal(host);
+    const create = [...host.querySelectorAll("button")].find((node) => node.textContent === "Create link") as HTMLButtonElement;
+    await act(async () => { create.click(); create.click(); });
+    expect(createCalls).toBe(1);
+    expect(create.disabled).toBe(true);
+    expect(host.textContent).toContain(CLIENT_LINK_COPY.creating);
+    const back = [...host.querySelectorAll("button")].find((node) => (node.textContent || "").includes("Back"));
+    await act(async () => { back?.click(); });
+    await flush();
+    await flush();
+    await act(async () => {
+      finish?.({
+        ok: true,
+        data: {
+          link: { url: `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`, email: "owner@acmehvac.example", expiresAt: "2027-01-21T17:00:00.000Z", status: "active" },
+          draft: null,
+        },
+      });
+    });
+    await flush();
+    await flush();
+    expect(host.textContent).not.toContain(CLIENT_LINK_COPY.created);
+    const engagements = [...host.querySelectorAll(".elevation-tabs button")].find((node) => node.textContent === "Engagements");
+    await act(async () => { (engagements as HTMLButtonElement).click(); });
+    await flush();
+    await flush();
+    const row = [...host.querySelectorAll("tbody tr")].find((node) => (node.textContent || "").includes("Acme HVAC"));
+    expect(row).toBeTruthy();
+    await act(async () => { (row as HTMLTableRowElement).click(); });
+    await flush();
+    await flush();
+    expect(host.textContent).not.toContain(CLIENT_LINK_COPY.created);
+  });
 });

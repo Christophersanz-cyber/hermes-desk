@@ -45,6 +45,8 @@ export const CLIENT_LINK_COPY = {
   opened: "Opened the client view in your browser.",
   created: "Client upload link created.",
   replaced: "Client upload link replaced. The old link no longer works.",
+  creating: "Creating the client upload link…",
+  replacing: "Replacing the client upload link…",
   invalid: "Check the client email and try again.",
   signedOut: "Sign in under Settings → Elevation HFC, then create the upload link.",
   mfa: "Finish two-factor sign-in for Elevation HFC, then try again.",

@@ -30,9 +30,10 @@ writeFileSync(path.join(data, "messages", "my-bot.json"), JSON.stringify([
   { id: "u1", role: "user", text: "What is on the desk today?", createdAt: "2026-12-22T12:00:00.000Z", parentId: null, attachments: [], reactions: [] },
   { id: "a1", role: "assistant", text: "Demo data only.", createdAt: "2026-12-22T12:00:05.000Z", parentId: "u1", attachments: [], reactions: [] },
 ], null, 2));
-writeFileSync(path.join(data, "settings.json"), JSON.stringify({
+function writeSettings(theme) {
+  writeFileSync(path.join(data, "settings.json"), JSON.stringify({
   schema: 3,
-  theme: "dark",
+  theme,
   themeColors: "cortana",
   themeColorsChosen: true,
   accent: "#3da5ff",
@@ -47,7 +48,10 @@ writeFileSync(path.join(data, "settings.json"), JSON.stringify({
   tools: { hidden: [], order: [], specs: {} },
   window: { width: 1440, height: 900, x: 40, y: 40, maximized: false, rightOpen: true, leftOpen: true },
   drafts: {},
-}, null, 2));
+  }, null, 2));
+}
+
+writeSettings("dark");
 
 mkdirSync(shots, { recursive: true });
 
@@ -74,7 +78,6 @@ function runCapture(mode, shot) {
   });
 }
 
-await runCapture("none", "01-client-link-none.png");
 await runCapture("active", "02-client-link-active.png");
-await runCapture("expired", "03-client-link-expired.png");
-await runCapture("error", "04-client-link-error.png");
+writeSettings("light");
+await runCapture("active", "05-client-link-active-light.png");
