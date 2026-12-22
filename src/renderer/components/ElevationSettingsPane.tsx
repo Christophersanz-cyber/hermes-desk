@@ -10,6 +10,7 @@ import {
 } from "../../shared/elevation";
 import { ELEVATION_ROUTINE_TEMPLATES } from "../../shared/elevation-routines";
 import type { ConnectorView } from "../../shared/connectors";
+import type { ElevationGdriveStatus } from "../../shared/elevation";
 import type { DeskRoutine, DeskSettings } from "../../shared/types";
 import { ORCHESTRATOR_ID } from "../../shared/registry";
 
@@ -20,7 +21,6 @@ function StatusPill({ on, label }: { on: boolean; label: string }) {
 export function ElevationSettingsPane({
   settings,
   save,
-  connectors,
   onOpenConnectors,
   onOpenElevation,
 }: {
@@ -46,6 +46,7 @@ export function ElevationSettingsPane({
   const [folder, setFolder] = useState(cfg.localWorkingFolder);
   const [haloSkills, setHaloSkills] = useState<ElevationHaloSkillView[]>([]);
   const [routines, setRoutines] = useState<DeskRoutine[]>([]);
+  const [gdrive, setGdrive] = useState<ElevationGdriveStatus | null>(null);
 
   useEffect(() => {
     const next = cleanElevationWorkspaceConfig(settings.elevation);
@@ -71,7 +72,9 @@ export function ElevationSettingsPane({
     void window.hermesDesk.routines(ORCHESTRATOR_ID).then(setRoutines).catch(() => setRoutines([]));
   }, [settings.elevationWorkspaceEnabled]);
 
-  const gdrive = connectors?.find((row) => row.connectorId === "gdrive" && row.status === "connected");
+  useEffect(() => {
+    void window.hermesDesk.elevation?.gdriveStatus().then(setGdrive).catch(() => setGdrive(null));
+  }, [settings.drives?.elevationDriveFolder, settings.elevationWorkspaceEnabled]);
 
   async function refreshAuth() {
     const next = await window.hermesDesk.elevation?.authStatus();
@@ -311,7 +314,13 @@ export function ElevationSettingsPane({
               <strong>Cloud drive</strong>
               <p>Deal files and exports sync with your Elevation Google Drive account.</p>
             </div>
-            <StatusPill on={Boolean(gdrive)} label={gdrive ? "Elevation Google Drive — Connected" : "Not connected"} />
+            <StatusPill
+              on={gdrive?.connected === true}
+              label={gdrive?.connected
+                ? `Connected${gdrive.driveFolder?.connected && gdrive.driveFolder.path ? ` — ${gdrive.driveFolder.path}` : gdrive.account ? ` — ${gdrive.account}` : ""}`
+                : (gdrive?.reason || gdrive?.detail || "Not connected")}
+            />
+            <button className="text-btn" type="button" onClick={() => void window.hermesDesk.openSettings("drives")}>Settings → Drives</button>
             <button className="text-btn" type="button" onClick={onOpenConnectors}>Manage</button>
           </div>
 

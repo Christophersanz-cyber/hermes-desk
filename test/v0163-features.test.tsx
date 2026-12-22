@@ -118,7 +118,7 @@ describe("left rail footer v0.16.3", () => {
       />,
     );
     expect(document.querySelector(".rail-update-btn")).toBeTruthy();
-    expect(document.querySelector(".rail-update-btn")?.getAttribute("title")).toContain("0.16.3");
+    expect(document.querySelector(".rail-update-btn")?.getAttribute("title")).toBe("Update available — open Updates");
     expect(document.querySelector(".rail-update-btn .halo-update-icon")).toBeTruthy();
     expect(document.querySelector(".rail-update-btn .halo-update-icon--pulse")).toBeTruthy();
 
@@ -128,16 +128,19 @@ describe("left rail footer v0.16.3", () => {
     expect(updateRailTitle({ ...ready, phase: "downloading", percent: 42 })).toContain("42%");
   });
 
-  it("installs when ready and opens Updates when only available", async () => {
+  it("opens Settings → Updates from the left-rail icon even when ready, and never installs", async () => {
     const { installUpdate, checkUpdates } = mockDesk();
     const ready = { ...blankUpdate("0.16.2", true), phase: "ready" as const, latest: "0.16.3", percent: 100 };
     handleRailUpdateClick(ready);
-    expect(installUpdate).toHaveBeenCalled();
+    expect(window.location.hash).toBe(settingsUpdatesHash());
+    expect(installUpdate).not.toHaveBeenCalled();
+    expect(checkUpdates).not.toHaveBeenCalled();
 
     window.location.hash = "";
     const available = { ...blankUpdate("0.16.2", true), phase: "available" as const, latest: "0.16.3", percent: null };
     handleRailUpdateClick(available);
     expect(window.location.hash).toBe(settingsUpdatesHash());
+    expect(installUpdate).not.toHaveBeenCalled();
     expect(checkUpdates).toHaveBeenCalled();
   });
 

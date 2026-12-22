@@ -117,15 +117,19 @@ import {
 import { runHaloPrompt, type HaloLocalRun } from "./halo-runner";
 import type { ModelAvailability } from "../shared/models";
 import { elevationDemo, elevationDemoActive } from "./demo-data";
+import { inspectElevationDriveFolder } from "./drive-folder";
+import { verifyElevationGdriveToken } from "./gdrive";
 
 export type ElevationFileHost = {
   pickFiles: (defaultPath?: string) => Promise<string[]>;
-  pickFinancialFiles: () => Promise<string[]>;
+  pickFinancialFiles: (defaultPath?: string) => Promise<string[]>;
   readFile: (filePath: string) => Promise<Buffer>;
   gdriveToken: () => Promise<string | null>;
   gdriveSearch: (query: string) => Promise<{ id: string; name: string }[]>;
   gdriveDownload: (id: string) => Promise<{ name: string; bytes: Buffer; mimeType: string } | null>;
   printHtmlToPdf: (html: string, filePath: string) => Promise<void>;
+  elevationDriveFolder?: () => string;
+  gdriveFetch?: typeof fetch;
 };
 
 export type ElevationHaloHost = {
@@ -584,7 +588,10 @@ export class ElevationService {
     const result = await wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
-      const base = elevationOpenFolderPath(this.config().localWorkingFolder);
+      const driveFolder = inspectElevationDriveFolder(this.files.elevationDriveFolder?.() ?? "");
+      const base = driveFolder.connected
+        ? driveFolder.path
+        : elevationOpenFolderPath(this.config().localWorkingFolder);
       if (base) await mkdir(base, { recursive: true });
       const paths = await this.files.pickFiles(base ?? undefined);
       if (!paths.length) return { imported: 0, cancelled: true as const };
@@ -626,11 +633,50 @@ export class ElevationService {
     return { ok: true, imported: result.data.imported, cancelled: false };
   }
 
-  gdriveStatus(): Promise<ElevationGdriveStatus> {
-    return this.files.gdriveToken().then((token) => ({
-      connected: Boolean(token),
-      detail: token ? "Elevation Google Drive is connected in My Bot." : "Connect Google Drive under Settings → Connectors.",
-    }));
+  async gdriveStatus(): Promise<ElevationGdriveStatus> {
+    const driveFolder = inspectElevationDriveFolder(this.files.elevationDriveFolder?.() ?? "");
+    const folderStatus = {
+      path: driveFolder.path,
+      connected: driveFolder.connected,
+      reason: driveFolder.reason,
+    };
+    let oauthConnected = false;
+    let account: string | null = null;
+    let oauthReason: string;
+    try {
+      const token = await this.files.gdriveToken();
+      if (!token) {
+        oauthReason = "Not connected — sign in again";
+      } else {
+        const live = await verifyElevationGdriveToken(token, this.files.gdriveFetch ?? fetch);
+        if (live.ok) {
+          oauthConnected = true;
+          account = live.email;
+          oauthReason = "";
+        } else {
+          oauthReason = live.reason;
+        }
+      }
+    } catch {
+      oauthReason = "Not connected — couldn't verify";
+    }
+    const connected = driveFolder.connected || oauthConnected;
+    let detail: string;
+    let reason: string;
+    if (driveFolder.connected) {
+      detail = `Connected — ${driveFolder.path}`;
+      reason = "Connected";
+    } else if (oauthConnected && account) {
+      detail = `Connected — ${account}`;
+      reason = "Connected";
+    } else if (!driveFolder.path && !oauthConnected) {
+      reason = oauthReason.startsWith("Not connected") ? oauthReason : "Not connected — choose a folder in Settings → Drives";
+      detail = reason;
+    } else {
+      reason = driveFolder.path && !driveFolder.connected ? `Not connected — ${driveFolder.reason}` : oauthReason;
+      detail = reason;
+    }
+    return { connected, detail, oauthConnected, account, reason, driveFolder: folderStatus };
   }
 
   listDocuments(engagementId: string) {
@@ -684,8 +730,10 @@ export class ElevationService {
   importFromGdrive(engagementId: string, folder: string) {
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
+      const live = await this.gdriveStatus();
+      if (!live.oauthConnected) throw new Error(live.reason || "Choose your Elevation Google Drive folder in Settings → Drives");
       const token = await this.files.gdriveToken();
-      if (!token) throw new Error("Connect Google Drive under Settings → Connectors, then try again.");
+      if (!token) throw new Error("Not connected — sign in again");
       const workspaceId = await this.workspace();
       const { userId } = await this.actor();
       const hits = await this.files.gdriveSearch("");
@@ -953,7 +1001,8 @@ export class ElevationService {
   workbookImportFromLocal(engagementId: string) {
     return wrapElevation(async (): Promise<ElevationImportPreview> => {
       void engagementId;
-      const paths = await this.files.pickFinancialFiles();
+      const driveFolder = inspectElevationDriveFolder(this.files.elevationDriveFolder?.() ?? "");
+      const paths = await this.files.pickFinancialFiles(driveFolder.connected ? driveFolder.path : undefined);
       const filePath = paths[0];
       if (!filePath) throw new Error("No file was selected.");
       return this.parseFinancialPath(filePath);
@@ -963,8 +1012,16 @@ export class ElevationService {
   workbookImportFromGdrive(engagementId: string) {
     return wrapElevation(async (): Promise<ElevationImportPreview> => {
       void engagementId;
+      const live = await this.gdriveStatus();
+      if (live.driveFolder?.connected) {
+        const paths = await this.files.pickFinancialFiles(live.driveFolder?.path);
+        const filePath = paths[0];
+        if (!filePath) throw new Error("No file was selected.");
+        return this.parseFinancialPath(filePath);
+      }
+      if (!live.oauthConnected) throw new Error(live.reason || "Choose your Elevation Google Drive folder in Settings → Drives");
       const token = await this.files.gdriveToken();
-      if (!token) throw new Error("Connect Google Drive under Settings → Connectors, then try again.");
+      if (!token) throw new Error("Not connected — sign in again");
       const hits = await this.files.gdriveSearch("");
       if (!hits.length) throw new Error("No files were found on Elevation Google Drive.");
       const downloaded = await this.files.gdriveDownload(hits[0]!.id);

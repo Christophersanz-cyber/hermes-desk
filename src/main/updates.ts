@@ -2,7 +2,7 @@ import { autoUpdater } from "electron-updater";
 import { notesLine, redactSecret, UPDATE_OWNER, UPDATE_REPO, type FeedEvent } from "../shared/updates";
 import type { UpdateFeed } from "./update-controller";
 
-export function attachFeed(apply: (event: FeedEvent) => void, tokenOf: () => string | null): UpdateFeed {
+export function attachFeed(apply: (event: FeedEvent) => void, tokenOf: () => string | null, onBeforeQuitForUpdate?: () => void): UpdateFeed {
   const write = (value: unknown) => {
     const line = redactSecret(typeof value === "string" ? value : JSON.stringify(value ?? ""), tokenOf());
     if (!line || line === "undefined") return;
@@ -24,6 +24,9 @@ export function attachFeed(apply: (event: FeedEvent) => void, tokenOf: () => str
   autoUpdater.on("error", (error: Error) => {
     apply({ type: "failed", detail: error?.message || "The check did not finish." });
   });
+  (autoUpdater as unknown as { on: (event: string, listener: () => void) => void }).on("before-quit-for-update", () => {
+    onBeforeQuitForUpdate?.();
+  });
   return {
     configure(token) {
       autoUpdater.setFeedURL({
@@ -38,7 +41,7 @@ export function attachFeed(apply: (event: FeedEvent) => void, tokenOf: () => str
       await autoUpdater.checkForUpdates();
     },
     install() {
-      autoUpdater.quitAndInstall(false, true);
+      autoUpdater.quitAndInstall(true, true);
     },
   };
 }

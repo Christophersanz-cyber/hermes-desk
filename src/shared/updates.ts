@@ -116,11 +116,9 @@ export function updateRailVisible(phase: UpdatePhase): boolean {
 }
 
 export function updateRailTitle(view: Pick<UpdateView, "phase" | "latest" | "percent">): string {
-  const version = view.latest ? `v${view.latest}` : "";
-  if (view.phase === "ready") return version ? `Restart to install ${version}` : "Restart to install update";
+  if (view.phase === "ready" || view.phase === "available") return "Update available — open Updates";
   if (view.phase === "downloading") {
     return view.percent != null ? `Downloading update… ${view.percent}%` : "Downloading update…";
   }
-  if (view.phase === "available") return version ? `Update available (${version})` : "Update available";
   return "";
 }

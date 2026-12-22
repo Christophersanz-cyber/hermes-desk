@@ -194,6 +194,14 @@ export type ElevationPortalState = {
 export type ElevationGdriveStatus = {
   connected: boolean;
   detail: string;
+  oauthConnected?: boolean;
+  account?: string | null;
+  reason?: string;
+  driveFolder?: {
+    path: string;
+    connected: boolean;
+    reason: string;
+  };
 };
 
 export type ElevationFilePickResult =

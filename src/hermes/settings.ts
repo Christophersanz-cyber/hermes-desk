@@ -17,6 +17,7 @@ import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
 import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
 import { cleanT3Settings, DEFAULT_T3 } from "../shared/t3";
 import { cleanElevationWorkspaceConfig, cleanLocalFolder, defaultElevationWorkspaceConfig } from "../shared/elevation";
+import { cleanDrivesSettings, DEFAULT_DRIVES } from "../shared/drives";
 import { RAIL_TOOL_IDS, normalizeToolList } from "../shared/tools";
 import { clampLeftRailWidth, clampRightRailWidth, cleanRightRailOrder } from "../shared/rail-layout";
 import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors";
@@ -122,6 +123,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     keepClaudeWarm: false,
     elevationWorkspaceEnabled: false,
     elevation: defaultElevationWorkspaceConfig(),
+    drives: { ...DEFAULT_DRIVES },
   };
 }
 
@@ -229,6 +231,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       t3: cleanT3Settings(parsed.t3),
       elevationWorkspaceEnabled: parsed.elevationWorkspaceEnabled === true,
       elevation: cleanElevationWorkspaceConfig(parsed.elevation ?? base.elevation),
+      drives: cleanDrivesSettings(parsed.drives ?? base.drives),
       googleClientId: typeof parsed.googleClientId === "string" ? cleanClientId(parsed.googleClientId) : base.googleClientId,
       googleClientSecret: typeof parsed.googleClientSecret === "string" ? cleanClientSecret(parsed.googleClientSecret) : "",
       microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
@@ -395,6 +398,9 @@ export function patchSettings(
       merged.localWorkingFolder = cleanLocalFolder(patch.elevation.localWorkingFolder, true);
     }
     next.elevation = cleanElevationWorkspaceConfig(merged);
+  }
+  if (patch.drives && typeof patch.drives === "object") {
+    next.drives = cleanDrivesSettings({ ...cleanDrivesSettings(current.drives), ...patch.drives });
   }
   if (typeof patch.googleClientId === "string") next.googleClientId = cleanClientId(patch.googleClientId);
   if (typeof patch.googleClientSecret === "string") next.googleClientSecret = cleanClientSecret(patch.googleClientSecret);

@@ -14,6 +14,7 @@ import {
   type ElevationPortalState,
   type ElevationWorkspaceConfig,
 } from "../../shared/elevation";
+import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 
 type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook" | "halo";
 
@@ -177,7 +178,21 @@ export function ElevationEngagementRoom({
           }}
           onGdrive={() => {
             void api?.gdriveStatus().then((status) => {
-              if (!status.connected) { onOpenSettings(); setNotice(status.detail); return; }
+              const action = elevationDriveAction(status);
+              if (action.kind === "setup") {
+                void window.hermesDesk.openSettings("drives");
+                setNotice(CHOOSE_DRIVE_FOLDER);
+                return;
+              }
+              if (action.kind === "folder") {
+                void api?.importLocalFilesToDataRoom(detail.id).then((result) => {
+                  if (!result.ok) { setNotice(result.message); return; }
+                  if (result.cancelled) { setNotice("Cancelled"); return; }
+                  setNotice(`Imported ${result.imported} file(s) from ${action.path}.`);
+                  documents.reload();
+                });
+                return;
+              }
               void api?.importDocumentFromGdrive(detail.id, docFolder).then((result) => {
                 if (!result.ok) { setNotice(result.message); return; }
                 setNotice(`Imported ${result.data.name} from Google Drive.`);

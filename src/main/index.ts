@@ -1,8 +1,8 @@
-import { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
+import { app, autoUpdater as electronAutoUpdater, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../shared/deadline";
@@ -71,6 +71,8 @@ import { gdriveDownloadFile, gdriveSearchFiles } from "../elevation/gdrive";
 import { registerElevationHaloRunIpc, registerElevationIpc } from "../elevation/ipc";
 import { ElevationService } from "../elevation/service";
 import { rejectJDrive } from "../elevation/paths";
+import { cleanDrivesSettings, isElevationDriveAccount } from "../shared/drives";
+import { assertOpenableDrivePath, drivesStatus, listLaptopDrives } from "./drives";
 import { signInConnector } from "./oauth-session";
 import { describeDesktopLaunch, findDesktopApp } from "../shared/desktop-app";
 import { createT3Host } from "./t3-host";
@@ -80,6 +82,26 @@ import { cleanupBeforeQuit } from "./cleanup-before-quit";
 
 const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "My Bot");
 app.setPath("userData", dataDir);
+
+function mainLogFile(): string {
+  return path.join(app.getPath("userData"), "logs", "main.log");
+}
+
+function logMain(line: string): void {
+  try {
+    mkdirSync(path.join(app.getPath("userData"), "logs"), { recursive: true });
+    appendFileSync(mainLogFile(), `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // Logging must never crash the process.
+  }
+}
+
+process.on("uncaughtException", (error) => {
+  logMain(`uncaughtException ${error instanceof Error ? (error.stack || error.message) : String(error)}`);
+});
+process.on("unhandledRejection", (reason) => {
+  logMain(`unhandledRejection ${reason instanceof Error ? (reason.stack || reason.message) : String(reason)}`);
+});
 
 const bootSettings = loadSettings(dataDir);
 const toolCatalog = new ToolCatalog(dataDir, bootSettings);
@@ -120,8 +142,12 @@ function accountName(): string {
   return accountStore.publicProfile(fallbackAccountName()).displayName;
 }
 
+function sendToApp(channel: string, ...args: unknown[]): void {
+  if (appContents && !appContents.isDestroyed()) appContents.send(channel, ...args);
+}
+
 function broadcastAccount() {
-  appContents?.send("account:changed", accountStore.publicProfile(fallbackAccountName()));
+  sendToApp("account:changed", accountStore.publicProfile(fallbackAccountName()));
 }
 
 function mobileDir(): string {
@@ -411,21 +437,24 @@ function showSettings(tab?: string): void {
 }
 
 let quitting = false;
+electronAutoUpdater.on("before-quit-for-update", () => { quitting = true; });
 
 function publicSettings() {
   const settings = desk.getSettings();
   const imagination = cleanImagination(settings.imagination);
+  const drives = cleanDrivesSettings(settings.drives);
   const tools = toolCatalog.list().map((tool) => applyImaginationTool(tool, imagination));
   return {
     ...settings,
     imagination,
+    drives,
     tools,
     pinnedTools: tools.filter((tool) => tool.pinned && !tool.hidden).map((tool) => tool.id),
   };
 }
 
 function broadcastSettings(): void {
-  appContents?.send("settings:changed", publicSettings());
+  sendToApp("settings:changed", publicSettings());
 }
 
 function fillToolIcons(): void {
@@ -772,6 +801,16 @@ function wireIpc(): void {
     }
     throw new Error("Windows Terminal and the console could not open.");
   }));
+  ipcMain.handle("drives:list", () => listLaptopDrives());
+  ipcMain.handle("drives:status", () => {
+    const settings = desk.getSettings();
+    return drivesStatus(cleanDrivesSettings(settings.drives).elevationDriveFolder, cleanElevationWorkspaceConfig(settings.elevation).localWorkingFolder);
+  });
+  ipcMain.handle("drives:open", wrap(async (targetPath) => {
+    const openable = assertOpenableDrivePath(String(targetPath ?? ""));
+    const error = await shell.openPath(openable);
+    if (error) throw new Error(error);
+  }));
   ipcMain.handle("dialog:folder", async () => {
     const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
     const picked = parent
@@ -1041,7 +1080,10 @@ function wireIpc(): void {
     if (!updates) throw new Error("The check did not finish.");
     return updates.check();
   });
-  ipcMain.handle("updates:install", () => updates?.install() ?? false);
+  ipcMain.handle("updates:install", () => {
+    quitting = true;
+    return updates?.install() ?? false;
+  });
   ipcMain.handle("updates:token", (_event, secret: unknown) => {
     if (!updates) throw new Error("My Bot could not store the GitHub token.");
     return updates.saveToken(typeof secret === "string" ? secret : "");
@@ -1198,7 +1240,7 @@ async function storeConnectorToken(id: string, token: SavedToken): Promise<void>
 }
 
 async function preferredGdriveToken(): Promise<string | null> {
-  const accounts = vault.accounts().filter((row) => row.connectorId === "gdrive");
+  const accounts = vault.accounts().filter((row) => row.connectorId === "gdrive" && isElevationDriveAccount(row));
   const preferred = accounts.find((row) => row.preferred) ?? accounts[0];
   if (!preferred) return null;
   const token = await connectorSecret(preferred.id);
@@ -1378,7 +1420,7 @@ app.whenReady().then(async () => {
     probeCodex: probeCodexAppServer,
     ollamaUp: () => ollamaModels().then((listed) => listed.installed).catch(() => false),
   });
-  usageMeter.onChange((snapshot) => { appContents?.send("usage:meter-changed", snapshot); });
+  usageMeter.onChange((snapshot) => { sendToApp("usage:meter-changed", snapshot); });
   const meterService = usageMeter;
   t3Host = createT3Host({ dataDir });
   desk = createDesk({
@@ -1414,7 +1456,7 @@ app.whenReady().then(async () => {
       connected: () => companion?.phone.connected() ?? false,
       launch: () => desktopBridgeLaunch({ execPath: process.execPath, mainDir: __dirname, dataDir }),
     },
-    onExternalApproval: (pending) => { appContents?.send("approval:pending", pending); },
+    onExternalApproval: (pending) => { sendToApp("approval:pending", pending); },
     cipher: safeStorage.isEncryptionAvailable() ? electronCipher(safeStorage) : undefined,
     vaultPlatform: process.platform,
     onTaskDone: (text) => {
@@ -1423,7 +1465,7 @@ app.whenReady().then(async () => {
       note.show();
     },
     onInbox: (slug, preview) => {
-      appContents?.send("inbox:changed", { slug });
+      sendToApp("inbox:changed", { slug });
       const focused = mainWindow?.isFocused() ?? false;
       const muted = desk.getSettings().bots[slug]?.notifications === false;
       if (focused || !desk.getSettings().notifications || muted || !Notification.isSupported()) return;
@@ -1488,7 +1530,7 @@ app.whenReady().then(async () => {
           signal: controller.signal,
           onUpdate: (watch) => {
             writeCursorSession(dataDir, { id: watch.agent.id, name: watch.agent.name, prUrl: watch.prUrl });
-            appContents?.send("cursor:progress", watch);
+            sendToApp("cursor:progress", watch);
             const note = progressNote(watch);
             const now = Date.now();
             if (note !== lastNote && (watch.finished || now - lastAt > 2500)) {
@@ -1563,10 +1605,10 @@ app.whenReady().then(async () => {
       await writeUpdateToken(secret);
       activeToken = secret;
     },
-    feed: attachFeed((event) => updates?.apply(event), () => activeToken),
+    feed: attachFeed((event) => updates?.apply(event), () => activeToken, () => { quitting = true; }),
     log: (line) => { if (line) console.info(line); },
   });
-  updates.subscribe((view) => { appContents?.send("updates:changed", view); });
+  updates.subscribe((view) => { sendToApp("updates:changed", view); });
   session.defaultSession.setSpellCheckerEnabled(desk.getSettings().spellCheck);
   const broadcastElevationAuth = (status: import("../shared/elevation").ElevationAuthStatus) => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -1580,7 +1622,7 @@ app.whenReady().then(async () => {
     {
       pickFiles: async (defaultPath?: string) => {
         const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
-        const start = defaultPath?.trim() || cleanElevationWorkspaceConfig(desk.getSettings().elevation).localWorkingFolder;
+        const start = defaultPath?.trim() || cleanDrivesSettings(desk.getSettings().drives).elevationDriveFolder || cleanElevationWorkspaceConfig(desk.getSettings().elevation).localWorkingFolder;
         const dialogOptions = {
           properties: ["openFile", "multiSelections"] as Array<"openFile" | "multiSelections">,
           defaultPath: start?.trim() || undefined,
@@ -1597,12 +1639,18 @@ app.whenReady().then(async () => {
           }
         });
       },
-      pickFinancialFiles: async () => {
+      pickFinancialFiles: async (defaultPath?: string) => {
         const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
         const filters = [{ name: "Financial files", extensions: ["xlsx", "xls", "csv", "pdf"] }];
+        const start = defaultPath?.trim() || cleanDrivesSettings(desk.getSettings().drives).elevationDriveFolder || cleanElevationWorkspaceConfig(desk.getSettings().elevation).localWorkingFolder;
+        const dialogOptions = {
+          properties: ["openFile"] as Array<"openFile">,
+          filters,
+          defaultPath: start?.trim() || undefined,
+        };
         const picked = parent
-          ? await dialog.showOpenDialog(parent, { properties: ["openFile"], filters })
-          : await dialog.showOpenDialog({ properties: ["openFile"], filters });
+          ? await dialog.showOpenDialog(parent, dialogOptions)
+          : await dialog.showOpenDialog(dialogOptions);
         return picked.filePaths.filter((file) => {
           try {
             rejectJDrive(file);
@@ -1626,6 +1674,7 @@ app.whenReady().then(async () => {
       },
       readFile: async (filePath) => readFileSync(filePath),
       gdriveToken: preferredGdriveToken,
+      elevationDriveFolder: () => cleanDrivesSettings(desk.getSettings().drives).elevationDriveFolder,
       gdriveSearch: async (query) => {
         const token = await preferredGdriveToken();
         if (!token) return [];
@@ -1681,8 +1730,12 @@ app.whenReady().then(async () => {
 
 app.on("before-quit", () => {
   quitting = true;
-  const liveDesk = desk as Desk | undefined;
-  cleanupBeforeQuit({ desk: liveDesk, companion });
+  try {
+    const liveDesk = desk as Desk | undefined;
+    cleanupBeforeQuit({ desk: liveDesk, companion });
+  } catch (error) {
+    logMain(`before-quit ${error instanceof Error ? (error.stack || error.message) : String(error)}`);
+  }
 });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
@@ -1691,6 +1744,55 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0167") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    await contents.executeJavaScript(`(() => {
+      if (window.__hermesUpdateRail) {
+        window.__hermesUpdateRail({
+          phase: "ready",
+          current: "0.16.6",
+          latest: "0.16.7",
+          percent: 100,
+          notes: "Halo rail update icon",
+          detail: "Ready. Restart when you want the new version.",
+          tokenSaved: true,
+          packaged: true,
+          portable: false,
+        });
+      }
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("01-bottom-left-halo-update-icon.png");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await save("01-bottom-left-halo-update-icon-spun.png");
+    await contents.executeJavaScript(`location.hash = "#/settings?tab=drives"`);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await save("settings-drives.png");
+    await contents.executeJavaScript(`location.hash = "#/settings?tab=elevation-hfc"`);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await save("settings-elevation-hfc.png");
+    await contents.executeJavaScript(`(() => {
+      const body = document.querySelector(".settings-body");
+      const row = [...document.querySelectorAll("strong")].find((node) => (node.textContent || "").trim() === "Cloud drive");
+      row?.scrollIntoView({ block: "center" });
+      if (body && row) body.scrollTop = Math.max(0, body.scrollTop);
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await save("settings-elevation-hfc-drive.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0166") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

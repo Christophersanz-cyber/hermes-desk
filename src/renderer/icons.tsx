@@ -245,6 +245,16 @@ export function ChartIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function DriveIcon({ size = 16 }: IconProps) {
+  return (
+    <svg {...stroke(size)}>
+      <rect x="3.5" y="6.5" width="17" height="11" rx="2" />
+      <path d="M7 17.5v2M17 17.5v2" />
+      <circle cx="16.5" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function UpdateIcon({ size = 16 }: IconProps) {
   return (
     <svg {...stroke(size)}>
@@ -254,7 +264,7 @@ export function UpdateIcon({ size = 16 }: IconProps) {
   );
 }
 
-/** Halo ring with a down arrow — bottom-rail update affordance. */
+/** Halo ring with a down arrow — bottom-rail update affordance. Only the outer ring spins. */
 export function HaloUpdateIcon({ size = 21, pulse = false }: IconProps & { pulse?: boolean }) {
   const uid = useId().replace(/:/g, "");
   const grad = `halo-update-grad-${uid}`;
@@ -276,8 +286,31 @@ export function HaloUpdateIcon({ size = 21, pulse = false }: IconProps & { pulse
           </feMerge>
         </filter>
       </defs>
-      <circle cx="12" cy="12" r="8.75" stroke={`url(#${grad})`} strokeWidth="2.15" filter={`url(#${glow})`} />
+      <g className="halo-update-icon-ring">
+        <circle cx="12" cy="12" r="8.75" stroke={`url(#${grad})`} strokeWidth="2.15" opacity="0.38" />
+        <circle
+          cx="12"
+          cy="12"
+          r="8.75"
+          stroke={`url(#${grad})`}
+          strokeWidth="2.35"
+          strokeLinecap="round"
+          strokeDasharray="16 39"
+          filter={`url(#${glow})`}
+        />
+        <circle
+          cx="12"
+          cy="12"
+          r="8.75"
+          stroke="#ffffff"
+          strokeWidth="1.35"
+          strokeLinecap="round"
+          strokeDasharray="4 51"
+          opacity="0.95"
+        />
+      </g>
       <path
+        className="halo-update-icon-arrow"
         d="M12 15.25V9.25M9.25 12.25 12 15l2.75-2.75"
         stroke="currentColor"
         strokeWidth="1.85"

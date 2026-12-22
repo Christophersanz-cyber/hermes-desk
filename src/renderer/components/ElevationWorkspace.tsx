@@ -19,6 +19,7 @@ import {
   type ElevationPipelineStage,
   type ElevationWorkspaceConfig,
 } from "../../shared/elevation";
+import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 
 type Tab = "command" | "clients" | "engagements" | "workbook" | "pipeline" | "inbox" | "dataroom" | "approvals" | "audit";
 
@@ -250,9 +251,15 @@ export function ElevationWorkspace({
   const openElevationGoogleDrive = useCallback(() => {
     if (!api) return;
     void api.gdriveStatus().then(async (status) => {
-      if (!status.connected) {
-        await window.hermesDesk.openSettings("connectors");
-        setNotice("Connect Google Drive in Settings → Connectors to sync Elevation Drive files.");
+      const action = elevationDriveAction(status);
+      if (action.kind === "setup") {
+        await window.hermesDesk.openSettings("drives");
+        setNotice(CHOOSE_DRIVE_FOLDER);
+        return;
+      }
+      if (action.kind === "folder") {
+        await window.hermesDesk.drivesOpen(action.path);
+        setNotice(`Opened Elevation Google Drive folder ${action.path}.`);
         return;
       }
       const active = activeEngagements();
@@ -266,7 +273,7 @@ export function ElevationWorkspace({
         command.reload();
         return;
       }
-      setNotice("Elevation Google Drive is connected. Open an engagement or use Data Room to import files.");
+      setNotice(`Elevation Google Drive is connected${status.account ? ` as ${status.account}` : ""}. Open an engagement or use Data Room to import files.`);
       setTab("dataroom");
     });
   }, [activeEngagements, api, command]);

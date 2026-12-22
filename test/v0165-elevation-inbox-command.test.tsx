@@ -172,7 +172,7 @@ describe("elevation command center v0.16.5", () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
     }
     expect(gdriveStatus).toHaveBeenCalled();
-    expect(openSettings).toHaveBeenCalledWith("connectors");
+    expect(openSettings).toHaveBeenCalledWith("drives");
 
     await act(async () => { importBtn?.click(); });
     expect(importLocalFilesToDataRoom).toHaveBeenCalledWith("d1");

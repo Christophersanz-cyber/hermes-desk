@@ -11,6 +11,7 @@ import {
   type CimSectionStatus,
 } from "../../shared/elevation";
 import type { ElevationHaloLaunch } from "./ElevationHaloPanel";
+import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 
 type SubView = "workbook" | "cim";
 
@@ -61,7 +62,6 @@ export function ElevationWorkbookCim({
   detail,
   config,
   onNotice,
-  onOpenSettings,
   onAskHalo,
 }: {
   detail: ElevationEngagementDetail;
@@ -186,7 +186,19 @@ export function ElevationWorkbookCim({
             }}>Import from C:\</button>
             <button className="text-btn" type="button" onClick={() => {
               void api?.gdriveStatus().then((status) => {
-                if (!status.connected) { onOpenSettings(); onNotice(status.detail); return; }
+                const action = elevationDriveAction(status);
+                if (action.kind === "setup") {
+                  void window.hermesDesk.openSettings("drives");
+                  onNotice(CHOOSE_DRIVE_FOLDER);
+                  return;
+                }
+                if (action.kind === "folder") {
+                  void api?.workbookImportFromLocal(detail.id).then((result) => {
+                    if (!result.ok) { onNotice(result.message); return; }
+                    setImportPreview(result.data);
+                  });
+                  return;
+                }
                 void api?.workbookImportFromGdrive(detail.id).then((result) => {
                   if (!result.ok) { onNotice(result.message); return; }
                   setImportPreview(result.data);

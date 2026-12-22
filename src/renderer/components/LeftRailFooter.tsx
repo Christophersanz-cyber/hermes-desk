@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import { settingsConnectorsHash, settingsUpdatesHash } from "../../shared/settings-route";
-import { canInstall, updateRailTitle, updateRailVisible, type UpdateView } from "../../shared/updates";
+import { updateRailTitle, updateRailVisible, type UpdateView } from "../../shared/updates";
 import { GridIcon, HaloUpdateIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
 
@@ -10,12 +10,10 @@ export function openConnectedAppsSettings(): void {
 }
 
 export function handleRailUpdateClick(view: UpdateView): void {
-  if (view.phase === "ready" && canInstall(view)) {
-    void window.hermesDesk.installUpdate();
-    return;
-  }
   window.location.hash = settingsUpdatesHash();
-  if (view.phase === "available") void window.hermesDesk.checkUpdates();
+  if (view.phase !== "ready" && view.phase !== "downloading" && view.phase !== "checking") {
+    void window.hermesDesk.checkUpdates();
+  }
 }
 
 export function useRailUpdateView(): UpdateView | null {
