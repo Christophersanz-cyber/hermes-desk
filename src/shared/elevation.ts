@@ -61,6 +61,7 @@ export type ElevationAuthStatus = {
   detail: string;
   projectRef: string;
   workspaceError?: string | null;
+  demo?: boolean;
 };
 
 export type ElevationDataOk<T> = { ok: true; data: T };
@@ -147,6 +148,42 @@ export type ElevationLibraryItem = {
   description: string;
   fileName: string;
   updatedAt: string | null;
+};
+
+export type ElevationListingDraft = {
+  listing_headline: string;
+  business_description: string;
+  reason_for_selling: string;
+  facilities_copy: string;
+  support_training: string;
+  asking_price: string;
+};
+
+export type ElevationBuyerFaq = {
+  businessName: string;
+  revenue: string;
+  netIncome: string;
+  grossSde: string;
+  answers: Record<string, string>;
+};
+
+export type ElevationDealPackage = {
+  listing: ElevationListingDraft;
+  faq: ElevationBuyerFaq;
+  listingStatus: "empty" | "started" | "complete";
+  cimStatus: "empty" | "started" | "complete";
+  faqStatus: "empty" | "started" | "complete";
+};
+
+export type ElevationTemplateUpload = {
+  title: string;
+  description: string;
+  category: string;
+};
+
+export type ElevationHaloActionResult = {
+  saved: boolean;
+  message: string;
 };
 
 export type ElevationAuditEntry = {
@@ -363,6 +400,7 @@ export type ElevationFinancialWorkbook = {
     valuationMultipleLow: number | null;
     valuationMultipleHigh: number | null;
   };
+  advisorNote?: string;
   syncPending: boolean;
   source: "supabase" | "cache" | "default";
 };

@@ -17,6 +17,7 @@ import { ELEVATION_CLIENT_PORTAL_URL } from "../shared/elevation";
 import {
   applyChecklistPatch,
   buildChecklist,
+  mergeFilings,
   parseApproved,
   parseFilings,
   parseOverrides,
@@ -61,19 +62,68 @@ async function selectTable(client: SupabaseClient, cache: TableCache, key: strin
   throw lastError ?? new Error("No table found");
 }
 
-async function latestActivityDetail(client: SupabaseClient, cache: TableCache, workspaceId: string, kind: string, entityId: string): Promise<string | null> {
+export async function latestDealActivity(client: SupabaseClient, cache: TableCache, workspaceId: string, kind: string, entityId: string): Promise<string | null> {
+  return latestActivityDetail(client, cache, workspaceId, kind, entityId);
+}
+
+export async function appendDealActivity(client: SupabaseClient, cache: TableCache, input: {
+  workspaceId: string;
+  actorId: string | null;
+  kind: string;
+  title: string;
+  detail: string;
+  entityType: string;
+  entityId: string;
+}): Promise<void> {
+  await upsertActivity(client, cache, input);
+}
+
+async function latestActivityDetail(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  kind: string,
+  entityId: string,
+  entityType?: string,
+): Promise<string | null> {
+  const table = await selectTable(client, cache, "activity", ACTIVITY_TABLES);
+  let query = client
+    .from(table)
+    .select("detail,created_at")
+    .eq("workspace_id", workspaceId)
+    .eq("kind", kind)
+    .eq("entity_id", entityId);
+  if (entityType) query = query.eq("entity_type", entityType);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(1);
+  if (error) throw error;
+  const row = Array.isArray(data) && data[0] ? (data[0] as LooseRow) : null;
+  return row ? String(row.detail ?? "") : null;
+}
+
+export async function listDealActivity(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  kind: string,
+  dealId: string,
+): Promise<string[]> {
   const table = await selectTable(client, cache, "activity", ACTIVITY_TABLES);
   const { data, error } = await client
     .from(table)
     .select("detail,created_at")
     .eq("workspace_id", workspaceId)
     .eq("kind", kind)
-    .eq("entity_id", entityId)
-    .order("created_at", { ascending: false })
-    .limit(1);
+    .eq("entity_type", "deal")
+    .eq("entity_id", dealId)
+    .order("created_at", { ascending: false });
   if (error) throw error;
-  const row = Array.isArray(data) && data[0] ? (data[0] as LooseRow) : null;
-  return row ? String(row.detail ?? "") : null;
+  return (Array.isArray(data) ? data : []).map((row) => String((row as LooseRow).detail ?? ""));
+}
+
+export async function latestDocumentChecklist(client: SupabaseClient, cache: TableCache, workspaceId: string, dealId: string): Promise<string | null> {
+  const typed = await latestActivityDetail(client, cache, workspaceId, "Document checklist", dealId, "deal");
+  if (typed != null) return typed;
+  return latestActivityDetail(client, cache, workspaceId, "Document checklist", dealId);
 }
 
 async function upsertActivity(client: SupabaseClient, cache: TableCache, input: {
@@ -220,16 +270,53 @@ export async function loadChecklist(
   dealId: string,
   documentNames: readonly string[],
 ): Promise<ElevationChecklistItem[]> {
-  const [filingsBody, approvedBody, overridesBody, elevateFilings] = await Promise.all([
+  const state = await loadChecklistState(client, cache, workspaceId, dealId);
+  return buildChecklist({ ...state, documentNames });
+}
+
+async function loadChecklistState(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  dealId: string,
+): Promise<{
+  filings: ReturnType<typeof parseFilings>;
+  approved: Record<string, string>;
+  overrides: ChecklistOverrides;
+  blankDocumentNames: string[];
+}> {
+  const [filingsBody, approvedBody, overridesBody, elevateFilings, checklistBody, documents] = await Promise.all([
     latestActivityDetail(client, cache, workspaceId, "Advisor checklist filings", dealId),
     latestActivityDetail(client, cache, workspaceId, "Advisor checklist approved", dealId),
     latestActivityDetail(client, cache, workspaceId, "Advisor checklist items", dealId),
     latestActivityDetail(client, cache, workspaceId, "Checklist filings", dealId),
+    latestDocumentChecklist(client, cache, workspaceId, dealId),
+    listEngagementDocuments(client, cache, workspaceId, dealId),
   ]);
-  const filings = parseFilings(filingsBody ?? elevateFilings);
-  const approved = parseApproved(approvedBody);
-  const overrides = parseOverrides(overridesBody);
-  return buildChecklist({ filings, approved, overrides, documentNames });
+  const filings = mergeFilings(parseFilings(filingsBody), parseFilings(elevateFilings));
+  const blankIds = blankDocumentIds(checklistBody);
+  const blankDocumentNames = documents.filter((row) => blankIds.has(row.id)).map((row) => row.name);
+  return {
+    filings,
+    approved: parseApproved(approvedBody),
+    overrides: parseOverrides(overridesBody),
+    blankDocumentNames,
+  };
+}
+
+function blankDocumentIds(body: string | null): Set<string> {
+  const ids = new Set<string>();
+  if (!body) return ids;
+  try {
+    const parsed = JSON.parse(body) as { added?: Array<{ blankDocumentId?: unknown }> };
+    for (const row of Array.isArray(parsed.added) ? parsed.added : []) {
+      const id = String(row?.blankDocumentId ?? "").trim();
+      if (id) ids.add(id);
+    }
+  } catch {
+    /* ignore a checklist body that is not JSON */
+  }
+  return ids;
 }
 
 export async function saveChecklistItem(
@@ -243,15 +330,10 @@ export async function saveChecklistItem(
   notes: string,
   documentNames: readonly string[],
 ): Promise<ElevationChecklistItem[]> {
-  const [filingsBody, approvedBody, overridesBody, elevateFilings] = await Promise.all([
-    latestActivityDetail(client, cache, workspaceId, "Advisor checklist filings", dealId),
-    latestActivityDetail(client, cache, workspaceId, "Advisor checklist approved", dealId),
-    latestActivityDetail(client, cache, workspaceId, "Advisor checklist items", dealId),
-    latestActivityDetail(client, cache, workspaceId, "Checklist filings", dealId),
-  ]);
-  let filings = parseFilings(filingsBody ?? elevateFilings);
-  let approved = parseApproved(approvedBody);
-  const overrides = parseOverrides(overridesBody);
+  const state = await loadChecklistState(client, cache, workspaceId, dealId);
+  let filings = state.filings;
+  let approved = state.approved;
+  const overrides = state.overrides;
   const patch = applyChecklistPatch(filings, approved, itemId, status, notes);
   filings = patch.filings;
   approved = patch.approved;
@@ -283,7 +365,7 @@ export async function saveChecklistItem(
     entityType: "deal",
     entityId: dealId,
   });
-  return buildChecklist({ filings, approved, overrides, documentNames });
+  return buildChecklist({ filings, approved, overrides, documentNames, blankDocumentNames: state.blankDocumentNames });
 }
 
 export async function addChecklistItem(
@@ -295,11 +377,13 @@ export async function addChecklistItem(
   title: string,
   group: string,
   documentNames: readonly string[],
+  notes = "",
+  itemId = "",
 ): Promise<ElevationChecklistItem[]> {
   const overridesBody = await latestActivityDetail(client, cache, workspaceId, "Advisor checklist items", dealId);
   const overrides = parseOverrides(overridesBody);
-  const id = `custom-${randomUUID().slice(0, 8)}`;
-  const next: ChecklistOverrides = { items: [...overrides.items, { id, title: title.trim().slice(0, 180), group: group.trim().slice(0, 80) || "Custom", notes: "" }] };
+  const id = itemId.trim() || `custom-${randomUUID().slice(0, 8)}`;
+  const next: ChecklistOverrides = { items: [...overrides.items.filter((row) => row.id !== id), { id, title: title.trim().slice(0, 180), group: group.trim().slice(0, 80) || "Custom", notes: notes.trim().slice(0, 400) }] };
   await upsertActivity(client, cache, {
     workspaceId,
     actorId,

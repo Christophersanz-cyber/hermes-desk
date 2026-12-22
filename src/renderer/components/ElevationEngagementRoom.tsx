@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ElevationWorkbookCim } from "./ElevationWorkbookCim";
+import { ElevationDealPackage } from "./ElevationDealPackage";
 import { ElevationHaloPanel, type ElevationHaloLaunch } from "./ElevationHaloPanel";
 import type { ElevationCimSection } from "../../shared/elevation";
 import {
@@ -16,7 +17,7 @@ import {
 } from "../../shared/elevation";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 
-type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook" | "halo";
+type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook" | "package" | "halo";
 
 const DEAL_TABS: { id: DealTab; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -27,6 +28,7 @@ const DEAL_TABS: { id: DealTab; label: string }[] = [
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit Log" },
   { id: "workbook", label: "Workbook & CIM" },
+  { id: "package", label: "Deal Package" },
   { id: "halo", label: "Halo AI" },
 ];
 
@@ -125,6 +127,15 @@ export function ElevationEngagementRoom({
             setHaloLaunch(launch);
             setTab("halo");
           }}
+        />
+      );
+    }
+    if (tab === "package") {
+      return (
+        <ElevationDealPackage
+          detail={detail}
+          onNotice={setNotice}
+          onOpenCim={() => setTab("workbook")}
         />
       );
     }

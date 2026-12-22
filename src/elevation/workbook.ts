@@ -30,6 +30,7 @@ export type FinancialWorkbook = {
     valuationMultipleLow: number | null;
     valuationMultipleHigh: number | null;
   };
+  advisorNote?: string;
   syncPending: boolean;
 };
 

@@ -63,6 +63,20 @@ function cleanId(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 48);
 }
 
+export function mergeFilings(advisor: Filings, client: Filings): Filings {
+  const filed: Record<string, string[]> = {};
+  for (const source of [client.filed, advisor.filed]) {
+    for (const [id, names] of Object.entries(source)) {
+      filed[id] = [...new Set([...(filed[id] ?? []), ...names])];
+    }
+  }
+  const waived: Record<string, string> = { ...client.waived, ...advisor.waived };
+  for (const [id, names] of Object.entries(advisor.filed)) {
+    if (names.length && !advisor.waived[id]) delete waived[id];
+  }
+  return { filed, waived };
+}
+
 export function parseApproved(body: string | null): Record<string, string> {
   if (!body) return {};
   try {
@@ -94,11 +108,16 @@ export function buildChecklist(input: {
   approved: Record<string, string>;
   overrides: ChecklistOverrides;
   documentNames: readonly string[];
+  blankDocumentNames?: readonly string[];
 }): ElevationChecklistItem[] {
+  const blanks = new Set((input.blankDocumentNames ?? []).map((name) => name.trim()).filter(Boolean));
   return catalogRows(input.overrides).map((row) => {
     const waived = input.filings.waived[row.id];
     const filed = input.filings.filed[row.id] ?? [];
-    const matched = input.documentNames.filter((name) => name.includes(row.id) || filed.includes(name));
+    const matched = input.documentNames.filter((name) => {
+      if (blanks.has(name) && !filed.includes(name)) return false;
+      return name.includes(row.id) || filed.includes(name);
+    });
     const files = [...new Set([...filed, ...matched])];
     let status: ElevationChecklistStatus = "requested";
     let notes = input.overrides.items.find((item) => item.id === row.id)?.notes ?? "";

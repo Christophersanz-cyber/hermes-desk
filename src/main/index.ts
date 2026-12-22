@@ -1744,6 +1744,86 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0168") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await clickText(".elevation-tabs button", "Forms & Templates");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await save("01-forms-and-templates.png");
+    await contents.executeJavaScript(`(() => { const body = document.querySelector(".elevation-body"); if (body) body.scrollTop = body.scrollHeight; })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save("06-forms-scrolled-last-row.png");
+    await contents.executeJavaScript(`(() => { const body = document.querySelector(".elevation-body"); if (body) body.scrollTop = 0; })()`);
+    await clickText(".elevation-row-actions .text-btn", "Add to deal");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => { const body = document.querySelector(".elevation-body"); if (body) body.scrollTop = 0; })()`);
+    await save("02-add-to-deal-dialog.png");
+    await clickText(".elevation-dialog .text-btn", "Cancel");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await clickText(".elevation-row-actions .text-btn", "Request from client");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await contents.executeJavaScript(`(() => { const body = document.querySelector(".elevation-body"); if (body) body.scrollTop = 0; })()`);
+    await save("03-request-from-client-dialog.png");
+    await clickText(".elevation-dialog .text-btn", "Cancel");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await clickText(".elevation-tabs button", "Engagements");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await clickText("tbody tr", "Acme HVAC");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await clickText(".elevation-subtabs button", "Checklist");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("09-request-received.png");
+    await clickText(".elevation-subtabs button", "Deal Package");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await save("04-deal-package-bizbuysell.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0168-missing") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await clickText(".elevation-tabs button", "Forms & Templates");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await save("05-forms-missing-library-items.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0167") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

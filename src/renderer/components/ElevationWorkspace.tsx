@@ -3,6 +3,7 @@ import { ElevationAskHaloDrawer } from "./ElevationAskHaloDrawer";
 import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-context";
 import type { ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
 import { ElevationEngagementRoom } from "./ElevationEngagementRoom";
+import { ElevationFormsTemplates } from "./ElevationFormsTemplates";
 import {
   formatMoney,
   type ElevationApprovalGate,
@@ -21,7 +22,7 @@ import {
 } from "../../shared/elevation";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 
-type Tab = "command" | "clients" | "engagements" | "workbook" | "pipeline" | "inbox" | "dataroom" | "approvals" | "audit";
+type Tab = "command" | "clients" | "engagements" | "workbook" | "pipeline" | "inbox" | "dataroom" | "templates" | "approvals" | "audit";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "command", label: "Command Center" },
@@ -31,6 +32,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "pipeline", label: "Pipeline" },
   { id: "inbox", label: "Inbox" },
   { id: "dataroom", label: "Data Room" },
+  { id: "templates", label: "Forms & Templates" },
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit Log" },
 ];
@@ -97,6 +99,8 @@ export function ElevationWorkspace({
   const [detail, setDetail] = useState<ElevationEngagementDetail | null>(null);
   const [librarySearch, setLibrarySearch] = useState("");
   const [libraryCategory, setLibraryCategory] = useState("all");
+  const [templateSearch, setTemplateSearch] = useState("");
+  const [templateCategory, setTemplateCategory] = useState("all");
   const [newName, setNewName] = useState("");
   const [notice, setNotice] = useState("");
   const [dealInitialTab, setDealInitialTab] = useState<"overview" | "workbook">("overview");
@@ -137,6 +141,7 @@ export function ElevationWorkspace({
   const inboxLoad = useLoad(() => api?.inbox() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const approvalGatesLoad = useLoad(() => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const libraryLoad = useLoad(() => api?.library(librarySearch, libraryCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, librarySearch, libraryCategory, auth?.signedIn]);
+  const templatesLoad = useLoad(() => api?.templates(templateSearch, templateCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, templateSearch, templateCategory, auth?.signedIn]);
   const auditLoad = useLoad(() => api?.auditLog() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
 
   const workspaceSnapshot = useCallback((): ElevationWorkspaceSnapshot => ({
@@ -395,6 +400,24 @@ export function ElevationWorkspace({
           category={libraryCategory}
           onSearch={setLibrarySearch}
           onCategory={setLibraryCategory}
+        />
+      );
+    }
+    if (tab === "templates") {
+      return (
+        <ElevationFormsTemplates
+          rows={templatesLoad.data ?? []}
+          loading={templatesLoad.loading}
+          error={templatesLoad.error}
+          search={templateSearch}
+          category={templateCategory}
+          deals={engagementsLoad.data ?? command.data?.engagements ?? []}
+          demo={Boolean(auth?.demo)}
+          onSearch={setTemplateSearch}
+          onCategory={setTemplateCategory}
+          onRetry={templatesLoad.reload}
+          onNotice={setNotice}
+          onReload={templatesLoad.reload}
         />
       );
     }

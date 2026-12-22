@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
+
 import path from "node:path";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { shell } from "electron";
@@ -15,8 +16,14 @@ import {
   type ElevationCommandCenter,
   type ElevationContact,
   type ElevationDataResult,
+  type ElevationBuyerFaq,
+  type ElevationDealPackage,
   type ElevationDocument,
   type ElevationEngagementDetail,
+  type ElevationHaloActionResult,
+  type ElevationLibraryItem,
+  type ElevationListingDraft,
+  type ElevationTemplateUpload,
   type ElevationFilePickResult,
   type ElevationGdriveStatus,
   type ElevationLocalImportResult,
@@ -45,7 +52,27 @@ import {
   updateClosingDetails,
   uploadDocument,
   uploadLibraryItem,
+  appendDealActivity,
 } from "./data-deal-room";
+import {
+  addTemplateToDeal,
+  downloadTemplatePayload,
+  listTemplates,
+  requestTemplateFromClient,
+  uploadTemplateItem,
+} from "./data-templates";
+import {
+  exportFaqMarkdown,
+  generateFaqFromFigures,
+  loadBuyerFaq,
+  loadListingDraft,
+  saveBuyerFaq,
+  saveListingDraft,
+} from "./data-package";
+import { dealPackageStatus } from "./deal-package";
+import { formatMoneyFigure } from "./buyer-faq";
+import { type ListingDraft } from "./listing";
+import { applyDealNote, applyWorkbookAdjustment, applyWorkbookNote } from "./halo-actions";
 import {
   createEngagement,
   loadApprovals,
@@ -116,7 +143,11 @@ import {
 } from "./data-halo";
 import { runHaloPrompt, type HaloLocalRun } from "./halo-runner";
 import type { ModelAvailability } from "../shared/models";
-import { elevationDemo, elevationDemoActive } from "./demo-data";
+import { demoEngagementDetail, elevationDemo, elevationDemoActive } from "./demo-data";
+
+function demoEngagementDetailSafe(id: string) {
+  return demoEngagementDetail(id);
+}
 import { inspectElevationDriveFolder } from "./drive-folder";
 import { verifyElevationGdriveToken } from "./gdrive";
 
@@ -818,6 +849,7 @@ export class ElevationService {
   }
 
   library(search = "", category = "all") {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.templates(search, category === "all" ? "all" : category));
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -857,6 +889,219 @@ export class ElevationService {
       rejectJDrive(target);
       await writeFile(target, file.bytes);
       return { folder, file: target };
+    });
+  }
+
+  templates(search = "", category = "all") {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.templates(search, category));
+    return wrapElevation(async (): Promise<ElevationLibraryItem[]> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      return listTemplates(this.client, this.tableCache, workspaceId, search, category);
+    });
+  }
+
+  uploadTemplatesFromLocal(input: ElevationTemplateUpload) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.uploadTemplates(input));
+    return wrapElevation(async (): Promise<ElevationLibraryItem[]> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const paths = await this.files.pickFiles();
+      if (!paths.length) throw new Error("No file was selected.");
+      const uploaded: ElevationLibraryItem[] = [];
+      for (const filePath of paths) {
+        const local = elevationLocalFilePath(filePath);
+        const bytes = await this.files.readFile(local);
+        const fileName = path.basename(local);
+        uploaded.push(await uploadTemplateItem(this.client, this.tableCache, workspaceId, {
+          title: input.title.trim() || fileName.replace(/\.[^.]+$/, ""),
+          description: input.description,
+          category: input.category,
+          fileName,
+          bytes,
+        }));
+      }
+      return uploaded;
+    });
+  }
+
+  private async writeTemplateLocal(itemId: string): Promise<{ folder: string; file: string; fileName: string }> {
+    if (!this.client) throw new Error("signed out");
+    const workspaceId = await this.workspace();
+    const file = await downloadTemplatePayload(this.client, this.tableCache, workspaceId, itemId);
+    if (!file) throw new Error("This template has no downloadable file.");
+    const folder = engagementDealFolder(this.config().localWorkingFolder, "Forms and Templates");
+    await mkdir(folder, { recursive: true });
+    const target = path.win32.join(folder, file.fileName);
+    rejectJDrive(target);
+    await writeFile(target, file.bytes);
+    return { folder, file: target, fileName: file.fileName };
+  }
+
+  openTemplate(itemId: string) {
+    if (elevationDemoActive()) {
+      return Promise.resolve({ ok: true as const, data: { file: `C:\\Elevation HFC\\Deals\\Forms and Templates\\${itemId}.pdf` } });
+    }
+    return wrapElevation(async () => {
+      const saved = await this.writeTemplateLocal(itemId);
+      await this.openLocalFile(saved.file);
+      return { file: saved.file };
+    });
+  }
+
+  downloadTemplate(itemId: string) {
+    if (elevationDemoActive()) {
+      return Promise.resolve({ ok: true as const, data: { folder: "C:\\Elevation HFC\\Deals\\Forms and Templates", file: `C:\\Elevation HFC\\Deals\\Forms and Templates\\${itemId}.pdf` } });
+    }
+    return wrapElevation(async () => {
+      const saved = await this.writeTemplateLocal(itemId);
+      return { folder: saved.folder, file: saved.file };
+    });
+  }
+
+  addTemplateToDeal(itemId: string, dealId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.addTemplateToDeal(itemId, dealId));
+    return wrapElevation(async (): Promise<ElevationDocument> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { userId } = await this.actor();
+      const result = await addTemplateToDeal(this.client, this.tableCache, workspaceId, userId, itemId, dealId);
+      return result.document;
+    });
+  }
+
+  requestTemplateFromClient(itemId: string, dealId: string, note: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.requestTemplate(itemId, dealId, note));
+    return wrapElevation(async () => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { userId } = await this.actor();
+      return requestTemplateFromClient(this.client, this.tableCache, workspaceId, userId, itemId, dealId, note);
+    });
+  }
+
+  private async faqFigures(engagementId: string): Promise<ElevationBuyerFaq> {
+    const detail = elevationDemoActive() ? demoEngagementDetailSafe(engagementId) : await this.requireEngagement(engagementId);
+    const { workbook } = await this.loadWorkbookMerged(engagementId);
+    const metrics = computeAllMetrics(workbook);
+    const latest = [...metrics].reverse().find((row) => row.revenue != null || row.sde != null || row.netIncome != null) ?? metrics[metrics.length - 1];
+    return {
+      businessName: detail?.name ?? "",
+      revenue: formatMoneyFigure(latest?.revenue ?? null),
+      netIncome: formatMoneyFigure(latest?.netIncome ?? null),
+      grossSde: formatMoneyFigure(latest?.sde ?? null),
+      answers: {},
+    };
+  }
+
+  dealPackage(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.dealPackage());
+    return wrapElevation(async (): Promise<ElevationDealPackage> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const listing = await loadListingDraft(this.client, this.tableCache, workspaceId, engagementId);
+      const answers = await loadBuyerFaq(this.client, this.tableCache, workspaceId, engagementId);
+      const figures = await this.faqFigures(engagementId);
+      const cim = await this.loadCimList(engagementId);
+      const status = dealPackageStatus({ listing, cim, faq: answers });
+      return {
+        listing,
+        faq: { ...figures, answers },
+        listingStatus: status.listing,
+        cimStatus: status.cim,
+        faqStatus: status.faq,
+      };
+    });
+  }
+
+  saveListing(engagementId: string, draft: ElevationListingDraft) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.saveListing(draft));
+    return wrapElevation(async (): Promise<ElevationListingDraft> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { userId } = await this.actor();
+      return saveListingDraft(this.client, this.tableCache, workspaceId, engagementId, userId, draft as ListingDraft);
+    });
+  }
+
+  generateBuyerFaq(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.generateFaq());
+    return wrapElevation(async (): Promise<ElevationBuyerFaq> => {
+      const figures = await this.faqFigures(engagementId);
+      return { ...figures, answers: generateFaqFromFigures(figures) };
+    });
+  }
+
+  saveFaq(engagementId: string, answers: Record<string, string>) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.saveFaq(answers));
+    return wrapElevation(async (): Promise<ElevationBuyerFaq> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { userId } = await this.actor();
+      const saved = await saveBuyerFaq(this.client, this.tableCache, workspaceId, engagementId, userId, answers);
+      const figures = await this.faqFigures(engagementId);
+      return { ...figures, answers: saved };
+    });
+  }
+
+  exportBuyerFaq(engagementId: string) {
+    return wrapElevation(async () => {
+      const pack = await this.dealPackage(engagementId);
+      if (!pack.ok) throw new Error(pack.message);
+      const detail = elevationDemoActive()
+        ? { name: pack.data.faq.businessName || "Engagement" }
+        : await this.requireEngagement(engagementId);
+      const folder = exportsFolder(this.config().localWorkingFolder, detail.name);
+      rejectJDrive(folder);
+      await mkdir(folder, { recursive: true });
+      const fileName = `${detail.name.replace(/[^A-Za-z0-9]+/g, "-")}-Buyer-FAQ.md`;
+      const filePath = path.win32.join(folder, fileName);
+      const markdown = exportFaqMarkdown(pack.data.faq, pack.data.faq.answers);
+      await writeFile(filePath, markdown, "utf8");
+      return { folder, filePath };
+    });
+  }
+
+  applyHaloAction(action: unknown) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.applyHaloAction((action ?? {}) as never));
+    return wrapElevation(async (): Promise<ElevationHaloActionResult> => {
+      if (!action || typeof action !== "object") throw new Error("Halo action was missing.");
+      const row = action as { type?: string; engagementId?: string; note?: string; label?: string; amount?: number; periodId?: string };
+      const engagementId = String(row.engagementId ?? "");
+      if (!engagementId) throw new Error("Open an engagement before saving this Halo action.");
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { userId } = await this.actor();
+      if (row.type === "add_deal_note") {
+        const note = applyDealNote(String(row.note ?? ""));
+        await appendDealActivity(this.client, this.tableCache, {
+          workspaceId,
+          actorId: userId,
+          kind: "Deal note",
+          title: "Deal note",
+          detail: note,
+          entityType: "deal",
+          entityId: engagementId,
+        });
+        return { saved: true, message: "Deal note saved." };
+      }
+      if (row.type === "update_workbook_note") {
+        const { workbook } = await this.loadWorkbookMerged(engagementId);
+        const next = applyWorkbookNote(workbook, String(row.note ?? ""));
+        const saved = await this.persistWorkbookStrict({ ...next, syncPending: true });
+        if (saved.advisorNote !== next.advisorNote) throw new Error("Workbook note was not saved.");
+        return { saved: true, message: "Workbook note saved to Supabase." };
+      }
+      if (row.type === "add_workbook_adjustment") {
+        const { workbook } = await this.loadWorkbookMerged(engagementId);
+        const next = applyWorkbookAdjustment(workbook, String(row.label ?? ""), Number(row.amount), row.periodId);
+        const saved = await this.persistWorkbookStrict({ ...next, syncPending: true });
+        if (saved.addBacks.length !== next.addBacks.length) {
+          throw new Error("Workbook adjustment was not saved.");
+        }
+        return { saved: true, message: "Workbook adjustment saved to Supabase." };
+      }
+      throw new Error("That Halo action is not saved here.");
     });
   }
 
@@ -936,6 +1181,17 @@ export class ElevationService {
     } catch {
       return { ...workbook, syncPending: true };
     }
+  }
+
+  private async persistWorkbookStrict(workbook: FinancialWorkbook): Promise<FinancialWorkbook> {
+    this.workbookCache.write(workbook);
+    if (!this.client || !(await this.signedIn())) {
+      throw new Error("Sign in to save workbook changes to Supabase.");
+    }
+    const workspaceId = await this.workspace();
+    const { userId } = await this.actor();
+    if (!userId) throw new Error("signed out");
+    return saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook);
   }
 
   private async loadWorkbookMerged(engagementId: string): Promise<{ workbook: FinancialWorkbook; source: ElevationWorkbookBundle["workbook"]["source"] }> {
