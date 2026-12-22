@@ -69,6 +69,11 @@ import type {
   ElevationLocalImportResult,
   ElevationGdriveStatus,
   ElevationLibraryItem,
+  ElevationTemplateUpload,
+  ElevationListingDraft,
+  ElevationBuyerFaq,
+  ElevationDealPackage,
+  ElevationHaloActionResult,
   ElevationPortalAccess,
   ElevationPortalState,
   ElevationWorkbookBundle,
@@ -120,6 +125,18 @@ export type ElevationDeskApi = {
   library: (search?: string, category?: string) => Promise<ElevationDataResult<ElevationLibraryItem[]>>;
   uploadLibraryFromLocal: (category: string, title: string) => Promise<ElevationDataResult<ElevationLibraryItem>>;
   saveLibraryToLocal: (itemId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  templates: (search?: string, category?: string) => Promise<ElevationDataResult<ElevationLibraryItem[]>>;
+  uploadTemplatesFromLocal: (input: ElevationTemplateUpload) => Promise<ElevationDataResult<ElevationLibraryItem[]>>;
+  openTemplate: (itemId: string) => Promise<ElevationDataResult<{ file: string }>>;
+  downloadTemplate: (itemId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  addTemplateToDeal: (itemId: string, dealId: string) => Promise<ElevationDataResult<ElevationDocument>>;
+  requestTemplateFromClient: (itemId: string, dealId: string, note: string) => Promise<ElevationDataResult<{ checklistTitle: string; document: ElevationDocument; portalNote: string }>>;
+  dealPackage: (engagementId: string) => Promise<ElevationDataResult<ElevationDealPackage>>;
+  saveListingDraft: (engagementId: string, draft: ElevationListingDraft) => Promise<ElevationDataResult<ElevationListingDraft>>;
+  generateBuyerFaq: (engagementId: string) => Promise<ElevationDataResult<ElevationBuyerFaq>>;
+  saveBuyerFaq: (engagementId: string, answers: Record<string, string>) => Promise<ElevationDataResult<ElevationBuyerFaq>>;
+  exportBuyerFaq: (engagementId: string) => Promise<ElevationDataResult<ElevationExportFileResult>>;
+  applyHaloAction: (action: unknown) => Promise<ElevationDataResult<ElevationHaloActionResult>>;
   auditLog: (engagementId?: string) => Promise<ElevationDataResult<ElevationAuditEntry[]>>;
   approvalGates: () => Promise<ElevationDataResult<ElevationApprovalGate[]>>;
   decideApprovalGate: (workflowId: string, gateId: string, decision: ElevationApprovalAction, note: string) => Promise<ElevationDataResult<ElevationApprovalGate[]>>;

@@ -1,20 +1,30 @@
 import type {
   ElevationApprovalGate,
   ElevationAuthStatus,
+  ElevationBuyerFaq,
   ElevationChecklistItem,
   ElevationCimSection,
   ElevationCommandCenter,
   ElevationDataResult,
+  ElevationDealPackage,
   ElevationDocument,
   ElevationEngagement,
   ElevationEngagementDetail,
+  ElevationHaloActionResult,
   ElevationHaloRunRequest,
   ElevationHaloRunResult,
   ElevationHaloSkillsSnapshot,
   ElevationKpis,
+  ElevationLibraryItem,
+  ElevationListingDraft,
   ElevationPipelineStage,
+  ElevationTemplateUpload,
   ElevationWorkbookBundle,
 } from "../shared/elevation";
+import { generateBuyerFaqAnswers, faqStatus } from "./buyer-faq";
+import { dealPackageStatus } from "./deal-package";
+import { listingStatus, normalizeListingDraft } from "./listing";
+import { parseTemplateCategory } from "./templates";
 import { ELEVATION_SUPABASE_URL_DEFAULT, supabaseProjectRef } from "../shared/elevation";
 import { mergeHaloSkills } from "./halo";
 import { defaultCimSections } from "./cim";
@@ -25,6 +35,10 @@ export const DEMO_WORKSPACE_ID = "demo-ws-1";
 
 export function elevationDemoActive(): boolean {
   return process.env.HERMES_DESK_ELEVATION_DEMO === "1";
+}
+
+export function elevationDemoMissingLibrary(): boolean {
+  return process.env.HERMES_DESK_ELEVATION_MISSING_LIBRARY === "1";
 }
 
 function ok<T>(data: T): ElevationDataResult<T> {
@@ -187,7 +201,13 @@ function buildDemoWorkbook(): ElevationWorkbookBundle {
 let cachedCim: ElevationCimSection[] | null = null;
 
 export function demoCimSections(): ElevationCimSection[] {
-  if (!cachedCim) cachedCim = defaultCimSections();
+  if (!cachedCim) {
+    cachedCim = defaultCimSections().map((row, index) => (
+      index === 0
+        ? { ...row, bodyMarkdown: "Example data. Acme HVAC Services CIM cover for UI capture only." }
+        : row
+    ));
+  }
   return cachedCim.map((row) => ({ ...row }));
 }
 
@@ -207,6 +227,49 @@ export function demoHaloRun(request: ElevationHaloRunRequest): ElevationHaloRunR
   };
 }
 
+const EXAMPLE_NOTE = "Example data";
+
+let demoTemplates: ElevationLibraryItem[] = [
+  { id: "tpl-1", kind: "template", category: "form", title: "Example buyer NDA", description: `${EXAMPLE_NOTE} · blank NDA for a sell-side deal`, fileName: "Example_Buyer_NDA.pdf", updatedAt: "2026-12-20T12:00:00.000Z" },
+  { id: "tpl-2", kind: "template", category: "checklist", title: "Example document checklist", description: `${EXAMPLE_NOTE} · seller document request list`, fileName: "Example_Document_Checklist.md", updatedAt: "2026-12-19T12:00:00.000Z" },
+  { id: "tpl-3", kind: "template", category: "workbook", title: "Example deal workbook", description: `${EXAMPLE_NOTE} · blank P&L and SDE bridge`, fileName: "Example_Deal_Workbook.xlsx", updatedAt: "2026-12-18T12:00:00.000Z" },
+  { id: "tpl-4", kind: "template", category: "guide", title: "Example CIM guide", description: `${EXAMPLE_NOTE} · CIM section spec, not a filled CIM`, fileName: "Example_CIM_Guide.md", updatedAt: "2026-12-17T12:00:00.000Z" },
+];
+
+let demoListing: ElevationListingDraft = {
+  listing_headline: "Example HVAC platform with recurring service contracts",
+  business_description: "Example data only. Regional HVAC company used to show listing field counts. Figures here are labels, not a live deal.",
+  reason_for_selling: "Owner retirement",
+  facilities_copy: "",
+  support_training: "",
+  asking_price: "$2,850,000",
+};
+
+let demoFaqAnswers: Record<string, string> = {};
+let demoDealDocs: ElevationDocument[] = demoDocuments();
+let demoDealChecklist: ElevationChecklistItem[] = demoChecklist();
+let demoNote = "";
+let demoWorkbookCache: ElevationWorkbookBundle | null = null;
+
+function missingLibrary<T>(): ElevationDataResult<T> {
+  return {
+    ok: false,
+    code: "missing-table",
+    message: "Supabase table \"library_items\" is missing or not in the API schema yet. Your session is still valid; check the project schema or try again after a deploy.",
+    retryable: true,
+  };
+}
+
+function demoFigures(): ElevationBuyerFaq {
+  return {
+    businessName: "Acme HVAC Services",
+    revenue: "$5,740,000",
+    netIncome: "",
+    grossSde: "$1,050,000",
+    answers: { ...demoFaqAnswers },
+  };
+}
+
 export const elevationDemo = {
   authStatus: demoAuthStatus,
   commandCenter: () => ok(demoCommandCenter()),
@@ -217,11 +280,118 @@ export const elevationDemo = {
   },
   engagement: (id: string) => ok(demoEngagementDetail(id)),
   pipeline: () => ok(demoPipeline()),
-  documents: () => ok(demoDocuments()),
-  checklist: () => ok(demoChecklist()),
+  documents: () => ok(demoDealDocs.map((row) => ({ ...row }))),
+  checklist: () => ok(demoDealChecklist.map((row) => ({ ...row }))),
   approvalGates: () => ok(demoApprovalGates()),
-  workbookLoad: () => ok(buildDemoWorkbook()),
+  workbookLoad: () => {
+    if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
+    return ok(demoWorkbookCache);
+  },
   cimLoad: () => ok(demoCimSections()),
   haloSkills: () => ok(demoHaloSkills()),
   haloRun: demoHaloRun,
+  templates: (search = "", category = "all") => {
+    if (elevationDemoMissingLibrary()) return missingLibrary<ElevationLibraryItem[]>();
+    const q = search.trim().toLowerCase();
+    const rows = demoTemplates.filter((row) => {
+      if (category && category !== "all" && row.category !== category) return false;
+      if (!q) return true;
+      return `${row.title} ${row.description} ${row.fileName}`.toLowerCase().includes(q);
+    });
+    return ok(rows);
+  },
+  uploadTemplates: (input: ElevationTemplateUpload) => {
+    if (elevationDemoMissingLibrary()) return missingLibrary<ElevationLibraryItem[]>();
+    const item: ElevationLibraryItem = {
+      id: `tpl-${Date.now()}`,
+      kind: "template",
+      category: parseTemplateCategory(input.category),
+      title: input.title.trim() || "Example uploaded template",
+      description: `${EXAMPLE_NOTE} · ${input.description.trim() || "Uploaded from this laptop"}`,
+      fileName: `${(input.title.trim() || "example-template").replace(/\s+/g, "_")}.pdf`,
+      updatedAt: new Date().toISOString(),
+    };
+    demoTemplates = [item, ...demoTemplates];
+    return ok([item]);
+  },
+  addTemplateToDeal: (itemId: string, dealId: string) => {
+    if (elevationDemoMissingLibrary()) return missingLibrary<ElevationDocument>();
+    const item = demoTemplates.find((row) => row.id === itemId);
+    if (!item) return { ok: false as const, code: "error" as const, message: "Template not found.", retryable: false };
+    const document: ElevationDocument = {
+      id: `doc-${Date.now()}`,
+      name: item.fileName,
+      folder: "Templates",
+      mimeType: "application/pdf",
+      byteSize: 12_000,
+      version: 1,
+      createdAt: new Date().toISOString(),
+      storagePath: `demo/${dealId}/${item.fileName}`,
+    };
+    demoDealDocs = [document, ...demoDealDocs];
+    return ok(document);
+  },
+  requestTemplate: (itemId: string, dealId: string, note: string) => {
+    if (elevationDemoMissingLibrary()) return missingLibrary<{ checklistTitle: string; document: ElevationDocument; portalNote: string }>();
+    const copied = elevationDemo.addTemplateToDeal(itemId, dealId);
+    if (!copied.ok) return copied;
+    const item = demoTemplates.find((row) => row.id === itemId);
+    demoDealChecklist = [...demoDealChecklist, {
+      id: `req-${Date.now()}`,
+      title: item?.title ?? "Requested form",
+      group: "Requested forms",
+      status: "requested",
+      notes: [note, `Blank form: ${copied.data.name}`, EXAMPLE_NOTE].filter(Boolean).join(" · "),
+    }];
+    return ok({
+      checklistTitle: item?.title ?? "Requested form",
+      document: copied.data,
+      portalNote: "Example data. A client can see the blank form only if the portal Documents tab lists deal files. No email is sent.",
+    });
+  },
+  dealPackage: (): ElevationDataResult<ElevationDealPackage> => {
+    const faq = demoFigures();
+    const status = dealPackageStatus({ listing: demoListing, cim: demoCimSections(), faq: demoFaqAnswers });
+    return ok({
+      listing: { ...demoListing },
+      faq,
+      listingStatus: listingStatus(demoListing),
+      cimStatus: status.cim,
+      faqStatus: faqStatus(demoFaqAnswers),
+    });
+  },
+  saveListing: (draft: ElevationListingDraft) => {
+    demoListing = normalizeListingDraft(draft);
+    return ok({ ...demoListing });
+  },
+  generateFaq: () => {
+    const figures = demoFigures();
+    demoFaqAnswers = generateBuyerFaqAnswers(figures);
+    return ok({ ...figures, answers: { ...demoFaqAnswers } });
+  },
+  saveFaq: (answers: Record<string, string>) => {
+    demoFaqAnswers = { ...answers };
+    const figures = demoFigures();
+    return ok({ ...figures, answers: { ...demoFaqAnswers } });
+  },
+  applyHaloAction: (action: { type?: string; note?: string; label?: string; amount?: number; periodId?: string; engagementId?: string }): ElevationDataResult<ElevationHaloActionResult> => {
+    if (action.type === "add_deal_note") {
+      demoNote = String(action.note ?? "").trim();
+      if (!demoNote) return { ok: false, code: "error", message: "Deal note was empty, so nothing was saved.", retryable: false };
+      return ok({ saved: true, message: `Deal note saved. ${EXAMPLE_NOTE}.` });
+    }
+    if (action.type === "update_workbook_note") {
+      const bundle = demoWorkbookCache ?? buildDemoWorkbook();
+      demoWorkbookCache = { ...bundle, workbook: { ...bundle.workbook, advisorNote: String(action.note ?? "") } };
+      return ok({ saved: true, message: `Workbook note saved. ${EXAMPLE_NOTE}.` });
+    }
+    if (action.type === "add_workbook_adjustment") {
+      const bundle = demoWorkbookCache ?? buildDemoWorkbook();
+      const periodId = action.periodId || bundle.workbook.periods[0]?.id || "fy";
+      const addBacks = [...bundle.workbook.addBacks, { id: `adj-${Date.now()}`, label: String(action.label ?? "Adjustment"), values: { [periodId]: Number(action.amount ?? 0) } }];
+      demoWorkbookCache = { ...bundle, workbook: { ...bundle.workbook, addBacks } };
+      return ok({ saved: true, message: `Workbook adjustment saved. ${EXAMPLE_NOTE}.` });
+    }
+    return { ok: false, code: "error", message: "That Halo action is not saved by this demo.", retryable: false };
+  },
 };

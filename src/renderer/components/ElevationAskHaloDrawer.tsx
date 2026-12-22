@@ -113,12 +113,14 @@ export function ElevationAskHaloDrawer({
           onNotice("Deal stage updated.");
           break;
         case "add_deal_note":
-          onNotice(`Deal note recorded: ${action.note.slice(0, 120)}`);
-          break;
         case "add_workbook_adjustment":
-        case "update_workbook_note":
-          onNotice("Workbook note queued locally (review in Workbook & CIM).");
+        case "update_workbook_note": {
+          const saved = await api.applyHaloAction(action);
+          if (!saved.ok) throw new Error(saved.message);
+          if (!saved.data.saved) throw new Error(saved.data.message || "Halo action was not saved.");
+          onNotice(saved.data.message);
           break;
+        }
         default:
           break;
       }

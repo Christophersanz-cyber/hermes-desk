@@ -61,6 +61,22 @@ async function selectTable(client: SupabaseClient, cache: TableCache, key: strin
   throw lastError ?? new Error("No table found");
 }
 
+export async function latestDealActivity(client: SupabaseClient, cache: TableCache, workspaceId: string, kind: string, entityId: string): Promise<string | null> {
+  return latestActivityDetail(client, cache, workspaceId, kind, entityId);
+}
+
+export async function appendDealActivity(client: SupabaseClient, cache: TableCache, input: {
+  workspaceId: string;
+  actorId: string | null;
+  kind: string;
+  title: string;
+  detail: string;
+  entityType: string;
+  entityId: string;
+}): Promise<void> {
+  await upsertActivity(client, cache, input);
+}
+
 async function latestActivityDetail(client: SupabaseClient, cache: TableCache, workspaceId: string, kind: string, entityId: string): Promise<string | null> {
   const table = await selectTable(client, cache, "activity", ACTIVITY_TABLES);
   const { data, error } = await client
@@ -295,11 +311,12 @@ export async function addChecklistItem(
   title: string,
   group: string,
   documentNames: readonly string[],
+  notes = "",
 ): Promise<ElevationChecklistItem[]> {
   const overridesBody = await latestActivityDetail(client, cache, workspaceId, "Advisor checklist items", dealId);
   const overrides = parseOverrides(overridesBody);
   const id = `custom-${randomUUID().slice(0, 8)}`;
-  const next: ChecklistOverrides = { items: [...overrides.items, { id, title: title.trim().slice(0, 180), group: group.trim().slice(0, 80) || "Custom", notes: "" }] };
+  const next: ChecklistOverrides = { items: [...overrides.items, { id, title: title.trim().slice(0, 180), group: group.trim().slice(0, 80) || "Custom", notes: notes.trim().slice(0, 400) }] };
   await upsertActivity(client, cache, {
     workspaceId,
     actorId,
