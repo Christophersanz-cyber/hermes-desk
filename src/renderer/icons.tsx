@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { HeaderIconChoice } from "../shared/types";
 
 type IconProps = { size?: number };
@@ -249,6 +250,40 @@ export function UpdateIcon({ size = 16 }: IconProps) {
     <svg {...stroke(size)}>
       <path d="M12 16V6M8.5 9.5 12 6l3.5 3.5" />
       <path d="M5 18.5h14" />
+    </svg>
+  );
+}
+
+/** Halo ring with a down arrow — bottom-rail update affordance. */
+export function HaloUpdateIcon({ size = 21, pulse = false }: IconProps & { pulse?: boolean }) {
+  const uid = useId().replace(/:/g, "");
+  const grad = `halo-update-grad-${uid}`;
+  const glow = `halo-update-glow-${uid}`;
+  const className = pulse ? "halo-update-icon halo-update-icon--pulse" : "halo-update-icon";
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <defs>
+        <linearGradient id={grad} x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#7ed4ff" />
+          <stop offset="45%" stopColor="#3da5ff" />
+          <stop offset="100%" stopColor="#1b6fcc" />
+        </linearGradient>
+        <filter id={glow} x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="1.1" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+      <circle cx="12" cy="12" r="8.75" stroke={`url(#${grad})`} strokeWidth="2.15" filter={`url(#${glow})`} />
+      <path
+        d="M12 15.25V9.25M9.25 12.25 12 15l2.75-2.75"
+        stroke="currentColor"
+        strokeWidth="1.85"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

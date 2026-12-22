@@ -14,6 +14,7 @@ import { SETTINGS_PATH, settingsHashForTab } from "../shared/settings-route";
 import { ATTACHMENT_EMPTY, attachmentTooLarge, localFileDecision } from "../hermes/attachments";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
 import { ANTHROPIC_TARGET, OPENAI_TARGET, cachedKeyPresence, clearAnthropicKey, clearCursorKey, clearOpenAIKey, invalidateKeyPresence, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
+import { shouldCheckUpdatesOnFocus } from "../shared/updates";
 import { createUpdateController } from "./update-controller";
 import { attachFeed } from "./updates";
 import { applyImaginationTool, cleanImagination, imaginationOrigin } from "../shared/imagination";
@@ -109,6 +110,7 @@ const backupSync = {
 let usageMeter: UsageMeterService | null = null;
 let activeToken: string | null = null;
 let updates: ReturnType<typeof createUpdateController> | null = null;
+let lastFocusUpdateCheckMs = 0;
 
 function fallbackAccountName(): string {
   return process.env.HERMES_DESK_ACCOUNT || os.userInfo().username || "Account";
@@ -1654,6 +1656,13 @@ app.whenReady().then(async () => {
     const timer = setInterval(() => { void checker.check(); }, checker.intervalMs);
     app.once("before-quit", () => clearInterval(timer));
   }
+  mainWindow.on("focus", () => {
+    if (!packaged || !updates) return;
+    const now = Date.now();
+    if (!shouldCheckUpdatesOnFocus(updates.view().phase, lastFocusUpdateCheckMs, now)) return;
+    lastFocusUpdateCheckMs = now;
+    void updates.check();
+  });
   void companion?.boot();
   fillToolIcons();
   const trayPath = resolveTrayIconPath(process.resourcesPath, app.getAppPath());
@@ -1682,6 +1691,39 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0166") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    await contents.executeJavaScript(`(() => {
+      if (window.__hermesUpdateRail) {
+        window.__hermesUpdateRail({
+          phase: "ready",
+          current: "0.16.5",
+          latest: "0.16.6",
+          percent: 100,
+          notes: "Halo rail update icon",
+          detail: "Ready. Restart when you want the new version.",
+          tokenSaved: true,
+          packaged: true,
+          portable: false,
+        });
+      }
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await save("01-bottom-left-halo-update-icon.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0163") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

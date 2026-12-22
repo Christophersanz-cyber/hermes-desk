@@ -119,6 +119,8 @@ describe("left rail footer v0.16.3", () => {
     );
     expect(document.querySelector(".rail-update-btn")).toBeTruthy();
     expect(document.querySelector(".rail-update-btn")?.getAttribute("title")).toContain("0.16.3");
+    expect(document.querySelector(".rail-update-btn .halo-update-icon")).toBeTruthy();
+    expect(document.querySelector(".rail-update-btn .halo-update-icon--pulse")).toBeTruthy();
 
     const idle = blankUpdate("0.16.3", true);
     expect(updateRailVisible(idle.phase)).toBe(false);
