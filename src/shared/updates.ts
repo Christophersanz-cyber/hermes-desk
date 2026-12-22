@@ -6,7 +6,8 @@ export const UNPACKAGED_DETAIL = "This copy is not an installed My Bot. Check no
 export const NO_RELEASE_DETAIL = "No GitHub Release is published for My Bot yet. Check now looks at Releases, not Actions artifacts.";
 export const PRIVATE_REPO_DETAIL = "GitHub refused access. This repository is private — save a read-only token.";
 export const NETWORK_DETAIL = "Could not reach GitHub to check for a Release.";
-export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const CHECK_INTERVAL_MS = 10 * 60 * 1000;
+export const FOCUS_CHECK_THROTTLE_MS = 2 * 60 * 1000;
 
 export function explainFeedError(detail: string): string {
   const text = detail.toLowerCase();
@@ -18,6 +19,12 @@ export function explainFeedError(detail: string): string {
 }
 
 export type UpdatePhase = "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "blocked" | "error";
+
+/** Quiet background check when the window regains focus; skip if busy or throttled. */
+export function shouldCheckUpdatesOnFocus(phase: UpdatePhase, lastFocusCheckAt: number, nowMs: number): boolean {
+  if (phase === "checking" || phase === "downloading" || phase === "ready") return false;
+  return nowMs - lastFocusCheckAt >= FOCUS_CHECK_THROTTLE_MS;
+}
 
 export type UpdateView = {
   phase: UpdatePhase;

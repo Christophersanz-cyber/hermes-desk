@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
 import { settingsConnectorsHash, settingsUpdatesHash } from "../../shared/settings-route";
 import { canInstall, updateRailTitle, updateRailVisible, type UpdateView } from "../../shared/updates";
-import { GridIcon, UpdateIcon } from "../icons";
+import { GridIcon, HaloUpdateIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
 
 export function openConnectedAppsSettings(): void {
@@ -78,13 +78,13 @@ export function LeftRailFooter({
         </button>
         {showUpdate && update && (
           <button
-            className="icon-btn rail-update-btn"
+            className={`icon-btn rail-update-btn${update.phase === "ready" || update.phase === "downloading" ? " rail-update-btn--glow" : ""}`}
             type="button"
             aria-label={updateRailTitle(update)}
             title={updateRailTitle(update)}
             onClick={() => handleRailUpdateClick(update)}
           >
-            <UpdateIcon />
+            <HaloUpdateIcon pulse={update.phase === "ready" || update.phase === "downloading"} />
             <span className="rail-update-badge" aria-hidden="true" />
           </button>
         )}

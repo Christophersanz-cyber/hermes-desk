@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { exchangeCredential, powershellArgs } from "../src/main/credentials";
 import { createUpdateController, type UpdateFeed } from "../src/main/update-controller";
 import { handoverDecision, incomingVersion, retryLock } from "../src/shared/instance";
-import { CHECK_INTERVAL_MS, CREDENTIAL_TARGET, NETWORK_DETAIL, NO_RELEASE_DETAIL, PRIVATE_REPO_DETAIL, UNPACKAGED_DETAIL, blankUpdate, canInstall, explainFeedError, notesLine, reduceUpdate } from "../src/shared/updates";
+import { CHECK_INTERVAL_MS, CREDENTIAL_TARGET, FOCUS_CHECK_THROTTLE_MS, NETWORK_DETAIL, NO_RELEASE_DETAIL, PRIVATE_REPO_DETAIL, UNPACKAGED_DETAIL, blankUpdate, canInstall, explainFeedError, notesLine, reduceUpdate, shouldCheckUpdatesOnFocus } from "../src/shared/updates";
 import { readUpdateToken } from "../src/main/credentials";
 
 const SECRET = "ghp_secret_value";
@@ -119,7 +119,14 @@ describe("GitHub updates", () => {
     expect(available.phase).toBe("available");
     expect(available.detail).toContain("0.6.2");
     expect(reduceUpdate(blankUpdate("0.6.1", true), { type: "progress", percent: 40 }, null).detail).toBe("Downloading 40%.");
-    expect(CHECK_INTERVAL_MS).toBe(6 * 60 * 60 * 1000);
+    expect(CHECK_INTERVAL_MS).toBe(10 * 60 * 1000);
+    expect(FOCUS_CHECK_THROTTLE_MS).toBe(2 * 60 * 1000);
+    expect(shouldCheckUpdatesOnFocus("idle", 0, FOCUS_CHECK_THROTTLE_MS)).toBe(true);
+    expect(shouldCheckUpdatesOnFocus("idle", 0, FOCUS_CHECK_THROTTLE_MS - 1)).toBe(false);
+    expect(shouldCheckUpdatesOnFocus("available", 0, FOCUS_CHECK_THROTTLE_MS)).toBe(true);
+    expect(shouldCheckUpdatesOnFocus("checking", 0, FOCUS_CHECK_THROTTLE_MS)).toBe(false);
+    expect(shouldCheckUpdatesOnFocus("downloading", 0, FOCUS_CHECK_THROTTLE_MS)).toBe(false);
+    expect(shouldCheckUpdatesOnFocus("ready", 0, FOCUS_CHECK_THROTTLE_MS)).toBe(false);
     expect(explainFeedError("ENOTFOUND github.com")).toBe(NETWORK_DETAIL);
     expect(explainFeedError("HttpError: 404 latest.yml")).toBe(NO_RELEASE_DETAIL);
     expect(explainFeedError("401 Unauthorized")).toBe(PRIVATE_REPO_DETAIL);
