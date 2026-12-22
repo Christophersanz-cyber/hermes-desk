@@ -53,13 +53,14 @@ import { loadSettings } from "../hermes/settings";
 import { connectorById, connectorCredentialTarget, connectorEndpoint, oauthClientHelp, oauthClientWrongProvider, pickConnectorAccount } from "../shared/connectors";
 import { callConnector } from "../hermes/connector-api";
 import { exchangeCredential, launchPowerShell } from "./credentials";
-import { endpointAllowed } from "../shared/registry";
 import { claudeDesktopConfigPath, claudeDesktopLaunch, writeClaudeDesktopConfig } from "../hermes/claude-desktop";
 import { ConnectorVault } from "../hermes/connector-store";
+import { refreshConnectorAccessToken } from "../hermes/connector-token";
+import { isCalendarConnectorId, type DeskCalendarAccount } from "../shared/desk-calendar";
 import { handleMcp, mcpToolName } from "../hermes/mcp-server";
 import { desktopBridgeLaunch } from "../hermes/node-bridge";
 import { startMcpHttp } from "../hermes/mcp-host";
-import { googleOAuthServer, microsoftOAuthServer, packToken, revokeAccessToken, tokenFromResponse, unpackToken, type SavedToken } from "../hermes/oauth-flow";
+import { googleOAuthServer, microsoftOAuthServer, packToken, revokeAccessToken, unpackToken, type SavedToken } from "../hermes/oauth-flow";
 import { redact } from "../hermes/redact";
 import { createCursorAgent, cursorAccount, cursorConversation, followCursorAgent, listCursorAgents, mergePullRequest, stopCursorAgent, watchCursorAgent } from "../hermes/cursor-cloud";
 import { readCursorSession, writeCursorSession } from "../hermes/cursor-session";
@@ -1223,17 +1224,6 @@ app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
   revealMainWindow();
 });
 
-function refreshTokenBody(saved: SavedToken): URLSearchParams {
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    refresh_token: saved.refresh,
-    client_id: saved.clientId,
-  });
-  const secret = saved.tokenEndpoint.includes("googleapis.com") ? (desk.getSettings().googleClientSecret || "").trim() : "";
-  if (secret) body.set("client_secret", secret);
-  return body;
-}
-
 async function storeConnectorToken(id: string, token: SavedToken): Promise<void> {
   vault.saveToken(id, token);
   if (process.platform !== "win32") return;
@@ -1256,28 +1246,36 @@ async function connectorSecret(id: string): Promise<string> {
   }
   const saved = vault.readToken(id);
   if (!saved?.token) return "";
-  if (saved.expiresAt && saved.expiresAt < Date.now() + 60_000 && saved.refresh && endpointAllowed(saved.tokenEndpoint)) {
-    try {
-      const response = await fetch(saved.tokenEndpoint, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: refreshTokenBody(saved),
-      });
-      const body = await response.json().catch(() => null);
-      const next = tokenFromResponse(body, { tokenEndpoint: saved.tokenEndpoint, clientId: saved.clientId }, Date.now());
-      if (!response.ok || !next) {
-        vault.patchAccount(id, { status: "needs-sign-in", lastError: "Sign in again." });
-        return "";
-      }
-      if (!next.refresh) next.refresh = saved.refresh;
-      await storeConnectorToken(id, next);
-      return next.token;
-    } catch {
+  const refreshed = await refreshConnectorAccessToken(saved, {
+    googleClientSecret: desk.getSettings().googleClientSecret || "",
+  });
+  if (!refreshed.ok) {
+    if (refreshed.kind === "sign-in") {
       vault.patchAccount(id, { status: "needs-sign-in", lastError: "Sign in again." });
       return "";
     }
+    return refreshed.token;
   }
-  return saved.token;
+  if (refreshed.refreshed) await storeConnectorToken(id, refreshed.token);
+  if (vault.accounts().find((account) => account.id === id)?.status === "needs-sign-in" && refreshed.token.token) {
+    vault.patchAccount(id, { status: "", lastError: "" });
+  }
+  return refreshed.token.token;
+}
+
+function listCalendarAccounts(): DeskCalendarAccount[] {
+  const allowed = allowedConnectorIds("my-bot");
+  return vault.accounts().flatMap((account) => {
+    if (!isCalendarConnectorId(account.connectorId) || !allowed.has(account.id) || !vault.hasSecret(account.id)) return [];
+    const viewStatus = account.status === "needs-sign-in" || account.status === "error" ? account.status : "connected";
+    return [{
+      id: account.id,
+      connectorId: account.connectorId,
+      label: account.label,
+      identity: account.identity,
+      status: viewStatus,
+    }];
+  });
 }
 
 async function accountIdentity(provider: string, token: string): Promise<string> {
@@ -1444,6 +1442,7 @@ app.whenReady().then(async () => {
       return vault.tools().filter((tool) => connectors.has(tool.id));
     },
     readConnectorSecret: connectorSecret,
+    listCalendarAccounts: async () => listCalendarAccounts(),
     resolveConnectorAccount: async (connectorId: string, requested: string, slug?: string) => {
       const allowed = allowedConnectorIds(slug);
       const accounts = vault.accounts().filter((account) => account.connectorId === connectorId && allowed.has(account.id));
@@ -1745,6 +1744,38 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01610") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await clickText(".orch-row", "Elevate OS");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await contents.executeJavaScript(`document.querySelector(".calendar-rail-widget")?.scrollIntoView({ block: "start" })`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save(process.env.HERMES_DESK_CALENDAR_DEMO_FAIL === "1" ? "03-calendar-google-failure.png" : "01-calendar-both-sources.png");
+    if (process.env.HERMES_DESK_CALENDAR_DEMO_FAIL !== "1") {
+      await clickText(".calendar-source-toggle", "Calendars");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save("02-calendar-source-chooser.png");
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0169") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

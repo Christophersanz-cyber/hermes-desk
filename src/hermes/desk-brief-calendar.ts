@@ -1,15 +1,34 @@
 import type { DeskCalendarWindow } from "../shared/desk-calendar-window";
 import { defaultDeskCalendarWindow } from "../shared/desk-calendar-window";
 import type { DeskCalendarEvent } from "../shared/desk-brief";
+import {
+  calendarFailureCopy,
+  calendarSourceTitle,
+  classifyCalendarHttpFailure,
+  classifyCalendarThrownFailure,
+  resolveCalendarPrefs,
+  type DeskCalendarAccount,
+  type DeskCalendarConnectorId,
+  type DeskCalendarFailureKind,
+  type DeskCalendarPrefs,
+  type DeskCalendarRailSnapshot,
+  type DeskCalendarSourceFailure,
+  type DeskCalendarSourceView,
+} from "../shared/desk-calendar";
 
 type FetchLike = typeof fetch;
+
+export type CalendarFetchResult = {
+  events: DeskCalendarEvent[];
+  failure: DeskCalendarFailureKind | null;
+};
 
 async function callJson(
   url: string,
   token: string,
   fetchImpl: FetchLike,
   init: RequestInit = {},
-): Promise<{ ok: boolean; body: unknown }> {
+): Promise<{ ok: boolean; status: number; body: unknown }> {
   const headers = new Headers(init.headers);
   headers.set("authorization", `Bearer ${token}`);
   headers.set("accept", "application/json");
@@ -17,12 +36,12 @@ async function callJson(
   const text = await response.text();
   let body: unknown = null;
   if (text) {
-    try { body = JSON.parse(text) as unknown; } catch { body = { text: text.slice(0, 400) }; }
+    try { body = JSON.parse(text) as unknown; } catch { body = null; }
   }
-  return { ok: response.ok, body };
+  return { ok: response.ok, status: response.status, body };
 }
 
-function parseGoogleEvents(body: unknown, calendarName = "Primary"): DeskCalendarEvent[] {
+function parseGoogleEvents(body: unknown, calendarName = "Primary", sourceId = "gcalendar"): DeskCalendarEvent[] {
   const items = ((body as { items?: Record<string, unknown>[] } | null)?.items) ?? [];
   return items.flatMap((row) => {
     const id = typeof row.id === "string" ? row.id : "";
@@ -47,7 +66,7 @@ function parseGoogleEvents(body: unknown, calendarName = "Primary"): DeskCalenda
       })
       : undefined;
     return [{
-      id: `google:${id}`,
+      id: `google:${sourceId}:${id}`,
       title,
       start,
       end,
@@ -60,11 +79,12 @@ function parseGoogleEvents(body: unknown, calendarName = "Primary"): DeskCalenda
       sourceUrl: htmlLink,
       htmlLink,
       provider: "google" as const,
+      sourceId,
     }];
   });
 }
 
-function parseOutlookEvents(body: unknown, calendarName = "Outlook"): DeskCalendarEvent[] {
+function parseOutlookEvents(body: unknown, calendarName = "Outlook", sourceId = "outlook-calendar"): DeskCalendarEvent[] {
   const items = ((body as { value?: Record<string, unknown>[] } | null)?.value) ?? [];
   return items.flatMap((row) => {
     const id = typeof row.id === "string" ? row.id : "";
@@ -90,7 +110,7 @@ function parseOutlookEvents(body: unknown, calendarName = "Outlook"): DeskCalend
       })
       : undefined;
     return [{
-      id: `outlook:${id}`,
+      id: `outlook:${sourceId}:${id}`,
       title,
       start,
       end,
@@ -103,8 +123,53 @@ function parseOutlookEvents(body: unknown, calendarName = "Outlook"): DeskCalend
       sourceUrl: webLink,
       htmlLink: webLink,
       provider: "outlook" as const,
+      sourceId,
     }];
   });
+}
+
+export async function fetchGoogleCalendarResult(
+  token: string,
+  window: DeskCalendarWindow = defaultDeskCalendarWindow(),
+  fetchImpl: FetchLike = fetch,
+  calendarName = "Primary",
+  sourceId = "gcalendar",
+): Promise<CalendarFetchResult> {
+  if (!token) return { events: [], failure: "sign-in" };
+  const timeMin = encodeURIComponent(window.startIso);
+  const timeMax = encodeURIComponent(window.endIso);
+  const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=100&singleEvents=true&orderBy=startTime&timeMin=${timeMin}&timeMax=${timeMax}`;
+  try {
+    const listed = await callJson(url, token, fetchImpl);
+    if (!listed.ok) {
+      return { events: [], failure: classifyCalendarHttpFailure("gcalendar", listed.status, listed.body) };
+    }
+    return { events: parseGoogleEvents(listed.body, calendarName, sourceId), failure: null };
+  } catch (error) {
+    return { events: [], failure: classifyCalendarThrownFailure(error) };
+  }
+}
+
+export async function fetchOutlookCalendarResult(
+  token: string,
+  window: DeskCalendarWindow = defaultDeskCalendarWindow(),
+  fetchImpl: FetchLike = fetch,
+  calendarName = "Outlook",
+  sourceId = "outlook-calendar",
+): Promise<CalendarFetchResult> {
+  if (!token) return { events: [], failure: "sign-in" };
+  const start = encodeURIComponent(window.startIso);
+  const end = encodeURIComponent(window.endIso);
+  const url = `https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=${start}&endDateTime=${end}&$top=100&$orderby=start/dateTime&$select=id,subject,start,end,location,bodyPreview,body,webLink,onlineMeetingUrl,organizer,attendees`;
+  try {
+    const listed = await callJson(url, token, fetchImpl);
+    if (!listed.ok) {
+      return { events: [], failure: classifyCalendarHttpFailure("outlook-calendar", listed.status, listed.body) };
+    }
+    return { events: parseOutlookEvents(listed.body, calendarName, sourceId), failure: null };
+  } catch (error) {
+    return { events: [], failure: classifyCalendarThrownFailure(error) };
+  }
 }
 
 export async function fetchGoogleCalendarEvents(
@@ -112,13 +177,7 @@ export async function fetchGoogleCalendarEvents(
   window: DeskCalendarWindow = defaultDeskCalendarWindow(),
   fetchImpl: FetchLike = fetch,
 ): Promise<DeskCalendarEvent[]> {
-  if (!token) return [];
-  const timeMin = encodeURIComponent(window.startIso);
-  const timeMax = encodeURIComponent(window.endIso);
-  const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=100&singleEvents=true&orderBy=startTime&timeMin=${timeMin}&timeMax=${timeMax}`;
-  const listed = await callJson(url, token, fetchImpl);
-  if (!listed.ok) return [];
-  return parseGoogleEvents(listed.body);
+  return (await fetchGoogleCalendarResult(token, window, fetchImpl)).events;
 }
 
 export async function fetchOutlookCalendarEvents(
@@ -126,13 +185,90 @@ export async function fetchOutlookCalendarEvents(
   window: DeskCalendarWindow = defaultDeskCalendarWindow(),
   fetchImpl: FetchLike = fetch,
 ): Promise<DeskCalendarEvent[]> {
-  if (!token) return [];
-  const start = encodeURIComponent(window.startIso);
-  const end = encodeURIComponent(window.endIso);
-  const url = `https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=${start}&endDateTime=${end}&$top=100&$orderby=start/dateTime&$select=id,subject,start,end,location,bodyPreview,body,webLink,onlineMeetingUrl,organizer,attendees`;
-  const listed = await callJson(url, token, fetchImpl);
-  if (!listed.ok) return [];
-  return parseOutlookEvents(listed.body);
+  return (await fetchOutlookCalendarResult(token, window, fetchImpl)).events;
+}
+
+export type DeskCalendarFetchHost = {
+  tokenForConnector: (connectorId: DeskCalendarConnectorId) => Promise<string>;
+  listAccounts?: () => Promise<DeskCalendarAccount[]>;
+  tokenForAccount?: (accountId: string) => Promise<string>;
+  prefs?: DeskCalendarPrefs;
+};
+
+function sourceViews(accounts: DeskCalendarAccount[], prefs: DeskCalendarPrefs): DeskCalendarSourceView[] {
+  const resolved = resolveCalendarPrefs(prefs, accounts);
+  return accounts.map((account) => ({
+    id: account.id,
+    connectorId: account.connectorId,
+    name: calendarSourceTitle(account),
+    identity: account.identity,
+    visible: !resolved.hidden.includes(account.id),
+    main: resolved.main === account.id,
+  }));
+}
+
+function failureFor(account: DeskCalendarAccount, kind: DeskCalendarFailureKind): DeskCalendarSourceFailure {
+  const copy = calendarFailureCopy(kind, account.connectorId);
+  return {
+    sourceId: account.id,
+    connectorId: account.connectorId,
+    name: calendarSourceTitle(account),
+    kind,
+    message: copy.message,
+    nextStep: copy.nextStep,
+  };
+}
+
+export async function fetchDeskCalendarSnapshot(
+  host: DeskCalendarFetchHost,
+  window: DeskCalendarWindow = defaultDeskCalendarWindow(),
+  fetchImpl: FetchLike = fetch,
+): Promise<DeskCalendarRailSnapshot> {
+  const accounts = host.listAccounts
+    ? await host.listAccounts()
+    : ([
+      { id: "gcalendar", connectorId: "gcalendar" as const, label: "", identity: "", status: "connected" as const },
+      { id: "outlook-calendar", connectorId: "outlook-calendar" as const, label: "", identity: "", status: "connected" as const },
+    ]);
+  const prefs = resolveCalendarPrefs(host.prefs ?? { hidden: [], main: "" }, accounts);
+  const sources = sourceViews(accounts, prefs);
+  const failures: DeskCalendarSourceFailure[] = [];
+  const events: DeskCalendarEvent[] = [];
+
+  await Promise.all(accounts.map(async (account) => {
+    const visible = !prefs.hidden.includes(account.id);
+    if (account.status === "needs-sign-in") {
+      if (visible) failures.push(failureFor(account, "sign-in"));
+      return;
+    }
+    const token = host.tokenForAccount
+      ? await host.tokenForAccount(account.id)
+      : await host.tokenForConnector(account.connectorId);
+    if (!token) {
+      if (visible && account.status !== "not-connected") failures.push(failureFor(account, "offline"));
+      return;
+    }
+    const calendarName = calendarSourceTitle(account);
+    const result = account.connectorId === "gcalendar"
+      ? await fetchGoogleCalendarResult(token, window, fetchImpl, calendarName, account.id)
+      : await fetchOutlookCalendarResult(token, window, fetchImpl, calendarName, account.id);
+    if (result.failure) {
+      if (visible) failures.push(failureFor(account, result.failure));
+      return;
+    }
+    if (visible) events.push(...result.events);
+  }));
+
+  const mainId = prefs.main;
+  events.sort((a, b) => {
+    const delta = new Date(a.start).getTime() - new Date(b.start).getTime();
+    if (delta) return delta;
+    if (a.sourceId === mainId && b.sourceId !== mainId) return -1;
+    if (b.sourceId === mainId && a.sourceId !== mainId) return 1;
+    return 0;
+  });
+  failures.sort((a, b) => a.name.localeCompare(b.name));
+  return { events, sources, failures, prefs };
 }
 
 export async function fetchDeskCalendarEvents(
@@ -140,13 +276,6 @@ export async function fetchDeskCalendarEvents(
   window: DeskCalendarWindow = defaultDeskCalendarWindow(),
   fetchImpl: FetchLike = fetch,
 ): Promise<DeskCalendarEvent[]> {
-  const [googleToken, outlookToken] = await Promise.all([
-    tokenForConnector("gcalendar"),
-    tokenForConnector("outlook-calendar"),
-  ]);
-  const [google, outlook] = await Promise.all([
-    googleToken ? fetchGoogleCalendarEvents(googleToken, window, fetchImpl) : Promise.resolve([]),
-    outlookToken ? fetchOutlookCalendarEvents(outlookToken, window, fetchImpl) : Promise.resolve([]),
-  ]);
-  return [...google, ...outlook].sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  const snapshot = await fetchDeskCalendarSnapshot({ tokenForConnector }, window, fetchImpl);
+  return snapshot.events;
 }

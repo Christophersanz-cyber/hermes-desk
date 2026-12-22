@@ -1,5 +1,6 @@
 import type { CalendarRailView } from "../../shared/desk-calendar-window";
 import type { DeskCalendarEvent } from "../../shared/desk-brief";
+import type { DeskCalendarPrefs, DeskCalendarSourceFailure, DeskCalendarSourceView } from "../../shared/desk-calendar";
 import {
   calendarRangeTitle,
   eventOccursOnDay,
@@ -19,6 +20,13 @@ export function CalendarRailWidget({
   onAnchor,
   onSelect,
   events,
+  sources = [],
+  failures = [],
+  prefs,
+  chooserOpen = false,
+  onToggleChooser,
+  onPrefs,
+  onOpenConnectors,
 }: {
   view: CalendarRailView;
   onView: (next: CalendarRailView) => void;
@@ -27,9 +35,17 @@ export function CalendarRailWidget({
   onAnchor: (next: Date) => void;
   onSelect: (next: Date) => void;
   events: DeskCalendarEvent[];
+  sources?: DeskCalendarSourceView[];
+  failures?: DeskCalendarSourceFailure[];
+  prefs?: DeskCalendarPrefs;
+  chooserOpen?: boolean;
+  onToggleChooser?: () => void;
+  onPrefs?: (next: DeskCalendarPrefs) => void;
+  onOpenConnectors?: () => void;
 }) {
   const today = startOfDay(new Date());
   const title = calendarRangeTitle(view, anchor, selected);
+  const current = prefs ?? { hidden: [], main: sources.find((source) => source.main)?.id ?? "" };
 
   return (
     <div className="calendar-rail-widget" aria-label="Calendar views">
@@ -71,6 +87,64 @@ export function CalendarRailWidget({
         }}>&gt;</button>
         <strong className="calendar-rail-title">{title}</strong>
       </div>
+      <div className="calendar-source-bar">
+        <button
+          type="button"
+          className="text-btn calendar-source-toggle"
+          aria-expanded={chooserOpen}
+          aria-controls="calendar-source-chooser"
+          onClick={() => onToggleChooser?.()}
+        >
+          Calendars
+        </button>
+        {onOpenConnectors && (
+          <button type="button" className="text-btn" onClick={onOpenConnectors}>
+            Connector settings
+          </button>
+        )}
+      </div>
+      {chooserOpen && (
+        <div id="calendar-source-chooser" className="calendar-source-chooser" role="group" aria-label="Calendar sources">
+          {sources.length === 0 && (
+            <p className="calendar-source-empty">No calendar accounts are connected yet.</p>
+          )}
+          {sources.map((source) => {
+            const visible = !current.hidden.includes(source.id);
+            return (
+              <div key={source.id} className="calendar-source-row">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={visible}
+                    onChange={() => {
+                      const hidden = visible
+                        ? [...current.hidden, source.id]
+                        : current.hidden.filter((id) => id !== source.id);
+                      onPrefs?.({ hidden, main: current.main || source.id });
+                    }}
+                  />
+                  <span>{source.name}</span>
+                </label>
+                <button
+                  type="button"
+                  className={current.main === source.id ? "text-btn on" : "text-btn"}
+                  aria-pressed={current.main === source.id}
+                  onClick={() => onPrefs?.({ hidden: current.hidden, main: source.id })}
+                >
+                  {current.main === source.id ? "Main" : "Make main"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {failures.map((failure) => (
+        <div key={failure.sourceId} className="calendar-source-failure" role="status">
+          <strong>{failure.name}</strong>
+          <p>{failure.message}</p>
+          <p>{failure.nextStep}</p>
+        </div>
+      ))}
       {view === "month" && (
         <div className="calendar-month-grid" role="grid" aria-label="Month view">
           {WEEK_LABELS.map((label) => <span key={label} className="calendar-dow">{label}</span>)}

@@ -26,6 +26,7 @@ import { PAID_KEY_ENV } from "../hermes/subscription-cli";
 import { probeCodexAppServer, UsageMeterService } from "../hermes/usage-meter";
 import { DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL } from "../shared/brain";
 import { pickConnectorAccount } from "../shared/connectors";
+import { isCalendarConnectorId, type DeskCalendarAccount } from "../shared/desk-calendar";
 import { modelAllowed } from "../shared/models";
 import { headlessBridgeLaunch, startHeadlessMcp } from "./headless-mcp";
 import { Companion } from "./mobile-server";
@@ -100,6 +101,24 @@ async function main(): Promise<void> {
       return vault.tools().filter((tool) => connectors.has(tool.id));
     },
     readConnectorSecret: connectorSecret,
+    listCalendarAccounts: async () => {
+      const saved = desk.getSettings().bots["my-bot"]?.connectorAccounts;
+      const connected = vault.accounts().filter((account) => vault.hasSecret(account.id));
+      const allowed = Array.isArray(saved)
+        ? new Set(connected.filter((account) => new Set(saved).has(account.id)).map((account) => account.id))
+        : new Set(connected.map((account) => account.id));
+      return vault.accounts().flatMap((account) => {
+        if (!isCalendarConnectorId(account.connectorId) || !allowed.has(account.id) || !vault.hasSecret(account.id)) return [];
+        const status: DeskCalendarAccount["status"] = account.status === "needs-sign-in" || account.status === "error" ? account.status : "connected";
+        return [{
+          id: account.id,
+          connectorId: account.connectorId,
+          label: account.label,
+          identity: account.identity,
+          status,
+        }];
+      });
+    },
     resolveConnectorAccount: async (connectorId: string, requested: string, slug?: string) => {
       const target = slug || "my-bot";
       const saved = desk.getSettings().bots[target]?.connectorAccounts;

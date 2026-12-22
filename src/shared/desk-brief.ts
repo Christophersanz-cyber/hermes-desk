@@ -14,6 +14,7 @@ export type DeskCalendarEvent = {
   sourceUrl?: string;
   htmlLink?: string;
   provider?: DeskCalendarProvider;
+  sourceId?: string;
 };
 
 export type DeskBriefSubItem = {

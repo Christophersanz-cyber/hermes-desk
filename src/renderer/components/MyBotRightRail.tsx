@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CalendarRailView } from "../../shared/desk-calendar-window";
 import { calendarWindowForView } from "../../shared/desk-calendar-window";
 import type { DeskBriefDetail, DeskBriefSnapshot, DeskBriefSubItem, DeskCalendarEvent } from "../../shared/desk-brief";
+import type { DeskCalendarPrefs, DeskCalendarRailSnapshot, DeskCalendarSourceFailure, DeskCalendarSourceView } from "../../shared/desk-calendar";
 import { CalendarRailWidget } from "./CalendarRailWidget";
 import { listEventsForView } from "./calendar-rail-utils";
 import { DEFAULT_RIGHT_RAIL_ORDER, type RightRailSectionId } from "../../shared/rail-layout";
@@ -40,6 +41,10 @@ export function MyBotRightRail({
   const [calAnchor, setCalAnchor] = useState(() => new Date());
   const [calSelected, setCalSelected] = useState(() => new Date());
   const [calEvents, setCalEvents] = useState<DeskCalendarEvent[]>([]);
+  const [calSources, setCalSources] = useState<DeskCalendarSourceView[]>([]);
+  const [calFailures, setCalFailures] = useState<DeskCalendarSourceFailure[]>([]);
+  const [calPrefs, setCalPrefs] = useState<DeskCalendarPrefs>({ hidden: [], main: "" });
+  const [chooserOpen, setChooserOpen] = useState(false);
   const [stack, setStack] = useState<DeskBriefDetail[]>([]);
   const [dragSection, setDragSection] = useState<RightRailSectionId | null>(null);
   const [dropBefore, setDropBefore] = useState<RightRailSectionId | null>(null);
@@ -63,10 +68,25 @@ export function MyBotRightRail({
     let cancel = false;
     const load = () => {
       const windowRange = calendarWindowForView(calView, calAnchor);
-      void window.hermesDesk.deskBriefCalendar?.(windowRange).then((rows) => {
-        if (!cancel) setCalEvents(Array.isArray(rows) ? rows : []);
+      void window.hermesDesk.deskBriefCalendar?.(windowRange).then((snap) => {
+        if (cancel) return;
+        const next = normalizeCalendarSnapshot(snap);
+        setCalEvents(next.events);
+        setCalSources(next.sources);
+        setCalFailures(next.failures);
+        setCalPrefs(next.prefs);
       }).catch(() => {
-        if (!cancel) setCalEvents([]);
+        if (!cancel) {
+          setCalEvents([]);
+          setCalFailures([{
+            sourceId: "calendar",
+            connectorId: "gcalendar",
+            name: "Calendar",
+            kind: "offline",
+            message: "Calendar could not be reached.",
+            nextStep: "Check the network, then retry.",
+          }]);
+        }
       });
     };
     load();
@@ -175,9 +195,38 @@ export function MyBotRightRail({
                     onAnchor={setCalAnchor}
                     onSelect={setCalSelected}
                     events={calEvents}
+                    sources={calSources}
+                    failures={calFailures}
+                    prefs={calPrefs}
+                    chooserOpen={chooserOpen}
+                    onToggleChooser={() => setChooserOpen((open) => !open)}
+                    onPrefs={(next) => {
+                      setCalPrefs(next);
+                      void window.hermesDesk.updateSettings({ calendarRail: next }).then(() => {
+                        const windowRange = calendarWindowForView(calView, calAnchor);
+                        return window.hermesDesk.deskBriefCalendar?.(windowRange);
+                      }).then((snap) => {
+                        if (!snap) return;
+                        const normalized = normalizeCalendarSnapshot(snap);
+                        setCalEvents(normalized.events);
+                        setCalSources(normalized.sources);
+                        setCalFailures(normalized.failures);
+                        setCalPrefs(normalized.prefs);
+                      }).catch(() => undefined);
+                    }}
+                    onOpenConnectors={() => { void window.hermesDesk.openSettings("connectors"); }}
                   />
                   <CalendarSection
-                    brief={{ calendar: visibleCalendar, calendarDetail: brief?.calendarDetail, tasks: [], mail: [], notifications: [] }}
+                    brief={{
+                      calendar: visibleCalendar,
+                      calendarDetail: calFailures.length
+                        ? calFailures.map((failure) => `${failure.message} ${failure.nextStep}`).join(" ")
+                        : brief?.calendarDetail,
+                      tasks: [],
+                      mail: [],
+                      notifications: [],
+                    }}
+                    sources={calSources}
                     onOpen={(event) => openDetail({ kind: "calendar", event })}
                   />
                 </>
@@ -203,7 +252,36 @@ export function MyBotRightRail({
   );
 }
 
-function CalendarSection({ brief, onOpen }: { brief: DeskBriefSnapshot | null; onOpen: (event: DeskBriefSnapshot["calendar"][0]) => void }) {
+function normalizeCalendarSnapshot(snap: DeskCalendarRailSnapshot | DeskCalendarEvent[] | undefined): DeskCalendarRailSnapshot {
+  if (Array.isArray(snap)) {
+    return { events: snap, sources: [], failures: [], prefs: { hidden: [], main: "" } };
+  }
+  return {
+    events: Array.isArray(snap?.events) ? snap.events : [],
+    sources: Array.isArray(snap?.sources) ? snap.sources : [],
+    failures: Array.isArray(snap?.failures) ? snap.failures : [],
+    prefs: snap?.prefs ?? { hidden: [], main: "" },
+  };
+}
+
+function sourceLabel(event: DeskCalendarEvent, sources: DeskCalendarSourceView[]): string {
+  const match = sources.find((source) => source.id === event.sourceId);
+  if (match) return match.main ? `${match.name} · Main` : match.name;
+  if (event.calendarName) return event.calendarName;
+  if (event.provider === "google") return "Google Calendar";
+  if (event.provider === "outlook") return "Outlook Calendar";
+  return "Calendar";
+}
+
+function CalendarSection({
+  brief,
+  sources,
+  onOpen,
+}: {
+  brief: DeskBriefSnapshot | null;
+  sources: DeskCalendarSourceView[];
+  onOpen: (event: DeskBriefSnapshot["calendar"][0]) => void;
+}) {
   const rows = brief?.calendar ?? [];
   if (!rows.length) return <p className="meta">{brief?.calendarDetail ?? "Loading calendar…"}</p>;
   return (
@@ -213,6 +291,7 @@ function CalendarSection({ brief, onOpen }: { brief: DeskBriefSnapshot | null; o
           <button type="button" className="rail-item-btn" onClick={() => onOpen(event)}>
             <strong>{event.title}</strong>
             <span className="meta">{new Date(event.start).toLocaleString()}</span>
+            <span className="calendar-event-source">{sourceLabel(event, sources)}</span>
           </button>
         </li>
       ))}

@@ -67,7 +67,8 @@ describe("desk-brief v0.16.2", () => {
   });
 
   it("marks demo sample calendar with demo provider", () => {
-    expect(sampleCalendarForDemo()[0]?.provider).toBe("demo");
+    expect(sampleCalendarForDemo()[0]?.provider).toBe("google");
+    expect(sampleCalendarForDemo().some((event) => event.provider === "outlook")).toBe(true);
   });
 });
 

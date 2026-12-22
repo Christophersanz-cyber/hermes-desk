@@ -33,6 +33,7 @@ describe("calendar rail widget", () => {
     });
     expect(host.querySelector(".calendar-rail-switch")).toBeTruthy();
     expect(host.textContent).toContain("Month");
+    expect(host.textContent).toContain("Calendars");
     const dayRows = listEventsForView("day", anchor, anchor, sampleEvents);
     expect(dayRows).toHaveLength(1);
     act(() => { root.unmount(); });

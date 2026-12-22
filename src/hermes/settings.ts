@@ -18,6 +18,7 @@ import { cleanImagination, DEFAULT_IMAGINATION } from "../shared/imagination";
 import { cleanT3Settings, DEFAULT_T3 } from "../shared/t3";
 import { cleanElevationWorkspaceConfig, cleanLocalFolder, defaultElevationWorkspaceConfig } from "../shared/elevation";
 import { cleanDrivesSettings, DEFAULT_DRIVES } from "../shared/drives";
+import { cleanCalendarPrefs, DEFAULT_CALENDAR_PREFS } from "../shared/desk-calendar";
 import { RAIL_TOOL_IDS, normalizeToolList } from "../shared/tools";
 import { clampLeftRailWidth, clampRightRailWidth, cleanRightRailOrder } from "../shared/rail-layout";
 import { parseOAuthClientId, parseOAuthClientSecret } from "../shared/connectors";
@@ -124,6 +125,7 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     elevationWorkspaceEnabled: false,
     elevation: defaultElevationWorkspaceConfig(),
     drives: { ...DEFAULT_DRIVES },
+    calendarRail: { ...DEFAULT_CALENDAR_PREFS },
   };
 }
 
@@ -232,6 +234,7 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       elevationWorkspaceEnabled: parsed.elevationWorkspaceEnabled === true,
       elevation: cleanElevationWorkspaceConfig(parsed.elevation ?? base.elevation),
       drives: cleanDrivesSettings(parsed.drives ?? base.drives),
+      calendarRail: cleanCalendarPrefs(parsed.calendarRail ?? base.calendarRail),
       googleClientId: typeof parsed.googleClientId === "string" ? cleanClientId(parsed.googleClientId) : base.googleClientId,
       googleClientSecret: typeof parsed.googleClientSecret === "string" ? cleanClientSecret(parsed.googleClientSecret) : "",
       microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
@@ -401,6 +404,9 @@ export function patchSettings(
   }
   if (patch.drives && typeof patch.drives === "object") {
     next.drives = cleanDrivesSettings({ ...cleanDrivesSettings(current.drives), ...patch.drives });
+  }
+  if (patch.calendarRail && typeof patch.calendarRail === "object") {
+    next.calendarRail = cleanCalendarPrefs({ ...cleanCalendarPrefs(current.calendarRail), ...patch.calendarRail });
   }
   if (typeof patch.googleClientId === "string") next.googleClientId = cleanClientId(patch.googleClientId);
   if (typeof patch.googleClientSecret === "string") next.googleClientSecret = cleanClientSecret(patch.googleClientSecret);

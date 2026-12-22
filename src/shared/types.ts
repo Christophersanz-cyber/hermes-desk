@@ -5,12 +5,13 @@ import type { ImaginationSettings } from "./imagination";
 import type { T3Settings } from "./t3";
 import type { ElevationWorkspaceConfig } from "./elevation";
 import type { DrivesSettings } from "./drives";
+import type { DeskCalendarPrefs } from "./desk-calendar";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.16.9";
+export const APP_VERSION = "0.16.10";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
@@ -116,6 +117,8 @@ export type DeskSettings = {
   elevationWorkspaceEnabled?: boolean;
   elevation?: ElevationWorkspaceConfig;
   drives?: DrivesSettings;
+  /** Side-rail calendar: hidden account ids and the main calendar account. */
+  calendarRail?: DeskCalendarPrefs;
 };
 
 export type BotSummary = {

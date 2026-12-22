@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
+import { atomicWrite } from "../hermes/atomic";
 import type { Cipher } from "../hermes/secret-box";
 
 export type StoredElevationSession = {
@@ -7,6 +8,8 @@ export type StoredElevationSession = {
   refresh_token: string;
   expires_at?: number;
   user: { id: string; email?: string };
+  /** Last fully signed-in assurance level. AAL2 is required when a verified TOTP factor exists. */
+  aal?: "aal1" | "aal2";
 };
 
 export class ElevationSessionStore {
@@ -27,6 +30,7 @@ export class ElevationSessionStore {
       const parsed = JSON.parse(plain) as StoredElevationSession;
       if (typeof parsed.access_token !== "string" || typeof parsed.refresh_token !== "string") return null;
       if (!parsed.user || typeof parsed.user.id !== "string") return null;
+      if (parsed.aal !== "aal1" && parsed.aal !== "aal2") delete parsed.aal;
       return parsed;
     } catch {
       return null;
@@ -36,7 +40,7 @@ export class ElevationSessionStore {
   write(session: StoredElevationSession): void {
     const plain = JSON.stringify(session);
     const stored = this.cipher ? this.cipher.encrypt(plain) : plain;
-    writeFileSync(this.file, `${stored}\n`, { encoding: "utf8", mode: 0o600 });
+    atomicWrite(this.file, `${stored}\n`);
   }
 
   clear(): void {

@@ -40,7 +40,7 @@ import { syncHermesMcp, type HermesMcpRow } from "./hermes-mcp";
 import { HermesNotProcessedError, HermesRequestError, isBareProviderCode, readableHermesError } from "../shared/hermes-request";
 import { mayRun, needsPlanner, riskIn, summarizeInput, wantsConnector, type PlanStep } from "../shared/planner";
 import type { DeskCalendarWindow } from "../shared/desk-calendar-window";
-import { createDeskBriefHost, loadDeskBrief, resolveDeskCalendarEvents } from "./desk-brief";
+import { createDeskBriefHost, loadDeskBrief, resolveDeskCalendarSnapshot } from "./desk-brief";
 import { outgoingMail, outgoingRoute } from "../shared/outgoing";
 import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
@@ -243,6 +243,7 @@ export function createDesk(options: {
   listConnectors?: (slug?: string) => RegistryTool[];
   readConnectorSecret?: (id: string) => Promise<string>;
   resolveConnectorAccount?: (connectorId: string, requested: string, slug?: string) => Promise<string>;
+  listCalendarAccounts?: () => Promise<import("../shared/desk-calendar").DeskCalendarAccount[]>;
   onExternalApproval?: (pending: { id: string; title: string; detail: string }) => void;
   cipher?: Cipher;
   vaultPlatform?: string;
@@ -1687,7 +1688,12 @@ export function createDesk(options: {
         if (!accountId || accountId.startsWith("ask:")) return "";
         return options.readConnectorSecret(accountId);
       };
-      return resolveDeskCalendarEvents({ tokenForConnector }, window);
+      return resolveDeskCalendarSnapshot({
+        tokenForConnector,
+        listAccounts: options.listCalendarAccounts,
+        tokenForAccount: options.readConnectorSecret,
+        prefs: settings.calendarRail,
+      }, window);
     },
     deskBrief() {
       const mailDir = profileDirectory(settings.hermesHome, MAIL_SLUG) ?? "";
