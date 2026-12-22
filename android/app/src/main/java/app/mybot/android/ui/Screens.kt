@@ -392,6 +392,10 @@ private val hexColor = Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 @Composable
 fun Avatar(bot: Bot, size: Dp = 40.dp) {
     val raw = bot.avatar.trim()
+    if (bot.slug == "my-bot" && (raw.isBlank() || raw == "M" || raw.equals("halo", ignoreCase = true))) {
+        Box(Modifier.size(size))
+        return
+    }
     val tint = if (hexColor.matches(raw)) {
         val hex = raw.removePrefix("#")
         Color(if (hex.length == 6) (0xFF000000 or hex.toLong(16)) else hex.toLong(16))

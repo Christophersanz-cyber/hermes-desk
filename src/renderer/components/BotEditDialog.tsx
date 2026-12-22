@@ -3,6 +3,7 @@ import type { ConnectorView } from "../../shared/connectors";
 import type { BotSummary, DeskSettings } from "../../shared/types";
 import { AVATAR_CHOICES } from "../../shared/types";
 import { PERSONA_READ_MS, PERSONA_TIMEOUT, withTimeout } from "../../shared/deadline";
+import { assistantAvatar } from "../../shared/brand";
 import { AvatarFace, ColorChoices, avatarForEditor, resizedAvatar } from "./AvatarFace";
 import { CloseIcon } from "../icons";
 import { BOT_COLOR_SWATCHES, botColor, cleanBotColor, defaultBotColor } from "../../shared/bot-color";
@@ -31,7 +32,7 @@ export function BotEditDialog({
   const [provider, setProvider] = useState<"nous" | "openai-codex" | "ollama">(bot.provider === "openai-codex" || bot.provider === "ollama" ? bot.provider : "nous");
   const [model, setModel] = useState(bot.model ?? "");
   const notesOn = settings.bots[bot.slug]?.notifications !== false;
-  const avatar = avatarForEditor(bot.avatar);
+  const avatar = avatarForEditor(bot.slug === "my-bot" ? assistantAvatar(bot.avatar) : bot.avatar);
   const [accounts, setAccounts] = useState<ConnectorView[]>([]);
   useEffect(() => {
     void window.hermesDesk.connectors().then((list) => setAccounts(list.filter((item) => item.status === "connected"))).catch(() => setAccounts([]));

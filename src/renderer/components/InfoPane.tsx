@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BotSummary, CronSnapshot, DeskMessage, DeskPage, DeskRoutine, DeskSettings, LibraryEntry, SkillSummary } from "../../shared/types";
 import { AvatarFace } from "./AvatarFace";
+import { BotFace } from "./BotFace";
 import { CloseIcon, GearIcon } from "../icons";
 import { BotEditDialog } from "./BotEditDialog";
 import { ComputerPane } from "./ComputerPane";
@@ -96,7 +97,7 @@ export function InfoPane({
         {bot.slug !== "my-bot" && <button className="icon-btn" aria-label="Bot settings" aria-haspopup="dialog" aria-expanded={editorOpen} onClick={() => setEditorOpen(true)}><GearIcon /></button>}
       </div>
       <div className="info-identity">
-        <AvatarFace value={bot.avatar} name={bot.displayName} large />
+        {bot.slug === "my-bot" ? <BotFace bot={bot} size={56} /> : <AvatarFace value={bot.avatar} name={bot.displayName} large />}
         <h2>{bot.displayName}</h2>
       </div>
       <div className="tabs" role="tablist">

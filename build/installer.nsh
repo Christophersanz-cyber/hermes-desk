@@ -72,17 +72,15 @@
   IfFileExists "$R9\MyBot.exe" 0 skip_links
     CreateShortCut "$SMPROGRAMS\Elevate OS.lnk" "$R9\MyBot.exe"
     CreateShortCut "$DESKTOP\Elevate OS.lnk" "$R9\MyBot.exe"
-    Delete "$SMPROGRAMS\My Bot.lnk"
-    Delete "$DESKTOP\My Bot.lnk"
+    nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode CleanupShortcuts -NewExe "$R9\MyBot.exe" -Desktop "$DESKTOP" -StartMenuPrograms "$SMPROGRAMS"'
+    Pop $0
   skip_links:
 !macroend
 
 !macro customUnInstall
   !insertmacro DeployRetireScript
-  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Uninstall'
+  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\retire-hermes-desk.ps1" -Mode Uninstall -NewExe "$LOCALAPPDATA\Programs\My Bot\MyBot.exe" -Desktop "$DESKTOP" -StartMenuPrograms "$SMPROGRAMS"'
   Pop $0
   Delete "$SMPROGRAMS\Elevate OS.lnk"
   Delete "$DESKTOP\Elevate OS.lnk"
-  Delete "$SMPROGRAMS\My Bot.lnk"
-  Delete "$DESKTOP\My Bot.lnk"
 !macroend

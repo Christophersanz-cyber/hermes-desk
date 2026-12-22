@@ -161,6 +161,7 @@ async function api(path, options = {}) {
 function face(bot) {
   const avatar = String(bot.avatar || "").trim();
   const letter = String(bot.displayName || bot.name || bot.icon || "?").slice(0, 1) || "?";
+  if (bot.slug === "my-bot" && (!avatar || avatar === "M" || avatar === "halo")) return "";
   const color = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(avatar);
   if (color) return `<span class="avatar" style="background:${color[0]}" aria-hidden="true">${esc(letter)}</span>`;
   if (avatar.startsWith("data:image/")) return `<span class="avatar photo" aria-hidden="true"><img alt="" src="${esc(avatar)}" /></span>`;

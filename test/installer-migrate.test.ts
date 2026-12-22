@@ -10,6 +10,7 @@ import {
   isUnderLegacyInstall,
   looksLikeMyBotExe,
   shortcutShouldRetarget,
+  shouldRemoveLegacyShortcut,
   userProfileDir,
 } from "../src/shared/install-paths";
 import { shouldKillHolder } from "../src/shared/instance";
@@ -92,8 +93,11 @@ describe("retire Programs\\hermes-desk on install", () => {
     expect(installer).toContain('StrCpy $R9 "$LOCALAPPDATA\\Programs\\My Bot"');
     expect(installer).toContain("CopyFiles /SILENT");
     expect(installer).toContain('CreateShortCut "$SMPROGRAMS\\Elevate OS.lnk"');
-    expect(installer).toContain('Delete "$SMPROGRAMS\\My Bot.lnk"');
-    expect(installer).toContain('Delete "$DESKTOP\\My Bot.lnk"');
+    expect(installer).toContain('CreateShortCut "$DESKTOP\\Elevate OS.lnk"');
+    expect(installer).toContain("-Mode CleanupShortcuts");
+    expect(installer).not.toContain('Delete "$SMPROGRAMS\\My Bot.lnk"');
+    expect(installer).not.toContain('Delete "$DESKTOP\\My Bot.lnk"');
+    expect(installer.indexOf('CreateShortCut "$DESKTOP\\Elevate OS.lnk"')).toBeLessThan(installer.indexOf("-Mode CleanupShortcuts"));
     expect(builder).toContain("uninstallDisplayName: Elevate OS");
     expect(installer).toContain("!macro customInit");
     expect(installer).toContain("!macro customCheckAppRunning");
@@ -114,6 +118,12 @@ describe("retire Programs\\hermes-desk on install", () => {
     expect(retire).toContain("User Pinned\\TaskBar");
     expect(retire).toContain("CreateShortcut");
     expect(retire).toContain("TargetPath");
+    expect(retire).toContain("CleanupShortcuts");
+    expect(retire).toContain("Remove-OwnedLegacyShortcut");
+    expect(retire).toContain("Elevate OS.lnk");
+    expect(retire).toContain("Test-ThisAppTarget");
+    expect(retire).not.toContain("Desktop\\Bots");
+    expect(retire).not.toMatch(/Get-ChildItem[^\n]*My Bot\.lnk/);
     expect(retire).toContain("Do not touch C:\\Project\\hermes-desk");
     expect(retire).toContain("My Bot .6");
     expect(retire).toContain("My Bot*");
@@ -122,5 +132,27 @@ describe("retire Programs\\hermes-desk on install", () => {
     expect(installer).toContain("C:\\Project\\hermes-desk");
     expect(readFileSync("src/main/index.ts", "utf8")).toContain("hermes-desk.exe");
     expect(readFileSync("src/main/index.ts", "utf8")).toContain("\\\\Programs\\\\hermes-desk\\\\");
+  });
+
+  it("removes a leftover My Bot.lnk only at the installer Desktop and Start Menu paths", () => {
+    const desktop = "C:\\Users\\chris\\Desktop";
+    const programs = "C:\\Users\\chris\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs";
+    const owned = {
+      desktop,
+      startMenuPrograms: programs,
+      appExe: currentExe,
+      newShortcutExists: true,
+    };
+    expect(shouldRemoveLegacyShortcut({ ...owned, linkPath: `${desktop}\\My Bot.lnk`, targetPath: currentExe })).toBe(true);
+    expect(shouldRemoveLegacyShortcut({ ...owned, linkPath: `${programs}\\My Bot.lnk`, targetPath: currentExe })).toBe(true);
+    expect(shouldRemoveLegacyShortcut({ ...owned, newShortcutExists: false, linkPath: `${desktop}\\My Bot.lnk`, targetPath: currentExe })).toBe(false);
+    expect(shouldRemoveLegacyShortcut({ ...owned, linkPath: `${desktop}\\Bots\\My Bot.lnk`, targetPath: currentExe })).toBe(false);
+    expect(shouldRemoveLegacyShortcut({
+      ...owned,
+      linkPath: "C:\\Users\\chris\\AppData\\Roaming\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\\My Bot.lnk",
+      targetPath: currentExe,
+    })).toBe(false);
+    expect(shouldRemoveLegacyShortcut({ ...owned, linkPath: `${desktop}\\My Bot.lnk`, targetPath: "C:\\Windows\\notepad.exe" })).toBe(false);
+    expect(shouldRemoveLegacyShortcut({ ...owned, linkPath: `${desktop}\\My Bot.lnk`, targetPath: legacyExe })).toBe(false);
   });
 });

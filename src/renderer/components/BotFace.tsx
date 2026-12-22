@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { assistantAvatar } from "../../shared/brand";
 import { botColor } from "../../shared/bot-color";
 import type { HaloState } from "../../shared/halo-state";
 import type { BotSummary } from "../../shared/types";
@@ -17,10 +18,11 @@ export function BotFace({
   state?: HaloState;
   children?: ReactNode;
 }) {
+  const avatar = bot.slug === "my-bot" ? assistantAvatar(bot.avatar) : bot.avatar;
   return (
     <span className="bot-face" style={{ width: size, height: size }}>
       <Halo size={size} color={botColor(bot.slug, bot.color)} state={state}>
-        <AvatarFace value={bot.avatar} name={bot.displayName} />
+        <AvatarFace value={avatar} name={bot.displayName} />
       </Halo>
       {children}
     </span>

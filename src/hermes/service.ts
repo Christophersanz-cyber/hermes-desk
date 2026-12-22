@@ -46,7 +46,7 @@ import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
 import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyLive, emptyProbe, type HostProbe, type LiveLinks, type RegistryTool } from "../shared/registry";
-import { assistantDisplayName } from "../shared/brand";
+import { assistantAvatar, assistantDisplayName } from "../shared/brand";
 import { programBase } from "../shared/subscription-auth";
 import { attachmentNote, earlierAttachmentNote, prepareAttachments } from "./attachments";
 import { collectReplyFiles, isImageTool } from "./reply-files";
@@ -417,7 +417,7 @@ export function createDesk(options: {
       displayName: assistantDisplayName(settings.bots[ORCHESTRATOR_ID]?.displayName),
       title: "Orchestrator",
       description: "Routes work across the tools on this computer.",
-      avatar: "M",
+      avatar: assistantAvatar(settings.bots[ORCHESTRATOR_ID]?.avatar),
       protected: false,
       pinned: true,
       hidden: false,
@@ -1192,7 +1192,7 @@ export function createDesk(options: {
 
   const collectBots = (): BotSummary[] => {
     const home = settings.hermesHome;
-    const profiles = existsSync(home) ? listProfileLocations(home) : [];
+    const profiles = existsSync(home) ? listProfileLocations(home).filter((profile) => profile.slug !== ORCHESTRATOR_ID) : [];
     const mine = orchestratorSummary();
     return [mine, ...profiles.map((profile) => {
       const meta = readProfileMeta(profile.directory);

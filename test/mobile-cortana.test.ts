@@ -67,6 +67,19 @@ describe("phone web app: bot colours and bubbles", () => {
     expect(app.botColor({ slug: "scout" })).toBe(defaultBotColor("scout"));
   });
 
+  it("draws the Elevate OS pin as the Halo mark when the laptop still sends the old M avatar", async () => {
+    serve([
+      { slug: "my-bot", displayName: "Elevate OS", avatar: "M", pinned: true, preview: "", color: "#3DA5FF" },
+      { slug: "mail", displayName: "Mail", avatar: "M", pinned: true, preview: "", color: "#2DD4BF" },
+    ]);
+    const app = load();
+    await app.boot();
+    const pin = (slug: string) => document.querySelector(`.pin[data-slug="${slug}"] .halo`);
+    expect(pin("my-bot")?.querySelector(".halo-core .avatar")).toBeNull();
+    expect(pin("my-bot")?.textContent).not.toContain("M");
+    expect(pin("mail")?.querySelector(".halo-core .avatar")?.textContent).toBe("M");
+  });
+
   it("tints each bot's replies, keeps your bubbles neutral, and moves the header halo with the reply", async () => {
     const chat = (who: string) => [
       { id: "u", role: "user", text: "Anything new?", createdAt: "2026-12-01T00:00:00.000Z", attachments: [] },

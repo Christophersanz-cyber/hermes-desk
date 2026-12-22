@@ -67,6 +67,7 @@
   z-index: 1;
 }
 .halo .halo-core > .avatar { width: 100%; height: 100%; font-size: calc(var(--size) * 0.36); background: color-mix(in srgb, var(--hc) 14%, var(--elevated)); color: var(--text); }
+.halo .halo-core > .avatar.halo-mark { background: transparent; }
 
 /* States (variant D): idle breathes, listening ripples outward, thinking sweeps fast, speaking pulses. */
 .halo .ripple { inset: 0; opacity: 0; }
