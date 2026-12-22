@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PNG } from "pngjs";
 
-// 0.15.6 / Android 1.3.2: the app icons are the My Bot Halo.
+// 0.15.6 / Android 1.3.2: the app icons are the Elevate OS Halo.
 const root = process.cwd();
 const read = (p: string) => readFileSync(path.join(root, p));
 
@@ -112,15 +112,15 @@ describe("Halo app icons", () => {
     }
   });
 
-  it("matches the configured versions: desktop 0.16.8, Android 1.4.8 (37)", () => {
+  it("matches the configured versions: desktop 0.16.9, Android 1.4.9 (38)", () => {
     const pkg = JSON.parse(read("package.json").toString("utf8")) as { version: string };
     const lock = JSON.parse(read("package-lock.json").toString("utf8")) as { version: string };
     const types = read("src/shared/types.ts").toString("utf8");
     const gradle = read("android/app/build.gradle.kts").toString("utf8");
-    expect(pkg.version).toBe("0.16.8");
+    expect(pkg.version).toBe("0.16.9");
     expect(lock.version).toBe(pkg.version);
     expect(types).toContain('APP_VERSION = "' + pkg.version + '"');
-    expect(gradle).toContain('versionName = "1.4.8"');
-    expect(gradle).toContain("versionCode = 37");
+    expect(gradle).toContain('versionName = "1.4.9"');
+    expect(gradle).toContain("versionCode = 38");
   });
 });

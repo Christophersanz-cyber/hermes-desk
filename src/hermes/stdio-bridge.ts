@@ -9,7 +9,7 @@ export function removeMcpSession(sessionPath: string): void {
   }
 }
 
-/** My Bot's local MCP host, from mcp-session.json. Null when My Bot is not running (no file, or a bad one). */
+/** Elevate OS's local MCP host, from mcp-session.json. Null when Elevate OS is not running (no file, or a bad one). */
 function readSession(sessionPath: string): { port: number; token: string } | null {
   try {
     if (!existsSync(sessionPath)) return null;
@@ -23,10 +23,10 @@ function readSession(sessionPath: string): { port: number; token: string } | nul
 }
 
 /**
- * Forwards MCP messages from stdin to My Bot's local host and writes the answers to stdout.
- * It stays up until stdin ends. When My Bot is not open it answers each request with an error
+ * Forwards MCP messages from stdin to Elevate OS's local host and writes the answers to stdout.
+ * It stays up until stdin ends. When Elevate OS is not open it answers each request with an error
  * instead of exiting, because a bridge that exits shows up in Claude only as "CONNECTION_CLOSED".
- * The session file is read for every message, so a restart of My Bot (new port and token) is picked up.
+ * The session file is read for every message, so a restart of Elevate OS (new port and token) is picked up.
  */
 export async function runStdioBridge(options: {
   sessionPath: string;
@@ -36,7 +36,7 @@ export async function runStdioBridge(options: {
   /** "brain" when a brain CLI launched the bridge: the host then lists only the phone tools. */
   client?: "brain";
 }): Promise<void> {
-  const fail = (id: unknown, message = "Open My Bot first.") => {
+  const fail = (id: unknown, message = "Open Elevate OS first.") => {
     options.stdout.write(encodeFrame(JSON.stringify({
       jsonrpc: "2.0",
       id: id ?? null,
@@ -53,7 +53,7 @@ export async function runStdioBridge(options: {
       const session = readSession(options.sessionPath);
       if (!session) {
         // Notifications get no answer in JSON-RPC.
-        if (hasId || message === null) fail(id, "My Bot is not open on this computer. Open My Bot, then try again.");
+        if (hasId || message === null) fail(id, "Elevate OS is not open on this computer. Open Elevate OS, then try again.");
         continue;
       }
       try {
@@ -73,7 +73,7 @@ export async function runStdioBridge(options: {
         }
         options.stdout.write(encodeFrame(text));
       } catch {
-        fail(id, "My Bot did not answer. Make sure it is open, then try again.");
+        fail(id, "Elevate OS did not answer. Make sure it is open, then try again.");
       }
     }
   }

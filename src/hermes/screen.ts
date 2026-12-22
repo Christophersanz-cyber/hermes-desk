@@ -55,23 +55,23 @@ function unavailable(detail: string): ScreenStatus {
 export async function inspectScreen(slug: string, profileDir: string, run: CommandRunner): Promise<ScreenStatus> {
   const config = readComputer(profileDir, slug);
   if (config.mode !== "container") {
-    return unavailable("This bot uses the laptop. My Bot does not open a remote desktop for it.");
+    return unavailable("This bot uses the laptop. Elevate OS does not open a remote desktop for it.");
   }
   const status = await computerStatus(slug, run);
   if (!status.installed) {
-    return unavailable(`Docker is not installed, so the image cannot be inspected. The desktop image is ${DESKTOP_IMAGE}. My Bot does not publish a VNC port.`);
+    return unavailable(`Docker is not installed, so the image cannot be inspected. The desktop image is ${DESKTOP_IMAGE}. Elevate OS does not publish a VNC port.`);
   }
   if (status.state !== "running") {
-    return unavailable("Start the container, then My Bot checks the image for Xvnc. No port is published.");
+    return unavailable("Start the container, then Elevate OS checks the image for Xvnc. No port is published.");
   }
   const name = containerName(slug);
   const probe = await run("docker", ["exec", name, "sh", "-c", PROBE_SHELL], 15000);
   const text = `${probe.stdout}\n${probe.stderr}`;
   if (!text.includes("xvnc=yes") && !text.includes("xvnc=no")) {
-    return unavailable("The image could not be inspected. My Bot does not publish a VNC port.");
+    return unavailable("The image could not be inspected. Elevate OS does not publish a VNC port.");
   }
   if (!text.includes("xvnc=yes")) {
-    return unavailable(`This image has no desktop. The screen needs ${DESKTOP_IMAGE}. My Bot does not publish a VNC port.`);
+    return unavailable(`This image has no desktop. The screen needs ${DESKTOP_IMAGE}. Elevate OS does not publish a VNC port.`);
   }
   if (!text.includes("python=yes")) {
     return unavailable("This image has Xvnc but no Python to relay the screen. No port was published.");

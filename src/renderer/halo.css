@@ -1,4 +1,4 @@
-/* My Bot halo: variant A (twin ring, light sweep) with variant D's states.
+/* Elevate OS halo: variant A (twin ring, light sweep) with variant D's states.
    Ported from the approved design (halo.css / halo.md). Colour comes from --hc (the bot's colour),
    so the halo shows in every colour set. Only transform and opacity animate. */
 .halo {

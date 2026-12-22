@@ -23,8 +23,8 @@ async function render(node: ReactNode) {
 
 const bot: BotSummary = {
   slug: "my-bot",
-  displayName: "My Bot",
-  title: "My Bot",
+  displayName: "Elevate OS",
+  title: "Elevate OS",
   description: "",
   avatar: "",
   protected: true,

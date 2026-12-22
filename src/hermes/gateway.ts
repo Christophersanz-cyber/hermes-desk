@@ -10,7 +10,7 @@ import type { Runner, RunResult } from "./runner";
 import { hermesActivity } from "./activity";
 
 export const GATEWAY_DOWN =
-  "The Hermes gateway is not running on this computer. My Bot tried to start the installed Hermes service and it did not come up. Start it with `hermes gateway run` (or install the service once with `hermes gateway install`), then send again.";
+  "The Hermes gateway is not running on this computer. Elevate OS tried to start the installed Hermes service and it did not come up. Start it with `hermes gateway run` (or install the service once with `hermes gateway install`), then send again.";
 
 /** Hermes' own wording when nothing is listening: "gateway absent: not ready", "✗ Gateway is not running", ... */
 export function gatewayDownText(text: string): boolean {
@@ -309,7 +309,7 @@ export async function runGatewayTurn(options: TurnOptions): Promise<GatewayTurnR
       turnTimer = setTimeout(() => {
         turnTimer = undefined;
         const minutes = Math.max(1, Math.round(turnMs / 60_000));
-        haltReason = new Error(`Hermes took longer than ${minutes} minute${minutes === 1 ? "" : "s"} on this reply, so My Bot stopped waiting.`);
+        haltReason = new Error(`Hermes took longer than ${minutes} minute${minutes === 1 ? "" : "s"} on this reply, so Elevate OS stopped waiting.`);
         haltTurn();
       }, turnLeft);
     };

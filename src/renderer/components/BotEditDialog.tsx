@@ -123,7 +123,7 @@ export function BotEditDialog({
           </select>
         </label>
         <label className="field"><span>Model</span><input aria-label="Model" disabled={bot.protected} value={model} onChange={(event) => setModel(event.target.value)} placeholder={bot.model || "Leave blank to keep Hermes’s model"} /></label>
-        <p className="meta">Currently {bot.provider || "no provider reported"}{bot.model ? ` · ${bot.model}` : ""}. Saving is the only way a provider changes. Nous stays the usual choice, with ChatGPT as the fallback. My Bot does not store an xAI key.</p>
+        <p className="meta">Currently {bot.provider || "no provider reported"}{bot.model ? ` · ${bot.model}` : ""}. Saving is the only way a provider changes. Nous stays the usual choice, with ChatGPT as the fallback. Elevate OS does not store an xAI key.</p>
         {provider === "ollama" && <p className="meta">Ollama stays on this computer at 127.0.0.1 port 11434. Local models are slower and less capable. Mail cannot be switched.</p>}
         <button className="text-btn primary" type="button" disabled={bot.protected} onClick={() => void window.hermesDesk.setModel(bot.slug, provider, model || null).then(() => { setNotice("Hermes saved the model."); onChanged(); }).catch((error: Error) => setNotice(error.message))}>Save model</button>
         <h3>Persona</h3>

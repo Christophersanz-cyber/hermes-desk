@@ -86,7 +86,7 @@ function stub(extra: Record<string, unknown>): DeskApi {
 
 const headerHalo = () => document.querySelector<HTMLElement>(".chat-identity-head .halo");
 
-/** The header halo, the My Bot ring in the rail and the rail status line all follow the same state. */
+/** The header halo, the Elevate OS ring in the rail and the rail status line all follow the same state. */
 function expectState(state: string) {
   expect(headerHalo()?.dataset.state).toBe(state);
   expect(document.querySelector<HTMLElement>(".orch-row .halo")?.dataset.state).toBe(state);
@@ -132,7 +132,7 @@ describe("halo follows the chat", () => {
     let rows: DeskMessage[] = [];
     window.innerWidth = 1400;
     window.hermesDesk = stub({
-      listBots: async () => [bot("my-bot", "My Bot"), bot("scout", "Scout", "#F472B6")],
+      listBots: async () => [bot("my-bot", "Elevate OS"), bot("scout", "Scout", "#F472B6")],
       messages: async () => rows,
       onChat: (listener: typeof emit) => { emit = listener; return () => undefined; },
       startChat: async (request: { requestId: string }) => { requestId = request.requestId; },

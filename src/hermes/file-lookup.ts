@@ -11,7 +11,7 @@ import { extensionOf } from "./attachments";
  *
  * A file is looked for, in order: at the path itself, at the same place under this computer's Hermes
  * home (/home/<user>/.hermes/x is <hermes home>/x), and in <data dir>/kept-media by file name. The
- * kept-media folder is My Bot's own: Hermes never prunes it.
+ * kept-media folder is Elevate OS's own: Hermes never prunes it.
  */
 export const KEPT_MEDIA_FOLDER = "kept-media";
 
@@ -61,7 +61,7 @@ export function fileCheckNote(files: readonly MentionedFile[]): string {
     }
     return `- ${file.mentioned}: this file no longer exists on this computer or on the backup copy (Hermes clears its scratch folder). Tell the owner it is gone, and offer to make a new one. Do not guess what it contained.`;
   });
-  return ["File check (done by My Bot before this message reached you):", ...lines].join("\n");
+  return ["File check (done by Elevate OS before this message reached you):", ...lines].join("\n");
 }
 
 /** The local paths of the files that were found, for attaching to the reply. */

@@ -422,7 +422,7 @@ describe("mail recap ingest", () => {
 });
 
 describe("mail recap seen store", () => {
-  it("writes the primed index next to My Bot data", async () => {
+  it("writes the primed index next to Elevate OS data", async () => {
     const { home, data } = tempHome();
     const mailDir = writeProfile(home, "mail");
     const now = Date.now();

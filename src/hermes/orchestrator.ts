@@ -26,7 +26,7 @@ export async function orchestrate(options: {
 }): Promise<{ text: string; model: string }> {
   const catalog = options.tools.filter((tool) => tool.enabled && tool.runnable);
   const plannerPrompt = [
-    "You are My Bot, the orchestrator. Choose tools from this list and return JSON only.",
+    "You are Elevate OS, the orchestrator. Choose tools from this list and return JSON only.",
     "Shape: {\"steps\":[{\"tool\":\"id\",\"action\":\"search|read|labels|draft|send|list|free|create|ask|edit|deploy|delete|push|library|generate|film|progress|cast|interrupt|clear\",\"input\":\"short task\"}],\"direct\":\"\"}",
     "For imagine, use library, generate, film, progress, cast, interrupt, or clear. film runs in Tasks. cast lists card names. interrupt stops one job and is not risky. clear empties the queue and is risk delete. Imagine results stay as job id, status, and the file path. Do not ask for image bytes.",
     "When gmail is in the list, use it for inbox and Gmail asks: search, read, labels, draft, or send. send waits for Approve. Same for outlook. Use gcalendar or outlook-calendar for calendar. Use gdrive or onedrive for files.",

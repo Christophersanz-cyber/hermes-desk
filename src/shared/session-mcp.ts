@@ -6,7 +6,7 @@ export type SessionMcpServer = {
   token: string;
 };
 
-/** My Bot's own MCP server, reached through the stable stdio bridge (`MyBot.exe --mcp-stdio`). */
+/** Elevate OS's own MCP server, reached through the stable stdio bridge (`MyBot.exe --mcp-stdio`). */
 export type LocalMcpLaunch = {
   command: string;
   args: string[];
@@ -17,7 +17,7 @@ export type LocalMcpLaunch = {
   env?: Record<string, string>;
 };
 
-/** The server name every brain sees for My Bot's own tools. */
+/** The server name every brain sees for Elevate OS's own tools. */
 export const MYBOT_MCP_NAME = "my-bot";
 /** Added to the bridge's arguments for brains: it then lists only the phone tools, so a brain can never call a brain. */
 export const BRAIN_CLIENT_FLAG = "--brain";
@@ -80,7 +80,7 @@ export function brainBridgeLaunch(launch: LocalMcpLaunch): LocalMcpLaunch {
   };
 }
 
-/** `--mcp-config` JSON for Claude: the https vault servers plus, when given, My Bot's stdio entry. */
+/** `--mcp-config` JSON for Claude: the https vault servers plus, when given, Elevate OS's stdio entry. */
 export function claudeBrainMcpConfig(servers: readonly SessionMcpServer[], local?: LocalMcpLaunch): string {
   const parsed = JSON.parse(claudeMcpConfig(servers)) as { mcpServers: Record<string, unknown> };
   if (local) {
@@ -90,7 +90,7 @@ export function claudeBrainMcpConfig(servers: readonly SessionMcpServer[], local
   return `${JSON.stringify(parsed, null, 2)}\n`;
 }
 
-/** `-c` overrides that give Codex My Bot's stdio entry. */
+/** `-c` overrides that give Codex Elevate OS's stdio entry. */
 export function codexLocalMcpArgs(local: LocalMcpLaunch): string[] {
   const bridge = brainBridgeLaunch(local);
   const name = MYBOT_MCP_NAME.replace(/-/g, "_");

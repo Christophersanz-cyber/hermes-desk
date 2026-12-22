@@ -34,7 +34,7 @@ class TextsUiTest {
                 )
             }
         }
-        compose.onNodeWithText("Let My Bot use texts").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Let Elevate OS use texts").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Contacts").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Notification access").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Allow contacts and texts").performScrollTo().performClick()

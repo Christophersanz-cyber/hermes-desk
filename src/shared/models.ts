@@ -218,7 +218,7 @@ export function brainRouteLabel(
 /**
  * The route line under a chat's name. Auto on an ordinary bot answers through that bot's own Hermes
  * model (the one in its profile), not through the preferred brain, so it says that. The brain wording
- * ("Claude, your subscription") is only for a picked model, or for My Bot, which routes by task.
+ * ("Claude, your subscription") is only for a picked model, or for Elevate OS, which routes by task.
  */
 export function chatRouteLabel(
   choice: ModelChoice,

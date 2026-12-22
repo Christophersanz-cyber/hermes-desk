@@ -1,4 +1,4 @@
-/** BizBuySell listing fields. Character limits match the hosted Elevate-OS field list. */
+/** BizBuySell listing fields. Character limits match the hosted Elevate Web OS field list. */
 
 export const LISTING_FIELDS = [
   { key: "listing_headline", label: "Listing headline", max: 70 },
@@ -41,7 +41,7 @@ export function normalizeListingDraft(input: Partial<Record<string, string>> | n
   return next;
 }
 
-/** Hosted Elevate-OS saves listing drafts as activity detail: "Label: value" lines. */
+/** Hosted Elevate Web OS saves listing drafts as activity detail: "Label: value" lines. */
 export function listingActivityDetail(draft: ListingDraft): string {
   return LISTING_FIELDS.map((field) => {
     const value = clipListingValue(field.key, draft[field.key] ?? "").trim();

@@ -80,7 +80,7 @@ export function outgoingRoute(
   }
   if (have.length === 0) return { error: "Mail is not connected. The draft was not sent." };
   if (have.length > 1) {
-    return { error: `Which mail account should My Bot use? ${have.map((id) => mailLabel(id)).join(", ")}.` };
+    return { error: `Which mail account should Elevate OS use? ${have.map((id) => mailLabel(id)).join(", ")}.` };
   }
   if (have[0] === "resend" && resendFromMissing) {
     return { error: "Resend needs a From address on a domain you verified. The draft was not sent." };

@@ -2,17 +2,17 @@ import type { BrainAccessLevel } from "./brain-access";
 import { opusScore } from "./brain";
 
 export const T3_ONLY_ON_ELEVATION = "T3 Code is only on Elevation.";
-export const T3_READONLY = "Read-only access: My Bot will not start coding jobs.";
+export const T3_READONLY = "Read-only access: Elevate OS will not start coding jobs.";
 export const T3_WAITING = "T3 is waiting for approval or an answer. Open T3 Code.";
 export const T3_STILL_WAITING = "Still waiting in T3. The job continues there.";
 export const T3_STOPPED = "Stopped.";
-export const T3_CONNECTED_NOTE = "Connected My Bot to T3 Code.";
+export const T3_CONNECTED_NOTE = "Connected Elevate OS to T3 Code.";
 export const T3_NO_PROVIDER = "T3 has no signed-in Claude or Codex. Open T3 Code and sign in.";
 export const T3_NOT_RUNNING = "T3 Code is not running. Open it.";
 export const T3_NOT_STARTED = "T3 Code is not running, and it did not start.";
 export const T3_NO_CLI = "The T3 command was not found.";
-export const T3_NO_TOKEN = "My Bot is not signed in to T3. Connect.";
-export const T3_TOKEN_REJECTED = "T3 Code did not accept My Bot. Connect again.";
+export const T3_NO_TOKEN = "Elevate OS is not signed in to T3. Connect.";
+export const T3_TOKEN_REJECTED = "T3 Code did not accept Elevate OS. Connect again.";
 export const T3_NOT_INSTALLED = "T3 Code is not installed on this computer.";
 export const T3_LAUNCH_FAILED = "T3 Code could not start that job.";
 export const T3_SEE_THREAD = "Open T3 Code to see the full thread.";
@@ -184,7 +184,7 @@ export function t3FollowUp(text: string): boolean {
 
 export function t3Title(text: string): string {
   const line = text.trim().split(/\r?\n/, 1)[0]?.replace(/\s+/g, " ").trim() ?? "";
-  if (!line) return "My Bot";
+  if (!line) return "Elevate OS";
   if (line.length <= 80) return line;
   return `${line.slice(0, 79).trimEnd()}…`;
 }

@@ -16,7 +16,7 @@ import { removeMcpSession, runStdioBridge } from "../src/hermes/stdio-bridge";
 import { emptyProbe } from "../src/shared/registry";
 
 describe("Claude Desktop config", () => {
-  it("merges My Bot and leaves every other entry in place", () => {
+  it("merges Elevate OS and leaves every other entry in place", () => {
     const raw = JSON.stringify({
       preferences: { theme: "dark" },
       mcpServers: { other: { command: "node", args: ["other.js"] } },
@@ -116,7 +116,7 @@ describe("connector catalog", () => {
   });
 });
 
-describe("My Bot MCP server", () => {
+describe("Elevate OS MCP server", () => {
   it("lists tools and waits for a denial on a risky call", async () => {
     const listed = await handleMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, {
       tools: () => [{ name: mcpToolName("gmail"), description: "Gmail. mail.", toolId: "gmail" }],

@@ -115,7 +115,7 @@ describe("phone usage ring and fallback note", () => {
     window.fetch = async (input) => {
       const url = String(input);
       urls.push(url);
-      if (url.includes("/api/bots")) return new Response(JSON.stringify({ bots: [{ slug: "my-bot", displayName: "My Bot" }] }), { status: 200 });
+      if (url.includes("/api/bots")) return new Response(JSON.stringify({ bots: [{ slug: "my-bot", displayName: "Elevate OS" }] }), { status: 200 });
       if (url.includes("/api/messages")) {
         return new Response(JSON.stringify({ messages: [
           { id: "1", role: "user", text: "Hi" },

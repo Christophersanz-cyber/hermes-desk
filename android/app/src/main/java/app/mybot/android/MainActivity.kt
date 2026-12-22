@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     }
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) launchCamera()
-        else model.showNotice("The camera is off for My Bot. You can still choose a photo from files.")
+        else model.showNotice("The camera is off for Elevate OS. You can still choose a photo from files.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -245,7 +245,7 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         } catch (_: ActivityNotFoundException) {
-            model.showNotice("Open Settings, then Notifications, then Notification access, and turn on My Bot.")
+            model.showNotice("Open Settings, then Notifications, then Notification access, and turn on Elevate OS.")
         }
     }
 

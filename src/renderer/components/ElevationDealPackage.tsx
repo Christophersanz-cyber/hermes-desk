@@ -65,7 +65,7 @@ export function ElevationDealPackage({
       </section>
       <section className="elevation-panel">
         <h3>BizBuySell listing</h3>
-        <p className="meta">Same fields and character limits as Elevate-OS. Copy a field or the full paste pack. Nothing is posted.</p>
+        <p className="meta">Same fields and character limits as Elevate Web OS. Copy a field or the full paste pack. Nothing is posted.</p>
         {LISTING_FIELDS.map((field) => {
           const value = listing[field.key] ?? "";
           const count = listingFieldCount(value, field.max);

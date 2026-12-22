@@ -550,7 +550,7 @@ describe("Hermes chat memory", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain("since your last reply");
     expect(prompts[1]).toContain("User: I live in Stuart");
-    expect(prompts[1]).toContain("My Bot: Stuart is lovely.");
+    expect(prompts[1]).toContain("Elevate OS: Stuart is lovely.");
     // Hermes already holds its own first turn; it is not pasted again.
     expect(prompts[1]).not.toContain("My name is Zed");
     // Chat history on disk keeps every turn.

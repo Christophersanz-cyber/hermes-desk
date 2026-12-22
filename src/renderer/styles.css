@@ -1901,9 +1901,9 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .hero-chip:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 
-/* Rail (0.14): My Bot with its live status, then BOTS, GROUPS and TOOLS as rows. */
+/* Rail (0.14): Elevate OS with its live status, then BOTS, GROUPS and TOOLS as rows. */
 .orch-row .orch-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-.orch-row .orch-copy strong { font-size: 17px; font-weight: 700; color: var(--text); }
+.orch-row .orch-copy strong { font-size: 17px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail-status { font-size: 13px; color: var(--text-soft); }
 .rail-status[data-state="listening"], .rail-status[data-state="speaking"], .rail-status[data-state="thinking"] { color: var(--text); font-weight: 600; }
 .rail-section { margin: 4px 0 6px; }
@@ -1947,7 +1947,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   .shell .rail-section { border-top: 1px solid var(--line); padding-top: 6px; }
 }
 
-/* Compact rail: only faces, no labels (the My Bot row and group rows kept their text before). */
+/* Compact rail: only faces, no labels (the Elevate OS row and group rows kept their text before). */
 .shell.compact .orch-row > span:not(.bot-face),
 .shell.compact .bot-row:has(.bot-open) > .text-btn { display: none; }
 .shell.compact .orch-row { justify-content: center; padding: 8px 0; }

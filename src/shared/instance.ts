@@ -39,7 +39,7 @@ export function secondLaunch(current: RunningInstance, holder: RunningInstance |
   return "quit";
 }
 
-/** A newer My Bot can replace a tray-hidden older copy of the same (or leftover) install. */
+/** A newer Elevate OS can replace a tray-hidden older copy of the same (or leftover) install. */
 export function shouldKillHolder(current: RunningInstance, holder: RunningInstance | null): boolean {
   if (!holder?.pid || holder.pid === current.pid) return false;
   if (compareVersions(current.version, holder.version) <= 0) return false;

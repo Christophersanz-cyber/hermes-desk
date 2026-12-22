@@ -83,7 +83,7 @@ async function restart(dir: string) {
 }
 
 describe("Cortana colour set", () => {
-  it("is the default on a fresh install, keeps an explicit My Bot pick across restarts, and switches between all sets", async () => {
+  it("is the default on a fresh install, keeps an explicit Elevate OS pick across restarts, and switches between all sets", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "mybot-theme-switch-"));
     // Fresh install: no settings.json yet.
     await boot(dir);
@@ -93,8 +93,8 @@ describe("Cortana colour set", () => {
     expect(document.querySelectorAll('[role="radiogroup"][aria-label="Theme colors"] [role="radio"]')).toHaveLength(3);
     expect(document.querySelector('[aria-label="Theme colors Cortana (default)"]')?.getAttribute("aria-checked")).toBe("true");
 
-    // The owner picks My Bot. That is recorded as a choice and survives restarts (no second migration).
-    await pick("My Bot");
+    // The owner picks Elevate OS. That is recorded as a choice and survives restarts (no second migration).
+    await pick("Elevate OS");
     expect(document.documentElement.dataset.colors).toBe("mybot");
     expect(css("--accent")).toBe("#7c9cff");
     const stored = JSON.parse(readFileSync(path.join(dir, "settings.json"), "utf8"));
@@ -124,7 +124,7 @@ describe("Cortana colour set", () => {
 
     // The older sets still work.
     await openSettings();
-    await pick("My Bot");
+    await pick("Elevate OS");
     expect(document.documentElement.dataset.colors).toBe("mybot");
     expect(css("--accent")).toBe("#3d63f5");
     await pick("Laptop");
@@ -140,9 +140,9 @@ describe("Cortana colour set", () => {
     expect(document.documentElement.dataset.colors).toBe("cortana");
     const migrated = JSON.parse(readFileSync(path.join(dir, "settings.json"), "utf8"));
     expect(migrated).toMatchObject({ themeColors: "cortana", themeColorsMigrated014: true, themeColorsChosen: false, hidden: ["old-bot"] });
-    // Once migrated, a later explicit My Bot stays My Bot.
+    // Once migrated, a later explicit Elevate OS stays Elevate OS.
     await openSettings();
-    await pick("My Bot");
+    await pick("Elevate OS");
     await restart(dir);
     expect(document.documentElement.dataset.colors).toBe("mybot");
     expect(loadSettings(dir, {}).themeColors).toBe("mybot");

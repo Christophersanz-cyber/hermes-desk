@@ -16,7 +16,7 @@ export function UpdatePanel({
   const restart = canInstall(view);
   return (
     <section className="set-group">
-      <h2><span>My Bot updates</span></h2>
+      <h2><span>Elevate OS updates</span></h2>
       <div className="set-card">
         <div className="set-row">
           <div className="grow">
@@ -31,7 +31,7 @@ export function UpdatePanel({
         {view.phase === "available" && view.latest && <p className="meta">Version {view.latest} is ready to download.</p>}
         {view.phase === "downloading" && <p className="meta">Downloading {view.percent ?? 0}%.</p>}
         {view.notes && <p className="meta">What’s new: {view.notes}</p>}
-        {view.portable && view.phase === "ready" && <p className="meta">The portable app does not replace itself. Install My Bot from the setup file to restart into an update.</p>}
+        {view.portable && view.phase === "ready" && <p className="meta">The portable app does not replace itself. Install Elevate OS from the setup file to restart into an update.</p>}
         {restart && <button className="text-btn primary" type="button" onClick={onInstall}>Restart to update</button>}
         <label className="field">
           <span>Connect GitHub for updates</span>

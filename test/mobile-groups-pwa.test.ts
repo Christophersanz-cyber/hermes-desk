@@ -31,7 +31,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const BOTS = [
-  { slug: "my-bot", displayName: "My Bot", avatar: "", pinned: false, preview: "" },
+  { slug: "my-bot", displayName: "Elevate OS", avatar: "", pinned: false, preview: "" },
   { slug: "scout", displayName: "Scout", avatar: "S", pinned: false, preview: "", color: "#A78BFA" },
   { slug: "mail", displayName: "Mail", avatar: "M", pinned: false, preview: "", color: "#2DD4BF" },
 ];

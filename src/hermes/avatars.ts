@@ -18,12 +18,12 @@ export function saveAvatarFile(dataDir: string, owner: string, picture: AvatarPi
   const name = owner.trim().toLowerCase();
   if (!OWNER.test(name)) throw new Error("That picture could not be saved.");
   if (picture.base64.length > MAX_BYTES * 2) {
-    throw new Error("That picture is too large to store. My Bot saves a 256 pixel image as a file instead.");
+    throw new Error("That picture is too large to store. Elevate OS saves a 256 pixel image as a file instead.");
   }
   const bytes = Buffer.from(picture.base64, "base64");
   const webp = picture.mime === "image/webp";
   if (bytes.length < 16 || bytes.length > MAX_BYTES) {
-    throw new Error("That picture is too large to store. My Bot saves a 256 pixel image as a file instead.");
+    throw new Error("That picture is too large to store. Elevate OS saves a 256 pixel image as a file instead.");
   }
   if (webp) {
     if (bytes.subarray(0, 4).toString("ascii") !== "RIFF" || bytes.subarray(8, 12).toString("ascii") !== "WEBP") {

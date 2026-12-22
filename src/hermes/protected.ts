@@ -5,7 +5,7 @@ export function isProtectedProfile(slug: string): boolean {
 }
 
 export class ProtectedProfileError extends Error {
-  constructor(message = "The mail profile is read-only for jobs, persona, and model. My Bot will not change those, or disable, rename, or remove its skills.") {
+  constructor(message = "The mail profile is read-only for jobs, persona, and model. Elevate OS will not change those, or disable, rename, or remove its skills.") {
     super(message);
     this.name = "ProtectedProfileError";
   }

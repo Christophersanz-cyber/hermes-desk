@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 class VoiceStopUiTest {
     @get:Rule val compose = createComposeRule()
 
-    private val bot = Bot("my-bot", "My Bot")
+    private val bot = Bot("my-bot", "Elevate OS")
     private var state by mutableStateOf(
         DeskUiState(status = LinkStatus.Connected, selected = bot, messages = listOf(ChatMessage("1", "assistant", "Hello there"))),
     )

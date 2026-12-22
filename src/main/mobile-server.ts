@@ -78,8 +78,8 @@ const FILES: Record<string, { name: string; type: string }> = {
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const FOLDER = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const RELATIVE = /^[a-zA-Z0-9._/-]{1,180}$/;
-const NO_CLI = "Tailscale was not found on this computer. Install Tailscale, sign in on this PC and on the phone, then turn Mobile off and on. My Bot uses tailscale serve, which stays on your tailnet. It does not use funnel.";
-const SERVE_FAILED = "Tailscale is installed, but My Bot could not publish the private address. Turn Mobile off and on once Tailscale is signed in. The server stays on this computer only.";
+const NO_CLI = "Tailscale was not found on this computer. Install Tailscale, sign in on this PC and on the phone, then turn Mobile off and on. Elevate OS uses tailscale serve, which stays on your tailnet. It does not use funnel.";
+const SERVE_FAILED = "Tailscale is installed, but Elevate OS could not publish the private address. Turn Mobile off and on once Tailscale is signed in. The server stays on this computer only.";
 
 function loopback(address: string | undefined): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
@@ -223,7 +223,7 @@ export async function companionAvatar(dataDir: string, avatar: string): Promise<
 
 function publicMessage(error: unknown): string {
   const message = error instanceof Error ? error.message.trim() : "";
-  if (!message || message.length >= 240 || /[\\/]/.test(message)) return "My Bot could not do that.";
+  if (!message || message.length >= 240 || /[\\/]/.test(message)) return "Elevate OS could not do that.";
   return message;
 }
 
@@ -238,7 +238,7 @@ function phoneMessage(message: DeskMessage, dataDir?: string): Record<string, un
       name: file.name,
       bytes: typeof file.bytes === "number" && Number.isFinite(file.bytes) ? Math.max(0, Math.round(file.bytes)) : 0,
       image: isReplyImage(file.name),
-      // Only files My Bot stored itself can be downloaded by the phone (GET /api/attachment).
+      // Only files Elevate OS stored itself can be downloaded by the phone (GET /api/attachment).
       served: dataDir ? servableAttachment(dataDir, file.path) !== null : false,
     })),
     fallback: message.fallback === true,
@@ -393,7 +393,7 @@ export class Companion {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const server = http.createServer((req, res) => {
         void this.handle(req, res).catch(() => {
-          if (!res.headersSent) send(res, 500, { error: "My Bot could not do that." });
+          if (!res.headersSent) send(res, 500, { error: "Elevate OS could not do that." });
           else res.end();
         });
       });
@@ -426,7 +426,7 @@ export class Companion {
           if (isTailscaleAddress(ip)) {
             const extra = http.createServer((req, res) => {
               void this.handle(req, res).catch(() => {
-                if (!res.headersSent) send(res, 500, { error: "My Bot could not do that." });
+                if (!res.headersSent) send(res, 500, { error: "Elevate OS could not do that." });
                 else res.end();
               });
             });
@@ -448,7 +448,7 @@ export class Companion {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
     }
-    this.note = "My Bot could not open a local port.";
+    this.note = "Elevate OS could not open a local port.";
   }
 
   private async expose(): Promise<void> {
@@ -500,7 +500,7 @@ export class Companion {
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     if (!allowedClient(req.socket.remoteAddress)) {
-      send(res, 403, { error: "My Bot only answers on this computer and your tailnet." });
+      send(res, 403, { error: "Elevate OS only answers on this computer and your tailnet." });
       return;
     }
     if (!this.gate.allow("all", 240, 60_000)) {
@@ -593,7 +593,7 @@ export class Companion {
       try {
         send(res, 200, buildSnapshot({ dataDir: this.options.dataDir, hermesHome: this.hermesHome(), version: this.options.version }));
       } catch {
-        send(res, 500, { error: "My Bot could not read its chats to share them." });
+        send(res, 500, { error: "Elevate OS could not read its chats to share them." });
       }
       return;
     }
@@ -1175,7 +1175,7 @@ export class Companion {
     }
   }
 
-  /** Streams one attachment of one chat message, only from My Bot's own attachments folder. */
+  /** Streams one attachment of one chat message, only from Elevate OS's own attachments folder. */
   private serveAttachment(res: http.ServerResponse, slug: string, id: string, rawIndex: string): void {
     const missing = () => send(res, 404, { error: "That file is not on this computer any more." });
     if (!this.visibleBot(slug)) { send(res, 400, { error: "That bot was not found." }); return; }
@@ -1261,18 +1261,18 @@ export class Companion {
     }
   }
 
-  private async jsonBody(req: http.IncomingMessage, res: http.ServerResponse, limit = 40_000, tooLarge = "My Bot could not read that."): Promise<Record<string, unknown> | null> {
+  private async jsonBody(req: http.IncomingMessage, res: http.ServerResponse, limit = 40_000, tooLarge = "Elevate OS could not read that."): Promise<Record<string, unknown> | null> {
     try {
       const raw = await readBody(req, limit);
       const parsed = raw ? JSON.parse(raw) as unknown : {};
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        send(res, 400, { error: "My Bot could not read that." });
+        send(res, 400, { error: "Elevate OS could not read that." });
         return null;
       }
       return parsed as Record<string, unknown>;
     } catch (error) {
       const oversized = error instanceof Error && error.message === "too large";
-      if (!res.headersSent) send(res, 400, { error: oversized ? tooLarge : "My Bot could not read that." });
+      if (!res.headersSent) send(res, 400, { error: oversized ? tooLarge : "Elevate OS could not read that." });
       return null;
     }
   }

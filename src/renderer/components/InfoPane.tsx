@@ -113,7 +113,7 @@ export function InfoPane({
                 <div className="card-row">
                   <span className="grow">
                     <strong>Private</strong>
-                    <span>{settings.bots[bot.slug]?.privateChats ? "On. My Bot cannot read this chat." : "Off. My Bot can read this chat."}</span>
+                    <span>{settings.bots[bot.slug]?.privateChats ? "On. Elevate OS cannot read this chat." : "Off. Elevate OS can read this chat."}</span>
                   </span>
                   <button
                     className={settings.bots[bot.slug]?.privateChats ? "toggle on" : "toggle"}
@@ -136,7 +136,7 @@ export function InfoPane({
             </section>
             <h3 className="pane-label">Upcoming</h3>
             <section className="card">
-              {bot.protected && <div className="lock">Jobs on the mail profile are shown as Hermes reports them. My Bot will not create, pause, or resume them.</div>}
+              {bot.protected && <div className="lock">Jobs on the mail profile are shown as Hermes reports them. Elevate OS will not create, pause, or resume them.</div>}
               {!cron && <div className="empty">Reading jobs from Hermes…</div>}
               {cron && !cron.ok && <div className="error-list">{cron.error}</div>}
               {cron && cron.ok && cron.jobs.length === 0 && <div className="empty">No upcoming routines.</div>}
@@ -174,7 +174,7 @@ export function InfoPane({
             </section>
             <h3 className="pane-label">When a message matches</h3>
             <section className="card" aria-label="Event routines">
-              <p className="meta">This runs when a message in this chat contains the text. It does not run while My Bot is closed.</p>
+              <p className="meta">This runs when a message in this chat contains the text. It does not run while Elevate OS is closed.</p>
               {routines.map((item) => (
                 <div key={item.id} className="card-row">
                   <span className="grow">

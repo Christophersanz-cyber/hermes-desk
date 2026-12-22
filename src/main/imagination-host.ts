@@ -252,14 +252,14 @@ export function createImaginationHost(
   async function runStart(): Promise<ImaginationStatus> {
     const settings = readSettings();
     if (await probe(settings.appPort)) {
-      log("Your Imagination is already listening. My Bot did not start a second copy.");
+      log("Your Imagination is already listening. Elevate OS did not start a second copy.");
       lastError = "";
       return status();
     }
     if (await probe(settings.comfyPort)) {
       const mine = settings.runtime === "docker" && await ours();
       if (!mine) {
-        const message = "ComfyUI is already running on this computer. My Bot did not start another one.";
+        const message = "ComfyUI is already running on this computer. Elevate OS did not start another one.";
         log(message);
         lastError = message;
         return status();
@@ -278,7 +278,7 @@ export function createImaginationHost(
 
   async function startDocker(settings: ImaginationSettings): Promise<ImaginationStatus> {
     if (!composeFile) {
-      const message = "The Docker compose file is not in this copy of My Bot.";
+      const message = "The Docker compose file is not in this copy of Elevate OS.";
       log(message);
       lastError = message;
       return status();

@@ -2,8 +2,8 @@ export const UPDATE_OWNER = "Christophersanz-cyber";
 export const UPDATE_REPO = "hermes-desk";
 export const CREDENTIAL_TARGET = "My Bot GitHub updates";
 export const NO_TOKEN_DETAIL = "Updates need GitHub access: add a read-only token.";
-export const UNPACKAGED_DETAIL = "This copy is not an installed My Bot. Check now reads GitHub Releases after you install the setup from a Release.";
-export const NO_RELEASE_DETAIL = "No GitHub Release is published for My Bot yet. Check now looks at Releases, not Actions artifacts.";
+export const UNPACKAGED_DETAIL = "This copy is not an installed Elevate OS. Check now reads GitHub Releases after you install the setup from a Release.";
+export const NO_RELEASE_DETAIL = "No GitHub Release is published for Elevate OS yet. Check now looks at Releases, not Actions artifacts.";
 export const PRIVATE_REPO_DETAIL = "GitHub refused access. This repository is private — save a read-only token.";
 export const NETWORK_DETAIL = "Could not reach GitHub to check for a Release.";
 export const CHECK_INTERVAL_MS = 10 * 60 * 1000;
@@ -83,7 +83,7 @@ export function redactSecret(detail: string, secret: string | null): string {
 
 export function reduceUpdate(state: UpdateView, event: FeedEvent, secret: string | null): UpdateView {
   if (event.type === "checking") {
-    return { ...state, phase: "checking", detail: "Checking for a newer My Bot.", percent: null };
+    return { ...state, phase: "checking", detail: "Checking for a newer Elevate OS.", percent: null };
   }
   if (event.type === "available") {
     return {

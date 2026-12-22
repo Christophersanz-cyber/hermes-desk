@@ -554,7 +554,7 @@ fun PairScreen(
         Spacer(Modifier.height(56.dp))
         AppMark(72.dp)
         Spacer(Modifier.height(20.dp))
-        Text("My Bot", color = Fg, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("Elevate OS", color = Fg, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text(
             "Pair once with your laptop over Tailscale. After that the app reconnects on its own, wherever you are.",
@@ -589,7 +589,7 @@ fun PairScreen(
     }
 }
 
-/** My Bot at the top of the list and the drawer: its halo and the live status (Idle, Listening, Thinking, Speaking). */
+/** Elevate OS at the top of the list and the drawer: its halo and the live status (Idle, Listening, Thinking, Speaking). */
 @Composable
 fun BrandRow(state: DeskUiState, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val live = chatHaloState(state)
@@ -600,14 +600,14 @@ fun BrandRow(state: DeskUiState, modifier: Modifier = Modifier, onClick: () -> U
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp)
-            .semantics { contentDescription = "My Bot, $label" }
+            .semantics { contentDescription = "Elevate OS, $label" }
             .testTag("brand-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Halo(if (me != null) botColor(me) else MainBotColor, 40.dp, state = live, level = state.speechLevel)
         Spacer(Modifier.width(12.dp))
         Column {
-            Text("My Bot", color = Fg, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text("Elevate OS", color = Fg, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(
                 label,
                 color = if (live == HaloState.Idle) FgSoft else Fg,
@@ -711,7 +711,7 @@ fun BotListScreen(
             }
         }
         item(key = "chats") { SectionLabel("Bots", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)) }
-        // My Bot sits at the top (BrandRow), so the Bots list holds the other bots.
+        // Elevate OS sits at the top (BrandRow), so the Bots list holds the other bots.
         items(state.bots.filter { it.slug != "my-bot" }, key = { it.slug }) { bot -> BotRow(bot, selected = false) { onSelect(bot) } }
         if (state.groups.isNotEmpty()) {
             item(key = "groups-label") { SectionLabel("Groups", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp).testTag("groups-label")) }
@@ -1132,7 +1132,7 @@ private fun EmptyChat(bot: Bot, haloState: HaloState = HaloState.Idle, level: Fl
         Spacer(Modifier.height(4.dp))
         Text("What can I help with?", color = Fg, fontSize = 16.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text("Chats sync with My Bot on your laptop.", color = FgSoft, fontSize = 14.sp, textAlign = TextAlign.Center)
+        Text("Chats sync with Elevate OS on your laptop.", color = FgSoft, fontSize = 14.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -1355,7 +1355,7 @@ private fun ToolLine(text: String) {
 
 /**
  * The live status line: the latest step the brain really reported (or "Thinking…"), with a light
- * sweep moving left to right across the text. Colours follow the theme (My Bot or Match desktop).
+ * sweep moving left to right across the text. Colours follow the theme (Elevate OS or Match desktop).
  * With animations turned off on the phone, the text is drawn plain.
  */
 @Composable
@@ -1426,7 +1426,7 @@ private fun PageCard(title: String, onOpen: () -> Unit) {
     }
 }
 
-/** A bot My Bot just created from this chat. */
+/** A bot Elevate OS just created from this chat. */
 @Composable
 private fun NewBotCard(name: String, onOpen: () -> Unit) {
     Column(
@@ -2136,13 +2136,13 @@ fun TextsCard(
     SettingsCard("Texts") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Let My Bot use texts", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Let Elevate OS use texts", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text("Find contacts, read texts and send one when you tap Send", color = FgSoft, fontSize = 13.sp, lineHeight = 18.sp)
             }
             Switch(
                 checked = state.textsOn,
                 onCheckedChange = onTextsEnabled,
-                modifier = Modifier.semantics { contentDescription = "Let My Bot use texts" },
+                modifier = Modifier.semantics { contentDescription = "Let Elevate OS use texts" },
                 colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = Accent, uncheckedTrackColor = Hover, uncheckedBorderColor = Line),
             )
         }
@@ -2161,7 +2161,7 @@ fun TextsCard(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "If Android says a setting is restricted, open My Bot in the phone's app info, tap the three dots and choose Allow restricted settings.",
+            "If Android says a setting is restricted, open Elevate OS in the phone's app info, tap the three dots and choose Allow restricted settings.",
             color = FgFaint,
             fontSize = 12.sp,
             lineHeight = 17.sp,

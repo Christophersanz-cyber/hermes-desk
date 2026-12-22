@@ -37,7 +37,7 @@ function commandText(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
-/** Commands that never auto-run: deny or show My Bot's approval card. */
+/** Commands that never auto-run: deny or show Elevate OS's approval card. */
 export function commandBlocked(command: string): boolean {
   const text = commandText(command);
   if (!text) return false;
@@ -129,15 +129,15 @@ export function grokAccessArgs(level: BrainAccessLevel): string[] {
 
 export function hermesAccessHint(level: BrainAccessLevel): string {
   if (level === "readonly") {
-    return "My Bot Brain access is Read-only: you may read and search files on this computer. Do not run commands.";
+    return "Elevate OS Brain access is Read-only: you may read and search files on this computer. Do not run commands.";
   }
   if (level === "full") {
-    return "My Bot Brain access is Full access (no prompts). You may read files and run commands on this computer without waiting. Do not run rm -rf, del /s, format, diskpart, registry edits, git push --force, shutdown, or touch api keys for my bot.docx. Sending, deploying, and deleting still need the user's OK in My Bot.";
+    return "Elevate OS Brain access is Full access (no prompts). You may read files and run commands on this computer without waiting. Do not run rm -rf, del /s, format, diskpart, registry edits, git push --force, shutdown, or touch api keys for my bot.docx. Sending, deploying, and deleting still need the user's OK in Elevate OS.";
   }
-  return "My Bot Brain access is Standard: you may read files and run safe commands (npx, node, npm, pnpm, git without force-push, python, pip, dir/ls, type/cat, where) without waiting. Other commands wait for the user. Never run rm -rf, del /s, format, diskpart, registry edits, git push --force, shutdown, or touch api keys for my bot.docx.";
+  return "Elevate OS Brain access is Standard: you may read files and run safe commands (npx, node, npm, pnpm, git without force-push, python, pip, dir/ls, type/cat, where) without waiting. Other commands wait for the user. Never run rm -rf, del /s, format, diskpart, registry edits, git push --force, shutdown, or touch api keys for my bot.docx.";
 }
 
-/** Sending, deploying, and deleting still stop for My Bot's own OK, even at full access. */
+/** Sending, deploying, and deleting still stop for Elevate OS's own OK, even at full access. */
 export function needsInAppOk(command: string): boolean {
   return /\b(send|deploy|delete|spend)\b/i.test(commandText(command));
 }

@@ -54,7 +54,7 @@ describe("mobile companion", () => {
     expect(usablePort(43123)).toBe(true);
   });
 
-  it("turns off only My Bot's Tailscale Serve mount", () => {
+  it("turns off only Elevate OS's Tailscale Serve mount", () => {
     const pathOff = ["serve", "--https=443", "--set-path=/mybot", "off"];
     const rootOff = ["serve", "--https=443", "--set-path=/", "off"];
     expect(serveOffArgs()).toEqual([pathOff]);

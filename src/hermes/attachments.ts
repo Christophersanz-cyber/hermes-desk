@@ -19,13 +19,13 @@ export const ATTACHMENT_TEXT_MAX = 60_000;
 
 export const ATTACHMENT_EXTENSIONS = new Set(["pdf", "docx", "txt", "csv", "xlsx", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif"]);
 
-export const ATTACHMENT_LIMIT_TEXT = "My Bot reads PDFs up to 12 MB and other attachments up to 4 MB.";
+export const ATTACHMENT_LIMIT_TEXT = "Elevate OS reads PDFs up to 12 MB and other attachments up to 4 MB.";
 
 export function attachmentByteLimit(name: string): number {
   return extensionOf(name) === "pdf" ? PDF_MAX_BYTES : ATTACHMENT_MAX_BYTES;
 }
-export const ATTACHMENT_TYPE = "My Bot can attach a PDF, Word document, Excel sheet, text file, CSV, or photo.";
-export const ATTACHMENT_TOO_MANY = "My Bot can attach up to 8 files at a time.";
+export const ATTACHMENT_TYPE = "Elevate OS can attach a PDF, Word document, Excel sheet, text file, CSV, or photo.";
+export const ATTACHMENT_TOO_MANY = "Elevate OS can attach up to 8 files at a time.";
 export const ATTACHMENT_EMPTY = "That file is empty.";
 export const ATTACHMENT_UNREADABLE = "That file could not be read.";
 

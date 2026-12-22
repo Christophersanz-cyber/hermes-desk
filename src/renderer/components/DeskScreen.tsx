@@ -1054,7 +1054,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected("my-bot"); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: orchestrator, x: event.clientX, y: event.clientY, row: false }); }}>
               <BotFace bot={orchestrator} size={46} state={halo} />
               <span className="orch-copy">
-                <strong>My Bot</strong>
+                <strong>{orchestrator.displayName}</strong>
                 <span className="rail-status" role="status" aria-live="polite" data-state={halo}>{HALO_LABEL[halo]}</span>
               </span>
             </button>
@@ -1062,7 +1062,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           <section className="rail-section" aria-label="Bots">
             <h2 className="section-label rail-label">Bots</h2>
             {!rail.length && !loadError && (
-              <div className="empty">No Hermes profiles were found in {settings.hermesHome}. My Bot did not invent any bots.</div>
+              <div className="empty">No Hermes profiles were found in {settings.hermesHome}. Elevate OS did not invent any bots.</div>
             )}
             {[...pinned, ...loose].map((item) => (
               <BotRow key={item.slug} bot={item} timezone={settings.timezone} state={mode === "hermes" && item.slug === selected ? halo : "idle"} active={mode === "hermes" && item.slug === selected} onSelect={(slug) => { setMode("hermes"); setSelected(slug); }} onContext={(x, y) => setBotMenu({ bot: item, x, y, row: true })} />
@@ -1252,7 +1252,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                 <div className="chat-hero">
                   <Halo size={200} color={botColor(bot.slug, bot.color)} state={halo} />
                   <h2>{greeting(new Date().getHours())}{firstName(account.displayName || accountName) ? `, ${firstName(account.displayName || accountName)}` : ""}</h2>
-                  <p>{bot.slug === "my-bot" ? "Ask My Bot to search, code, or check a tool. Risky steps wait for Approve." : `${bot.displayName} is ready. Ask anything, or pick a start.`}</p>
+                  <p>{bot.slug === "my-bot" ? "Ask Elevate OS to search, code, or check a tool. Risky steps wait for Approve." : `${bot.displayName} is ready. Ask anything, or pick a start.`}</p>
                   <div className="hero-starts" role="group" aria-label="Starters">
                     {STARTERS.map((text) => (
                       <button key={text} type="button" className="hero-chip" onClick={() => {

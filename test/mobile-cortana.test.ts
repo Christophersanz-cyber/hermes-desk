@@ -54,7 +54,7 @@ describe("phone web app: bot colours and bubbles", () => {
       { slug: "mail", displayName: "Mail", avatar: "M", pinned: true, preview: "", color: "#2DD4BF" },
       // An older laptop: no color field at all.
       { slug: "scout", displayName: "Scout", avatar: "S", pinned: false, preview: "" },
-      { slug: "my-bot", displayName: "My Bot", avatar: "", pinned: false, preview: "", color: "not-a-colour" },
+      { slug: "my-bot", displayName: "Elevate OS", avatar: "", pinned: false, preview: "", color: "not-a-colour" },
     ]);
     const app = load();
     await app.boot();
@@ -115,9 +115,9 @@ describe("phone web app: bot colours and bubbles", () => {
 });
 
 describe("phone web app: layout like the laptop rail (0.14)", () => {
-  it("shows My Bot with its live status, then Bots and Tools, in the list and the drawer", async () => {
+  it("shows Elevate OS with its live status, then Bots and Tools, in the list and the drawer", async () => {
     serve([
-      { slug: "my-bot", displayName: "My Bot", avatar: "", pinned: false, preview: "" },
+      { slug: "my-bot", displayName: "Elevate OS", avatar: "", pinned: false, preview: "" },
       { slug: "hermes", displayName: "Hermes", title: "Chief of staff", avatar: "H", pinned: false, preview: "Done." },
       { slug: "mail", displayName: "Mail", title: "Inbox helper", avatar: "M", pinned: false, preview: "" },
     ], { hermes: [] });
@@ -128,9 +128,9 @@ describe("phone web app: layout like the laptop rail (0.14)", () => {
     const app = load();
     await app.boot();
     const status = () => document.querySelector<HTMLElement>(".brand-status");
-    expect(document.querySelector(".brand strong")?.textContent).toBe("My Bot");
+    expect(document.querySelector(".brand strong")?.textContent).toBe("Elevate OS");
     expect(status()?.textContent).toBe("Idle");
-    // Order: My Bot, Bots, Tools. My Bot is not repeated in the Bots list.
+    // Order: Elevate OS, Bots, Tools. Elevate OS is not repeated in the Bots list.
     const order = [...document.querySelectorAll(".brand, h2.label, .bot")].map((node) => node.classList.contains("brand") ? "brand" : node.tagName === "H2" ? node.textContent : (node as HTMLElement).dataset.slug || "tool");
     expect(order.indexOf("brand")).toBe(0);
     expect(order.indexOf("Bots")).toBeLessThan(order.indexOf("hermes"));

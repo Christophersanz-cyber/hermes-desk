@@ -18,7 +18,7 @@ function pendingFromMessages(slug: string, messages: DeskMessage[]): DeskNotific
       at: message.createdAt,
       botId,
       conversationId: message.id,
-      sourceLabel: slug === ORCHESTRATOR_ID ? "My Bot" : slug,
+      sourceLabel: slug === ORCHESTRATOR_ID ? "Elevate OS" : slug,
     }];
   });
 }

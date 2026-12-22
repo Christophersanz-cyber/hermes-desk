@@ -77,11 +77,11 @@ export async function signInConnector(options: {
       res.statusCode = 200;
       res.setHeader("content-type", "text/plain; charset=utf-8");
       if ("code" in result) {
-        res.end("You can close this window and return to My Bot.");
+        res.end("You can close this window and return to Elevate OS.");
         finish(null, result.code);
         return;
       }
-      res.end("My Bot could not finish sign-in.");
+      res.end("Elevate OS could not finish sign-in.");
       if (/\berror=/.test(req.url ?? "")) finish(new Error(result.error));
     };
     for (const server of servers) server.on("request", onRequest);
@@ -113,7 +113,7 @@ export async function signInConnector(options: {
       }),
     });
   } catch {
-    throw new Error(`My Bot could not reach ${brand}'s token URL. Check the network and try Continue again.`);
+    throw new Error(`Elevate OS could not reach ${brand}'s token URL. Check the network and try Continue again.`);
   }
   const body = await response.json().catch(() => null);
   const token = tokenFromResponse(body, { tokenEndpoint: options.server.tokenEndpoint, clientId }, Date.now());

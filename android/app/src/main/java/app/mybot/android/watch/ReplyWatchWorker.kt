@@ -137,7 +137,7 @@ class ReplyWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
             val manager = context.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26 && manager?.getNotificationChannel(CHANNEL) == null) {
                 manager?.createNotificationChannel(NotificationChannel(CHANNEL, "Replies", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "When a reply finishes while My Bot is in the background."
+                    description = "When a reply finishes while Elevate OS is in the background."
                 })
             }
             val open = Intent(context, MainActivity::class.java)

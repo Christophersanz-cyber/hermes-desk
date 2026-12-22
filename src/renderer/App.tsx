@@ -54,7 +54,7 @@ export function App() {
     return () => media.removeEventListener("change", onChange);
   }, [settings]);
 
-  if (!settings) return <div className="empty">Opening My Bot…</div>;
+  if (!settings) return <div className="empty">Opening Elevate OS…</div>;
   return (
     <>
       <div className="drag-strip" />

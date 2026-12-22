@@ -92,7 +92,7 @@ describe("T3 intent and settings", () => {
     const cli = "C:\\Program Files\\T3\\t3.cmd";
     expect(quoteT3Arg(cli).startsWith("\"")).toBe(true);
     const message = "hello & calc.exe > out.txt";
-    const launch = t3ProcessLaunch(cli, ["thread", "start", "proj-hermes", "-", "--title", "My Bot", "--json"], "win32");
+    const launch = t3ProcessLaunch(cli, ["thread", "start", "proj-hermes", "-", "--title", "Elevate OS", "--json"], "win32");
     expect(launch.file).toBe("cmd.exe");
     expect(launch.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
     expect(launch.args.join(" ")).not.toContain(message);

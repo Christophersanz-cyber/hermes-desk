@@ -4,7 +4,7 @@ import type { ThemeChoice } from "./types";
 export const THEME_COLOR_SETS = [
   {
     id: "mybot",
-    label: "My Bot",
+    label: "Elevate OS",
     hint: "Periwinkle accent, deep black",
     default: false,
   },

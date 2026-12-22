@@ -110,7 +110,7 @@ export type ReplyFileOptions = {
   /** Searched for new images when an image tool ran and the reply named no file. */
   cacheDirs?: string[];
   imageToolRan?: boolean;
-  /** Absolute paths already known to exist (files the owner named that My Bot found). Attached like a path in the reply. */
+  /** Absolute paths already known to exist (files the owner named that Elevate OS found). Attached like a path in the reply. */
   extraPaths?: string[];
   /** Leave out audio Hermes's text_to_speech tool made (the owner did not ask for audio). */
   skipMadeSpeech?: boolean;
@@ -269,7 +269,7 @@ export function isImageTool(name: string): boolean {
   return /image_gen|generate_image|image_generate|text_to_image|imagine|dall|flux|stable_diffusion/i.test(name);
 }
 
-/** The phone may only download files My Bot itself stored under `<dataDir>/attachments`. */
+/** The phone may only download files Elevate OS itself stored under `<dataDir>/attachments`. */
 export function servableAttachment(dataDir: string, file: string): string | null {
   const root = realOrNull(path.join(dataDir, "attachments"));
   const real = realOrNull(file);

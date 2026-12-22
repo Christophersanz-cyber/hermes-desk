@@ -2,8 +2,8 @@ const version = document.body.dataset.version || "";
 const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 // Theme colours: "mybot" (default periwinkle) or "desktop" (matches the laptop app).
 const themeColors = {
-  mybot: { label: "My Bot", hint: "Periwinkle accent, deep black", dark: ["#0b0b0c", "#7c9cff", "#232327"], light: ["#ffffff", "#3d63f5", "#f0f0f2"] },
-  desktop: { label: "Match desktop", hint: "Same colours as My Bot on the laptop", dark: ["#121212", "#116dd2", "#3c3c3c"], light: ["#f7f7f7", "#116dd2", "#d7d7d7"] },
+  mybot: { label: "Elevate OS", hint: "Periwinkle accent, deep black", dark: ["#0b0b0c", "#7c9cff", "#232327"], light: ["#ffffff", "#3d63f5", "#f0f0f2"] },
+  desktop: { label: "Match desktop", hint: "Same colours as Elevate OS on the laptop", dark: ["#121212", "#116dd2", "#3c3c3c"], light: ["#f7f7f7", "#116dd2", "#d7d7d7"] },
   cortana: { label: "Cortana (default)", hint: "Navy glass with a blue halo", dark: ["#0a1730", "#3da5ff", "#1c3f73"], light: ["#f3f8ff", "#0b63c7", "#d6e8ff"] },
 };
 function cleanColors(value) {
@@ -79,7 +79,7 @@ function applyColors(value) {
 function setColors(value) {
   const colors = applyColors(value);
   try {
-    // Every pick is stored, My Bot included, so it is never migrated again.
+    // Every pick is stored, Elevate OS included, so it is never migrated again.
     localStorage.setItem("mybot-colors", colors);
     localStorage.setItem("mybot-colors-chosen", "1");
     localStorage.setItem("mybot-colors-migrated014", "1");
@@ -169,7 +169,7 @@ function face(bot) {
 
 function installBar() {
   if (state.installHidden) return "";
-  return `<div class="install"><span>Install My Bot on this phone</span><button class="text-btn primary" id="install">Install</button><button class="text-btn" id="dismiss">Dismiss</button></div>`;
+  return `<div class="install"><span>Install Elevate OS on this phone</span><button class="text-btn primary" id="install">Install</button><button class="text-btn" id="dismiss">Dismiss</button></div>`;
 }
 
 function render() {
@@ -187,12 +187,12 @@ function render() {
 
 function draw() {
   if (state.screen === "offline") {
-    app.innerHTML = `<section class="offline"><div><h2>Laptop offline</h2><p>My Bot on the laptop is not reachable. Leave the laptop on and signed in to Tailscale, then try again.</p><button class="text-btn primary" id="retry">Retry</button></div></section>`;
+    app.innerHTML = `<section class="offline"><div><h2>Laptop offline</h2><p>Elevate OS on the laptop is not reachable. Leave the laptop on and signed in to Tailscale, then try again.</p><button class="text-btn primary" id="retry">Retry</button></div></section>`;
     document.querySelector("#retry").onclick = () => void boot();
     return;
   }
   if (state.screen === "pair") {
-    app.innerHTML = `<section class="offline"><div><h2>Pair this phone</h2><p>On the laptop, open My Bot, Settings, Mobile, and enter the 8-character code. The phone needs Tailscale as well. Version ${esc(version)}</p><form class="pair-form" id="pair-form"><label for="pair-code">Pairing code</label><input id="pair-code" name="pair-code" aria-label="Pairing code" maxlength="9" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" value="${esc(state.pairCode)}" placeholder="K7P3-QD2M" /><button class="text-btn primary" type="submit">Pair</button>${state.error ? `<p role="alert">${esc(state.error)}</p>` : ""}</form></div></section>`;
+    app.innerHTML = `<section class="offline"><div><h2>Pair this phone</h2><p>On the laptop, open Elevate OS, Settings, Mobile, and enter the 8-character code. The phone needs Tailscale as well. Version ${esc(version)}</p><form class="pair-form" id="pair-form"><label for="pair-code">Pairing code</label><input id="pair-code" name="pair-code" aria-label="Pairing code" maxlength="9" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" value="${esc(state.pairCode)}" placeholder="K7P3-QD2M" /><button class="text-btn primary" type="submit">Pair</button>${state.error ? `<p role="alert">${esc(state.error)}</p>` : ""}</form></div></section>`;
     const input = document.querySelector("#pair-code");
     input.oninput = () => { state.pairCode = input.value; };
     document.querySelector("#pair-form").onsubmit = (event) => {
@@ -202,7 +202,7 @@ function draw() {
     return;
   }
   if (state.screen === "settings") {
-    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div><h1>Settings</h1><div class="sub">Version ${esc(version)}</div></div></header><div class="card"><strong>This phone</strong><p>Chat and skills run on the laptop. My Bot does not start a second Hermes gateway.</p><button class="text-btn" id="forget">Forget this phone</button></div>${notifyCard()}${themeCard()}${installBar()}</section>`;
+    app.innerHTML = `<section class="screen"><header class="top"><button class="icon-btn" id="back" aria-label="Back">←</button><div><h1>Settings</h1><div class="sub">Version ${esc(version)}</div></div></header><div class="card"><strong>This phone</strong><p>Chat and skills run on the laptop. Elevate OS does not start a second Hermes gateway.</p><button class="text-btn" id="forget">Forget this phone</button></div>${notifyCard()}${themeCard()}${installBar()}</section>`;
     document.querySelector("#back").onclick = () => { state.screen = "list"; render(); };
     for (const button of document.querySelectorAll(".theme-option[data-colors]")) {
       button.onclick = () => { setColors(button.dataset.colors); render(); };
@@ -294,7 +294,7 @@ function draw() {
       : state.bots.find((item) => item.slug === state.slug) || { slug: state.slug, displayName: state.title };
     const color = botColor(bot);
     const halo = chatHaloState();
-    const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${haloHtml(color, 120, halo)}<h2>${esc(state.title)}</h2><p class="ask">What can I help with?</p><p>Chats sync with My Bot on your laptop.</p></div>`;
+    const empty = state.messages.length || live || thinking ? "" : `<div class="empty-chat">${haloHtml(color, 120, halo)}<h2>${esc(state.title)}</h2><p class="ask">What can I help with?</p><p>Chats sync with Elevate OS on your laptop.</p></div>`;
     const ids = state.messages.map((message) => message.id);
     const stickNow = !sameChat || wasAtBottom || state.forceBottom;
     if (stickNow) state.pendingNew = 0;
@@ -442,12 +442,12 @@ function greeting() {
   return hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
 }
 
-/** My Bot at the top: its halo and the live status of the chat (Idle, Thinking, Speaking). */
+/** Elevate OS at the top: its halo and the live status of the chat (Idle, Thinking, Speaking). */
 function brandHtml(id = "brand") {
-  const me = state.bots.find((bot) => bot.slug === "my-bot") || { slug: "my-bot", displayName: "My Bot" };
+  const me = state.bots.find((bot) => bot.slug === "my-bot") || { slug: "my-bot", displayName: "Elevate OS" };
   const live = chatHaloState();
   const label = live.charAt(0).toUpperCase() + live.slice(1);
-  return `<button type="button" class="brand" id="${id}" data-slug="my-bot" aria-label="My Bot, ${label}">${haloHtml(botColor(me), 40, live)}<span class="brand-copy"><strong>My Bot</strong><span class="brand-status" data-state="${live}" role="status">${label}</span></span></button>`;
+  return `<button type="button" class="brand" id="${id}" data-slug="my-bot" aria-label="Elevate OS, ${label}">${haloHtml(botColor(me), 40, live)}<span class="brand-copy"><strong>Elevate OS</strong><span class="brand-status" data-state="${live}" role="status">${label}</span></span></button>`;
 }
 
 /** Group chats (0.14.1). An older laptop answers 404 and the list stays empty, so the section never shows. */
@@ -715,7 +715,7 @@ async function pairWithCode(raw) {
   }
 }
 
-/** A bot My Bot just created from chat: reload the list so it shows, then open it. */
+/** A bot Elevate OS just created from chat: reload the list so it shows, then open it. */
 async function refreshBotList() {
   try {
     const bots = await api("/api/bots");
@@ -1049,14 +1049,15 @@ function notifyCard() {
   if (typeof Notification === "undefined") return "";
   const granted = Notification.permission === "granted";
   const denied = Notification.permission === "denied";
-  return `<div class="card"><strong>Reply notifications</strong><p>${granted ? "On. When a reply finishes while My Bot is in the background, this phone shows a notification." : denied ? "Blocked in this browser's site settings. Replies still appear when you come back." : "Get a notification when a reply finishes while My Bot is in the background."}</p>${granted || denied ? "" : `<button class="text-btn primary" id="notify">Turn on</button>`}</div>`;
+  return `<div class="card"><strong>Reply notifications</strong><p>${granted ? "On. When a reply finishes while Elevate OS is in the background, this phone shows a notification." : denied ? "Blocked in this browser's site settings. Replies still appear when you come back." : "Get a notification when a reply finishes while Elevate OS is in the background."}</p>${granted || denied ? "" : `<button class="text-btn primary" id="notify">Turn on</button>`}</div>`;
 }
 
 /** Only when the page is hidden and the person allowed notifications; otherwise the chat catches up on return. */
 function notifyReply(slug, text) {
   if (typeof document === "undefined" || !document.hidden) return false;
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
-  const name = state.bots.find((bot) => bot.slug === slug)?.displayName || state.title || "My Bot";
+  const raw = state.bots.find((bot) => bot.slug === slug)?.displayName || state.title || "Elevate OS";
+  const name = (!raw || raw === "My Bot") ? "Elevate OS" : raw;
   const body = String(text || "").replace(/\s+/g, " ").trim().slice(0, 140);
   const options = { body, tag: `reply-${slug}`, data: { slug } };
   const title = `${name} replied`;

@@ -64,12 +64,12 @@ describe("v0.16.8 Forms and Deal Package UI", () => {
     const add = [...host.querySelectorAll("button")].find((node) => node.textContent === "Add to deal");
     await act(async () => { add?.click(); });
     expect(host.textContent).toContain("The original stays in Forms & Templates");
-    expect(host.textContent).toContain("Clients with portal access, and approved buyers with a signed NDA, can open files added to the deal.");
+    expect(host.textContent).toContain("Clients with Elevate Web OS access, and approved buyers with a signed NDA, can open files added to the deal.");
     const cancel = [...host.querySelectorAll("button")].find((node) => node.textContent === "Cancel");
     await act(async () => { cancel?.click(); });
     const request = [...host.querySelectorAll("button")].find((node) => node.textContent === "Request from client");
     await act(async () => { request?.click(); });
-    expect(host.textContent).toContain("The blank form is added to this deal, and anyone with client portal access to the deal can open it.");
+    expect(host.textContent).toContain("The blank form is added to this deal, and anyone with Elevate Web OS access to the deal can open it.");
     expect(host.textContent).toContain("The request appears on their Documents page.");
     expect(host.textContent).toContain("No email is sent");
     expect(host.textContent).not.toContain("hosted schema");

@@ -114,7 +114,7 @@ describe("texting router", () => {
   });
 });
 
-describe("My Bot MCP for brains", () => {
+describe("Elevate OS MCP for brains", () => {
   it("puts the my-bot stdio entry in Claude's config without secrets", () => {
     const config = JSON.parse(claudeBrainMcpConfig([], LAUNCH)) as { mcpServers: Record<string, Record<string, unknown>> };
     expect(config.mcpServers["my-bot"]).toEqual({ type: "stdio", command: LAUNCH.command, args: [...LAUNCH.args, BRAIN_CLIENT_FLAG], env: { ELECTRON_RUN_AS_NODE: "1" } });

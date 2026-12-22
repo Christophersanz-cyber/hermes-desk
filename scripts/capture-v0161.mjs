@@ -20,7 +20,7 @@ function profile(slug, files) {
 }
 
 profile("my-bot", {
-  "SOUL.md": "You are My Bot on this capture VM.\n",
+  "SOUL.md": "You are Elevate OS on this capture VM.\n",
   "config.yaml": "model:\n  provider: claude\n",
   "profile.yaml": "description: Orchestrator\ntitle: Orchestrator\n",
 });

@@ -46,6 +46,7 @@ import { reviewDecision } from "../shared/review";
 import { wantsCursorCloud } from "../shared/cursor";
 import { accountFromInput, connectorById } from "../shared/connectors";
 import { ORCHESTRATOR_ID, assembleRegistry, connectionFor, customCapability, emptyLive, emptyProbe, type HostProbe, type LiveLinks, type RegistryTool } from "../shared/registry";
+import { assistantDisplayName } from "../shared/brand";
 import { programBase } from "../shared/subscription-auth";
 import { attachmentNote, earlierAttachmentNote, prepareAttachments } from "./attachments";
 import { collectReplyFiles, isImageTool } from "./reply-files";
@@ -247,7 +248,7 @@ export function createDesk(options: {
   vaultPlatform?: string;
   modelAvailability?: () => Promise<ModelAvailability>;
   mcpServers?: () => Promise<SessionMcpServer[]>;
-  /** The paired phone: whether it is connected, and the stdio bridge launch brains use to reach My Bot's phone tools. */
+  /** The paired phone: whether it is connected, and the stdio bridge launch brains use to reach Elevate OS's phone tools. */
   phoneTools?: { connected: () => boolean; launch: () => LocalMcpLaunch };
   usageMeter?: UsageMeterService;
   t3?: { status: () => Promise<T3Status>; run: (job: T3Job) => Promise<string> };
@@ -363,9 +364,9 @@ export function createDesk(options: {
 
   const displayName = (slug: string) => {
     const custom = settings.bots[slug]?.displayName?.trim();
+    if (slug === ORCHESTRATOR_ID) return assistantDisplayName(custom);
     if (custom) return custom;
     if (slug === "default") return "Hermes";
-    if (slug === ORCHESTRATOR_ID) return "My Bot";
     return slug.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
   };
 
@@ -413,7 +414,7 @@ export function createDesk(options: {
     const chosen = pickClaudeModel(settings.claudeModel || DEFAULT_CLAUDE_MODEL, []);
     return {
       slug: ORCHESTRATOR_ID,
-      displayName: "My Bot",
+      displayName: assistantDisplayName(settings.bots[ORCHESTRATOR_ID]?.displayName),
       title: "Orchestrator",
       description: "Routes work across the tools on this computer.",
       avatar: "M",
@@ -665,7 +666,7 @@ export function createDesk(options: {
       const place = isDashboardTool(tool.id)
         ? "Settings, in Dashboards. Pin it there to keep it on the side rail"
         : "the side rail";
-      return `${tool.name} opens in ${place}. Sign in there. My Bot does not call an API for it.`;
+      return `${tool.name} opens in ${place}. Sign in there. Elevate OS does not call an API for it.`;
     }
     if (tool.invoke === "ollama") {
       const listed = await ollamaModels();
@@ -791,7 +792,7 @@ export function createDesk(options: {
         return "Connect that service in Settings, on the Connectors page.";
       }
       if (isXEndpoint(tool.endpoint)) {
-        if (!secret) return "Connect X in Settings, on the Connectors page. My Bot does not use an xAI key.";
+        if (!secret) return "Connect X in Settings, on the Connectors page. Elevate OS does not use an xAI key.";
         return callX({ token: secret, input: step.input, signal });
       }
       return postTool(tool.endpoint, "http", step.input, signal);
@@ -807,7 +808,7 @@ export function createDesk(options: {
   const textingChats = new TextingChats();
 
   /**
-   * My Bot's phone tools for one Claude or Codex turn, only while the phone is connected (so ordinary
+   * Elevate OS's phone tools for one Claude or Codex turn, only while the phone is connected (so ordinary
    * chats start no extra process). The bridge entry holds a command and arguments, never the token.
    */
   const brainMcp = (): { claudeConfig: string; codexArgs: string[] } | undefined => {
@@ -1255,7 +1256,7 @@ export function createDesk(options: {
       return { settings: cleanFallback(settings.fallback), cooldowns: cooldowns.snapshot(), lastSync: fallbackSync };
     },
     syncFallbackConfig,
-    /** Only the My Bot MCP entry in each Hermes profile (the headless node uses this; fallback_providers stays alone). */
+    /** Only the Elevate OS MCP entry in each Hermes profile (the headless node uses this; fallback_providers stays alone). */
     syncPhoneMcp: (): HermesMcpRow[] => syncHermesMcp({ hermesHome: settings.hermesHome, launch: options.phoneTools ? options.phoneTools.launch() : null }),
     /** Whether the phone's text tools can reach this chat's brain right now (for the chat status line). */
     phoneTools: (slug: string): PhoneToolsState => phoneToolsFor(slug),
@@ -1335,9 +1336,9 @@ export function createDesk(options: {
         throw new Error("Use a short lowercase name, such as front-desk.");
       }
       assertWritableProfile(slug);
-      if (slug === ORCHESTRATOR_ID) throw new Error("my-bot is My Bot itself. Choose another name.");
+      if (slug === ORCHESTRATOR_ID) throw new Error("my-bot is Elevate OS itself. Choose another name.");
       if (profileDirectory(settings.hermesHome, slug)) {
-        throw new Error("That profile already exists. My Bot will not overwrite it.");
+        throw new Error("That profile already exists. Elevate OS will not overwrite it.");
       }
       const args = ["profile", "create", slug, "--no-alias"];
       const description = input.description.trim().slice(0, 240);
@@ -1366,7 +1367,7 @@ export function createDesk(options: {
       void syncFallbackConfig();
       return slug;
     },
-    /** "Create a new bot named …" from the My Bot chat. Creates it right away; never overwrites. */
+    /** "Create a new bot named …" from the Elevate OS chat. Creates it right away; never overwrites. */
     async createBotFromRequest(request: BotRequest): Promise<{ slug: string; displayName: string; text: string }> {
       const everything = [request.displayName, request.title, request.description, ...request.rules, ...request.skills.flatMap((skill) => [skill.name, skill.instructions])].join("\n");
       if (holdsSecret(everything)) {
@@ -1380,9 +1381,9 @@ export function createDesk(options: {
       if (taken(request.slug)) {
         const free = nextFreeSlug(request.slug, taken);
         const why = isProtectedProfile(request.slug)
-          ? "mail is the read-only mail profile, and My Bot never changes it"
+          ? "mail is the read-only mail profile, and Elevate OS never changes it"
           : request.slug === ORCHESTRATOR_ID
-            ? "my-bot is My Bot itself"
+            ? "my-bot is Elevate OS itself"
             : `a bot with the profile id ${request.slug} already exists`;
         const hint = free ? ` Try again with the name ${request.displayName} ${free.slice(request.slug.length + 1) || "2"} (profile id ${free}).` : " Choose a different name.";
         throw new Error(`I did not create it: ${why}. Nothing was changed.${hint}`);
@@ -1412,7 +1413,7 @@ export function createDesk(options: {
       }
       const lines = [`Created ${request.displayName}${request.title ? `, ${request.title}` : ""} (profile id ${slug}). It is on the side rail with your other bots.`];
       if (request.description) lines.push("", `Job: ${request.description}`);
-      lines.push("", request.rules.length ? `Rules (${request.rules.length}), written into its persona:` : "Rules: none given. It has the standard My Bot persona lines only.");
+      lines.push("", request.rules.length ? `Rules (${request.rules.length}), written into its persona:` : "Rules: none given. It has the standard Elevate OS persona lines only.");
       for (const rule of request.rules) lines.push(`- ${rule}`);
       lines.push("", made.length ? `Skills (${made.length}):` : "Skills: none given.");
       for (const skill of made) lines.push(`- ${skill.name} (skills/${skill.folder})${skill.steps ? "" : ". No steps were given, so it holds only the name."}`);
@@ -1557,14 +1558,14 @@ export function createDesk(options: {
       return { ...readComputer(requireProfile(slug), slug), protected: isProtectedProfile(slug) };
     },
     saveComputer(slug: string, draft: ComputerDraft): ComputerConfig {
-      if (slug === ORCHESTRATOR_ID) throw new Error("My Bot runs on this computer. It does not use a Hermes container.");
+      if (slug === ORCHESTRATOR_ID) throw new Error("Elevate OS runs on this computer. It does not use a Hermes container.");
       return { ...saveComputer(requireProfile(slug), slug, draft), protected: isProtectedProfile(slug) };
     },
     screenStatus(slug: string): Promise<ScreenStatus> {
       if (slug === ORCHESTRATOR_ID) {
         return Promise.resolve({
           available: false,
-          detail: "My Bot does not run a container, so it has no remote screen.",
+          detail: "Elevate OS does not run a container, so it has no remote screen.",
           endpoint: null,
         });
       }
@@ -1574,7 +1575,7 @@ export function createDesk(options: {
       if (slug === ORCHESTRATOR_ID) {
         return Promise.resolve({
           installed: false,
-          detail: "My Bot does not run a container.",
+          detail: "Elevate OS does not run a container.",
           installUrl: null,
           state: "missing",
           disk: null,
@@ -2805,7 +2806,7 @@ export function createDesk(options: {
             });
             push({ type: "done", text: pageReply.text, ...(pageReply.page ? { page: pageReply.page } : {}) });
           } catch (error) {
-            const message = error instanceof Error ? readableHermesError(redact(error.message)) : "My Bot could not answer. Try again.";
+            const message = error instanceof Error ? readableHermesError(redact(error.message)) : "Elevate OS could not answer. Try again.";
             remember({
               id: randomUUID(),
               role: "error",

@@ -189,7 +189,7 @@ export function buildHaloPromptBundle(
   const custom = input.customPrompt?.trim();
   if (!custom) return { ok: false, message: "Pick a Halo skill or enter an advisor prompt." };
   return {
-    system: "You are Halo, Elevation HFC's sell-side M&A advisor inside My Bot. Use only the structured engagement context provided. Never request or use external paid API keys.",
+    system: "You are Halo, Elevation HFC's sell-side M&A advisor inside Elevate OS. Use only the structured engagement context provided. Never request or use external paid API keys.",
     user: `${custom}\n\nContext:\n${contextText}`,
     draftOnlyEmail: false,
     skillId: "custom",
@@ -236,7 +236,7 @@ export function resolveHaloBrain(engine: ElevationHaloEngine, deskBrain: string)
 }
 
 export function haloEngineLabel(engine: ElevationHaloEngine): string {
-  if (engine === "default") return "Follow My Bot default";
+  if (engine === "default") return "Follow Elevate OS default";
   if (engine === "claude-code") return "Claude Code";
   if (engine === "codex") return "Codex";
   return "Ollama";
@@ -244,8 +244,8 @@ export function haloEngineLabel(engine: ElevationHaloEngine): string {
 
 export function haloProviderUnavailableMessage(engine: ElevationHaloEngine, brain: BrainId): string {
   const setting = engine === "default"
-    ? "Settings → My Bot → choose Claude Code, Codex, or Ollama as your default brain, and sign in or start Ollama."
-    : `Settings → Workspaces → Elevation HFC → Halo engine (${haloEngineLabel(engine)}), then My Bot settings to sign in to ${brain === "chatgpt" ? "Codex" : brain === "ollama" ? "Ollama" : "Claude Code"}.`;
+    ? "Settings → Elevate OS → choose Claude Code, Codex, or Ollama as your default brain, and sign in or start Ollama."
+    : `Settings → Workspaces → Elevation HFC → Halo engine (${haloEngineLabel(engine)}), then Elevate OS settings to sign in to ${brain === "chatgpt" ? "Codex" : brain === "ollama" ? "Ollama" : "Claude Code"}.`;
   if (brain === "ollama") return `Ollama is not running or has no models. Open ${setting}`;
   if (brain === "chatgpt") return `Codex is not available on this laptop. Open ${setting}`;
   return `Claude Code is not available on this laptop. Open ${setting}`;

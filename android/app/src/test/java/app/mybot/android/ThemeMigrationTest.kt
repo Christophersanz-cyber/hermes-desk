@@ -20,7 +20,7 @@ class ThemeMigrationTest {
     @Test
     fun aRealPickIsKept() {
         assertEquals("desktop", themeColorsAfterMigration(stored = "desktop", migrated = false, chosen = false))
-        // After the switch, an explicit My Bot stays My Bot for good.
+        // After the switch, an explicit Elevate OS stays Elevate OS for good.
         assertEquals("mybot", themeColorsAfterMigration(stored = "mybot", migrated = true, chosen = true))
         assertEquals("mybot", themeColorsAfterMigration(stored = "mybot", migrated = false, chosen = true))
         assertEquals("mybot", themeColorsAfterMigration(stored = "mybot", migrated = true, chosen = false))

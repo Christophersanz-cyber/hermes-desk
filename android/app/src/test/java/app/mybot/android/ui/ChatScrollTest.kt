@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 class ChatScrollTest {
     @get:Rule val compose = createComposeRule()
 
-    private val myBot = Bot("my-bot", "My Bot")
+    private val myBot = Bot("my-bot", "Elevate OS")
     private val mail = Bot("mail", "Mail")
 
     private fun history(prefix: String, n: Int) =

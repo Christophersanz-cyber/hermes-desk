@@ -9,7 +9,7 @@ import { isProtectedProfile } from "./protected";
 export type HermesMcpRow = { slug: string; written: boolean; skipped?: string };
 
 /**
- * Put My Bot's stdio bridge into each writable profile's `mcp_servers`, so Hermes (Nous and free
+ * Put Elevate OS's stdio bridge into each writable profile's `mcp_servers`, so Hermes (Nous and free
  * models) sees the phone tools. Only the command and its arguments are written. The HTTP token
  * stays in mcp-session.json, which the bridge reads at start. A backup is kept.
  */

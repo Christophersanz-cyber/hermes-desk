@@ -1,8 +1,8 @@
 {
   "name": "hermes-desk",
-  "version": "0.16.8",
+  "version": "0.16.9",
   "private": true,
-  "description": "My Bot, a Windows desk for Christopher's Hermes profiles and AI tools.",
+  "description": "Elevate OS, a Windows desk for Christopher's Hermes profiles and AI tools.",
   "author": "Christopher Sanz",
   "main": "dist/main/index.js",
   "scripts": {

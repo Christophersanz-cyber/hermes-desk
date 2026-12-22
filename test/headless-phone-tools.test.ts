@@ -68,7 +68,7 @@ describe("headless phone tools", () => {
   });
 
   it("launches the desktop bridge as plain Node inside MyBot.exe, with the env in every brain's config", () => {
-    const launch = desktopBridgeLaunch({ execPath: "C:\\Apps\\MyBot.exe", mainDir: "C:\\Apps\\resources\\app.asar\\dist\\main", dataDir: "C:\\Users\\c\\AppData\\Roaming\\My Bot" });
+    const launch = desktopBridgeLaunch({ execPath: "C:\\Apps\\MyBot.exe", mainDir: "C:\\Apps\\resources\\app.asar\\dist\\main", dataDir: "C:\\Users\\c\\AppData\\Roaming\\Elevate OS" });
     expect(launch.command).toBe("C:\\Apps\\MyBot.exe");
     expect(launch.args[0]).toMatch(/mcp-stdio\.js$/);
     expect(launch.args).toContain("--data");
@@ -87,7 +87,7 @@ describe("headless phone tools", () => {
     expect(syncHermesMcp({ hermesHome: home, launch }).every((row) => !row.written)).toBe(true);
   });
 
-  it("keeps the bridge up and answers each request when My Bot is not open", async () => {
+  it("keeps the bridge up and answers each request when Elevate OS is not open", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "mybot-closed-"));
     const stdin = new PassThrough();
     const stdout = new PassThrough();
@@ -102,7 +102,7 @@ describe("headless phone tools", () => {
     await done;
     const lines = Buffer.concat(out).toString("utf8").trim().split("\n").map((line) => JSON.parse(line) as { id: number; error: { message: string } });
     expect(lines.map((line) => line.id)).toEqual([1, 2]);
-    expect(lines[0].error.message).toMatch(/My Bot is not open/);
+    expect(lines[0].error.message).toMatch(/Elevate OS is not open/);
   });
 
   it("runs the stdio bridge with client=brain against the node host", async () => {

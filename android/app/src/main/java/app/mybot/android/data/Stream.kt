@@ -20,7 +20,7 @@ data class ApprovalPrompt(val id: String, val text: String)
 fun approvalPrompt(id: String, text: String): ApprovalPrompt? {
     val clean = id.trim()
     if (clean.isEmpty()) return null
-    return ApprovalPrompt(clean, text.trim().ifBlank { "My Bot needs approval before it continues." })
+    return ApprovalPrompt(clean, text.trim().ifBlank { "Elevate OS needs approval before it continues." })
 }
 
 /** HTTP responses are final. Only a missing status (offline or a dropped connection) is retried. */
@@ -134,7 +134,7 @@ fun reduceStream(
             else if (!notice) state.copy(activity = text.trim())
             else state.copy(messages = state.messages + ChatMessage(id = id.ifBlank { "note-${state.messages.size}" }, role = "status", text = text, fallback = fallback))
         }
-        "error" -> state.copy(notice = text.ifBlank { "My Bot could not finish that." }, streaming = "", activity = "", workStart = "")
+        "error" -> state.copy(notice = text.ifBlank { "Elevate OS could not finish that." }, streaming = "", activity = "", workStart = "")
         else -> state
     }
 }

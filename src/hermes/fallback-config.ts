@@ -9,7 +9,7 @@ import { listProfileLocations } from "./paths";
 import { isProtectedProfile } from "./protected";
 
 /**
- * Hermes providers My Bot may put in a profile's `fallback_providers`. Each one is a
+ * Hermes providers Elevate OS may put in a profile's `fallback_providers`. Each one is a
  * subscription login or a free local model. Paid API-key providers (anthropic with an API key,
  * openai-api, xai with a key, openrouter, ...) never appear here.
  */
@@ -178,7 +178,7 @@ export function hermesFallbackEntries(options: {
   return entries;
 }
 
-const WRITTEN_NOTE = " Written by My Bot: subscription and free brains only, never a paid API key.";
+const WRITTEN_NOTE = " Written by Elevate OS: subscription and free brains only, never a paid API key.";
 
 function markWritten(doc: Document): void {
   if (!isMap(doc.contents)) return;
@@ -235,7 +235,7 @@ export function syncHermesFallback(options: {
       continue;
     }
     doc.set("fallback_providers", entries);
-    // The legacy single fallback could name a paid API provider; My Bot owns the chain now.
+    // The legacy single fallback could name a paid API provider; Elevate OS owns the chain now.
     if (legacy) doc.delete("fallback_model");
     markWritten(doc);
     if (existsSync(file)) backupFile(profile.directory, "config.yaml", file);

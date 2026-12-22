@@ -72,7 +72,7 @@ class SecureStore(context: Context) {
         get() = prefs.getBoolean("speakReplies", true)
         set(value) { prefs.edit().putBoolean("speakReplies", value).apply() }
 
-    /** Whether My Bot may use this phone's texts. Off until the owner turns it on in Settings. */
+    /** Whether Elevate OS may use this phone's texts. Off until the owner turns it on in Settings. */
     var textsEnabled: Boolean
         get() = prefs.getBoolean("textsEnabled", false)
         set(value) { prefs.edit().putBoolean("textsEnabled", value).apply() }

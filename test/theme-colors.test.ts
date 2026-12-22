@@ -67,7 +67,7 @@ describe("theme colors", () => {
     expect(THEME_COLOR_SETS.map((item) => item.id)).toEqual(["mybot", "desktop", "cortana"]);
   });
 
-  it("does not invert the top-left My Bot bar and puts the sparkle on the brain pill", () => {
+  it("does not invert the top-left Elevate OS bar and puts the sparkle on the brain pill", () => {
     const css = readFileSync("src/renderer/styles.css", "utf8");
     const picker = readFileSync("src/renderer/components/ModelPicker.tsx", "utf8");
     const settings = readFileSync("src/renderer/components/SettingsScreen.tsx", "utf8");

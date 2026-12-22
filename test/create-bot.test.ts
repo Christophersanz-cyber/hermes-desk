@@ -149,7 +149,7 @@ describe("shared bot defaults", () => {
   });
 });
 
-describe("create a bot from the My Bot chat", () => {
+describe("create a bot from the Elevate OS chat", () => {
   it("creates the profile, persona, and skills with no confirmation step", async () => {
     const { home, data } = tempHome();
     const calls: string[][] = [];
@@ -218,12 +218,12 @@ describe("create a bot from the My Bot chat", () => {
     expect(secret?.text).toMatch(/looks like a key/);
     expect(existsSync(path.join(home, "profiles", "keys"))).toBe(false);
     expect(calls.some((args) => args[1] === "create")).toBe(false);
-    const own = await chat(desk, "create a new bot named My Bot");
-    expect(own?.text).toMatch(/My Bot itself|already have a bot named My Bot/);
+    const own = await chat(desk, "create a new bot named Elevate OS");
+    expect(own?.text).toMatch(/Elevate OS itself|already have a bot named Elevate OS/);
     expect(readdirSync(path.join(home, "profiles"))).toEqual([]);
   });
 
-  it("only runs in the My Bot chat", async () => {
+  it("only runs in the Elevate OS chat", async () => {
     const { home, data } = tempHome();
     writeProfile(home, "helper", { "SOUL.md": "Helper.\n" });
     const desk = createDesk({ dataDir: data, env: { HERMES_HOME: home }, runner: hermes(home, []) });

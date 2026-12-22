@@ -98,12 +98,12 @@ describe("subscription CLIs", () => {
     expect(grokPrintArgs("grok", null, "hello").join(" ")).not.toContain("-m");
     expect(grokStreamText(JSON.stringify({ sessionId: "session-abcd", agentResult: PLAN })).sessionId).toBe("session-abcd");
     expect(grokStreamText(JSON.stringify({ sessionId: "session-abcd", agentResult: PLAN })).text).toContain("Hello from the subscription");
-    expect(subscriptionNotice("grok", "missing", false)).toBe("Grok Build is not installed. My Bot does not call xAI without the grok CLI.");
+    expect(subscriptionNotice("grok", "missing", false)).toBe("Grok Build is not installed. Elevate OS does not call xAI without the grok CLI.");
     expect(earlierTranscript([
       { role: "user", text: "first" },
       { role: "assistant", text: "reply" },
       { role: "user", text: "second" },
-    ])).toBe("User: first\nMy Bot: reply");
+    ])).toBe("User: first\nElevate OS: reply");
     expect(claudeStreamText(stream("session-1234")).text).toContain("Hello from the subscription");
     expect(codexStreamText([
       JSON.stringify({ type: "thread.started", thread_id: "thread-1234" }),
@@ -487,7 +487,7 @@ describe("context after a model switch", () => {
   ];
 
   it("gives a resumed brain only what it missed, never its own turns or the new message", () => {
-    expect(missedTranscript(chat, CLAUDE)).toBe("User: lets try this again\nMy Bot: I can't send texts.");
+    expect(missedTranscript(chat, CLAUDE)).toBe("User: lets try this again\nElevate OS: I can't send texts.");
     // Nothing missed when this brain answered last.
     expect(missedTranscript(chat.slice(0, 3), CLAUDE)).toBe("");
     // A brain that never answered here gets the recent messages.

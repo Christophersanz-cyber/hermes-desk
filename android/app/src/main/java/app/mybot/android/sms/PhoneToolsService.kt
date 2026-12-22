@@ -62,7 +62,7 @@ class PhoneToolsService : Service() {
         if (Build.VERSION.SDK_INT >= 26 && manager?.getNotificationChannel(CHANNEL_ID) == null) {
             manager?.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Texts bridge", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Keeps My Bot connected so your bots can read and draft texts while the screen is off."
+                    description = "Keeps Elevate OS connected so your bots can read and draft texts while the screen is off."
                     setShowBadge(false)
                 }
             )
@@ -71,7 +71,7 @@ class PhoneToolsService : Service() {
         val tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("My Bot Texts bridge active")
+            .setContentTitle("Elevate OS Texts bridge active")
             .setContentText("Ready for text requests while the screen is off.")
             .setOngoing(true)
             .setSilent(true)

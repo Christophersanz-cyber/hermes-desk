@@ -33,12 +33,12 @@ describe("settings that apply", () => {
   it("uses one version and the Gradle artifact name", () => {
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe("0.16.8");
+    expect(APP_VERSION).toBe("0.16.9");
     const settings = readFileSync(path.join(root, "src/renderer/components/SettingsScreen.tsx"), "utf8");
-    expect(settings).toContain("My Bot {version}");
+    expect(settings).toContain("Elevate OS {version}");
     expect(settings).toContain("Brain access");
     expect(settings).toContain("Full access (no prompts)");
-    expect(settings).toContain("Sending, deploying, and deleting through My Bot tools still need your OK.");
+    expect(settings).toContain("Sending, deploying, and deleting through Elevate OS tools still need your OK.");
     expect(settings).toContain("boot?.version ?? APP_VERSION");
     expect(settings).not.toContain("update?.current ?? APP_VERSION");
     expect(settings).toContain("boot?.execPath");
@@ -50,8 +50,8 @@ describe("settings that apply", () => {
     const gradle = readFileSync(path.join(root, "android/app/build.gradle.kts"), "utf8");
     const version = gradle.match(/versionName = "([^"]+)"/)?.[1];
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
-    expect(version).toBe("1.4.8");
-    expect(gradle).toContain("versionCode = 37");
+    expect(version).toBe("1.4.9");
+    expect(gradle).toContain("versionCode = 38");
     // The phone reads version.json (versionName + versionCode). The APK file name is not the version.
     expect(workflow).toContain("version.json");
     expect(workflow).toContain("versionCode");
@@ -134,7 +134,7 @@ describe("settings that apply", () => {
     expect(activeModelText(view.label, view.model)).toBe("Nous (nous)");
   });
 
-  it("passes Piper speed and a numeric speaker, and keeps My Bot off the Hermes pickers", () => {
+  it("passes Piper speed and a numeric speaker, and keeps Elevate OS off the Hermes pickers", () => {
     expect(piperArgs("model.onnx", "out.wav", "3", 1.25)).toEqual([
       "--model", "model.onnx",
       "--output_file", "out.wav",
@@ -156,7 +156,7 @@ describe("settings that apply", () => {
     expect(settings).toContain("English is the only language in this build.");
     expect(settings).toContain("This is not a switch");
     expect(settings).toContain("There is no device list to manage.");
-    expect(settings).not.toContain("Not built. My Bot does not import another assistant's memory.");
+    expect(settings).not.toContain("Not built. Elevate OS does not import another assistant's memory.");
     expect(settings).not.toContain("Not built. Tool sites keep their own permissions.");
     const panel = readFileSync(path.join(root, "src/renderer/components/UpdatePanel.tsx"), "utf8");
     expect(panel).toContain("Check now looks for a GitHub Release");
@@ -166,7 +166,7 @@ describe("settings that apply", () => {
     expect(workflow).toContain("retention-days: 1");
   });
 
-  it("does not offer a Hermes computer for My Bot and only opens a saved file", () => {
+  it("does not offer a Hermes computer for Elevate OS and only opens a saved file", () => {
     const data = mkdtempSync(path.join(tmpdir(), "settings-files-"));
     const desk = createDesk({ dataDir: data });
     expect(desk.computer("my-bot").backend).toBe("local");

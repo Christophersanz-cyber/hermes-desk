@@ -156,7 +156,7 @@ describe("streaming replies", () => {
   });
 });
 
-describe("one call for a plain My Bot message", () => {
+describe("one call for a plain Elevate OS message", () => {
   it("answers a plain question in one call and plans a tool, a routine, and a skill", async () => {
     const prompts: string[] = [];
     const { desk, calls, data } = deskWith(async (request) => {

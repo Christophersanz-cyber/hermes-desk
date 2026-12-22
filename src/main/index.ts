@@ -79,8 +79,9 @@ import { createT3Host } from "./t3-host";
 import { fixWsl, inspectWsl } from "./wsl-config";
 import { resolveTrayIconPath, TRAY_FALLBACK_DATA_URL } from "./tray-icon";
 import { cleanupBeforeQuit } from "./cleanup-before-quit";
+import { deskUserDataDir } from "../shared/user-data";
 
-const dataDir = process.env.HERMES_DESK_DATA || path.join(app.getPath("appData"), "My Bot");
+const dataDir = deskUserDataDir(app.getPath("appData"), process.env.HERMES_DESK_DATA);
 app.setPath("userData", dataDir);
 
 function mainLogFile(): string {
@@ -123,7 +124,7 @@ let startHidden = false;
 const backupSync = {
   status: () => backupSyncClient?.status() ?? { configured: false, enabled: false, url: "", syncing: false, lastSyncAt: null, lastError: null, lastSummary: null },
   pair: async (url: string, code: string) => {
-    if (!backupSyncClient) throw new Error("My Bot is still starting. Try again in a moment.");
+    if (!backupSyncClient) throw new Error("Elevate OS is still starting. Try again in a moment.");
     return backupSyncClient.pair(url, code);
   },
   syncNow: async () => (backupSyncClient ? backupSyncClient.syncNow() : backupSync.status()),
@@ -358,7 +359,7 @@ function createMainWindow(): BaseWindow {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "My Bot",
+    title: "Elevate OS",
     backgroundColor: chrome.color,
     frame: false,
     titleBarStyle: "hidden",
@@ -476,7 +477,7 @@ function wireIpc(): void {
     try {
       return await fn(...args);
     } catch (error) {
-      const message = redact(error instanceof Error ? error.message : "My Bot could not do that.");
+      const message = redact(error instanceof Error ? error.message : "Elevate OS could not do that.");
       throw new Error(message.slice(0, 300), { cause: error });
     }
   };
@@ -903,7 +904,7 @@ function wireIpc(): void {
   ipcMain.handle("groups:delete", wrap((id) => desk.deleteGroup(String(id ?? ""))));
   ipcMain.handle("templates:export", wrap(async (slug) => {
     const doc = desk.exportTemplate(String(slug ?? ""));
-    const options = { defaultPath: `${String(slug ?? "bot")}.mybot.json`, filters: [{ name: "My Bot template", extensions: ["json"] }] };
+    const options = { defaultPath: `${String(slug ?? "bot")}.mybot.json`, filters: [{ name: "Elevate OS template", extensions: ["json"] }] };
     const parent = BrowserWindow.getFocusedWindow();
     const picked = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
     if (picked.canceled || !picked.filePath) return { ok: false, message: "" };
@@ -911,7 +912,7 @@ function wireIpc(): void {
     return { ok: true, message: "Saved the template. It has the setup and no keys." };
   }));
   ipcMain.handle("templates:import", wrap(async () => {
-    const options = { properties: ["openFile" as const], filters: [{ name: "My Bot template", extensions: ["json"] }] };
+    const options = { properties: ["openFile" as const], filters: [{ name: "Elevate OS template", extensions: ["json"] }] };
     const parent = BrowserWindow.getFocusedWindow();
     const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
     if (picked.canceled || !picked.filePaths[0]) return { ok: false, message: "", slug: "" };
@@ -1085,7 +1086,7 @@ function wireIpc(): void {
     return updates?.install() ?? false;
   });
   ipcMain.handle("updates:token", (_event, secret: unknown) => {
-    if (!updates) throw new Error("My Bot could not store the GitHub token.");
+    if (!updates) throw new Error("Elevate OS could not store the GitHub token.");
     return updates.saveToken(typeof secret === "string" ? secret : "");
   });
   ipcMain.handle("dialog:files", async () => {
@@ -1183,7 +1184,7 @@ function wireIpc(): void {
         const muted = desk.getSettings().bots[payload.slug]?.notifications === false;
         if (!focused && desk.getSettings().notifications && !muted && Notification.isSupported()) {
           const note = new Notification({
-            title: bot?.displayName || "My Bot",
+            title: bot?.displayName || "Elevate OS",
             body: item.text.slice(0, 180) || "A bot replied.",
           });
           note.on("click", () => {
@@ -1398,7 +1399,7 @@ app.whenReady().then(async () => {
       holdingLock = await retryLock(() => app.requestSingleInstanceLock({ version: runningVersion() }), (ms) => new Promise((resolve) => setTimeout(resolve, ms)), 4000, 250);
     }
     if (!holdingLock) {
-      dialog.showErrorBox("My Bot is already open", "Quit the other My Bot from the tray (Quit, not Close), then open this version again.");
+      dialog.showErrorBox("Elevate OS is already open", "Quit the other Elevate OS from the tray (Quit, not Close), then open this version again.");
       app.quit();
       return;
     }
@@ -1461,7 +1462,7 @@ app.whenReady().then(async () => {
     vaultPlatform: process.platform,
     onTaskDone: (text) => {
       if (!Notification.isSupported()) return;
-      const note = new Notification({ title: "My Bot", body: text });
+      const note = new Notification({ title: "Elevate OS", body: text });
       note.show();
     },
     onInbox: (slug, preview) => {
@@ -1542,7 +1543,7 @@ app.whenReady().then(async () => {
           onFinished: (watch) => {
             if (!Notification.isSupported()) return;
             const body = watch.prUrl ? `Pull request: ${watch.prUrl}` : `${watch.agent.name || "Cursor"} finished.`;
-            const note = new Notification({ title: "My Bot", body: body.slice(0, 180) });
+            const note = new Notification({ title: "Elevate OS", body: body.slice(0, 180) });
             note.on("click", () => {
               mainWindow?.show();
               mainWindow?.focus();
@@ -1717,9 +1718,9 @@ app.whenReady().then(async () => {
   const trayPath = resolveTrayIconPath(process.resourcesPath, app.getAppPath());
   const icon = trayPath ? nativeImage.createFromPath(trayPath) : nativeImage.createEmpty();
   tray = new Tray(icon.isEmpty() ? nativeImage.createFromDataURL(TRAY_FALLBACK_DATA_URL) : icon);
-  tray.setToolTip("My Bot");
+  tray.setToolTip("Elevate OS");
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Show My Bot", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+    { label: "Show Elevate OS", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
     { label: "Settings", click: () => showSettings() },
     { type: "separator" },
     { label: "Quit", click: () => { quitting = true; app.quit(); } },
@@ -1744,6 +1745,40 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0169") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    await clickText(".orch-row", "Elevate OS");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await save("01-main-window.png");
+    await save("02-assistant-chat.png");
+    await contents.executeJavaScript(`location.hash = "#/settings"`);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await save("03-settings.png");
+    await contents.executeJavaScript(`location.hash = ""`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await save("04-workspace.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v0168") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);
@@ -1976,7 +2011,7 @@ async function captureShots(contents: WebContents): Promise<void> {
     await save("02-elevation-ask-halo-open-animated.png");
     await clickText(".elevation-ask-halo-head .icon-btn", "Close");
     await new Promise((resolve) => setTimeout(resolve, 300));
-    await clickText(".orch-row", "My Bot");
+    await clickText(".orch-row", "Elevate OS");
     await new Promise((resolve) => setTimeout(resolve, 500));
     await clickText(".rail-item-btn", "Lender follow-up");
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -2017,7 +2052,7 @@ async function captureShots(contents: WebContents): Promise<void> {
     await save("01-elevation-settings-2fa.png");
     await contents.executeJavaScript("location.hash = ''");
     await new Promise((resolve) => setTimeout(resolve, 500));
-    await clickText(".orch-row", "My Bot");
+    await clickText(".orch-row", "Elevate OS");
     await new Promise((resolve) => setTimeout(resolve, 600));
     await clickText(".rail-item-btn", "Lender follow-up");
     await new Promise((resolve) => setTimeout(resolve, 450));
@@ -2235,7 +2270,7 @@ async function captureShots(contents: WebContents): Promise<void> {
         parentId: "user-1",
         attachments: [],
         reactions: [],
-        model: "My Bot",
+        model: "Elevate OS",
       },
     ]);
     recordUsage(dataDir, {
@@ -2277,9 +2312,9 @@ async function captureShots(contents: WebContents): Promise<void> {
   }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "091") {
     desk.addSharedMemory("The office is closed Friday. Sample fact on this test VM.");
-    desk.addMemory("my-bot", "memory", "Sample note for My Bot only.");
+    desk.addMemory("my-bot", "memory", "Sample note for Elevate OS only.");
     desk.writePage("my-bot", "Weekly note", "The build is green.\n\nSample page on this test VM.");
-    desk.saveOutput("my-bot", "notes.txt", "Sample file written by My Bot.");
+    desk.saveOutput("my-bot", "notes.txt", "Sample file written by Elevate OS.");
     if (contents.isLoading()) {
       await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
     }
@@ -2487,7 +2522,7 @@ async function captureShots(contents: WebContents): Promise<void> {
       if (node) node.click();
       return Boolean(node);
     })()`);
-    await click(".orch-row, .bot-row", "My Bot");
+    await click(".orch-row, .bot-row", "Elevate OS");
     await new Promise((resolve) => setTimeout(resolve, 600));
     await save("chat-mybot-dark.png");
     desk.updateSettings({ theme: "light", themeColors: "mybot" });
@@ -2521,7 +2556,7 @@ async function captureShots(contents: WebContents): Promise<void> {
     return;
   }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "create-bot") {
-    // Drives the real chat on this test VM: types the request, sends it, and My Bot creates the bot.
+    // Drives the real chat on this test VM: types the request, sends it, and Elevate OS creates the bot.
     saveMessages(dataDir, "my-bot", []);
     desk.updateSettings({ lastProfile: "my-bot" });
     if (contents.isLoading()) {
@@ -2539,7 +2574,7 @@ async function captureShots(contents: WebContents): Promise<void> {
     })()`);
     const request = process.env.HERMES_DESK_CREATE_TEXT
       || "Create a new bot named Scout. Title: Research helper. Rules: cite every source; keep answers under 200 words. Skills: web-research: search the web and summarize the top 3 results; daily-brief: list what changed since yesterday";
-    await click(".bot-row", "My Bot");
+    await click(".bot-row", "Elevate OS");
     await new Promise((resolve) => setTimeout(resolve, 500));
     await contents.executeJavaScript(`(() => {
       const box = document.querySelector("textarea[aria-label='Message']");

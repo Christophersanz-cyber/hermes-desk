@@ -149,12 +149,12 @@ export function ElevationSettingsPane({
 
   return (
     <>
-      <p className="meta">Optional workspace inside My Bot. Your existing bots, chats, tools, connectors and routines are not changed.</p>
+      <p className="meta">Optional workspace inside Elevate OS. Your existing bots, chats, tools, connectors and routines are not changed.</p>
       <div className="set-card elevation-settings-card">
         <div className="set-row">
           <div className="grow">
             <strong>Enable Elevation HFC Workspace</strong>
-            <p>Turn off anytime to return to standard My Bot. Nothing is deleted when it is off.</p>
+            <p>Turn off anytime to return to standard Elevate OS. Nothing is deleted when it is off.</p>
           </div>
           <button
             className={settings.elevationWorkspaceEnabled ? "toggle on" : "toggle"}
@@ -326,8 +326,8 @@ export function ElevationSettingsPane({
 
           <div className="set-row stack">
             <div className="grow">
-              <strong>Hosted client portal</strong>
-              <p>Clients keep signing in on the web. Edits in My Bot sync to them live.</p>
+              <strong>Elevate Web OS</strong>
+              <p>Clients keep signing in on the web. Edits in Elevate OS sync to them live.</p>
               <p className="meta">{ELEVATION_CLIENT_PORTAL_URL}</p>
             </div>
             <StatusPill on={Boolean(auth?.signedIn)} label={auth?.signedIn ? "elevate-os-rose.vercel.app — Synced Live" : "Sign in to sync"} />
@@ -344,7 +344,7 @@ export function ElevationSettingsPane({
               setHaloEngine(value);
               void persistConfig({ haloEngine: value });
             }}>
-              <option value="default">Follow My Bot default</option>
+              <option value="default">Follow Elevate OS default</option>
               <option value="claude-code">Claude Code</option>
               <option value="codex">Codex</option>
               <option value="ollama">Ollama</option>
@@ -386,7 +386,7 @@ export function ElevationSettingsPane({
       {settings.elevationWorkspaceEnabled && (
         <Group label="Elevation routines">
           <div className="set-card elevation-settings-card">
-            <p className="meta">Optional My Bot routines for deal digests. Nothing is created until you click Register.</p>
+            <p className="meta">Optional Elevate OS routines for deal digests. Nothing is created until you click Register.</p>
             {ELEVATION_ROUTINE_TEMPLATES.map((template) => {
               const saved = routineForTemplate(template.id);
               return (

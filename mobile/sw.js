@@ -19,7 +19,7 @@ self.addEventListener("fetch", (event) => {
   }).catch(() => caches.match(event.request).then((cached) => cached || caches.match("./index.html"))));
 });
 
-// A reply notification opens (or focuses) My Bot on that chat.
+// A reply notification opens (or focuses) Elevate OS on that chat.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const slug = event.notification.data && event.notification.data.slug ? String(event.notification.data.slug) : "";

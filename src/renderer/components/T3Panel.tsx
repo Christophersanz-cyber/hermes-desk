@@ -43,7 +43,7 @@ export function T3Panel({ settings, save }: { settings: DeskSettings; save: (pat
     try {
       setStatus(await window.hermesDesk.t3Connect());
     } catch (error: unknown) {
-      setNotice(plainError(error, "My Bot could not connect to T3 Code."));
+      setNotice(plainError(error, "Elevate OS could not connect to T3 Code."));
     }
   }
 
@@ -52,7 +52,7 @@ export function T3Panel({ settings, save }: { settings: DeskSettings; save: (pat
     try {
       setStatus(await window.hermesDesk.t3Disconnect());
     } catch (error: unknown) {
-      setNotice(plainError(error, "My Bot could not disconnect T3 Code."));
+      setNotice(plainError(error, "Elevate OS could not disconnect T3 Code."));
     }
   }
 

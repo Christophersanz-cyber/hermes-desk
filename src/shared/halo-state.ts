@@ -1,6 +1,6 @@
 export type HaloState = "idle" | "listening" | "thinking" | "speaking";
 
-/** The status line under "My Bot" in the rail (and the phone's list header). */
+/** The status line under "Elevate OS" in the rail (and the phone's list header). */
 export const HALO_LABEL: Record<HaloState, string> = {
   idle: "Idle",
   listening: "Listening",

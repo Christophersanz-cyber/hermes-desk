@@ -47,7 +47,7 @@ const liveRows = [
   row("l2", "tool", "GitHub: Running in Tasks.", "2026-12-14T03:27:44.491Z", { step: { tool: "GitHub", input: "", result: "x", state: "running" } }),
   row("l3", "tool", "Mail: Waiting for approval.", "2026-12-14T12:44:38.239Z", { step: { tool: "Mail", input: "", result: "x", state: "running" } }),
   row("l4", "user", "a couple of days ago you generated an image and stored it here: MEDIA:/home/mybot/.hermes/cache/scratch/test_image.png, where can I find it?", new Date(Date.now() - 60000).toISOString()),
-  row("l5", "assistant", "The image is attached to this reply. To open it from disk, paste this path into File Explorer's address bar:\n\nC:\\Users\\chris\\AppData\\Roaming\\My Bot\\kept-media\\test_image.png", new Date().toISOString(), {
+  row("l5", "assistant", "The image is attached to this reply. To open it from disk, paste this path into File Explorer's address bar:\n\nC:\\Users\\chris\\AppData\\Roaming\\Elevate OS\\kept-media\\test_image.png", new Date().toISOString(), {
     parentId: "l4", model: "gpt-6.2-sol", modelReason: "This bot's model.",
     attachments: [{ name: "test_image.png", path: attached, bytes: 304909 }],
   }),

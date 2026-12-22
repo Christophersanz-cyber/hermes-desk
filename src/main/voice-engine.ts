@@ -181,7 +181,7 @@ export async function transcribeLocal(
   if (wav.length < 1000) throw new Error(VOICE_NOTHING);
   if (wav.length > 5_000_000) throw new Error("That recording is too long.");
   if (process.platform !== "win32" && run === defaultRun) {
-    throw new Error("Speech recognition in My Bot runs on Windows.");
+    throw new Error("Speech recognition in Elevate OS runs on Windows.");
   }
   const { cli, model } = await ensureWhisper(dataDir, device, onProgress);
   const wavPath = path.join(os.tmpdir(), `mybot-voice-${Date.now()}.wav`);

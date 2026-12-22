@@ -142,7 +142,7 @@ export function listSkills(profileDir: string): { skills: SkillSummary[]; config
   skills.sort((a, b) => a.name.localeCompare(b.name));
   return {
     skills,
-    configError: disabled.broken ? "config.yaml could not be read, so enablement may be wrong. My Bot did not change it." : null,
+    configError: disabled.broken ? "config.yaml could not be read, so enablement may be wrong. Elevate OS did not change it." : null,
   };
 }
 

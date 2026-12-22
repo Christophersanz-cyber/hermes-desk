@@ -142,7 +142,7 @@ export function demoDocuments(): ElevationDocument[] {
 
 export function demoChecklist(): ElevationChecklistItem[] {
   return [
-    { id: "c1", title: "Trailing twelve P&L", group: "Financial", status: "uploaded", notes: "Received via client portal" },
+    { id: "c1", title: "Trailing twelve P&L", group: "Financial", status: "uploaded", notes: "Received via Elevate Web OS" },
     { id: "c2", title: "Federal tax returns (3 years)", group: "Financial", status: "requested", notes: "Waiting on CPA packet" },
     { id: "c3", title: "Equipment fleet list", group: "Operations", status: "approved", notes: "" },
     { id: "c4", title: "Quality of earnings advisor selection", group: "Diligence", status: "waived", notes: "Using prior advisor" },
@@ -353,7 +353,7 @@ export const elevationDemo = {
     return ok({
       checklistTitle: title,
       document: copied.data,
-      portalNote: "The blank form is added to this deal, and anyone with client portal access to the deal can open it. The request appears on their Documents page. No email is sent.",
+      portalNote: "The blank form is added to this deal, and anyone with Elevate Web OS access to the deal can open it. The request appears on their Documents page. No email is sent.",
       requestId: demoDealChecklist[demoDealChecklist.length - 1]!.id,
     });
   },

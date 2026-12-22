@@ -78,7 +78,7 @@ describe("your imagination", () => {
     expect(execFileSync("python3", ["docker/imagination/test_h3_options.py"], { encoding: "utf8" })).toContain("ok");
   });
 
-  it("moves outputs that were written before My Bot opened, and ones that appear later", async () => {
+  it("moves outputs that were written before Elevate OS opened, and ones that appear later", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "yi-watch-"));
     const staging = path.join(root, "staging");
     const hub = path.join(root, "hub");
@@ -496,7 +496,7 @@ describe("your imagination", () => {
     const body = seen.find((line) => line.includes("POST") && line.includes("/api/jobs ")) || "";
     expect(body).toContain("\"mode\":\"film\"");
     expect(body).toContain("\"clips\":");
-    expect(body).not.toContain("My Bot");
+    expect(body).not.toContain("Elevate OS");
     expect(seen.some((line) => line.includes("/api/film/stories"))).toBe(false);
   });
 
