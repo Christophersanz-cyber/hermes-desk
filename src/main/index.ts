@@ -1802,6 +1802,61 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01613") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    const theme = process.env.HERMES_DESK_HALO_SHOT_THEME === "light" ? "light" : "dark";
+    const prefix = theme === "light" ? "light" : "dark";
+    await contents.executeJavaScript(`localStorage.removeItem("elevate-os.ask-halo.position")`);
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await clickText("tbody tr", "Acme HVAC");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await contents.executeJavaScript(`document.querySelector("[aria-label='Ask Halo']")?.click()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await save(`${prefix}-ask-halo-default.png`);
+    await contents.executeJavaScript(`(() => {
+      const drawer = document.querySelector(".elevation-ask-halo-drawer");
+      const head = document.querySelector(".elevation-ask-halo-head");
+      if (!(drawer instanceof HTMLElement) || !(head instanceof HTMLElement)) return false;
+      const rect = head.getBoundingClientRect();
+      const startX = rect.left + 48;
+      const startY = rect.top + 18;
+      const pointer = (type, x, y, target) => {
+        target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientX: x, clientY: y }));
+      };
+      pointer("pointerdown", startX, startY, head);
+      pointer("pointermove", 220, 96, window);
+      pointer("pointerup", 220, 96, window);
+      return true;
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save(`${prefix}-ask-halo-dragged.png`);
+    await contents.executeJavaScript(`(() => {
+      const minimize = [...document.querySelectorAll(".elevation-ask-halo-head button")].find((button) => (button.textContent || "").includes("Minimize"));
+      minimize?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await save(`${prefix}-ask-halo-minimized.png`);
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01612") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

@@ -481,14 +481,43 @@
 }
 .elevation-ask-halo-drawer.minimized { max-height: 52px; overflow: hidden; }
 .elevation-ask-halo-drawer.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.elevation-ask-halo-drawer.placed { right: auto; bottom: auto; }
+.elevation-ask-halo-drawer.dragging { box-shadow: 0 24px 64px color-mix(in srgb, #000 42%, transparent); }
 .elevation-ask-halo-head {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--elevated);
+  color: var(--text);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.elevation-ask-halo-drawer.dragging .elevation-ask-halo-head { cursor: grabbing; }
+.elevation-ask-halo-head strong { flex: 0 0 auto; color: var(--text); }
+.elevation-ask-halo-head .meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-soft);
+}
+.elevation-ask-halo-head .row-actions {
+  margin: 0 0 0 auto;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+.elevation-ask-halo-head button { cursor: pointer; color: var(--text); }
+.elevation-ask-halo-grip {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 16px;
+  opacity: 0.72;
+  background:
+    radial-gradient(circle, var(--text-soft) 1.15px, transparent 1.3px) 0 0 / 5px 5px;
 }
 .elevation-ask-halo-context { padding: 0 14px 8px; background: var(--elevated); color: var(--text); }
 .elevation-ask-halo-chips, .elevation-ask-halo-quick {
