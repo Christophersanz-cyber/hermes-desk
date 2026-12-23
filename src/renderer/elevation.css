@@ -412,7 +412,7 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 12px 14px;
-  background: color-mix(in srgb, var(--panel) 88%, #020617);
+  background: var(--elevated);
 }
 .elevation-halo-response .markdown { color: var(--text); }
 .elevation-halo-actions { flex-wrap: wrap; margin-top: 10px; }
@@ -453,13 +453,13 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid rgba(110, 168, 254, 0.55);
-  background: #0c1a36;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--elevated);
   color: var(--text);
   font-weight: 700;
   border-radius: 999px;
   padding: 8px 16px 8px 8px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--shadow);
 }
 .elevation-ask-halo-fab-halo { flex: 0 0 auto; }
 .elevation-ask-halo-head-halo { flex: 0 0 auto; }
@@ -472,14 +472,15 @@
   max-height: min(72vh, 640px);
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(110, 168, 254, 0.35);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
   border-radius: 16px;
-  background: #0c1a36;
+  background: var(--elevated);
   color: var(--text);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+  box-shadow: var(--shadow);
   isolation: isolate;
 }
 .elevation-ask-halo-drawer.minimized { max-height: 52px; overflow: hidden; }
+.elevation-ask-halo-drawer.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .elevation-ask-halo-head {
   display: flex;
   flex-wrap: wrap;
@@ -487,20 +488,20 @@
   gap: 8px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
-  background: #0c1a36;
+  background: var(--elevated);
 }
-.elevation-ask-halo-context { padding: 0 14px 8px; background: #0c1a36; }
+.elevation-ask-halo-context { padding: 0 14px 8px; background: var(--elevated); color: var(--text); }
 .elevation-ask-halo-chips, .elevation-ask-halo-quick {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   padding: 0 14px 8px;
-  background: #0c1a36;
+  background: var(--elevated);
 }
 .elevation-ask-halo-chips button.on { border-color: var(--accent); }
 .elevation-ask-halo-chips button, .elevation-ask-halo-quick button {
   border: 1px solid var(--line);
-  background: #112a52;
+  background: var(--chat);
   color: var(--text);
   border-radius: 999px;
   padding: 4px 10px;
@@ -514,40 +515,140 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #0c1a36;
+  background: var(--chat);
+  color: var(--text);
+  position: relative;
 }
+.elevation-ask-halo-drop {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 12px;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--elevated));
+  color: var(--text);
+  font-weight: 700;
+}
+.halo-line { color: var(--text); }
+.halo-line.user p { margin: 0; color: var(--text); }
 .halo-line.assistant {
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 8px 10px;
-  background: #112a52;
+  background: var(--elevated);
+  color: var(--text);
 }
+.halo-attach-sent { margin: 6px 0 0; padding-left: 18px; color: var(--text); }
 .halo-action-cards { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .halo-action-card {
   text-align: left;
   border: 1px solid var(--accent);
   border-radius: 10px;
-  background: #173563;
+  background: color-mix(in srgb, var(--accent) 14%, var(--elevated));
   color: var(--text);
   padding: 8px 10px;
+}
+.elevation-ask-halo-attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px 0;
+  background: var(--elevated);
+}
+.halo-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: var(--chat);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.halo-file-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+.elevation-ask-halo-attach-error {
+  margin: 8px 14px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, var(--elevated));
+  color: var(--text);
+  font-weight: 700;
 }
 .elevation-ask-halo-compose {
   display: flex;
   gap: 8px;
   padding: 10px 14px 12px;
   border-top: 1px solid var(--line);
-  background: #0c1a36;
+  background: var(--elevated);
 }
 .elevation-ask-halo-compose input {
   flex: 1;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: #112a52;
+  background: var(--chat);
   color: var(--text);
   padding: 8px 12px;
 }
 .elevation-ask-halo-confirm {
   padding: 8px 14px 12px;
   border-top: 1px dashed var(--line);
-  background: #0c1a36;
+  background: var(--elevated);
+  color: var(--text);
+}
+.halo-thinking {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--elevated);
+  color: var(--text);
+}
+.halo-thinking-toggle {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 8px 10px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+.halo-thinking-caret { color: var(--text); }
+.halo-thinking-latest { color: var(--text-soft); font-weight: 600; }
+.halo-thinking-worked, .halo-thinking .elapsed { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 700; }
+.halo-thinking-body {
+  border-top: 1px solid var(--line);
+  padding: 8px 10px 10px;
+  color: var(--text);
+}
+.halo-thinking-empty { margin: 0; color: var(--text); }
+.halo-thinking-steps { margin: 0; padding-left: 18px; color: var(--text); }
+.halo-thinking-steps li { margin: 0 0 4px; }
+.halo-thinking-steps span { display: block; color: var(--text-soft); font-weight: 500; }
+.halo-thinking-text {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+  background: var(--chat);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+  max-height: 180px;
+  overflow: auto;
 }

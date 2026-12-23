@@ -21,7 +21,7 @@ import {
   grokAccessArgs,
   type BrainAccessLevel,
 } from "../shared/brain-access";
-import { cliActivityStream } from "./activity";
+import { cliActivityStream, cliThinkingStream } from "./activity";
 import { contextBeforeLatest, contextSinceOwnReply, HISTORY_CHAR_BUDGET } from "./conversation";
 import { MYBOT_MCP_NAME } from "../shared/session-mcp";
 import { authFromProbe, isWindowsCli, programBase, programMissing, readAuthState, windowsSubscriptionLaunch, type AuthView, type WindowsCliName } from "../shared/subscription-auth";
@@ -432,6 +432,8 @@ export async function runSubscriptionTurn(options: {
   extraDirs?: string[];
   /** Called with each real step the CLI reports (tool calls, commands, file reads). */
   onActivity?: (text: string) => void;
+  /** Cumulative thinking/reasoning text the CLI actually reported. */
+  onThinking?: (cumulative: string) => void;
   /** Cumulative reply text as it arrives. Omitted for planner calls. */
   onText?: (cumulative: string) => void;
   /** When set, a rejected Claude 5.5 id is recorded here and retried once as 4.6. */
@@ -478,7 +480,10 @@ export async function runSubscriptionTurn(options: {
           : null
       : null;
     const activity = options.onActivity ? cliActivityStream(options.provider, options.onActivity) : null;
-    const watch = Boolean(parser || activity);
+    const thinking = options.onThinking && (options.provider === "claude" || options.provider === "chatgpt")
+      ? cliThinkingStream(options.provider, options.onThinking)
+      : null;
+    const watch = Boolean(parser || activity || thinking);
     const result = await options.run({
       file: options.command,
       args,
@@ -490,6 +495,7 @@ export async function runSubscriptionTurn(options: {
       ...(watch ? {
         onStdout: (chunk: string) => {
           activity?.(chunk);
+          thinking?.(chunk);
           if (!parser || !options.onText) return;
           const next = parser.feed(chunk);
           if (next !== null) options.onText(next);

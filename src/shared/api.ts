@@ -89,6 +89,7 @@ import type {
   ElevationHaloRunRequest,
   ElevationHaloRunResult,
   ElevationHaloSkillRow,
+  ElevationHaloStreamPayload,
 } from "./elevation";
 import type { ClientLinkDataResult, ClientLinkDraft, ClientLinkRequest } from "./client-link";
 
@@ -176,7 +177,7 @@ export type ElevationDeskApi = {
   haloSkills: () => Promise<ElevationDataResult<ElevationHaloSkillsSnapshot>>;
   haloSaveSkills: (rows: ElevationHaloSkillRow[]) => Promise<ElevationDataResult<ElevationHaloSkillsSnapshot>>;
   haloRun: (engagementId: string, request: ElevationHaloRunRequest) => Promise<ElevationHaloRunResult>;
-  onHaloStream: (listener: (payload: { requestId: string; text: string }) => void) => () => void;
+  onHaloStream: (listener: (payload: ElevationHaloStreamPayload) => void) => () => void;
 };
 
 export type BootInfo = {
@@ -417,6 +418,11 @@ export type DeskApi = {
   exportTemplate: (slug: string) => Promise<{ ok: boolean; message: string }>;
   importTemplate: () => Promise<{ ok: boolean; message: string; slug: string }>;
   pickFiles: () => Promise<{ files: { name: string; path: string; bytes: number }[]; error: string }>;
+  /** Validate dropped or pasted local paths with the same size and type rules as the picker. */
+  acceptLocalFiles?: (paths: string[]) => Promise<{ files: { name: string; path: string; bytes: number }[]; error: string }>;
+  /** Save a pasted image or file that has no filesystem path (clipboard screenshot). */
+  savePastedFile?: (file: { name: string; base64: string }) => Promise<{ file: { name: string; path: string; bytes: number } | null; error: string }>;
+  pathForFile?: (file: File) => string;
   openFile: (slug: string, target: string) => Promise<boolean>;
   openSettings: (tab?: string) => Promise<void>;
   openExternal: (url: string) => Promise<boolean>;

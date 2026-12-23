@@ -1,5 +1,5 @@
 import { app, autoUpdater as electronAutoUpdater, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, session, shell, Tray, WebContentsView, type WebContents } from "electron";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { displayVersion } from "../shared/version";
 import { resolveChromeTheme, titleBarColors } from "../shared/chrome";
 import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { SETTINGS_PATH, settingsHashForTab } from "../shared/settings-route";
-import { ATTACHMENT_EMPTY, attachmentTooLarge, localFileDecision } from "../hermes/attachments";
+import { ATTACHMENT_EMPTY, ATTACHMENT_MAX_COUNT, ATTACHMENT_TOO_MANY, ATTACHMENT_TYPE, attachmentKindDecision, attachmentTooLarge, localFileDecision } from "../hermes/attachments";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
 import { ANTHROPIC_TARGET, OPENAI_TARGET, cachedKeyPresence, clearAnthropicKey, clearCursorKey, clearOpenAIKey, invalidateKeyPresence, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
 import { shouldCheckUpdatesOnFocus } from "../shared/updates";
@@ -1123,6 +1123,64 @@ function wireIpc(): void {
     }
     return { files, error };
   });
+  ipcMain.handle("files:accept", (_event, raw: unknown) => {
+    const paths = Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : [];
+    const files: { name: string; path: string; bytes: number }[] = [];
+    let error = "";
+    if (paths.length > ATTACHMENT_MAX_COUNT) error = ATTACHMENT_TOO_MANY;
+    for (const file of paths.slice(0, ATTACHMENT_MAX_COUNT)) {
+      const name = path.basename(file);
+      if (name === ".env" || file.endsWith(".env")) continue;
+      let size: number;
+      try {
+        const info = statSync(file);
+        if (!info.isFile()) continue;
+        size = info.size;
+      } catch {
+        if (!error) error = "That file could not be read.";
+        continue;
+      }
+      const decision = attachmentKindDecision(name, size);
+      if (decision === "skip") continue;
+      if (decision === "type") {
+        if (!error) error = ATTACHMENT_TYPE;
+        continue;
+      }
+      if (decision === "large") {
+        if (!error) error = attachmentTooLarge(name);
+        continue;
+      }
+      if (decision === "empty") {
+        if (!error) error = ATTACHMENT_EMPTY;
+        continue;
+      }
+      rememberPreview(file);
+      files.push({ name, path: file, bytes: size });
+    }
+    return { files, error };
+  });
+  ipcMain.handle("files:save-paste", (_event, raw: unknown) => {
+    const body = raw && typeof raw === "object" ? raw as { name?: unknown; base64?: unknown } : {};
+    const name = path.basename(String(body.name ?? "pasted-file"));
+    const base64 = String(body.base64 ?? "").replace(/\s/g, "");
+    if (!base64) return { file: null, error: ATTACHMENT_EMPTY };
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(base64, "base64");
+    } catch {
+      return { file: null, error: "That file could not be read." };
+    }
+    const decision = attachmentKindDecision(name, bytes.length);
+    if (decision === "type") return { file: null, error: ATTACHMENT_TYPE };
+    if (decision === "large") return { file: null, error: attachmentTooLarge(name) };
+    if (decision === "empty" || decision === "skip") return { file: null, error: decision === "skip" ? ATTACHMENT_TYPE : ATTACHMENT_EMPTY };
+    const dir = path.join(dataDir, "attachments", "halo");
+    mkdirSync(dir, { recursive: true });
+    const dest = path.join(dir, `${randomUUID()}-${name.replace(/[^\w.\- ()]+/g, "_")}`);
+    writeFileSync(dest, bytes);
+    rememberPreview(dest);
+    return { file: { name, path: dest, bytes: bytes.length }, error: "" };
+  });
   ipcMain.handle("mobile:status", () => companion?.status() ?? idleMobile());
   ipcMain.handle("mobile:set", async (_event, enabled: boolean) => companion ? companion.setEnabled(Boolean(enabled)) : idleMobile());
   ipcMain.handle("mobile:refresh", async () => companion ? companion.refreshPairing() : idleMobile());
@@ -1200,7 +1258,7 @@ function wireIpc(): void {
   });
   if (elevationService) {
     registerElevationIpc(ipcMain, wrap, elevationService);
-    registerElevationHaloRunIpc(ipcMain, elevationService, redact);
+    registerElevationHaloRunIpc(ipcMain, elevationService, redact, (filePath) => previewPaths.has(path.resolve(filePath)));
   }
 }
 
@@ -1690,7 +1748,7 @@ app.whenReady().then(async () => {
       deskBrain: () => desk.getSettings().brain || "claude",
       haloEngine: () => cleanElevationWorkspaceConfig(desk.getSettings().elevation).haloEngine,
       modelAvailability: () => loadCurrentModels(),
-      runLocal: async ({ brain, prompt, onDelta }) => desk.runHaloAdvisor({ brain, prompt, onDelta }),
+      runLocal: async ({ brain, prompt, onDelta, onThinking, onStep }) => desk.runHaloAdvisor({ brain, prompt, onDelta, onThinking, onStep }),
     },
     (status) => broadcastElevationAuth(status),
   );
@@ -1744,6 +1802,119 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01612") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    const theme = process.env.HERMES_DESK_HALO_SHOT_THEME === "light" ? "light" : "dark";
+    const prefix = theme === "light" ? "light" : "dark";
+    await clickText(".workspace-row", "Elevation HFC");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await clickText("tbody tr", "Acme HVAC");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await contents.executeJavaScript(`document.querySelector("[aria-label='Ask Halo']")?.click()`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const note = process.env.HERMES_DESK_HALO_NOTE || "";
+    const sheet = process.env.HERMES_DESK_HALO_SHEET || "";
+    await contents.executeJavaScript(`(async () => {
+      const paths = ${JSON.stringify([note, sheet].filter(Boolean))};
+      if (paths.length && window.hermesDesk.acceptLocalFiles) {
+        const accepted = await window.hermesDesk.acceptLocalFiles(paths);
+        const drawer = document.querySelector(".elevation-ask-halo-drawer");
+        if (drawer && accepted.files?.length) {
+          const drop = document.querySelector(".elevation-ask-halo-compose");
+          drop?.dispatchEvent(new Event("drop-seed"));
+        }
+        window.__haloAccepted = accepted;
+      }
+    })()`);
+    // Drive the attach path the same way a drop does: accept the files, then show chips.
+    await contents.executeJavaScript(`(async () => {
+      const paths = ${JSON.stringify([note, sheet].filter(Boolean))};
+      const accepted = paths.length && window.hermesDesk.acceptLocalFiles
+        ? await window.hermesDesk.acceptLocalFiles(paths)
+        : { files: [] };
+      const input = document.querySelector("[aria-label='Attach a file']");
+      void input;
+      const chips = document.querySelector(".elevation-ask-halo-attached");
+      if (!chips && accepted.files?.length) {
+        // Fall through: the paperclip picker is native, so seed chips by dropping File objects with paths.
+      }
+      const drawer = document.querySelector(".elevation-ask-halo-drawer");
+      if (drawer) {
+        const dt = new DataTransfer();
+        for (const file of accepted.files || []) {
+          dt.items.add(new File(["FAKE"], file.name, { type: "text/plain" }));
+        }
+        drawer.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await save(`${prefix}-ask-halo-drop.png`);
+    await contents.executeJavaScript(`(async () => {
+      const paths = ${JSON.stringify([note, sheet].filter(Boolean))};
+      if (!paths.length || !window.hermesDesk.acceptLocalFiles) return;
+      const accepted = await window.hermesDesk.acceptLocalFiles(paths);
+      const drawer = document.querySelector(".elevation-ask-halo-drawer");
+      drawer?.dispatchEvent(new DragEvent("dragleave", { bubbles: true, cancelable: true }));
+      const attach = document.querySelector("[aria-label='Attach a file']");
+      void attach;
+      // Put the accepted files on the compose chips by synthesizing a drop the drawer can read.
+      if (drawer && accepted.files?.length) {
+        const dt = new DataTransfer();
+        for (const file of accepted.files) {
+          const blob = new File(["FAKE example attachment"], file.name, { type: "text/plain" });
+          Object.defineProperty(blob, "path", { value: file.path });
+          dt.items.add(blob);
+        }
+        drawer.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await save(`${prefix}-ask-halo-attached.png`);
+    await contents.executeJavaScript(`(() => {
+      const input = document.querySelector("[aria-label='Message Halo']");
+      if (input instanceof HTMLInputElement) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, "Summarize the attached example files");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      document.querySelector(".elevation-ask-halo-compose button[type='submit']")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await contents.executeJavaScript(`(() => {
+      const toggle = document.querySelector(".halo-thinking-toggle");
+      if (toggle && toggle.getAttribute("aria-expanded") !== "true") toggle.click();
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await save(`${prefix}-ask-halo-thinking-expanded.png`);
+    await new Promise((resolve) => setTimeout(resolve, 4500));
+    await contents.executeJavaScript(`(() => {
+      const toggles = [...document.querySelectorAll(".halo-thinking-toggle")];
+      const last = toggles.at(-1);
+      if (last && last.getAttribute("aria-expanded") === "true") last.click();
+      last?.scrollIntoView({ block: "center" });
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await save(`${prefix}-ask-halo-thinking-collapsed.png`);
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01611") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);

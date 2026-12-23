@@ -1,5 +1,7 @@
 import type { IpcMain } from "electron";
+import type { ElevationHaloAttachment } from "../shared/elevation";
 import type { ElevationService } from "./service";
+import { HaloTrace } from "./halo-trace";
 
 type Wrap = (fn: (...args: unknown[]) => unknown) => (_event: unknown, ...args: unknown[]) => Promise<unknown>;
 
@@ -78,25 +80,58 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:halo-skills-save", wrap((rows) => service.haloSaveSkills(Array.isArray(rows) ? rows as never : [])));
 }
 
+function cleanAttachments(raw: unknown, allowed?: (filePath: string) => boolean): ElevationHaloAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const files: ElevationHaloAttachment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as { name?: unknown; path?: unknown; bytes?: unknown };
+    const filePath = typeof row.path === "string" ? row.path : "";
+    const name = typeof row.name === "string" ? row.name : "";
+    if (!filePath || !name) continue;
+    if (allowed && !allowed(filePath)) continue;
+    files.push({
+      name,
+      path: filePath,
+      bytes: typeof row.bytes === "number" ? row.bytes : undefined,
+    });
+  }
+  return files.slice(0, 8);
+}
+
 export function registerElevationHaloRunIpc(
   ipcMain: IpcMain,
   service: ElevationService,
   redact: (value: string) => string,
+  allowedPath?: (filePath: string) => boolean,
 ): void {
   ipcMain.handle("elevation:halo-run", async (event, engagementId, request) => {
     try {
-      const body = (request ?? {}) as { requestId?: string; skillId?: string; customPrompt?: string; cimSectionId?: string; importPreview?: unknown };
+      const body = (request ?? {}) as {
+        requestId?: string;
+        skillId?: string;
+        customPrompt?: string;
+        cimSectionId?: string;
+        importPreview?: unknown;
+        attachments?: unknown;
+      };
       const requestId = String(body.requestId ?? "");
+      const send = (payload: unknown) => {
+        if (event.sender.isDestroyed()) return;
+        event.sender.send("elevation:halo-stream", payload);
+      };
+      const trace = new HaloTrace(requestId, send);
+      trace.start();
       return await service.haloRun(String(engagementId ?? ""), {
         requestId,
         skillId: body.skillId as never,
         customPrompt: typeof body.customPrompt === "string" ? body.customPrompt : undefined,
         cimSectionId: typeof body.cimSectionId === "string" ? body.cimSectionId : undefined,
         importPreview: body.importPreview as never,
+        attachments: cleanAttachments(body.attachments, allowedPath),
       }, (text) => {
-        if (event.sender.isDestroyed()) return;
-        event.sender.send("elevation:halo-stream", { requestId, text });
-      });
+        trace.delta(text);
+      }, trace.progress());
     } catch (error) {
       const message = redact(error instanceof Error ? error.message : "Halo could not run.");
       throw new Error(message.slice(0, 300), { cause: error });

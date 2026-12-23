@@ -28,12 +28,43 @@ export type ElevationHaloSkillRow = {
   userPromptTemplate?: string;
 };
 
+export type ElevationHaloAttachment = {
+  name: string;
+  path: string;
+  bytes?: number;
+};
+
+export type ElevationHaloStep = {
+  id: string;
+  label: string;
+  detail?: string;
+  at: string;
+};
+
+export type ElevationHaloStreamPayload = {
+  requestId: string;
+  text: string;
+  thinking?: string;
+  steps?: ElevationHaloStep[];
+  startedAt?: string;
+  finishedAt?: string;
+};
+
+export type ElevationHaloRunProgress = {
+  onDelta?: (text: string) => void;
+  onThinking?: (text: string) => void;
+  onStep?: (label: string, detail?: string) => void;
+  onStarted?: (startedAt: string) => void;
+  onFinished?: (finishedAt: string) => void;
+};
+
 export type ElevationHaloRunRequest = {
   requestId: string;
   skillId?: ElevationHaloSkillId;
   customPrompt?: string;
   cimSectionId?: string;
   importPreview?: ElevationImportPreview;
+  attachments?: ElevationHaloAttachment[];
 };
 
 export type ElevationHaloRunResult =

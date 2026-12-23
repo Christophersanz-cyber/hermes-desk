@@ -18,6 +18,8 @@ function rowsFrom(line: string): Record<string, unknown> | null {
 export class ClaudeStreamParser {
   private pending = "";
   private text = "";
+  private thinking = "";
+  private thinkingChanged = false;
 
   feed(chunk: string): string | null {
     this.pending += chunk;
@@ -36,6 +38,16 @@ export class ClaudeStreamParser {
     return this.text;
   }
 
+  cumulativeThinking(): string {
+    return this.thinking;
+  }
+
+  takeThinking(): string | null {
+    if (!this.thinkingChanged) return null;
+    this.thinkingChanged = false;
+    return this.thinking;
+  }
+
   private apply(line: string): boolean {
     const row = rowsFrom(line);
     if (!row) return false;
@@ -43,8 +55,15 @@ export class ClaudeStreamParser {
       ? row.event as Record<string, unknown>
       : row;
     if (event.type !== "content_block_delta" || !event.delta || typeof event.delta !== "object") return false;
-    const delta = event.delta as { type?: unknown; text?: unknown };
-    if (delta.type === "thinking_delta" || delta.type === "input_json_delta") return false;
+    const delta = event.delta as { type?: unknown; text?: unknown; thinking?: unknown };
+    if (delta.type === "thinking_delta") {
+      const piece = typeof delta.thinking === "string" ? delta.thinking : typeof delta.text === "string" ? delta.text : "";
+      if (!piece) return false;
+      this.thinking += piece;
+      this.thinkingChanged = true;
+      return false;
+    }
+    if (delta.type === "input_json_delta") return false;
     if (delta.type !== "text_delta" || typeof delta.text !== "string" || !delta.text) return false;
     this.text += delta.text;
     return true;
@@ -55,6 +74,8 @@ export class CodexStreamParser {
   private pending = "";
   private parts: string[] = [];
   private tools = false;
+  private thinking = "";
+  private thinkingChanged = false;
   /** In-progress text from item.updated or item.delta, when a capture actually contains those rows. */
   private open = "";
 
@@ -83,12 +104,34 @@ export class CodexStreamParser {
     return [...this.parts, this.open].filter((part) => part.trim()).join("\n").trim();
   }
 
+  cumulativeThinking(): string {
+    return this.thinking;
+  }
+
+  takeThinking(): string | null {
+    if (!this.thinkingChanged) return null;
+    this.thinkingChanged = false;
+    return this.thinking;
+  }
+
   private apply(line: string): boolean {
     const row = rowsFrom(line);
     if (!row) return false;
     const item = row.item && typeof row.item === "object" ? row.item as Record<string, unknown> : null;
     if (item && typeof item.type === "string" && item.type !== "agent_message" && item.type !== "reasoning") {
       if (row.type === "item.completed" || row.type === "item.started") this.tools = true;
+    }
+    if (item && item.type === "reasoning") {
+      const text = typeof item.text === "string" ? item.text : typeof item.delta === "string" ? item.delta : typeof row.delta === "string" ? row.delta : "";
+      if (text) {
+        if (row.type === "item.delta" || (row.type === "item.updated" && !text.startsWith(this.thinking) && this.thinking && !this.thinking.endsWith(text))) {
+          this.thinking += text;
+        } else {
+          this.thinking = text;
+        }
+        this.thinkingChanged = true;
+      }
+      return false;
     }
     if (!item || item.type !== "agent_message") return false;
     if (row.type === "item.completed" && typeof item.text === "string" && item.text.trim()) {
