@@ -67,6 +67,8 @@ describe("Halo attachment kinds", () => {
     expect(drawer).toContain("Attach a file");
     expect(drawer).toContain("onDrop");
     expect(drawer).toContain("onPaste");
+    expect(drawer).toContain("onPointerDown");
+    expect(drawer).toContain("setPointerCapture");
     expect(drawer).toContain("HaloThinkingPanel");
     expect(panel).toContain("HaloThinkingPanel");
     expect(preload).toContain("files:accept");

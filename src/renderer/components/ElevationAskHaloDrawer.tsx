@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type ClipboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ClipboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { MarkdownView } from "./MarkdownView";
 import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-context";
 import { actionNeedsConfirm, parseHaloWorkspaceReply, type ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
@@ -15,6 +15,15 @@ import {
   mergeHaloAttachments,
   type HaloAttachment,
 } from "../halo-attachments";
+import {
+  ASK_HALO_DRAG_THRESHOLD,
+  clampAskHaloPosition,
+  clearAskHaloPosition,
+  isAskHaloDragBlocked,
+  readAskHaloPosition,
+  writeAskHaloPosition,
+  type AskHaloPosition,
+} from "../ask-halo-position";
 
 type ChatLine = {
   role: "user" | "assistant";
@@ -52,9 +61,161 @@ export function ElevationAskHaloDrawer({
   const [liveSteps, setLiveSteps] = useState<ElevationHaloStep[]>([]);
   const [liveThinking, setLiveThinking] = useState("");
   const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [position, setPosition] = useState<AskHaloPosition | null>(() => readAskHaloPosition());
+  const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const dragSession = useRef<{
+    pointerId: number;
+    offsetX: number;
+    offsetY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
   const api = window.hermesDesk.elevation;
   const desk = window.hermesDesk;
+
+  const hostMetrics = useCallback(() => {
+    const drawer = drawerRef.current;
+    const host = drawer?.offsetParent instanceof HTMLElement
+      ? drawer.offsetParent
+      : drawer?.parentElement ?? document.documentElement;
+    const rect = host.getBoundingClientRect();
+    return {
+      host,
+      left: rect.left,
+      top: rect.top,
+      width: host.clientWidth || rect.width || window.innerWidth,
+      height: host.clientHeight || rect.height || window.innerHeight,
+      drawerWidth: drawer?.offsetWidth || drawer?.getBoundingClientRect().width || 440,
+      drawerHeight: drawer?.offsetHeight || drawer?.getBoundingClientRect().height || 52,
+    };
+  }, []);
+
+  const clampToHost = useCallback((next: AskHaloPosition) => {
+    const metrics = hostMetrics();
+    if (metrics.width < 32 || metrics.height < 32) return next;
+    return clampAskHaloPosition(next, { width: metrics.drawerWidth, height: metrics.drawerHeight }, { width: metrics.width, height: metrics.height });
+  }, [hostMetrics]);
+
+  const persistClamped = useCallback((next: AskHaloPosition | null) => {
+    if (!next) {
+      setPosition(null);
+      clearAskHaloPosition();
+      return;
+    }
+    const clamped = clampToHost(next);
+    setPosition(clamped);
+    writeAskHaloPosition(clamped);
+  }, [clampToHost]);
+
+  const reclampSaved = useCallback(() => {
+    setPosition((current) => {
+      const saved = current ?? readAskHaloPosition();
+      if (!saved) return current;
+      const clamped = clampToHost(saved);
+      writeAskHaloPosition(clamped);
+      return clamped;
+    });
+  }, [clampToHost]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    reclampSaved();
+  }, [open, minimized, reclampSaved]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onResize = () => reclampSaved();
+    window.addEventListener("resize", onResize);
+    const drawer = drawerRef.current;
+    const host = drawer?.offsetParent instanceof HTMLElement ? drawer.offsetParent : drawer?.parentElement;
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => reclampSaved()) : null;
+    if (observer && host) observer.observe(host);
+    if (observer && drawer) observer.observe(drawer);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      observer?.disconnect();
+    };
+  }, [open, reclampSaved]);
+
+  const stopDragListeners = useRef<(() => void) | null>(null);
+
+  const endDragSession = useCallback((pointerId: number) => {
+    const session = dragSession.current;
+    if (!session || session.pointerId !== pointerId) return;
+    dragSession.current = null;
+    stopDragListeners.current?.();
+    stopDragListeners.current = null;
+    setDragging(false);
+    const drawer = drawerRef.current;
+    if (drawer && typeof drawer.releasePointerCapture === "function") {
+      try { drawer.releasePointerCapture(pointerId); } catch { /* Capture may already be gone. */ }
+    }
+    if (!session.moved) return;
+    setPosition((current) => {
+      if (!current) return current;
+      const clamped = clampToHost(current);
+      writeAskHaloPosition(clamped);
+      return clamped;
+    });
+  }, [clampToHost]);
+
+  useEffect(() => () => {
+    stopDragListeners.current?.();
+    stopDragListeners.current = null;
+  }, []);
+
+  function onHeaderPointerDown(event: ReactPointerEvent<HTMLElement>) {
+    if (event.button !== 0) return;
+    if (dropping) return;
+    if (isAskHaloDragBlocked(event.target)) return;
+    const drawer = drawerRef.current;
+    if (!drawer) return;
+    const drawerRect = drawer.getBoundingClientRect();
+    dragSession.current = {
+      pointerId: event.pointerId,
+      offsetX: event.clientX - drawerRect.left,
+      offsetY: event.clientY - drawerRect.top,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+    };
+    if (typeof drawer.setPointerCapture === "function") {
+      try { drawer.setPointerCapture(event.pointerId); } catch { /* Window listeners still track the drag. */ }
+    }
+    const onMove = (moveEvent: PointerEvent) => {
+      const session = dragSession.current;
+      if (!session || session.pointerId !== moveEvent.pointerId) return;
+      const metrics = hostMetrics();
+      const left = moveEvent.clientX - session.offsetX - metrics.left;
+      const top = moveEvent.clientY - session.offsetY - metrics.top;
+      if (!session.moved) {
+        const dx = moveEvent.clientX - session.startX;
+        const dy = moveEvent.clientY - session.startY;
+        if ((dx * dx) + (dy * dy) < ASK_HALO_DRAG_THRESHOLD * ASK_HALO_DRAG_THRESHOLD) return;
+        session.moved = true;
+      }
+      setPosition(clampToHost({ left, top }));
+    };
+    const onUp = (upEvent: PointerEvent) => endDragSession(upEvent.pointerId);
+    stopDragListeners.current?.();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    stopDragListeners.current = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    setDragging(true);
+    event.preventDefault();
+  }
+
+  function resetPosition() {
+    persistClamped(null);
+  }
 
   useEffect(() => {
     void api?.haloSkills().then((result) => {
@@ -301,15 +462,26 @@ export function ElevationAskHaloDrawer({
 
   return (
     <div
-      className={`elevation-ask-halo-drawer${minimized ? " minimized" : ""}${dropping ? " dropping" : ""}`}
+      ref={drawerRef}
+      className={`elevation-ask-halo-drawer${minimized ? " minimized" : ""}${dropping ? " dropping" : ""}${dragging ? " dragging" : ""}${position ? " placed" : ""}`}
       role="dialog"
       aria-label="Ask Halo"
+      style={position ? { left: position.left, top: position.top, right: "auto", bottom: "auto" } : undefined}
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <header className="elevation-ask-halo-head">
+      <header
+        className="elevation-ask-halo-head"
+        title="Drag to move. Double-click to reset."
+        onPointerDown={onHeaderPointerDown}
+        onDoubleClick={(event) => {
+          if (isAskHaloDragBlocked(event.target)) return;
+          resetPosition();
+        }}
+      >
+        <span className="elevation-ask-halo-grip" aria-hidden="true" />
         <Halo size={36} color={haloColor} state={running ? "thinking" : "idle"} className="elevation-ask-halo-head-halo" />
         <strong>Ask Halo</strong>
         <span className="meta">Workspace-aware · local AI</span>
