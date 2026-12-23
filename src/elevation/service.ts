@@ -153,6 +153,8 @@ import {
   writeLocalHaloSkills,
 } from "./data-halo";
 import { runHaloPrompt, type HaloLocalRun } from "./halo-runner";
+import { attachmentNote, prepareAttachments } from "../hermes/attachments";
+import type { ElevationHaloRunProgress } from "../shared/elevation";
 import type { ModelAvailability } from "../shared/models";
 import { demoEngagementDetail, elevationDemo, elevationDemoActive } from "./demo-data";
 
@@ -1632,73 +1634,114 @@ export class ElevationService {
     engagementId: string,
     request: ElevationHaloRunRequest,
     onDelta?: (text: string) => void,
+    progress?: ElevationHaloRunProgress,
   ): Promise<ElevationHaloRunResult> {
     if (elevationDemoActive()) {
-      const result = elevationDemo.haloRun(request);
-      if (result.ok && onDelta) onDelta(result.text);
-      return Promise.resolve(result);
+      return this.haloRunDemo(request, onDelta, progress);
     }
-    return this.haloRunInner(engagementId, request, onDelta).catch((error: unknown) => ({
+    return this.haloRunInner(engagementId, request, onDelta, progress).catch((error: unknown) => ({
       ok: false,
       message: error instanceof Error ? error.message.slice(0, 280) : "Halo could not run on this computer.",
     }));
+  }
+
+  private async haloRunDemo(
+    request: ElevationHaloRunRequest,
+    onDelta?: (text: string) => void,
+    progress?: ElevationHaloRunProgress,
+  ): Promise<ElevationHaloRunResult> {
+    const startedAt = new Date().toISOString();
+    progress?.onStarted?.(startedAt);
+    progress?.onStep?.("Opening this engagement");
+    progress?.onStep?.("Checking deal data");
+    const files = prepareAttachments(request.attachments ?? []);
+    for (const file of files) progress?.onStep?.(`Reading ${file.name}`);
+    progress?.onStep?.("Asking the demo advisor");
+    const attached = files.length ? await attachmentNote(files) : "";
+    if (attached) progress?.onThinking?.(attached.slice(0, 400));
+    const hold = Number(process.env.HERMES_DESK_HALO_DEMO_MS ?? "0");
+    if (Number.isFinite(hold) && hold > 0) await new Promise((resolve) => setTimeout(resolve, hold));
+    const result = elevationDemo.haloRun(request);
+    if (result.ok) {
+      progress?.onStep?.("Generating response");
+      progress?.onDelta?.(result.text);
+      onDelta?.(result.text);
+    }
+    progress?.onFinished?.(new Date().toISOString());
+    return result;
   }
 
   private async haloRunInner(
     engagementId: string,
     request: ElevationHaloRunRequest,
     onDelta?: (text: string) => void,
+    progress?: ElevationHaloRunProgress,
   ): Promise<ElevationHaloRunResult> {
-    if (!this.haloHost) return { ok: false, message: "Halo is not wired on this build." };
-    const snapshot = await this.haloSkills();
-    if (!snapshot.ok) return { ok: false, message: snapshot.message };
-    if (!this.client) throw new Error("signed out");
-    const detail = await this.requireEngagement(engagementId);
-    const workspaceId = await this.workspace();
-    const documents = await listEngagementDocuments(this.client, this.tableCache, workspaceId, engagementId).catch(() => [] as ElevationDocument[]);
-    const [checklist, gates, workbook, cim] = await Promise.all([
-      loadChecklist(this.client, this.tableCache, workspaceId, engagementId, documents.map((row) => row.name)).catch(() => [] as ElevationChecklistItem[]),
-      listApprovalGates(this.client, this.tableCache, workspaceId).catch(() => [] as ElevationApprovalGate[]),
-      this.loadWorkbookMerged(engagementId).catch(() => null),
-      this.loadCimList(engagementId).catch(() => [] as ElevationCimSection[]),
-    ]);
-    const cimSection = request.cimSectionId
-      ? cim.find((row) => row.id === request.cimSectionId) ?? null
-      : null;
-    const context = buildHaloEngagementContext({
-      detail,
-      checklist,
-      documents,
-      gates,
-      metrics: workbook ? this.bundle(workbook.workbook, workbook.source).metrics : [],
-      importPreview: request.importPreview ?? null,
-      cimSection,
-    });
-    const bundle = buildHaloPromptBundle(snapshot.data.skills, {
-      skillId: request.skillId,
-      customPrompt: request.customPrompt,
-      context,
-    });
-    if ("ok" in bundle && bundle.ok === false) return { ok: false, message: bundle.message };
-    const promptBundle = bundle as ElevationHaloPromptBundle;
-    const availability = await this.haloHost.modelAvailability();
-    const engine = this.haloHost.haloEngine();
-    const reply = await runHaloPrompt(
-      engine,
-      this.haloHost.deskBrain(),
-      promptBundle,
-      availability,
-      this.haloHost.runLocal,
-      onDelta,
-    );
-    if (!reply.ok) return { ok: false, message: reply.message };
-    return {
-      ok: true,
-      text: reply.text,
-      provider: reply.provider,
-      skillId: promptBundle.skillId,
-      draftOnlyEmail: promptBundle.draftOnlyEmail,
-    };
+    const startedAt = new Date().toISOString();
+    progress?.onStarted?.(startedAt);
+    try {
+      if (!this.haloHost) return { ok: false, message: "Halo is not wired on this build." };
+      progress?.onStep?.("Loading Halo skills");
+      const snapshot = await this.haloSkills();
+      if (!snapshot.ok) return { ok: false, message: snapshot.message };
+      if (!this.client) throw new Error("signed out");
+      progress?.onStep?.("Opening this engagement");
+      const detail = await this.requireEngagement(engagementId);
+      const workspaceId = await this.workspace();
+      progress?.onStep?.("Checking deal documents");
+      const documents = await listEngagementDocuments(this.client, this.tableCache, workspaceId, engagementId).catch(() => [] as ElevationDocument[]);
+      progress?.onStep?.("Checking deal data");
+      const [checklist, gates, workbook, cim] = await Promise.all([
+        loadChecklist(this.client, this.tableCache, workspaceId, engagementId, documents.map((row) => row.name)).catch(() => [] as ElevationChecklistItem[]),
+        listApprovalGates(this.client, this.tableCache, workspaceId).catch(() => [] as ElevationApprovalGate[]),
+        this.loadWorkbookMerged(engagementId).catch(() => null),
+        this.loadCimList(engagementId).catch(() => [] as ElevationCimSection[]),
+      ]);
+      const files = prepareAttachments(request.attachments ?? []);
+      for (const file of files) progress?.onStep?.(`Reading ${file.name}`);
+      const attached = files.length ? await attachmentNote(files) : "";
+      const cimSection = request.cimSectionId
+        ? cim.find((row) => row.id === request.cimSectionId) ?? null
+        : null;
+      const context = buildHaloEngagementContext({
+        detail,
+        checklist,
+        documents,
+        gates,
+        metrics: workbook ? this.bundle(workbook.workbook, workbook.source).metrics : [],
+        importPreview: request.importPreview ?? null,
+        cimSection,
+      });
+      const customPrompt = [request.customPrompt?.trim() ?? "", attached].filter(Boolean).join("\n\n");
+      const bundle = buildHaloPromptBundle(snapshot.data.skills, {
+        skillId: request.skillId,
+        customPrompt: customPrompt || undefined,
+        context,
+      });
+      if ("ok" in bundle && bundle.ok === false) return { ok: false, message: bundle.message };
+      const promptBundle = bundle as ElevationHaloPromptBundle;
+      const availability = await this.haloHost.modelAvailability();
+      const engine = this.haloHost.haloEngine();
+      const reply = await runHaloPrompt(
+        engine,
+        this.haloHost.deskBrain(),
+        promptBundle,
+        availability,
+        this.haloHost.runLocal,
+        onDelta,
+        progress,
+      );
+      if (!reply.ok) return { ok: false, message: reply.message };
+      return {
+        ok: true,
+        text: reply.text,
+        provider: reply.provider,
+        skillId: promptBundle.skillId,
+        draftOnlyEmail: promptBundle.draftOnlyEmail,
+      };
+    } finally {
+      progress?.onFinished?.(new Date().toISOString());
+    }
   }
 
   private wrapHalo<T>(fn: () => Promise<T>): Promise<ElevationDataResult<T>> {

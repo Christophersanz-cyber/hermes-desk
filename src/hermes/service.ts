@@ -264,6 +264,7 @@ export function createDesk(options: {
   /** Live status line per chat: only real steps a brain reported (src/hermes/activity.ts). */
   const activities = new Map<string, (text: string) => void>();
   const deltas = new Map<string, (text: string) => void>();
+  const thinkings = new Map<string, (text: string) => void>();
   const claudeWarm = createClaudeWarm();
   const turnClocks = new Map<string, { started: number; firstTokenMs: number | null }>();
   const liveActivity = new Map<string, { text: string; at: number; turn: object; startedAt: string }>();
@@ -919,7 +920,10 @@ export function createDesk(options: {
       ? ""
       : missedTranscript(stored, [answerRoute(brain, "subscription"), answerRoute(brain, "api")]);
     const cliEnv = mode.fallback ? subscriptionOnlyEnv(env) : undefined;
-    const onText = planning ? undefined : (text: string) => deltas.get(slug)?.(text);
+    // Halo advisor runs use purpose "summary" so they do not resume a chat session, but they still
+    // stream reply text. Planner and other summary calls stay silent.
+    const haloStreaming = slug === "__elevation-halo__";
+    const onText = planning && !haloStreaming ? undefined : (text: string) => deltas.get(slug)?.(text);
     const stopped = (): BrainAnswer => ({ ok: false, error: "Stopped.", failure: { brain, reason: "stopped" } });
     if (brain === "claude") {
       const requested = (model || settings.claudeModel || "").trim();
@@ -961,6 +965,7 @@ export function createDesk(options: {
           access: accessLevel(),
           extraDirs: extraReadRoots(env),
           onActivity: (text) => activities.get(slug)?.(text),
+          onThinking: (text) => thinkings.get(slug)?.(text),
           onText,
           dataDir: options.dataDir,
           persist: !planning,
@@ -1004,6 +1009,7 @@ export function createDesk(options: {
           access: accessLevel(),
           extraDirs: extraReadRoots(env),
           onActivity: (text) => activities.get(slug)?.(text),
+          onThinking: (text) => thinkings.get(slug)?.(text),
           onText,
           persist: !planning,
           mcp: turnMcp,
@@ -1281,12 +1287,20 @@ export function createDesk(options: {
       brain: BrainId;
       prompt: string;
       onDelta?: (text: string) => void;
+      onThinking?: (text: string) => void;
+      onStep?: (text: string) => void;
     }): Promise<{ ok: true; text: string; provider: string } | { ok: false; message: string }> {
       const controller = new AbortController();
       const haloSlug = "__elevation-halo__";
       const priorDelta = deltas.get(haloSlug);
+      const priorActivity = activities.get(haloSlug);
+      const priorThinking = thinkings.get(haloSlug);
       if (input.onDelta) deltas.set(haloSlug, input.onDelta);
+      if (input.onStep) activities.set(haloSlug, input.onStep);
+      if (input.onThinking) thinkings.set(haloSlug, input.onThinking);
       try {
+        const asking = input.brain === "chatgpt" ? "Asking Codex" : input.brain === "ollama" ? "Asking Ollama" : "Asking Claude Code";
+        input.onStep?.(asking);
         const result = await askWithFallback(
           input.brain,
           "",
@@ -1303,6 +1317,14 @@ export function createDesk(options: {
         if (input.onDelta) {
           if (priorDelta) deltas.set(haloSlug, priorDelta);
           else deltas.delete(haloSlug);
+        }
+        if (input.onStep) {
+          if (priorActivity) activities.set(haloSlug, priorActivity);
+          else activities.delete(haloSlug);
+        }
+        if (input.onThinking) {
+          if (priorThinking) thinkings.set(haloSlug, priorThinking);
+          else thinkings.delete(haloSlug);
         }
       }
     },

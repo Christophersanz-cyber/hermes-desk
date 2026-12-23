@@ -213,10 +213,11 @@ export function codexActivity(row: Record<string, unknown>): string | null {
     return finishLine(file ? `Editing ${clip(file, ARG_MAX)}` : "Editing files");
   }
   if (kind === "todo_list" && started) return finishLine("Updating the plan");
-  if (kind === "reasoning" && type === "item.completed") {
+  if (kind === "reasoning") {
     const text = typeof item.text === "string" ? item.text : "";
     const headline = reasoningHeadline(text);
-    return headline ? finishLine(headline) : null;
+    if (headline) return finishLine(headline);
+    return started || type === "item.updated" ? finishLine("Reasoning") : null;
   }
   return null;
 }
@@ -282,4 +283,52 @@ export function cliActivityStream(brain: ActivityBrain, emit: (text: string) => 
 /** What to show while a bot works: the latest real step, or THINKING. */
 export function activityLine(latest: string | null | undefined): string {
   return liveStatusText(latest);
+}
+
+/** Cumulative thinking/reasoning text from a CLI stdout chunk. Empty when the brain reported none. */
+export function cliThinkingStream(
+  brain: ActivityBrain,
+  emit: (text: string) => void,
+): (chunk: string) => void {
+  let pending = "";
+  let thinking = "";
+  const take = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) return;
+    let row: Record<string, unknown> | null;
+    try {
+      row = asRecord(JSON.parse(trimmed));
+    } catch {
+      return;
+    }
+    if (!row) return;
+    if (brain === "claude") {
+      const event = row.type === "stream_event" && row.event && typeof row.event === "object"
+        ? row.event as Record<string, unknown>
+        : row;
+      if (event.type !== "content_block_delta" || !event.delta || typeof event.delta !== "object") return;
+      const delta = event.delta as { type?: unknown; thinking?: unknown; text?: unknown };
+      if (delta.type !== "thinking_delta") return;
+      const piece = typeof delta.thinking === "string" ? delta.thinking : typeof delta.text === "string" ? delta.text : "";
+      if (!piece) return;
+      thinking += piece;
+      emit(thinking);
+      return;
+    }
+    if (brain !== "chatgpt") return;
+    const item = asRecord(row.item);
+    if (!item || item.type !== "reasoning") return;
+    const text = typeof item.text === "string" ? item.text : typeof item.delta === "string" ? item.delta : typeof row.delta === "string" ? row.delta : "";
+    if (!text) return;
+    if (row.type === "item.delta") thinking += text;
+    else thinking = text;
+    emit(thinking);
+  };
+  return (chunk: string) => {
+    pending += chunk;
+    if (pending.length > 2_000_000) pending = pending.slice(-200_000);
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop() ?? "";
+    for (const line of lines) take(line);
+  };
 }

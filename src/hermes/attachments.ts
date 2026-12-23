@@ -17,14 +17,24 @@ export const PDF_MAX_BYTES = 12_000_000;
 export const ATTACHMENT_MAX_COUNT = 8;
 export const ATTACHMENT_TEXT_MAX = 60_000;
 
-export const ATTACHMENT_EXTENSIONS = new Set(["pdf", "docx", "txt", "csv", "xlsx", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif"]);
+export const ATTACHMENT_EXTENSIONS = new Set([
+  "pdf", "docx", "txt", "csv", "xlsx",
+  "png", "jpg", "jpeg", "gif", "webp", "heic", "heif",
+  "md", "markdown", "json", "xml", "html", "htm", "css",
+  "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "yml", "yaml", "log", "ini", "toml",
+]);
+
+const PLAIN_TEXT_EXTENSIONS = new Set([
+  "txt", "csv", "md", "markdown", "json", "xml", "html", "htm", "css",
+  "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "yml", "yaml", "log", "ini", "toml",
+]);
 
 export const ATTACHMENT_LIMIT_TEXT = "Elevate OS reads PDFs up to 12 MB and other attachments up to 4 MB.";
 
 export function attachmentByteLimit(name: string): number {
   return extensionOf(name) === "pdf" ? PDF_MAX_BYTES : ATTACHMENT_MAX_BYTES;
 }
-export const ATTACHMENT_TYPE = "Elevate OS can attach a PDF, Word document, Excel sheet, text file, CSV, or photo.";
+export const ATTACHMENT_TYPE = "Elevate OS can attach a PDF, Word document, Excel sheet, text, Markdown, code, CSV, or photo.";
 export const ATTACHMENT_TOO_MANY = "Elevate OS can attach up to 8 files at a time.";
 export const ATTACHMENT_EMPTY = "That file is empty.";
 export const ATTACHMENT_UNREADABLE = "That file could not be read.";
@@ -36,6 +46,14 @@ export function localFileDecision(name: string, size: number): "ok" | "skip" | "
   if (!name || name === ".env" || name.endsWith(".env")) return "skip";
   if (size > attachmentByteLimit(name)) return "large";
   if (size <= 0) return "empty";
+  return "ok";
+}
+
+/** Halo and drop/paste use this when the kind must be one Elevate OS can read. */
+export function attachmentKindDecision(name: string, size: number): "ok" | "skip" | "large" | "empty" | "type" {
+  const base = localFileDecision(name, size);
+  if (base !== "ok") return base;
+  if (!ATTACHMENT_EXTENSIONS.has(extensionOf(name))) return "type";
   return "ok";
 }
 
@@ -142,7 +160,7 @@ function clip(text: string): string {
 
 export async function extractText(name: string, bytes: Buffer): Promise<string> {
   const ext = extensionOf(name);
-  if (ext === "txt" || ext === "csv") return decodePlain(bytes);
+  if (PLAIN_TEXT_EXTENSIONS.has(ext)) return decodePlain(bytes);
   if (ext === "pdf") return extractPdf(bytes);
   if (ext === "docx") return extractDocx(bytes);
   if (ext === "xlsx") return extractXlsx(bytes);

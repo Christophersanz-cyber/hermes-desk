@@ -1,4 +1,4 @@
-import type { ElevationHaloEngine } from "../shared/elevation";
+import type { ElevationHaloEngine, ElevationHaloRunProgress } from "../shared/elevation";
 import { assembleHaloPrompt, haloDraftEmailGuardrail, haloProviderUnavailableMessage, resolveHaloBrain, type ElevationHaloPromptBundle } from "./halo";
 import type { BrainId } from "../shared/brain";
 import type { ModelAvailability } from "../shared/models";
@@ -7,6 +7,8 @@ export type HaloLocalRun = (input: {
   brain: BrainId;
   prompt: string;
   onDelta?: (text: string) => void;
+  onThinking?: (text: string) => void;
+  onStep?: (text: string) => void;
 }) => Promise<{ ok: true; text: string; provider: string } | { ok: false; message: string }>;
 
 export async function runHaloPrompt(
@@ -16,6 +18,7 @@ export async function runHaloPrompt(
   availability: ModelAvailability,
   runLocal: HaloLocalRun,
   onDelta?: (text: string) => void,
+  progress?: ElevationHaloRunProgress,
 ): Promise<{ ok: true; text: string; provider: string } | { ok: false; message: string }> {
   const brain = resolveHaloBrain(engine, deskBrain);
   const ready = brain === "ollama"
@@ -27,7 +30,21 @@ export async function runHaloPrompt(
     return { ok: false, message: haloProviderUnavailableMessage(engine, brain) };
   }
   const prompt = assembleHaloPrompt(bundle);
-  const reply = await runLocal({ brain, prompt, onDelta });
+  let generating = false;
+  const reply = await runLocal({
+    brain,
+    prompt,
+    onDelta: (text) => {
+      if (!generating) {
+        generating = true;
+        progress?.onStep?.("Generating response");
+      }
+      progress?.onDelta?.(text);
+      onDelta?.(text);
+    },
+    onThinking: progress?.onThinking,
+    onStep: (label) => progress?.onStep?.(label),
+  });
   if (!reply.ok) return reply;
   const guard = haloDraftEmailGuardrail(bundle.skillId, reply.text);
   if (!guard.ok) return { ok: false, message: guard.message };

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MarkdownView } from "./MarkdownView";
+import { HaloThinkingPanel } from "./HaloThinkingPanel";
 import type {
   ElevationCimSection,
   ElevationEngagementDetail,
   ElevationHaloRunRequest,
   ElevationHaloSkillId,
   ElevationHaloSkillView,
+  ElevationHaloStep,
+  ElevationHaloStreamPayload,
   ElevationImportPreview,
 } from "../../shared/elevation";
 
@@ -47,6 +50,10 @@ export function ElevationHaloPanel({
   const [provider, setProvider] = useState("");
   const [lastSkill, setLastSkill] = useState<ElevationHaloSkillId | "custom" | null>(null);
   const [applySectionId, setApplySectionId] = useState("");
+  const [steps, setSteps] = useState<ElevationHaloStep[]>([]);
+  const [thinking, setThinking] = useState("");
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [finishedAt, setFinishedAt] = useState<string | null>(null);
 
   const reloadSkills = useCallback(() => {
     void api?.haloSkills().then((snapshot) => {
@@ -81,17 +88,27 @@ export function ElevationHaloPanel({
       cimSectionId: skillId === "cim-section-draft" || activeSkill === "cim-section-draft" ? cimSectionId : undefined,
       importPreview: importPreview ?? undefined,
     };
+    const started = new Date().toISOString();
     setRunning(true);
     setStreamText("");
     setResultText("");
     setProvider("");
-    const stopStream = api.onHaloStream?.((payload) => {
+    setSteps([]);
+    setThinking("");
+    setStartedAt(started);
+    setFinishedAt(null);
+    const stopStream = api.onHaloStream?.((payload: ElevationHaloStreamPayload) => {
       if (payload.requestId !== requestId) return;
-      setStreamText(payload.text);
+      if (payload.text) setStreamText(payload.text);
+      if (payload.steps) setSteps(payload.steps);
+      if (typeof payload.thinking === "string") setThinking(payload.thinking);
+      if (payload.startedAt) setStartedAt(payload.startedAt);
+      if (payload.finishedAt) setFinishedAt(payload.finishedAt);
     });
     const result = await api.haloRun(detail.id, request);
     stopStream?.();
     setRunning(false);
+    setFinishedAt((current) => current ?? new Date().toISOString());
     if (!result.ok) {
       onNotice(result.message);
       return;
@@ -105,6 +122,7 @@ export function ElevationHaloPanel({
   }
 
   const displayText = streamText || resultText;
+  const showThinking = running || Boolean(startedAt);
 
   return (
     <section className="elevation-panel elevation-halo-panel">
@@ -151,6 +169,16 @@ export function ElevationHaloPanel({
           {running ? "Halo is thinking…" : "Run Halo"}
         </button>
       </div>
+      {showThinking && (
+        <HaloThinkingPanel
+          running={running}
+          startedAt={startedAt}
+          finishedAt={finishedAt}
+          steps={steps}
+          thinking={thinking}
+          defaultOpen={running}
+        />
+      )}
       {displayText && (
         <div className="elevation-halo-response">
           <MarkdownView text={displayText} />

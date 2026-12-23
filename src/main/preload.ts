@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AccountProfile } from "../shared/profile";
 import type { ChatEvent, DeskSettings } from "../shared/types";
 import type { DeskApi } from "../shared/api";
@@ -175,6 +175,15 @@ const api: DeskApi = {
   exportTemplate: (slug) => ipcRenderer.invoke("templates:export", slug),
   importTemplate: () => ipcRenderer.invoke("templates:import"),
   pickFiles: () => ipcRenderer.invoke("dialog:files"),
+  acceptLocalFiles: (paths) => ipcRenderer.invoke("files:accept", paths),
+  savePastedFile: (file) => ipcRenderer.invoke("files:save-paste", file),
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || "";
+    } catch {
+      return "";
+    }
+  },
   openFile: (slug, target) => ipcRenderer.invoke("files:open", slug, target),
   openSettings: (tab?: string) => ipcRenderer.invoke("window:settings", tab),
   openExternal: (url) => ipcRenderer.invoke("shell:open", url),
@@ -313,7 +322,7 @@ const api: DeskApi = {
     haloSaveSkills: (rows) => ipcRenderer.invoke("elevation:halo-skills-save", rows),
     haloRun: (engagementId, request) => ipcRenderer.invoke("elevation:halo-run", engagementId, request),
     onHaloStream: (listener) => {
-      const wrapped = (_event: unknown, payload: { requestId: string; text: string }) => listener(payload);
+      const wrapped = (_event: unknown, payload: import("../shared/elevation").ElevationHaloStreamPayload) => listener(payload);
       ipcRenderer.on("elevation:halo-stream", wrapped);
       return () => ipcRenderer.removeListener("elevation:halo-stream", wrapped);
     },
