@@ -11,6 +11,7 @@ import { cleanChatModels, cleanModelChoice, cleanRouteTable, DEFAULT_MODEL_CHOIC
 import type { RegistryTool } from "../shared/registry";
 import { commandAllowed, endpointAllowed } from "../shared/registry";
 import { cleanThemeColors } from "../shared/theme-colors";
+import { cleanBackdrop, cleanBackdropImage } from "../shared/backdrop";
 import { cleanBotColor } from "../shared/bot-color";
 import type { BotAppearance, DeskSettings } from "../shared/types";
 import { speechRateAllowed, voiceNameAllowed } from "../shared/voice";
@@ -65,6 +66,8 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): DeskSetti
     themeColors: "cortana",
     themeColorsChosen: false,
     themeColorsMigrated014: true,
+    backdrop: "solid",
+    backdropImage: "",
     accent: "#116dd2",
     language: "en",
     notifications: true,
@@ -170,7 +173,7 @@ function settingsPath(dataDir: string): string {
  */
 export function themeColorsOnLoad(parsed: Partial<DeskSettings>): Pick<DeskSettings, "themeColors" | "themeColorsChosen" | "themeColorsMigrated014"> {
   const stored = cleanThemeColors(parsed.themeColors);
-  const chosen = parsed.themeColorsChosen === true || (parsed.themeColorsMigrated014 !== true && (parsed.themeColors === "desktop" || parsed.themeColors === "cortana"));
+  const chosen = parsed.themeColorsChosen === true || (parsed.themeColorsMigrated014 !== true && (parsed.themeColors === "desktop" || parsed.themeColors === "cortana" || parsed.themeColors === "editorial"));
   if (parsed.themeColorsMigrated014 === true || chosen) return { themeColors: stored, themeColorsChosen: chosen, themeColorsMigrated014: true };
   return { themeColors: "cortana", themeColorsChosen: false, themeColorsMigrated014: true };
 }
@@ -239,6 +242,8 @@ export function loadSettings(dataDir: string, env: NodeJS.ProcessEnv = process.e
       googleClientSecret: typeof parsed.googleClientSecret === "string" ? cleanClientSecret(parsed.googleClientSecret) : "",
       microsoftClientId: typeof parsed.microsoftClientId === "string" ? cleanClientId(parsed.microsoftClientId) : base.microsoftClientId,
       ...themeColorsOnLoad(parsed),
+      backdrop: cleanBackdrop(parsed.backdrop),
+      backdropImage: cleanBackdropImage(parsed.backdropImage),
     };
     if (storedSchema < SETTINGS_SCHEMA || parsed.themeColorsMigrated014 !== true) {
       try {
@@ -317,12 +322,14 @@ export function patchSettings(
 ): DeskSettings {
   const next: DeskSettings = { ...current, schema: SETTINGS_SCHEMA, language: "en", updateChannel: "stable" };
   if (patch.theme === "light" || patch.theme === "dark" || patch.theme === "system") next.theme = patch.theme;
-  if (patch.themeColors === "mybot" || patch.themeColors === "desktop" || patch.themeColors === "cortana") {
+  if (patch.themeColors === "mybot" || patch.themeColors === "desktop" || patch.themeColors === "cortana" || patch.themeColors === "editorial") {
     next.themeColors = patch.themeColors;
     // A pick in Settings is the owner's own choice; no later migration may change it.
     next.themeColorsChosen = true;
     next.themeColorsMigrated014 = true;
   }
+  if (patch.backdrop !== undefined) next.backdrop = cleanBackdrop(patch.backdrop);
+  if (typeof patch.backdropImage === "string") next.backdropImage = cleanBackdropImage(patch.backdropImage);
   if (typeof patch.accent === "string") next.accent = patch.accent;
   if (typeof patch.notifications === "boolean") next.notifications = patch.notifications;
   if (patch.headerIcon === "logo" || patch.headerIcon === "bell" || patch.headerIcon === "mic") next.headerIcon = patch.headerIcon;

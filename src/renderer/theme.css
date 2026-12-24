@@ -60,6 +60,7 @@
   --accent: #116dd2;
   --accent-fill: #0d55a4;
   --accent-ink: #ffffff;
+  --font-display: var(--font);
   --link: #8eb6ff;
   --danger: #ff6463;
   --ok: #00ba69;
@@ -73,6 +74,7 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
+  --font-display: var(--font);
   --bg: #f4f4f4;
   --sidebar: #ececec;
   --chat: #f7f7f7;
@@ -101,6 +103,7 @@
 
 :root[data-colors="mybot"] {
   color-scheme: dark;
+  --font-display: var(--font);
   --bg: #0b0b0c;
   --sidebar: #111113;
   --chat: #0b0b0c;
@@ -130,6 +133,7 @@
 
 :root[data-colors="mybot"][data-theme="light"] {
   color-scheme: light;
+  --font-display: var(--font);
   --bg: #ffffff;
   --sidebar: #f7f7f8;
   --chat: #ffffff;
@@ -159,6 +163,7 @@
 /* Cortana: navy and halo blue. Glass, gradient and glow live in cortana.css. */
 :root[data-colors="cortana"] {
   color-scheme: dark;
+  --font-display: var(--font);
   --bg: #050b1a;
   --sidebar: #081429;
   --chat: #0a1730;
@@ -189,6 +194,7 @@
 
 :root[data-colors="cortana"][data-theme="light"] {
   color-scheme: light;
+  --font-display: var(--font);
   --bg: #eaf3ff;
   --sidebar: #dfecfc;
   --chat: #f3f8ff;
@@ -214,4 +220,76 @@
   --bubble-bot: #ffffff;
   --toggle: #0b63c7;
   --code-bg: #e2edfb;
+}
+
+/* Apple Editorial: warm ivory in light, obsidian in dark. Matches the client portal. */
+:root[data-colors="editorial"] {
+  color-scheme: dark;
+  --font-display: Georgia, "Times New Roman", serif;
+  --bg: #10141b;
+  --sidebar: #151b24;
+  --chat: #10141b;
+  --elevated: #1b222e;
+  --hover: #243044;
+  --selected: #222b3a;
+  --nav-selected: #222b3a;
+  --line: #2b3545;
+  --text: #ece8e1;
+  --text-soft: #d0c8ba;
+  --text-faint: #b7b1a6;
+  --preview: #d0c8ba;
+  --label: #c4bdb0;
+  --accent: #c8a878;
+  --accent-fill: #c8a878;
+  --accent-ink: #10141b;
+  --link: #c8a878;
+  --danger: #f0a0a0;
+  --ok: #8fdbb0;
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --bubble-user: #2a3344;
+  --bubble-user-ink: #ece8e1;
+  --bubble-bot: #1b222e;
+  --toggle: #c8a878;
+  --code-bg: #151b24;
+}
+
+:root[data-colors="editorial"][data-theme="light"] {
+  color-scheme: light;
+  --font-display: Georgia, "Times New Roman", serif;
+  --bg: #f7f5f0;
+  --sidebar: #f2efe9;
+  --chat: #f7f5f0;
+  --elevated: #ffffff;
+  --hover: #e8e2d6;
+  --selected: #e5e0d6;
+  --nav-selected: #e5e0d6;
+  --line: #e5e0d6;
+  --text: #181715;
+  --text-soft: #4a453e;
+  --text-faint: #666057;
+  --preview: #4a453e;
+  --label: #4a453e;
+  --accent: #9a7b4f;
+  --accent-fill: #9a7b4f;
+  --accent-ink: #181715;
+  --link: #7b623f;
+  --danger: #b42318;
+  --ok: #0f6b3c;
+  --shadow: 0 16px 40px rgba(24, 23, 21, 0.12);
+  --bubble-user: #e8e2d6;
+  --bubble-user-ink: #181715;
+  --bubble-bot: #ffffff;
+  --toggle: #9a7b4f;
+  --code-bg: #f2efe9;
+}
+
+:root[data-colors="editorial"] h1,
+:root[data-colors="editorial"] .space-title,
+:root[data-colors="editorial"] .space-name,
+:root[data-colors="editorial"] .settings-body h1,
+:root[data-colors="editorial"] .elevation-brand h1,
+:root[data-colors="editorial"] .page-article h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.03em;
 }

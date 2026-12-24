@@ -23,6 +23,8 @@ const CSS_SELECTORS: Record<string, string> = {
   "mybot:light": ':root\\[data-colors="mybot"\\]\\[data-theme="light"\\]',
   "cortana:dark": ':root\\[data-colors="cortana"\\]',
   "cortana:light": ':root\\[data-colors="cortana"\\]\\[data-theme="light"\\]',
+  "editorial:dark": ':root\\[data-colors="editorial"\\]',
+  "editorial:light": ':root\\[data-colors="editorial"\\]\\[data-theme="light"\\]',
 };
 
 const SETS = Object.entries(PALETTES).flatMap(([id, modes]) =>

@@ -9,6 +9,7 @@ import { cleanImagination, type ImaginationSettings } from "../../shared/imagina
 import { BRAIN_ACCESS_LEVELS, brainAccessLabel, DEFAULT_BRAIN_ACCESS } from "../../shared/brain-access";
 import { APP_VERSION, ACCENT_PRESETS, type BotSummary, type DeskSettings, type GatewaySnapshot, type HeaderIconChoice, type UsageReport, type UsageRow } from "../../shared/types";
 import { PALETTES, THEME_COLOR_SETS, type ThemeColorsId } from "../../shared/theme-colors";
+import { BACKDROPS, type BackdropId } from "../../shared/backdrop";
 import { accentAllowed } from "../../shared/accent";
 import { plainError } from "../../shared/errors";
 import { hermesProfileBots } from "../../shared/registry";
@@ -405,9 +406,63 @@ export function SettingsScreen({ settings, onClose }: { settings: DeskSettings; 
                     </select>
                   </Row>
                   ) : (
-                  <Row title="Accent" sub={`The accent comes with the ${settings.themeColors === "cortana" ? "Cortana" : "Elevate OS"} colour set.`}>
-                    <span className="set-value">{settings.themeColors === "cortana" ? "Halo blue" : "Periwinkle"}</span>
+                  <Row title="Accent" sub={`The accent comes with the ${settings.themeColors === "cortana" ? "Cortana" : settings.themeColors === "editorial" ? "Apple Editorial" : "Elevate OS"} colour set.`}>
+                    <span className="set-value">{settings.themeColors === "cortana" ? "Halo blue" : settings.themeColors === "editorial" ? "Warm bronze" : "Periwinkle"}</span>
                   </Row>
+                  )}
+                  <Row title="Background" sub="Clean Solid is the default. Other scenes sit behind frosted panels so text stays easy to read.">
+                    <span className="set-value">{BACKDROPS.find((item) => item.id === (settings.backdrop ?? "solid"))?.label ?? "Clean Solid"}</span>
+                  </Row>
+                  <div className="theme-options" role="radiogroup" aria-label="Background">
+                    {BACKDROPS.map((option) => {
+                      const selected = (settings.backdrop ?? "solid") === option.id;
+                      const label = option.default ? `${option.label} (default)` : option.label;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className="theme-option"
+                          role="radio"
+                          aria-checked={selected}
+                          aria-label={`Background ${label}`}
+                          onClick={() => void save({ backdrop: option.id as BackdropId })}
+                        >
+                          <span className="grow">
+                            <strong>{label}</strong>
+                            <span className="hint">{option.hint}</span>
+                          </span>
+                          <span className="tick" aria-hidden="true">✓</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {settings.backdrop === "custom" && (
+                    <Row title="Custom Photo" sub="The photo sits behind frosted panels so text stays easy to read.">
+                      <div className="backdrop-actions">
+                        <button className="text-btn" type="button" onClick={() => {
+                          void (async () => {
+                            if (window.hermesDesk.pickBackdrop) {
+                              await window.hermesDesk.pickBackdrop();
+                              return;
+                            }
+                            const input = document.createElement("input");
+                            input.type = "file";
+                            input.accept = "image/png,image/jpeg,image/webp";
+                            input.onchange = () => {
+                              const file = input.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                if (typeof reader.result === "string") void window.hermesDesk.saveBackdrop(reader.result);
+                              };
+                              reader.readAsDataURL(file);
+                            };
+                            input.click();
+                          })();
+                        }}>Choose photo</button>
+                        <button className="text-btn" type="button" onClick={() => void window.hermesDesk.clearBackdrop()}>Clear</button>
+                      </div>
+                    </Row>
                   )}
                   <Row title="Language" sub="English is the only language in this build.">
                     <span className="set-value">English</span>

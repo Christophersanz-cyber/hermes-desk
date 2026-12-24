@@ -21,6 +21,7 @@ describe("theme colors", () => {
     expect(cleanThemeColors(undefined)).toBe("cortana");
     expect(cleanThemeColors("desktop")).toBe("desktop");
     expect(cleanThemeColors("mybot")).toBe("mybot");
+    expect(cleanThemeColors("editorial")).toBe("editorial");
     expect(cleanThemeColors("nope")).toBe("cortana");
     expect(THEME_COLOR_SETS.find((set) => set.default)?.id).toBe("cortana");
     const picked = patchSettings(defaultSettings(), { themeColors: "desktop" });
@@ -46,6 +47,8 @@ describe("theme colors", () => {
       "mybot:light": ':root\\[data-colors="mybot"\\]\\[data-theme="light"\\]',
       "cortana:dark": ':root\\[data-colors="cortana"\\]',
       "cortana:light": ':root\\[data-colors="cortana"\\]\\[data-theme="light"\\]',
+      "editorial:dark": ':root\\[data-colors="editorial"\\]',
+      "editorial:light": ':root\\[data-colors="editorial"\\]\\[data-theme="light"\\]',
     };
     for (const [id, modes] of Object.entries(PALETTES)) {
       for (const [mode, palette] of Object.entries(modes)) {
@@ -69,7 +72,7 @@ describe("theme colors", () => {
         expect(contrast(palette.ok, palette.elevated)).toBeGreaterThanOrEqual(4.5);
       }
     }
-    expect(THEME_COLOR_SETS.map((item) => item.id)).toEqual(["mybot", "desktop", "cortana"]);
+    expect(THEME_COLOR_SETS.map((item) => item.id)).toEqual(["mybot", "desktop", "cortana", "editorial"]);
   });
 
   it("does not invert the top-left Elevate OS bar and puts the sparkle on the brain pill", () => {
