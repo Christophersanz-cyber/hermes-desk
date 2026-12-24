@@ -16,7 +16,11 @@
 }
 
 .elevation-brand { display: flex; gap: 12px; align-items: center; }
-.elevation-brand h1 { margin: 0; font-size: 22px; }
+.elevation-brand h1 { margin: 0; font-size: 22px; font-family: var(--font-display, inherit); }
+:root[data-colors="editorial"] .elevation-shell { color: var(--text); background: var(--chat); }
+:root[data-colors="editorial"] .elevation-brand h1 { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.03em; }
+:root[data-colors="editorial"] .elevation-placeholder,
+:root[data-colors="editorial"] .elevation-error { background: var(--elevated); color: var(--text); border-color: var(--line); }
 .elevation-brand p { margin: 4px 0 0; color: var(--text-soft); }
 .elevation-mark {
   width: 44px;

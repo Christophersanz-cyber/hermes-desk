@@ -19,6 +19,7 @@ afterEach(() => {
   window.location.hash = "";
   delete document.documentElement.dataset.colors;
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.backdrop;
 });
 
 /** A desk bridge that saves settings to a real settings.json, like the main process does. */
@@ -90,7 +91,8 @@ describe("Cortana colour set", () => {
     expect(document.documentElement.dataset.colors).toBe("cortana");
     expect(css("--accent")).toBe("#3da5ff");
     await openSettings();
-    expect(document.querySelectorAll('[role="radiogroup"][aria-label="Theme colors"] [role="radio"]')).toHaveLength(3);
+    expect(document.querySelectorAll('[role="radiogroup"][aria-label="Theme colors"] [role="radio"]')).toHaveLength(4);
+    expect(document.querySelectorAll('[role="radiogroup"][aria-label="Background"] [role="radio"]')).toHaveLength(5);
     expect(document.querySelector('[aria-label="Theme colors Cortana (default)"]')?.getAttribute("aria-checked")).toBe("true");
 
     // The owner picks Elevate OS. That is recorded as a choice and survives restarts (no second migration).
@@ -131,6 +133,24 @@ describe("Cortana colour set", () => {
     expect(document.documentElement.dataset.colors).toBe("desktop");
     expect(css("--accent")).toBe(loadSettings(dir, {}).accent);
     expect(loadSettings(dir, {}).themeColors).toBe("desktop");
+
+    await pick("Apple Editorial");
+    expect(document.documentElement.dataset.colors).toBe("editorial");
+    expect(css("--accent")).toBe("#9a7b4f");
+    expect(css("--accent-fill")).toBe("#9a7b4f");
+    const dusk = document.querySelector<HTMLButtonElement>('[aria-label="Background Dusk Horizon"]');
+    expect(dusk).toBeTruthy();
+    await act(async () => { dusk?.click(); });
+    for (let i = 0; i < 3; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(document.documentElement.dataset.backdrop).toBe("dusk");
+    expect(loadSettings(dir, {}).backdrop).toBe("dusk");
+    const custom = document.querySelector<HTMLButtonElement>('[aria-label="Background Custom Photo"]');
+    expect(custom).toBeTruthy();
+    await act(async () => { custom?.click(); });
+    for (let i = 0; i < 3; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).toContain("Choose photo");
+    expect(document.body.textContent).toContain("Clear");
+    expect(loadSettings(dir, {}).backdrop).toBe("custom");
   });
 
   it("moves an older install that never chose a colour set to Cortana once, and writes the flag", async () => {

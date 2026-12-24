@@ -4,9 +4,9 @@ Desktop and Android product for Elevation HFC. Visible names: **Elevate OS** (de
 
 ## 1. Visual Theme & Atmosphere
 
-Elevate OS is a quiet desk: dark-first, high-contrast type, and one accent per colour set. Cortana (navy glass, halo blue) is the default. Elevate OS (`mybot`) is periwinkle on near-black. Laptop is grey with a blue accent.
+Elevate OS is a quiet desk: dark-first, high-contrast type, and one accent per colour set. Cortana (navy glass, halo blue) is the default. Elevate OS (`mybot`) is periwinkle on near-black. Laptop is grey with a blue accent. Apple Editorial (`editorial`) is the client-portal look: warm ivory in light, obsidian in dark, bronze accents, Georgia headings.
 
-Mood: professional, compact, readable. Surfaces stay flat except Cortana glass. Motion is short (160ms) and respects reduced-motion.
+Mood: professional, compact, readable. Surfaces stay flat except Cortana glass and the optional atmospheric backgrounds. Motion is short (160ms) and respects reduced-motion.
 
 Every colour set ships in dark and light. Light mode is a full theme, with its own text, status, and button tokens.
 
@@ -116,7 +116,45 @@ Laptop keeps `#116dd2` as the accent for rings, focus, and chrome. Filled primar
 | OK | `--ok` | `#166534` | 6.48 / 7.13 |
 | Danger | `--danger` | `#9f1239` | 7.29 / 8.02 |
 
-Status dots use `--ok`. Light-mode `--ok` is dark enough to reach ≥ 3:1 on white cards (Laptop 7.13, Elevate OS 6.59, Cortana 6.59).
+### Apple Editorial (`editorial`) dark — Obsidian Editorial
+
+| Role | Token | Hex | Contrast vs `--bg` / `--elevated` |
+| --- | --- | --- | --- |
+| Background | `--bg` | `#10141b` | — |
+| Sidebar | `--sidebar` | `#151b24` | — |
+| Surface | `--elevated` | `#1b222e` | — |
+| Hairline | `--line` | `#2b3545` | — |
+| Body | `--text` | `#ece8e1` | 15.11 / 13.08 |
+| Secondary | `--text-soft` | `#d0c8ba` | 11.12 / 9.62 |
+| Faint | `--text-faint` | `#b7b1a6` | 8.66 / 7.49 |
+| Accent | `--accent` | `#c8a878` | — |
+| Button fill / ink | `--accent-fill` / `--accent-ink` | `#c8a878` / `#10141b` | 8.20 |
+| Link / notice | `--link` | `#c8a878` | 8.20 / 7.09 |
+| OK | `--ok` | `#8fdbb0` | 11.36 / 9.83 |
+| Danger | `--danger` | `#f0a0a0` | 9.00 / 7.79 |
+
+### Apple Editorial (`editorial`) light — Warm Ivory
+
+| Role | Token | Hex | Contrast vs `--bg` / `--elevated` |
+| --- | --- | --- | --- |
+| Background | `--bg` | `#f7f5f0` | — |
+| Sidebar | `--sidebar` | `#f2efe9` | — |
+| Surface | `--elevated` | `#ffffff` | — |
+| Hairline | `--line` | `#e5e0d6` | — |
+| Body | `--text` | `#181715` | 16.44 / 17.91 |
+| Secondary | `--text-soft` | `#4a453e` | 8.71 / 9.49 |
+| Faint | `--text-faint` | `#666057` | 5.71 / 6.22 |
+| Accent | `--accent` | `#9a7b4f` | — |
+| Button fill / ink | `--accent-fill` / `--accent-ink` | `#9a7b4f` / `#181715` | 4.54 |
+| Link / notice | `--link` | `#7b623f` | 5.26 / 5.74 |
+| OK | `--ok` | `#0f6b3c` | 6.04 / 6.59 |
+| Danger | `--danger` | `#b42318` | 6.03 / 6.57 |
+
+Warm bronze `#9a7b4f` is the accent for rings, focus, and filled buttons, with `#181715` labels. Links use the deeper `#7b623f` so they stay at the floors above.
+
+Settings, Appearance also picks a Background (`data-backdrop` on `:root`): Clean Solid (default), Dusk Horizon, Coastal Mist, Midnight Aurora, or Custom Photo. Atmospheric scenes sit behind frosted panels so body text stays at least 7:1.
+
+Status dots use `--ok`. Light-mode `--ok` is dark enough to reach ≥ 3:1 on white cards (Laptop 7.13, Elevate OS 6.59, Cortana 6.59, Apple Editorial 6.59).
 
 Elevation sign-in banners mix accent or error red into `--elevated`, so banner text stays ≥ 7:1 in every combination. Notices use `--link`.
 
@@ -126,7 +164,7 @@ Canonical sources: `src/renderer/theme.css` and `src/shared/theme-colors.ts`. `t
 
 ## 3. Typography
 
-Stack: `"Google Sans", "Google Sans Text", "Product Sans", Inter, "Segoe UI", system-ui, sans-serif`. Mono: `"Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace`.
+Stack: `"Google Sans", "Google Sans Text", "Product Sans", Inter, "Segoe UI", system-ui, sans-serif`. Mono: `"Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace`. Apple Editorial display headings use `Georgia, "Times New Roman", serif`.
 
 | Role | Token | Size |
 | --- | --- | --- |
@@ -192,5 +230,6 @@ Plain, specific, and calm. Say what happened and what to do next.
 - Review dark and light screenshots before shipping any UI change.
 - `hermes-desk` is a PUBLIC repo: never include real client names, deal data, or secrets in code, docs, or screenshots.
 - Keep `theme.css` and `theme-colors.ts` in sync. Run `test/theme-contrast.test.ts` after palette edits.
+- Atmospheric backgrounds keep frosted, high-contrast panels. Custom photos stay in app data, never in the public repo.
 - Do not mix light-theme text into a hard-coded dark surface (`#020617` or similar).
 - Do not put `--accent-ink` on `#c62828`; filled danger buttons always use `#ffffff`.

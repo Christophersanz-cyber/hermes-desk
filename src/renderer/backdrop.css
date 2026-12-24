@@ -1,0 +1,171 @@
+/* Atmospheric backgrounds. Tokens stay on :root; this file paints the scene and frosts panels. */
+
+:root[data-backdrop="dusk"] {
+  --scene:
+    radial-gradient(900px 420px at 50% 108%, rgba(232, 146, 84, 0.55), transparent 58%),
+    radial-gradient(700px 380px at 80% 92%, rgba(196, 92, 110, 0.38), transparent 55%),
+    linear-gradient(180deg, #0b1224 0%, #1a2744 42%, #6a3d4a 72%, #c47a4a 100%);
+  --frost: color-mix(in srgb, var(--elevated) 88%, transparent);
+  --frost-strong: color-mix(in srgb, var(--bg) 92%, transparent);
+}
+
+:root[data-backdrop="coastal"] {
+  --scene:
+    radial-gradient(800px 420px at 20% -10%, rgba(255, 248, 236, 0.7), transparent 55%),
+    radial-gradient(700px 380px at 90% 110%, rgba(214, 186, 146, 0.45), transparent 58%),
+    linear-gradient(165deg, #f4efe4 0%, #e7dcc8 48%, #d7c4a6 100%);
+  --frost: color-mix(in srgb, var(--elevated) 90%, transparent);
+  --frost-strong: color-mix(in srgb, var(--bg) 92%, transparent);
+}
+
+:root[data-backdrop="aurora"] {
+  --scene:
+    radial-gradient(820px 480px at 78% -8%, rgba(92, 122, 214, 0.42), transparent 58%),
+    radial-gradient(640px 420px at 8% 108%, rgba(56, 92, 168, 0.34), transparent 60%),
+    linear-gradient(165deg, #0a1224 0%, #121a33 55%, #0b1020 100%);
+  --frost: color-mix(in srgb, var(--elevated) 88%, transparent);
+  --frost-strong: color-mix(in srgb, var(--bg) 92%, transparent);
+}
+
+:root[data-backdrop="custom"] {
+  --scene:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 55%, transparent), color-mix(in srgb, var(--bg) 72%, transparent)),
+    var(--backdrop-image, none);
+  --frost: color-mix(in srgb, var(--elevated) 92%, transparent);
+  --frost-strong: color-mix(in srgb, var(--bg) 94%, transparent);
+}
+
+:root[data-backdrop="dusk"] body,
+:root[data-backdrop="coastal"] body,
+:root[data-backdrop="aurora"] body,
+:root[data-backdrop="custom"] body {
+  background-color: var(--bg);
+  background-image: var(--scene);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+
+:root[data-backdrop="dusk"] .shell,
+:root[data-backdrop="coastal"] .shell,
+:root[data-backdrop="aurora"] .shell,
+:root[data-backdrop="custom"] .shell {
+  background: transparent;
+  padding: 10px;
+  gap: 10px;
+}
+
+html[data-platform="win32"][data-backdrop="dusk"] .shell,
+html[data-platform="win32"][data-backdrop="coastal"] .shell,
+html[data-platform="win32"][data-backdrop="aurora"] .shell,
+html[data-platform="win32"][data-backdrop="custom"] .shell {
+  padding-top: 46px;
+}
+
+:root[data-backdrop="dusk"] .sidebar,
+:root[data-backdrop="dusk"] .chat,
+:root[data-backdrop="dusk"] .info,
+:root[data-backdrop="coastal"] .sidebar,
+:root[data-backdrop="coastal"] .chat,
+:root[data-backdrop="coastal"] .info,
+:root[data-backdrop="aurora"] .sidebar,
+:root[data-backdrop="aurora"] .chat,
+:root[data-backdrop="aurora"] .info,
+:root[data-backdrop="custom"] .sidebar,
+:root[data-backdrop="custom"] .chat,
+:root[data-backdrop="custom"] .info {
+  background: var(--frost);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  isolation: isolate;
+}
+
+:root[data-backdrop="dusk"] .sidebar::before,
+:root[data-backdrop="dusk"] .chat::before,
+:root[data-backdrop="coastal"] .sidebar::before,
+:root[data-backdrop="coastal"] .chat::before,
+:root[data-backdrop="aurora"] .sidebar::before,
+:root[data-backdrop="aurora"] .chat::before,
+:root[data-backdrop="custom"] .sidebar::before,
+:root[data-backdrop="custom"] .chat::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  backdrop-filter: blur(22px) saturate(140%);
+  pointer-events: none;
+}
+
+:root[data-backdrop="dusk"] .settings-modal,
+:root[data-backdrop="dusk"] .modal,
+:root[data-backdrop="coastal"] .settings-modal,
+:root[data-backdrop="coastal"] .modal,
+:root[data-backdrop="aurora"] .settings-modal,
+:root[data-backdrop="aurora"] .modal,
+:root[data-backdrop="custom"] .settings-modal,
+:root[data-backdrop="custom"] .modal {
+  background: var(--frost-strong);
+  backdrop-filter: blur(22px) saturate(140%);
+}
+
+:root[data-backdrop="dusk"] .settings-body,
+:root[data-backdrop="coastal"] .settings-body,
+:root[data-backdrop="aurora"] .settings-body,
+:root[data-backdrop="custom"] .settings-body {
+  background: transparent;
+}
+
+:root[data-backdrop="dusk"] .elevation-shell,
+:root[data-backdrop="coastal"] .elevation-shell,
+:root[data-backdrop="aurora"] .elevation-shell,
+:root[data-backdrop="custom"] .elevation-shell {
+  background: transparent;
+}
+
+:root[data-backdrop="dusk"] .composer,
+:root[data-backdrop="coastal"] .composer,
+:root[data-backdrop="aurora"] .composer,
+:root[data-backdrop="custom"] .composer {
+  background: var(--frost-strong);
+}
+
+.backdrop-options { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; }
+.backdrop-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-backdrop="dusk"] body,
+  :root[data-backdrop="coastal"] body,
+  :root[data-backdrop="aurora"] body,
+  :root[data-backdrop="custom"] body { background-image: none; background-color: var(--bg); }
+  :root[data-backdrop="dusk"] .sidebar,
+  :root[data-backdrop="coastal"] .sidebar,
+  :root[data-backdrop="aurora"] .sidebar,
+  :root[data-backdrop="custom"] .sidebar { background: var(--sidebar); }
+  :root[data-backdrop="dusk"] .chat,
+  :root[data-backdrop="coastal"] .chat,
+  :root[data-backdrop="aurora"] .chat,
+  :root[data-backdrop="custom"] .chat { background: var(--chat); }
+  :root[data-backdrop="dusk"] .sidebar::before,
+  :root[data-backdrop="dusk"] .chat::before,
+  :root[data-backdrop="coastal"] .sidebar::before,
+  :root[data-backdrop="coastal"] .chat::before,
+  :root[data-backdrop="aurora"] .sidebar::before,
+  :root[data-backdrop="aurora"] .chat::before,
+  :root[data-backdrop="custom"] .sidebar::before,
+  :root[data-backdrop="custom"] .chat::before { backdrop-filter: none; }
+  :root[data-backdrop="dusk"] .info,
+  :root[data-backdrop="dusk"] .settings-modal,
+  :root[data-backdrop="dusk"] .modal,
+  :root[data-backdrop="coastal"] .info,
+  :root[data-backdrop="coastal"] .settings-modal,
+  :root[data-backdrop="coastal"] .modal,
+  :root[data-backdrop="aurora"] .info,
+  :root[data-backdrop="aurora"] .settings-modal,
+  :root[data-backdrop="aurora"] .modal,
+  :root[data-backdrop="custom"] .info,
+  :root[data-backdrop="custom"] .settings-modal,
+  :root[data-backdrop="custom"] .modal { background: var(--bg); backdrop-filter: none; }
+}

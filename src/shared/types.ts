@@ -9,14 +9,16 @@ import type { DeskCalendarPrefs } from "./desk-calendar";
 import type { ModelChoice, RouteTable } from "./models";
 import type { RegistryTool } from "./registry";
 import type { ThemeColorsId } from "./theme-colors";
+import type { BackdropId } from "./backdrop";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.16.14";
+export const APP_VERSION = "0.16.15";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 
 export type ThemeChoice = "light" | "dark" | "system";
 export type { ThemeColorsId } from "./theme-colors";
+export type { BackdropId } from "./backdrop";
 
 export type BotAppearance = {
   displayName?: string;
@@ -58,6 +60,10 @@ export type DeskSettings = {
   themeColorsChosen?: boolean;
   /** Set when the 0.14.0 one-time switch to Cortana has been considered for this file. */
   themeColorsMigrated014?: boolean;
+  /** Atmospheric background behind the shell. Default Clean Solid. */
+  backdrop: BackdropId;
+  /** Relative path of a copied custom photo, such as backdrop/custom.jpg. Empty when none is saved. */
+  backdropImage: string;
   accent: string;
   language: "en";
   notifications: boolean;

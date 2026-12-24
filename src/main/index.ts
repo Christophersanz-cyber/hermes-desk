@@ -13,6 +13,7 @@ import { APP_VERSION, type DeskSettings } from "../shared/types";
 import { SETTINGS_PATH, settingsHashForTab } from "../shared/settings-route";
 import { ATTACHMENT_EMPTY, ATTACHMENT_MAX_COUNT, ATTACHMENT_TOO_MANY, ATTACHMENT_TYPE, attachmentKindDecision, attachmentTooLarge, localFileDecision } from "../hermes/attachments";
 import { readAvatarDataUrl, saveAvatarFile, type AvatarPicture } from "../hermes/avatars";
+import { clearBackdropFile, pictureFromBytes, pictureFromDataUrl, readBackdropDataUrl, saveBackdropFile } from "../hermes/backdrop";
 import { ANTHROPIC_TARGET, OPENAI_TARGET, cachedKeyPresence, clearAnthropicKey, clearCursorKey, clearOpenAIKey, invalidateKeyPresence, readAnthropicKey, readCursorKey, readOpenAIKey, readUpdateToken, writeAnthropicKey, writeCursorKey, writeOpenAIKey, writeUpdateToken } from "./credentials";
 import { shouldCheckUpdatesOnFocus } from "../shared/updates";
 import { createUpdateController } from "./update-controller";
@@ -827,6 +828,40 @@ function wireIpc(): void {
       : await dialog.showOpenDialog({ properties: ["openFile"] });
     return picked.filePaths[0] ?? null;
   });
+  ipcMain.handle("backdrop:pick", wrap(async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
+    const options = { properties: ["openFile"] as Array<"openFile">, filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "webp"] }] };
+    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    const file = picked.filePaths[0];
+    if (!file) return null;
+    const picture = pictureFromBytes(readFileSync(file));
+    const relative = saveBackdropFile(dataDir, picture);
+    desk.updateSettings({ backdrop: "custom", backdropImage: relative });
+    broadcastSettings();
+    return publicSettings();
+  }));
+  ipcMain.handle("backdrop:save", wrap((dataUrl) => {
+    const picture = pictureFromDataUrl(String(dataUrl ?? ""));
+    const relative = saveBackdropFile(dataDir, picture);
+    desk.updateSettings({ backdrop: "custom", backdropImage: relative });
+    broadcastSettings();
+    return publicSettings();
+  }));
+  ipcMain.handle("backdrop:read", wrap(async () => {
+    const settings = desk.getSettings();
+    if (!settings.backdropImage) return null;
+    try {
+      return await readBackdropDataUrl(dataDir, settings.backdropImage);
+    } catch {
+      return null;
+    }
+  }));
+  ipcMain.handle("backdrop:clear", wrap(() => {
+    clearBackdropFile(dataDir);
+    desk.updateSettings({ backdrop: "solid", backdropImage: "" });
+    broadcastSettings();
+    return publicSettings();
+  }));
   ipcMain.handle("memories:list", wrap((slug) => desk.memories(slug as string)));
   ipcMain.handle("memories:add", wrap((slug, kind, text) => desk.addMemory(slug as string, kind === "user" ? "user" : "memory", text as string)));
   ipcMain.handle("memories:edit", wrap((slug, id, text) => desk.editMemory(slug as string, id as string, text as string)));
@@ -1802,6 +1837,44 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "appearance") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 1100);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    const save = async (name: string) => { writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG()); };
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    desk.updateSettings({ lastProfile: "my-bot", theme: "light", themeColors: "editorial", backdrop: "solid" });
+    broadcastSettings();
+    paintChrome();
+    await contents.reload();
+    await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    await wait(1200);
+    await save("desktop_editorial_light.png");
+    desk.updateSettings({ theme: "dark", themeColors: "editorial", backdrop: "solid" });
+    broadcastSettings();
+    paintChrome();
+    await wait(800);
+    await save("desktop_editorial_dark.png");
+    desk.updateSettings({ theme: "dark", themeColors: "editorial", backdrop: "dusk" });
+    broadcastSettings();
+    paintChrome();
+    await wait(800);
+    await save("desktop_dusk_backdrop.png");
+    await contents.executeJavaScript("location.hash = '#/settings'");
+    await wait(800);
+    await contents.executeJavaScript(`(() => {
+      document.querySelector("[aria-label='Background Custom Photo']")?.scrollIntoView({ block: "nearest" });
+    })()`);
+    await wait(400);
+    await save("settings_appearance.png");
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01614") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);
