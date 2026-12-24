@@ -1,16 +1,9 @@
 import { useEffect, useState } from "react";
+import { filledButtonColors } from "../shared/accent";
 import { accentFromSet, cleanThemeColors, paletteFor, resolveTheme } from "../shared/theme-colors";
 import type { DeskSettings } from "../shared/types";
 import { DeskScreen } from "./components/DeskScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
-
-function luminance(hex: string): number {
-  const parts = [0, 1, 2].map((index) => {
-    const value = Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
-}
 
 export function applyTheme(settings: Pick<DeskSettings, "theme" | "accent" | "themeColors">) {
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -21,11 +14,13 @@ export function applyTheme(settings: Pick<DeskSettings, "theme" | "accent" | "th
   if (accentFromSet(colors)) {
     const palette = paletteFor(colors, theme);
     document.documentElement.style.setProperty("--accent", palette.accent);
+    document.documentElement.style.setProperty("--accent-fill", palette.accent);
     document.documentElement.style.setProperty("--accent-ink", palette.accentInk);
   } else {
+    const button = filledButtonColors(settings.accent);
     document.documentElement.style.setProperty("--accent", settings.accent);
-    const ink = luminance(settings.accent) > 0.45 ? "#10131a" : "#f7f8fb";
-    document.documentElement.style.setProperty("--accent-ink", ink);
+    document.documentElement.style.setProperty("--accent-fill", button.fill);
+    document.documentElement.style.setProperty("--accent-ink", button.ink);
   }
 }
 

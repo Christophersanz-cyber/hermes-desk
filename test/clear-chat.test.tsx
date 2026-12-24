@@ -120,7 +120,7 @@ describe("clear chat menu", () => {
     const css = readFileSync("src/renderer/styles.css", "utf8");
     expect(css).toContain(".clear-actions .text-btn.danger.fill");
     expect(css).toContain("background: #c62828");
-    expect(css).toContain("color: var(--accent-ink)");
+    expect(css).toContain("color: #ffffff");
     const cleared: string[] = [];
     const store: Record<string, DeskMessage[]> = {
       "my-bot": messages,

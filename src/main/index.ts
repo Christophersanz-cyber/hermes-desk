@@ -1802,6 +1802,87 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01614") {
+    if (mainWindow) {
+      mainWindow.setSize(1440, 900);
+      mainWindow.center();
+    }
+    if (contents.isLoading()) {
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const save = async (name: string) => {
+      writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+    };
+    const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+      const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+      const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+      if (node) node.click();
+      return Boolean(node);
+    })()`);
+    const theme = process.env.HERMES_DESK_HALO_SHOT_THEME === "light" ? "light" : "dark";
+    const prefix = theme === "light" ? "light" : "dark";
+    const shotSet = process.env.HERMES_DESK_SHOT_SET === "status" ? "status" : "signin";
+    if (shotSet === "signin") {
+      await contents.executeJavaScript(`(() => {
+        const style = document.createElement("style");
+        style.textContent = ".stamp { opacity: 1 !important; }";
+        document.head.appendChild(style);
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await save(`${prefix}-chat-timestamps.png`);
+      await clickText("[role='tab'], .info button, .tabs button, .pane-label", "Library");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await clickText("button, .library-item, a, .file-row", "Desk snapshot");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await save(`${prefix}-page-stat-hint.png`);
+      await contents.executeJavaScript(`document.querySelector(".page-split .text-btn, .page-toolbar .text-btn")?.click()`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await contents.executeJavaScript(`(() => {
+        const row = [...document.querySelectorAll(".bot-row")].find((item) => (item.textContent || "").includes("Space"));
+        row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 160 }));
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await clickText("button", "Clear chat");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save(`${prefix}-delete-button.png`);
+      await contents.executeJavaScript(`document.querySelector(".clear-actions .text-btn")?.click()`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await contents.executeJavaScript("location.hash = '#/settings'");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await clickText("nav button", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await contents.executeJavaScript(`(() => {
+        const key = document.querySelector('[aria-label="Supabase anon key"]');
+        if (key instanceof HTMLInputElement) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+          setter?.call(key, "");
+          key.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        const form = document.querySelector(".elevation-signin-form");
+        if (form instanceof HTMLFormElement) form.requestSubmit();
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await contents.executeJavaScript(`(() => {
+        const banner = document.querySelector(".elevation-signin-banner");
+        if (banner instanceof HTMLElement) banner.scrollIntoView({ block: "center" });
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await save(`${prefix}-elevation-signin-banner.png`);
+    } else {
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save(`${prefix}-status-dots.png`);
+      await contents.executeJavaScript("location.hash = '#/settings'");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await clickText("nav button", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save(`${prefix}-status-pills.png`);
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01613") {
     if (mainWindow) {
       mainWindow.setSize(1440, 900);
