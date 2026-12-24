@@ -141,7 +141,7 @@ describe("layout contrast", () => {
     expect(css).toContain("color: var(--link)");
     expect(css).toContain("color: var(--text-soft)");
     expect(css).toMatch(/\.toggle\.on \{[^}]*background: var\(--accent\)/);
-    expect(css).toMatch(/\.status-pill\.on \{[^}]*background: var\(--accent\)/);
+    expect(css).toMatch(/\.status-pill\.on \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
     expect(css).not.toContain("#8eb6ff");
     expect(css).toContain("max-width: 1119px");
     expect(css).toContain("grid-template-columns: auto minmax(0, 1fr) auto");
@@ -166,6 +166,10 @@ describe("layout contrast", () => {
       expect(contrast(set.link, set.elevated)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(set.link, set["bubble-bot"])).toBeGreaterThanOrEqual(4.5);
       expect(contrast(set["accent-ink"], set.accent)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(set["accent-ink"], set["accent-fill"] ?? set.accent)).toBeGreaterThanOrEqual(5.5);
+      expect(contrast(set.text, set.bg)).toBeGreaterThanOrEqual(7);
+      expect(contrast(set["text-faint"], set.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(set["text-faint"], set.elevated)).toBeGreaterThanOrEqual(4.5);
     }
     expect(dark.bg).toBe("#121212");
     expect(light.bg).not.toBe(dark.bg);

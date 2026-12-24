@@ -45,7 +45,7 @@
   height: 7px;
   border-radius: 50%;
   margin-right: 6px;
-  background: #3ecf8e;
+  background: var(--ok);
 }
 
 .elevation-tabs {
@@ -298,7 +298,7 @@
   font-size: 11px;
   font-weight: 700;
   color: var(--accent-ink);
-  background: var(--accent);
+  background: var(--accent-fill, var(--accent));
   border-radius: 999px;
   padding: 2px 8px;
 }
@@ -334,7 +334,7 @@
   background: var(--text-soft);
   display: inline-block;
 }
-.elevation-status-pill.on i { background: #3ecf8e; }
+.elevation-status-pill.on i { background: var(--ok); }
 .set-row.stack { align-items: flex-start; flex-direction: column; gap: 8px; }
 
 .workspace-section .section-label { margin-top: 0; }
@@ -370,7 +370,7 @@
 .elevation-field textarea,
 .elevation-field select { background: var(--elevated); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font: inherit; }
 
-.elevation-notice { color: var(--accent); margin: 0; font-size: 13px; }
+.elevation-notice { color: var(--link); margin: 0; font-size: 13px; }
 
 .elevation-fin-table { font-variant-numeric: tabular-nums; }
 .elevation-fin-table th,
@@ -436,11 +436,11 @@
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, #020617);
+  background: color-mix(in srgb, var(--accent) 12%, var(--elevated));
   color: var(--text);
   font-weight: 600;
 }
-.elevation-signin-banner.error { border-color: #ff6b6b; background: color-mix(in srgb, #ff6b6b 18%, #020617); }
+.elevation-signin-banner.error { border-color: #ff6b6b; background: color-mix(in srgb, #ff6b6b 18%, var(--elevated)); }
 .elevation-key-hint { display: block; margin-top: 4px; color: var(--text-soft); }
 .elevation-mfa-panel { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 

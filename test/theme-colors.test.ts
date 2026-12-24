@@ -62,6 +62,11 @@ describe("theme colors", () => {
         expect(contrast(palette.link, palette.elevated)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(palette.link, palette.bubbleBot)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(palette.accentInk, palette.accent)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(palette.text, palette.bg)).toBeGreaterThanOrEqual(7);
+        expect(contrast(palette.textFaint, palette.bg)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(palette.textFaint, palette.elevated)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(palette.ok, palette.bg)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(palette.ok, palette.elevated)).toBeGreaterThanOrEqual(4.5);
       }
     }
     expect(THEME_COLOR_SETS.map((item) => item.id)).toEqual(["mybot", "desktop", "cortana"]);
@@ -77,7 +82,7 @@ describe("theme colors", () => {
     expect(css).toMatch(/\.pill\.on \{[^}]*background: var\(--selected\)/);
     expect(css).toMatch(/\.icon-choice\.on \{[^}]*background: var\(--selected\)/);
     expect(css).toMatch(/\.dashboard-pin\[aria-pressed="true"\] \{[^}]*background: var\(--selected\)/);
-    expect(css).toMatch(/\.send-btn \{[^}]*background: var\(--accent\)/);
+    expect(css).toMatch(/\.send-btn \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
     expect(css).not.toMatch(/background: var\(--text\); color: var\(--bg\)/);
     expect(css).not.toContain("spark-twinkle");
     expect(picker).toContain("brain-spark");

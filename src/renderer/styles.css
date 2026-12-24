@@ -262,7 +262,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   height: 22px;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--accent-fill, var(--accent));
   color: var(--accent-ink);
   border: 2px solid var(--bg);
   font-size: 12px;
@@ -827,11 +827,11 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .reactions button:hover, .text-btn:hover { background: var(--hover); color: var(--text); }
 .reactions button.on { border-color: var(--line); background: var(--selected); color: var(--text); }
-.text-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.text-btn.primary { background: var(--accent-fill, var(--accent)); color: var(--accent-ink); border-color: transparent; }
 .text-btn.danger { color: var(--danger); }
 .clear-actions .text-btn { color: var(--text); border-color: var(--text); }
-.clear-actions .text-btn.danger.fill { background: #c62828; border-color: #c62828; color: var(--accent-ink); }
-.clear-actions .text-btn.danger.fill:hover { background: #b71c1c; color: var(--accent-ink); }
+.clear-actions .text-btn.danger.fill { background: #c62828; border-color: #c62828; color: #ffffff; }
+.clear-actions .text-btn.danger.fill:hover { background: #b71c1c; color: #ffffff; }
 .working { display: flex; align-items: center; gap: 10px; color: var(--text-soft); font-size: 13px; padding: 4px 16px; }
 .dots-pill {
   display: inline-grid;
@@ -892,7 +892,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 }
 .voice-live .meter > i { display: block; height: 100%; background: var(--accent); }
 .voice-live button {
-  background: var(--accent);
+  background: var(--accent-fill, var(--accent));
   color: var(--accent-ink);
   border: 0;
   border-radius: 999px;
@@ -932,7 +932,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   place-items: center;
   border-radius: 999px;
   border: 0;
-  background: var(--accent);
+  background: var(--accent-fill, var(--accent));
   color: var(--accent-ink);
   flex: none;
 }
@@ -1157,7 +1157,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .tile-setup p { margin: 8px 0; font-size: 14px; }
 .connector-card .tile-actions { margin-top: auto; flex-wrap: wrap; }
 .connector-card.connector-tile button.text-btn { min-height: 34px; padding: 0 13px; font-size: 14px; border-radius: 999px; font-weight: 600; border: 1px solid var(--line); background: transparent; color: var(--text); }
-.connector-card.connector-tile button.text-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.connector-card.connector-tile button.text-btn.primary { background: var(--accent-fill, var(--accent)); color: var(--accent-ink); border-color: transparent; }
 .tile-manage { border-top: 1px solid var(--line); padding-top: 8px; }
 .connector-card:not(.connector-tile) { border-radius: 18px; border-color: var(--line); background: var(--elevated); padding: 16px; }
 .sign-in-apps summary { cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
@@ -1180,7 +1180,7 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   cursor: pointer;
 }
 .status-pill { align-self: flex-start; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--text); font-size: 13px; }
-.status-pill.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.status-pill.on { background: var(--accent-fill, var(--accent)); color: var(--accent-ink); border-color: transparent; }
 .approve-banner { margin: 12px 16px 0; }
 .timeline-card, .task-card {
   background: var(--bg);
@@ -2002,7 +2002,7 @@ button.phone-tools-chip:focus-visible, .texts-btn:focus-visible, .texts-close:fo
 .texts-note { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
 .texts-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .texts-btn { font: inherit; font-size: 14px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; cursor: pointer; }
-.texts-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.texts-btn.primary { background: var(--accent-fill, var(--accent)); border-color: var(--accent-fill, var(--accent)); color: var(--accent-ink); }
 .texts-btn:disabled { opacity: 0.5; cursor: default; }
 .texts-expiry { margin-left: auto; font-size: 13px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
 .texts-sees { flex: none; max-height: 240px; display: flex; flex-direction: column; margin: 0; border: 1px dashed var(--text-soft); border-radius: 14px; overflow: hidden; }
@@ -2260,7 +2260,7 @@ body.split-dragging { user-select: none; cursor: col-resize; }
   background: #123526;
   color: #d9ffe9;
 }
-.drives-status-pill.on i { background: #3ecf8e; }
+.drives-status-pill.on i { background: var(--ok); }
 .drives-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .drives-chip {
   border: 1px solid var(--text);
