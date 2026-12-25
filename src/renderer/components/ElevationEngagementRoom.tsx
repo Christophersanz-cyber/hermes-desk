@@ -464,7 +464,7 @@ export function ElevationEngagementRoom({
   }
 
   return (
-    <div className={menuOpen ? "elevation-deal-room menu-open" : "elevation-deal-room"}>
+    <div className="elevation-deal-room">
       <header className="elevation-deal-head">
         <div>
           <button className="text-btn elevation-deal-back" type="button" onClick={onBack}>← Engagements / {detail.name}</button>

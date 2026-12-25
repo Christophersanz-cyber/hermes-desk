@@ -9,7 +9,20 @@ import { ElevationDealBuilder } from "./ElevationDealBuilder";
 import { ElevationDeleteModal } from "./ElevationDeleteModal";
 import { ElevationClientQuestions } from "./ElevationClientQuestions";
 import { SplitPaneDivider } from "./SplitPaneDivider";
-import { PanelIcon } from "../icons";
+import {
+  BookOpenIcon,
+  BriefcaseIcon,
+  CheckCircleIcon,
+  ClipboardListIcon,
+  ClockIcon,
+  ColumnsIcon,
+  FileTextIcon,
+  FolderIcon,
+  HomeIcon,
+  InboxIcon,
+  PanelIcon,
+  UsersIcon,
+} from "../icons";
 import {
   ELEVATION_TOP_TABS,
   clearEngagementNav,
@@ -55,19 +68,19 @@ const TABS = ELEVATION_TOP_TABS;
 const PRIMARY_TABS = TABS.filter((item) => item.group === "Workspace" || item.group === "Deal work");
 const LIBRARY_TABS = TABS.filter((item) => item.group === "Library");
 const GOVERNANCE_TABS = TABS.filter((item) => item.group === "Governance");
-const NAV_SHORT: Record<Tab, string> = {
-  command: "H",
-  clients: "C",
-  engagements: "E",
-  pipeline: "P",
-  inbox: "I",
-  workbook: "W",
-  dataroom: "D",
-  templates: "F",
-  knowledge: "K",
-  approvals: "Ap",
-  audit: "Au",
-};
+function ElevationNavIcon({ id }: { id: Tab }) {
+  if (id === "command") return <HomeIcon />;
+  if (id === "clients") return <UsersIcon />;
+  if (id === "engagements") return <BriefcaseIcon />;
+  if (id === "pipeline") return <ColumnsIcon />;
+  if (id === "inbox") return <InboxIcon />;
+  if (id === "workbook") return <FileTextIcon />;
+  if (id === "dataroom") return <FolderIcon />;
+  if (id === "templates") return <ClipboardListIcon />;
+  if (id === "knowledge") return <BookOpenIcon />;
+  if (id === "approvals") return <CheckCircleIcon />;
+  return <ClockIcon />;
+}
 
 function ErrorPanel({ state, onRetry }: { state: { message: string; retryable: boolean }; onRetry: () => void }) {
   return (
@@ -651,10 +664,11 @@ export function ElevationWorkspace({
         type="button"
         className={tab === item.id && !openEngagementId ? "on" : ""}
         title={item.label}
-        data-short={NAV_SHORT[item.id]}
+        aria-label={item.label}
         onClick={() => leaveEngagement(item.id)}
       >
-        {item.label}
+        <span className="elevation-nav-icon" aria-hidden="true"><ElevationNavIcon id={item.id} /></span>
+        <span className="elevation-nav-label">{item.label}</span>
         {badge ? <span className="elevation-nav-badge">{badge}</span> : null}
       </button>
     );
@@ -690,7 +704,6 @@ export function ElevationWorkspace({
               className="elevation-nav-group-toggle"
               aria-expanded={libraryOpen}
               title="Library"
-              data-short="L"
               onClick={() => setLibraryOpen((open) => !open)}
             >Library</button>
             {libraryOpen || railCollapsed ? LIBRARY_TABS.map((item) => renderNavButton(item)) : null}
@@ -701,7 +714,6 @@ export function ElevationWorkspace({
               className="elevation-nav-group-toggle"
               aria-expanded={governanceOpen}
               title="Governance"
-              data-short="G"
               onClick={() => setGovernanceOpen((open) => !open)}
             >Governance</button>
             {governanceOpen || railCollapsed ? GOVERNANCE_TABS.map((item) => renderNavButton(item)) : null}

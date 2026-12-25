@@ -342,7 +342,7 @@ describe("v0.16.11 client upload link UI", () => {
     await flush();
     await flush();
     expect(host.textContent).not.toContain(CLIENT_LINK_COPY.created);
-    const engagements = [...host.querySelectorAll(".elevation-tabs button")].find((node) => node.textContent === "Engagements");
+    const engagements = [...host.querySelectorAll(".elevation-tabs button")].find((node) => (node.textContent || "").includes("Engagements"));
     await act(async () => { (engagements as HTMLButtonElement).click(); });
     await flush();
     await flush();

@@ -83,6 +83,8 @@ describe("v0.16.21 Elevation sidebar, deal hubs, and client questions", () => {
     await flush();
     expect(host.querySelector(".elevation-sidebar")).toBeTruthy();
     expect(host.querySelector("[aria-label='Collapse Elevation sidebar']")).toBeTruthy();
+    expect(host.querySelectorAll(".elevation-sidebar-nav .elevation-nav-icon svg").length).toBeGreaterThanOrEqual(11);
+    expect(host.querySelector("[aria-label='Home'] svg")).toBeTruthy();
     expect(host.textContent).not.toContain("WORKSPACE");
     expect(host.textContent).not.toContain("rqlvfntrijwxxhufzffi");
     const row = [...host.querySelectorAll("tbody tr")].find((node) => (node.textContent || "").includes("Acme HVAC"));
