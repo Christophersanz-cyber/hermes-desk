@@ -31,7 +31,10 @@ import {
   type ClientLinkDataResult,
   type ClientLinkRequest,
   type ClientLinkSnapshot,
+  type SendPortalEmailRequest,
+  type SendPortalEmailResult,
 } from "../shared/client-link";
+import { REQUEST_FROM_CLIENT_COPY } from "../shared/elevation-portal-copy";
 import { generateBuyerFaqAnswers, faqStatus } from "./buyer-faq";
 import { dealPackageStatus } from "./deal-package";
 import { listingStatus, normalizeListingDraft } from "./listing";
@@ -387,6 +390,23 @@ export const elevationDemo = {
     }
     return { ok: true, data: demoLinkSnapshot(email) };
   },
+  sendPortalEmail: (input: SendPortalEmailRequest): SendPortalEmailResult => {
+    ensureDemoClientLinkState();
+    const email = (input.email ?? "").trim();
+    if (!looksLikeEmail(email)) {
+      return { ok: false, code: "error", websiteCode: "invalid", message: CLIENT_LINK_COPY.badRecipient, retryable: false };
+    }
+    if (!demoClientLinkState || demoClientLinkState.status !== "active") {
+      demoHiddenUnshownLink = false;
+      demoClientLinkState = { email, expiresAt: "2027-01-21T17:00:00.000Z", status: "active" };
+    }
+    return {
+      ok: true,
+      to: email,
+      url: DEMO_CLIENT_LINK_URL,
+      messageId: `demo-${input.kind}-${Date.now()}`,
+    };
+  },
   checklist: () => ok(demoDealChecklist.map((row) => ({ ...row }))),
   approvalGates: () => ok(demoApprovalGates()),
   workbookLoad: () => {
@@ -455,7 +475,7 @@ export const elevationDemo = {
     return ok({
       checklistTitle: title,
       document: copied.data,
-      portalNote: "The blank form is added to this deal, and anyone with Elevate Web OS access to the deal can open it. The request appears on their Documents page. No email is sent.",
+      portalNote: REQUEST_FROM_CLIENT_COPY,
       requestId: demoDealChecklist[demoDealChecklist.length - 1]!.id,
     });
   },

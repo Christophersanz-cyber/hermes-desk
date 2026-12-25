@@ -274,7 +274,7 @@ describe("v0.16.11 demo client link and session refresh", () => {
 });
 
 describe("v0.16.11 wiring", () => {
-  it("keeps the token in the main process and never sends the email", () => {
+  it("keeps the token in the main process and sends through Elevate Web OS", () => {
     const ipc = readFileSync(path.join(root, "src/elevation/ipc.ts"), "utf8");
     const preload = readFileSync(path.join(root, "src/main/preload.ts"), "utf8");
     const room = readFileSync(path.join(root, "src/renderer/components/ElevationEngagementRoom.tsx"), "utf8");
@@ -282,15 +282,21 @@ describe("v0.16.11 wiring", () => {
     const android = readFileSync(path.join(root, "android/app/src/main/java/app/mybot/android/ui/ElevationScreens.kt"), "utf8");
     expect(ipc).toContain("elevation:client-link");
     expect(preload).toContain("elevation:client-link");
+    expect(ipc).toContain("elevation:portal-email-send");
+    expect(preload).toContain("elevation:portal-email-send");
     expect(room).toContain("Client upload link");
     expect(room).toContain("Refresh");
     expect(room).toContain("CLIENT_LINK_COPY.anyone");
     expect(room).toContain("CLIENT_LINK_COPY.sendYourself");
     expect(room).toContain("Copy email text");
+    expect(room).toContain("Copy link");
+    expect(room).toContain("Open client view");
     expect(room).not.toContain("access_token");
     expect(room).not.toContain("sendMail");
     expect(client).toContain('redirect: "manual"');
+    expect(client).toContain('action: "send"');
     expect(client).not.toContain("console.log");
+    expect(client).not.toContain("RESEND");
     expect(android).not.toContain("Elevate Web OS");
     expect(android).toContain("Documents");
   });

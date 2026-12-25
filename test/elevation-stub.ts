@@ -75,6 +75,7 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     openClientLink: async () => err("signed-out"),
     copyClientLink: async () => err("signed-out"),
     copyClientLinkDraft: async () => err("signed-out"),
+    sendPortalEmail: async () => ({ ok: false, code: "signed-out", websiteCode: "signed_out", message: "Not available in test.", retryable: false }),
     workbookLoad: async () => err("signed-out"),
     workbookSaveCell: async () => err("signed-out"),
     workbookSaveAssumptions: async () => err("signed-out"),

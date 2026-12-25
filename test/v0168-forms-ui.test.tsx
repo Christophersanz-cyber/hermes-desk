@@ -71,7 +71,9 @@ describe("v0.16.8 Forms and Deal Package UI", () => {
     await act(async () => { request?.click(); });
     expect(host.textContent).toContain("The blank form is added to this deal, and anyone with Elevate Web OS access to the deal can open it.");
     expect(host.textContent).toContain("The request appears on their Documents page.");
-    expect(host.textContent).toContain("No email is sent");
+    expect(host.textContent).toContain("Enter the client email to send the request from Elevate OS");
+    expect(host.textContent).toContain("Create & Send Email");
+    expect(host.textContent).toContain("Add requested checklist item");
     expect(host.textContent).not.toContain("hosted schema");
   });
 

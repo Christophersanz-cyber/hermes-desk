@@ -310,6 +310,7 @@ const api: DeskApi = {
     openClientLink: (url) => ipcRenderer.invoke("elevation:client-link-open", url),
     copyClientLink: (url) => ipcRenderer.invoke("elevation:client-link-copy", url),
     copyClientLinkDraft: (draft) => ipcRenderer.invoke("elevation:client-link-copy-draft", draft),
+    sendPortalEmail: (input) => ipcRenderer.invoke("elevation:portal-email-send", input),
     workbookLoad: (engagementId) => ipcRenderer.invoke("elevation:workbook-load", engagementId),
     workbookSaveCell: (engagementId, statement, lineKey, periodId, value) =>
       ipcRenderer.invoke("elevation:workbook-save-cell", engagementId, statement, lineKey, periodId, value),

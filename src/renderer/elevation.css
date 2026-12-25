@@ -256,6 +256,29 @@
   color: var(--text);
   font-weight: 700;
 }
+.elevation-send-confirm {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-weight: 700;
+}
+.elevation-nda-send {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.elevation-nda-send h3,
+.elevation-nda-send .elevation-field,
+.elevation-dialog .elevation-field {
+  color: var(--text);
+}
+.elevation-client-link .text-btn,
+.elevation-dialog .text-btn {
+  color: var(--text);
+}
+.elevation-client-link .text-btn.primary,
+.elevation-dialog .text-btn.primary {
+  color: var(--accent-ink);
+}
 .elevation-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .elevation-search,
 .elevation-toolbar input {

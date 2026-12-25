@@ -8,6 +8,8 @@ export const CLIENT_LINK_PLACEHOLDER_NAME = "Primary contact";
 
 export type ClientLinkAction = "get" | "create" | "replace";
 export type ClientLinkStatus = "active" | "expired" | "revoked";
+export type PortalEmailKind = "portal_link" | "document_request" | "nda_signing";
+export type PortalEmailRole = "client" | "buyer";
 
 export type ClientLinkRecord = {
   url: string;
@@ -35,6 +37,23 @@ export type ClientLinkRequest = {
   organization?: string;
 };
 
+export type SendPortalEmailRequest = {
+  dealId: string;
+  kind: PortalEmailKind;
+  email: string;
+  recipientName?: string;
+  itemTitle?: string;
+  message?: string;
+  role: PortalEmailRole;
+};
+
+export type SendPortalEmailOk = {
+  ok: true;
+  to: string;
+  url: string;
+  messageId: string;
+};
+
 export type ClientLinkWebsiteCode =
   | "invalid"
   | "signed_out"
@@ -53,6 +72,7 @@ export type ClientLinkDataErr = {
 };
 
 export type ClientLinkDataResult = { ok: true; data: ClientLinkSnapshot } | ClientLinkDataErr;
+export type SendPortalEmailResult = SendPortalEmailOk | ClientLinkDataErr;
 
 export function isClientLinkWebsiteCode(value: string): value is ClientLinkWebsiteCode {
   return value === "invalid"
@@ -64,13 +84,21 @@ export function isClientLinkWebsiteCode(value: string): value is ClientLinkWebsi
     || value === "error";
 }
 
+export function isPortalEmailKind(value: string): value is PortalEmailKind {
+  return value === "portal_link" || value === "document_request" || value === "nda_signing";
+}
+
+export function isPortalEmailRole(value: string): value is PortalEmailRole {
+  return value === "client" || value === "buyer";
+}
+
 export const CLIENT_LINK_COPY = {
   anyone: "Anyone with this link can open the documents on this deal.",
-  sendYourself: "You send the link yourself. Elevate OS never emails it.",
+  sendYourself: "Send the link by email from Elevate OS, or copy it if you prefer.",
   none: "No client upload link yet.",
   replaceConfirm: "Replace this upload link? The old link will stop working.",
   copiedLink: "Copied the client upload link.",
-  copiedDraft: "Copied the email text. Elevate OS did not send it.",
+  copiedDraft: "Copied the email text. You can also send the link by email from Elevate OS.",
   opened: "Opened the client view in your browser.",
   created: "Client upload link created.",
   replaced: "Client upload link replaced. The old link no longer works.",
@@ -90,7 +118,20 @@ export const CLIENT_LINK_COPY = {
   unsafeUrl: "Elevate Web OS returned a link that Elevate OS will not open or copy.",
   generic: "Elevate OS could not load the client upload link.",
   badEmail: "Enter the client's email address.",
+  badRecipient: "Enter the recipient's email address.",
+  sendPortal: "Send portal link",
+  sendNda: "Send NDA link",
+  ndaHeading: "Send NDA signing link",
+  sendingPortal: "Sending the portal link…",
+  sendingNda: "Sending the NDA signing link…",
+  sendingRequest: "Sending the document request…",
+  sendFailed: "Elevate OS could not send that email.",
+  sendMissing: "Elevate Web OS does not have email sending for this link yet. Copy the link, or try again after the website is updated.",
 } as const;
+
+export function sentToCopy(email: string): string {
+  return `Sent to ${email.trim()}`;
+}
 
 export function realContactName(value: string | null | undefined): string {
   const name = (value ?? "").trim();
@@ -111,6 +152,22 @@ export function allowedClientLinkUrl(value: string | null | undefined): string |
     if (parsed.username || parsed.password) return null;
     if (!parsed.pathname.startsWith("/portal/")) return null;
     return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function allowedPortalEmailUrl(value: string | null | undefined): string | null {
+  const portal = allowedClientLinkUrl(value);
+  if (portal) return portal;
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.origin !== CLIENT_LINK_ORIGIN) return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.pathname.startsWith("/invite/") || parsed.pathname.startsWith("/nda/")) return parsed.toString();
+    return null;
   } catch {
     return null;
   }
