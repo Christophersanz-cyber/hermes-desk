@@ -218,6 +218,7 @@ fun DeskRoot(
     onOpenElevationEngagement: (String) -> Unit = {},
     onCloseElevationEngagement: () -> Unit = {},
     onRunElevationHalo: () -> Unit = {},
+    onReplyElevationQuestion: (String, String) -> Unit = { _, _ -> },
 ) {
     val screen = when {
         state.status == LinkStatus.Unpaired && state.bots.isEmpty() && state.selected == null && !state.showSettings && !state.showPageList -> Screen.Pair
@@ -303,6 +304,8 @@ fun DeskRoot(
                             onOpenEngagement = onOpenElevationEngagement,
                             search = state.elevationSearch,
                             onSearch = onElevationSearch,
+                            questions = state.elevationQuestions,
+                            onReply = onReplyElevationQuestion,
                         )
                     }
                     Screen.ElevationDetail -> {
@@ -312,12 +315,14 @@ fun DeskRoot(
                             checklist = state.elevationChecklist,
                             documents = state.elevationDocuments,
                             approvals = state.elevationApprovals,
+                            questions = state.elevationQuestions,
                             haloText = state.elevationHaloText,
                             haloLoading = state.elevationHaloLoading,
                             loading = state.elevationLoading,
                             error = state.elevationError,
                             onBack = onCloseElevationEngagement,
                             onRunHalo = onRunElevationHalo,
+                            onReply = onReplyElevationQuestion,
                         )
                     }
                     Screen.Chat -> {

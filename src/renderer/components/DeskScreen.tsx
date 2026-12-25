@@ -19,7 +19,7 @@ import { toolOverlayHidden } from "../../shared/tool-overlay";
 import { clampToolBounds } from "../../shared/tool-bounds";
 import { conversationText } from "../../shared/share";
 import { ModelPicker } from "./ModelPicker";
-import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, HomeIcon, MicIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
+import { BackIcon, CloseIcon, ExternalIcon, ForwardIcon, GearIcon, HomeIcon, MicIcon, PanelIcon, PlusIcon, ReloadIcon, SearchIcon, SendIcon, StopIcon, WaveIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
 import { ChatHeader } from "./ChatHeader";
 import { InfoPane } from "./InfoPane";
@@ -45,14 +45,20 @@ import { SplitPaneDivider } from "./SplitPaneDivider";
 import { LeftRailFooter } from "./LeftRailFooter";
 import { MyBotRightRail, useRightRailOrder } from "./MyBotRightRail";
 import {
+  applyLeftRailDrag,
   clampLeftRailWidth,
   clampRightRailWidth,
   clampRailsForViewport,
   cleanRightRailOrder,
+  collapseLeftRail,
+  expandLeftRail,
   LEFT_RAIL_DEFAULT_PX,
   RIGHT_RAIL_DEFAULT_PX,
+  visibleLeftRailWidth,
+  type LeftRailState,
   type RightRailSectionId,
 } from "../../shared/rail-layout";
+import { LEFT_RAIL_PREFS_KEY, readRailPrefs, writeRailPrefs } from "../rail-prefs";
 
 function rightRailOrderEqual(a: string[] | undefined, b: string[]): boolean {
   const left = cleanRightRailOrder(a);
@@ -249,8 +255,19 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const [groupDraft, setGroupDraft] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupMembers, setGroupMembers] = useState<string[]>(["my-bot"]);
-  const [compact, setCompact] = useState(sidebarCompact(settings.window));
-  const [leftRailWidth, setLeftRailWidth] = useState(() => clampLeftRailWidth(settings.window.leftRailWidth));
+  const [railState, setRailState] = useState<LeftRailState>(() => readRailPrefs(LEFT_RAIL_PREFS_KEY, {
+    width: clampLeftRailWidth(settings.window.leftRailWidth),
+    collapsed: sidebarCompact(settings.window),
+  }));
+  const [elevationHomeNonce, setElevationHomeNonce] = useState(0);
+  const compact = railState.collapsed;
+  const leftRailWidth = railState.width;
+  const setCompact = (value: boolean | ((current: boolean) => boolean)) => {
+    setRailState((current) => {
+      const nextCollapsed = typeof value === "function" ? value(current.collapsed) : value;
+      return nextCollapsed ? collapseLeftRail(current) : expandLeftRail(current);
+    });
+  };
   const [rightRailWidth, setRightRailWidth] = useState(() => clampRightRailWidth(settings.window.rightRailWidth));
   const railOrder = useRightRailOrder(settings.window.rightRailOrder);
   const [railOrderLocal, setRailOrderLocal] = useState<RightRailSectionId[]>(railOrder);
@@ -442,7 +459,14 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     });
   }, [rightOpen, compact, leftRailWidth, rightRailWidth, railOrderLocal]);
 
-  const shellWidths = useMemo(() => clampRailsForViewport(window.innerWidth, leftRailWidth, rightRailWidth, rightOpen), [leftRailWidth, rightRailWidth, rightOpen]);
+  useEffect(() => {
+    writeRailPrefs(LEFT_RAIL_PREFS_KEY, railState);
+  }, [railState]);
+
+  const shellWidths = useMemo(
+    () => clampRailsForViewport(window.innerWidth, visibleLeftRailWidth(railState), rightRailWidth, rightOpen),
+    [railState, rightRailWidth, rightOpen],
+  );
 
   useEffect(() => {
     const capture = (phase: string) => {
@@ -1006,6 +1030,13 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     >
       <aside className="sidebar" aria-label="Bots">
         <div className="sidebar-top">
+          <button
+            className="rail-collapse"
+            type="button"
+            aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
+            title={compact ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => setCompact((value) => !value)}
+          ><PanelIcon /></button>
           <button className="search-launch" aria-label="Search" aria-expanded={switcher} onClick={() => setSwitcher((open) => !open)}><SearchIcon /></button>
           <button className="new-bot" aria-label="Add" aria-expanded={addMenu} onClick={() => setAddMenu((open) => !open)}><PlusIcon /></button>
           {addMenu && (
@@ -1039,7 +1070,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
               <button
                 type="button"
                 className={mode === "elevation" ? "workspace-row on" : "workspace-row"}
-                onClick={() => setMode("elevation")}
+                title="Elevation HFC"
+                onClick={() => {
+                  setMode("elevation");
+                  setElevationHomeNonce((value) => value + 1);
+                }}
               >
                 <span className="workspace-mark" aria-hidden="true">E</span>
                 <span className="workspace-copy">
@@ -1051,7 +1086,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             </section>
           )}
           {orchestrator && (
-            <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} onClick={() => { setMode("hermes"); setSelected("my-bot"); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: orchestrator, x: event.clientX, y: event.clientY, row: false }); }}>
+            <button className={mode === "hermes" && selected === "my-bot" ? "orch-row on" : "orch-row"} title={orchestrator.displayName} onClick={() => { setMode("hermes"); setSelected("my-bot"); }} onContextMenu={(event) => { event.preventDefault(); setBotMenu({ bot: orchestrator, x: event.clientX, y: event.clientY, row: false }); }}>
               <BotFace bot={orchestrator} size={46} state={halo} />
               <span className="orch-copy">
                 <strong>{orchestrator.displayName}</strong>
@@ -1135,13 +1170,11 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           onOpenShortcuts={() => setShortcutsOpen(true)}
         />
       </aside>
-      {!compact && (
-        <SplitPaneDivider
-          side="left"
-          onResize={(delta) => setLeftRailWidth((current) => clampLeftRailWidth(current + delta))}
-          onReset={() => setLeftRailWidth(LEFT_RAIL_DEFAULT_PX)}
-        />
-      )}
+      <SplitPaneDivider
+        side="left"
+        onResize={(delta) => setRailState((current) => applyLeftRailDrag(current, delta))}
+        onReset={() => setRailState({ width: LEFT_RAIL_DEFAULT_PX, collapsed: false })}
+      />
       <main className="chat">
         {launchToast && (
           <button type="button" className="launch-toast" role="status" aria-label="Dismiss notice" onClick={() => setLaunchToast("")}>{launchToast}</button>
@@ -1160,6 +1193,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
           <ElevationWorkspace
             active
             settingsOpen={settingsOpen}
+            homeNonce={elevationHomeNonce}
             config={cleanElevationWorkspaceConfig(settings.elevation)}
             onOpenSettings={() => { window.location.hash = "#/settings"; }}
           />

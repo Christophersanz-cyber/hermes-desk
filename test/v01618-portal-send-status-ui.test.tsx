@@ -189,7 +189,7 @@ describe("v0.16.18 send button status UI", () => {
     await act(async () => { resolveNda?.({ ok: true, to: "buyer@acmehvac.example", url: `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`, messageId: "msg-nda" }); });
     await flush();
     expect(host.textContent).toContain("Sent to buyer@acmehvac.example");
-    await act(async () => { ([...host.querySelectorAll("button")].find((node) => node.textContent === "← Back") as HTMLButtonElement).click(); });
+    await act(async () => { ([...host.querySelectorAll("button")].find((node) => (node.textContent || "").startsWith("← Engagements")) as HTMLButtonElement).click(); });
     await flush();
     await flush();
     const tab = [...host.querySelectorAll(".elevation-tabs button")].find((node) => node.textContent === "Forms & Templates");

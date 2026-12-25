@@ -77,6 +77,8 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:nda-blank", wrap((dealId) => service.downloadBlankNda(String(dealId ?? ""))));
   ipcMain.handle("elevation:nda-signed", wrap((dealId, accessId) => service.downloadSignedNda(String(dealId ?? ""), String(accessId ?? ""))));
   ipcMain.handle("elevation:nda-copy-link", wrap((url) => service.copyNdaSigningLink(String(url ?? ""))));
+  ipcMain.handle("elevation:questions", wrap((dealId) => service.listQuestions(dealId ? String(dealId) : undefined)));
+  ipcMain.handle("elevation:questions-reply", wrap((dealId, reply) => service.replyQuestion(String(dealId ?? ""), String(reply ?? ""))));
   ipcMain.handle("elevation:workbook-load", wrap((engagementId) => service.workbookLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-save-cell", wrap((engagementId, statement, lineKey, periodId, value) =>
     service.workbookSaveCell(String(engagementId ?? ""), String(statement ?? "income") as never, String(lineKey ?? ""), String(periodId ?? ""), value === null || value === undefined ? null : Number(value))));

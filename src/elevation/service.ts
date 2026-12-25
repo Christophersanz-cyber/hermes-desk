@@ -52,9 +52,11 @@ import {
   fetchWebOsIndustry,
   fetchWebOsLibrary,
   fetchWebOsLibraryFile,
+  fetchWebOsQuestions,
   fetchWebOsSignedNda,
   fetchWebOsSop,
   loadHaloWebOsKnowledge,
+  replyWebOsQuestion,
   sendWebOsEnvelope,
 } from "./web-os-desktop";
 import {
@@ -771,6 +773,7 @@ export class ElevationService {
   }
 
   inbox() {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.inbox());
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -1534,6 +1537,22 @@ export class ElevationService {
     const token = await this.advisorAccessToken();
     if (!token.ok) return this.desktopFail(token);
     const result = await fetchWebOsEnvelopes({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async listQuestions(dealId?: string): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsQuestionThread[]>> {
+    if (elevationDemoActive()) return elevationDemo.listQuestions(dealId);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchWebOsQuestions({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async replyQuestion(dealId: string, reply: string): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsQuestionReplyResult>> {
+    if (elevationDemoActive()) return elevationDemo.replyQuestion(dealId, reply);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await replyWebOsQuestion({ token: token.token, dealId, reply });
     return result.ok ? result : this.desktopFail(result);
   }
 

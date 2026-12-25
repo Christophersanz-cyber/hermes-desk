@@ -33,6 +33,7 @@ import app.mybot.android.data.ElevationChecklistRow
 import app.mybot.android.data.ElevationCommandCenter
 import app.mybot.android.data.ElevationDocumentRow
 import app.mybot.android.data.ElevationEngagementDetail
+import app.mybot.android.data.ElevationQuestionThread
 import app.mybot.android.data.parseElevationStatus
 import app.mybot.android.data.LinkStatus
 import app.mybot.android.data.AppVisibility
@@ -172,6 +173,7 @@ data class DeskUiState(
     val elevationChecklist: List<ElevationChecklistRow> = emptyList(),
     val elevationDocuments: List<ElevationDocumentRow> = emptyList(),
     val elevationApprovals: List<ElevationApprovalRow> = emptyList(),
+    val elevationQuestions: List<ElevationQuestionThread> = emptyList(),
     val elevationHaloText: String = "",
     val elevationLoading: Boolean = false,
     val elevationError: String? = null,
@@ -1423,7 +1425,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(elevationLoading = true, elevationError = null) }
             try {
                 val command = client.elevationCommandCenter(host.baseUrl, host.token)
-                _state.update { it.copy(elevationLoading = false, elevationCommand = command, elevationError = if (command == null) "Could not load Command Center from the laptop." else null) }
+                val questions = runCatching { client.elevationQuestions(host.baseUrl, host.token) }.getOrDefault(emptyList())
+                _state.update { it.copy(elevationLoading = false, elevationCommand = command, elevationQuestions = questions, elevationError = if (command == null) "Could not load Command Center from the laptop." else null) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _state.update { it.copy(elevationLoading = false, elevationError = error.message ?: "Elevation HFC is offline.") }
@@ -1449,6 +1452,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                 val checklist = client.elevationChecklist(host.baseUrl, host.token, id)
                 val documents = client.elevationDocuments(host.baseUrl, host.token, id)
                 val approvals = client.elevationApprovals(host.baseUrl, host.token)
+                val questions = runCatching { client.elevationQuestions(host.baseUrl, host.token, id) }.getOrDefault(emptyList())
                 _state.update {
                     it.copy(
                         elevationLoading = false,
@@ -1456,12 +1460,31 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
                         elevationChecklist = checklist,
                         elevationDocuments = documents,
                         elevationApprovals = approvals,
+                        elevationQuestions = questions,
                         elevationError = if (detail == null) "Engagement not found on the laptop." else null,
                     )
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _state.update { it.copy(elevationLoading = false, elevationError = error.message ?: "Could not load engagement.") }
+            }
+        }
+    }
+
+    fun replyElevationQuestion(dealId: String, reply: String) {
+        val host = activeHost ?: primaryHost() ?: return
+        viewModelScope.launch {
+            try {
+                val ok = client.elevationReplyQuestion(host.baseUrl, host.token, dealId, reply)
+                if (!ok) {
+                    _state.update { it.copy(elevationError = "The reply could not be sent.") }
+                    return@launch
+                }
+                val questions = client.elevationQuestions(host.baseUrl, host.token, _state.value.elevationEngagementId)
+                _state.update { it.copy(elevationQuestions = questions, elevationError = null) }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                _state.update { it.copy(elevationError = error.message ?: "The reply could not be sent.") }
             }
         }
     }

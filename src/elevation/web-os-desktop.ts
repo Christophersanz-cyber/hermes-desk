@@ -7,6 +7,8 @@ import {
   parseWebOsEnvelopes,
   parseWebOsIndustryRows,
   parseWebOsLibraryItems,
+  parseWebOsQuestionThread,
+  parseWebOsQuestionThreads,
   parseWebOsSopSearch,
   webOsDesktopUrl,
   type WebOsDesktopErr,
@@ -17,6 +19,8 @@ import {
   type WebOsFilePayload,
   type WebOsIndustryRow,
   type WebOsLibraryItem,
+  type WebOsQuestionReplyResult,
+  type WebOsQuestionThread,
   type WebOsSopSearch,
 } from "../shared/web-os-desktop";
 
@@ -282,6 +286,60 @@ export async function sendWebOsEnvelope(options: {
       url,
       sent: row.sent !== false && options.request.intent === "send",
       envelope: parseWebOsEnvelope(row.envelope),
+    },
+  };
+}
+
+export async function fetchWebOsQuestions(options: {
+  token: string;
+  dealId?: string;
+  fetchImpl?: FetchLike;
+  origin?: string;
+}): Promise<WebOsDesktopResult<WebOsQuestionThread[]>> {
+  const path = options.dealId
+    ? `/api/desktop/deals/${encodeURIComponent(options.dealId)}/questions`
+    : "/api/desktop/questions";
+  const result = await requestDesktop({
+    token: options.token,
+    path,
+    fetchImpl: options.fetchImpl,
+    origin: options.origin,
+    missingMessage: WEB_OS_DESKTOP_COPY.questionsMissing,
+  });
+  if (!result.ok) return result;
+  const parsed = parseJson(result.body, result.contentType);
+  if (parsed && typeof parsed === "object" && "ok" in parsed && (parsed as WebOsDesktopErr).ok === false) return parsed as WebOsDesktopErr;
+  return { ok: true, data: parseWebOsQuestionThreads(parsed) };
+}
+
+export async function replyWebOsQuestion(options: {
+  token: string;
+  dealId: string;
+  reply: string;
+  fetchImpl?: FetchLike;
+  origin?: string;
+}): Promise<WebOsDesktopResult<WebOsQuestionReplyResult>> {
+  const reply = options.reply.trim();
+  if (!reply) return fail(WEB_OS_DESKTOP_COPY.replyEmpty, false);
+  const result = await requestDesktop({
+    token: options.token,
+    path: `/api/desktop/deals/${encodeURIComponent(options.dealId)}/questions`,
+    method: "POST",
+    body: { reply },
+    fetchImpl: options.fetchImpl,
+    origin: options.origin,
+    missingMessage: WEB_OS_DESKTOP_COPY.questionsMissing,
+  });
+  if (!result.ok) return result;
+  const parsed = parseJson(result.body, result.contentType);
+  if (parsed && typeof parsed === "object" && "ok" in parsed && (parsed as WebOsDesktopErr).ok === false) return parsed as WebOsDesktopErr;
+  const root = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
+  const thread = parseWebOsQuestionThread(root.thread ?? root.data ?? parsed);
+  return {
+    ok: true,
+    data: {
+      thread,
+      emailed: root.emailed !== false,
     },
   };
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ElevationAskHaloDrawer } from "./ElevationAskHaloDrawer";
 import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-context";
 import type { ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
@@ -7,6 +7,22 @@ import { ElevationFormsTemplates } from "./ElevationFormsTemplates";
 import { ElevationKnowledge } from "./ElevationKnowledge";
 import { ElevationDealBuilder } from "./ElevationDealBuilder";
 import { ElevationDeleteModal } from "./ElevationDeleteModal";
+import { ElevationClientQuestions } from "./ElevationClientQuestions";
+import { SplitPaneDivider } from "./SplitPaneDivider";
+import {
+  BookOpenIcon,
+  BriefcaseIcon,
+  CheckCircleIcon,
+  ClipboardListIcon,
+  ClockIcon,
+  ColumnsIcon,
+  FileTextIcon,
+  FolderIcon,
+  HomeIcon,
+  InboxIcon,
+  PanelIcon,
+  UsersIcon,
+} from "../icons";
 import {
   ELEVATION_TOP_TABS,
   clearEngagementNav,
@@ -17,7 +33,15 @@ import {
   type ElevationTopTab,
 } from "../elevation-nav";
 import { CLAUDE_SIGN_IN_OPENING } from "../../shared/subscription-login";
-import type { WebOsIndustryRow, WebOsLibraryItem, WebOsSopSearch } from "../../shared/web-os-desktop";
+import { awaitingReplyCount, type WebOsIndustryRow, type WebOsLibraryItem, type WebOsQuestionThread, type WebOsSopSearch } from "../../shared/web-os-desktop";
+import {
+  applyLeftRailDrag,
+  collapseLeftRail,
+  expandLeftRail,
+  visibleLeftRailWidth,
+  type LeftRailState,
+} from "../../shared/rail-layout";
+import { ELEVATION_RAIL_PREFS_KEY, readRailPrefs, writeRailPrefs } from "../rail-prefs";
 import type { HaloAttachment } from "../halo-attachments";
 import type { ElevationEngagementListView } from "../../shared/elevation";
 import {
@@ -41,7 +65,22 @@ import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-ac
 type Tab = ElevationTopTab;
 
 const TABS = ELEVATION_TOP_TABS;
-const TAB_GROUPS = [...new Set(TABS.map((item) => item.group))];
+const PRIMARY_TABS = TABS.filter((item) => item.group === "Workspace" || item.group === "Deal work");
+const LIBRARY_TABS = TABS.filter((item) => item.group === "Library");
+const GOVERNANCE_TABS = TABS.filter((item) => item.group === "Governance");
+function ElevationNavIcon({ id }: { id: Tab }) {
+  if (id === "command") return <HomeIcon />;
+  if (id === "clients") return <UsersIcon />;
+  if (id === "engagements") return <BriefcaseIcon />;
+  if (id === "pipeline") return <ColumnsIcon />;
+  if (id === "inbox") return <InboxIcon />;
+  if (id === "workbook") return <FileTextIcon />;
+  if (id === "dataroom") return <FolderIcon />;
+  if (id === "templates") return <ClipboardListIcon />;
+  if (id === "knowledge") return <BookOpenIcon />;
+  if (id === "approvals") return <CheckCircleIcon />;
+  return <ClockIcon />;
+}
 
 function ErrorPanel({ state, onRetry }: { state: { message: string; retryable: boolean }; onRetry: () => void }) {
   return (
@@ -91,11 +130,13 @@ export function ElevationWorkspace({
   onOpenSettings,
   active = true,
   settingsOpen = false,
+  homeNonce = 0,
 }: {
   config: ElevationWorkspaceConfig;
   onOpenSettings: () => void;
   active?: boolean;
   settingsOpen?: boolean;
+  homeNonce?: number;
 }) {
   const api = window.hermesDesk.elevation;
   const [tab, setTab] = useState<Tab>("command");
@@ -110,8 +151,6 @@ export function ElevationWorkspace({
   const [newName, setNewName] = useState("");
   const [notice, setNotice] = useState("");
   const [dealInitialTab, setDealInitialTab] = useState<ElevationDealTab>("overview");
-  const [lastEngagementId, setLastEngagementId] = useState<string | null>(null);
-  const [lastEngagementName, setLastEngagementName] = useState("");
   const [claudeAuth, setClaudeAuth] = useState<"signed-in" | "signed-out" | "missing" | null>(null);
   const [claudeLoginStatus, setClaudeLoginStatus] = useState("");
   const [sopQuery, setSopQuery] = useState("");
@@ -127,6 +166,10 @@ export function ElevationWorkspace({
   const [deleteTarget, setDeleteTarget] = useState<ElevationEngagement | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [railState, setRailState] = useState<LeftRailState>(() => readRailPrefs(ELEVATION_RAIL_PREFS_KEY));
+  const [libraryOpen, setLibraryOpen] = useState(true);
+  const [governanceOpen, setGovernanceOpen] = useState(true);
+  const [statusOpen, setStatusOpen] = useState(false);
 
   const refreshAuth = useCallback(() => {
     void api?.authStatus().then(setAuth);
@@ -186,6 +229,7 @@ export function ElevationWorkspace({
   const sopLoad = useLoad(() => api?.searchSop(sopQuery) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, sopQuery, auth?.signedIn]);
   const industryLoad = useLoad(() => api?.searchIndustry(industryQuery) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, industryQuery, auth?.signedIn]);
   const resourcesLoad = useLoad(() => api?.webOsLibrary(resourceSearch, resourceCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, resourceSearch, resourceCategory, auth?.signedIn]);
+  const questionsLoad = useLoad(() => api?.listQuestions() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn, openEngagementId]);
   const auditLoad = useLoad(() => api?.auditLog() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
 
   const workspaceSnapshot = useCallback((): ElevationWorkspaceSnapshot => ({
@@ -217,6 +261,24 @@ export function ElevationWorkspace({
     haloSkills: [],
   }), [approvalGatesLoad.data, command.data?.engagements, dealInitialTab, detail, engagementsLoad.data, openEngagementId, tab]);
 
+  useEffect(() => {
+    writeRailPrefs(ELEVATION_RAIL_PREFS_KEY, railState);
+  }, [railState]);
+
+  const resetWorkspaceHome = useCallback(() => {
+    setOpenEngagementId(null);
+    setDetail(null);
+    setDealInitialTab("overview");
+    setTab("command");
+    setBuilderOpen(false);
+    setNotice("");
+  }, []);
+
+  useEffect(() => {
+    if (!homeNonce) return;
+    resetWorkspaceHome();
+  }, [homeNonce, resetWorkspaceHome]);
+
   const leaveEngagement = useCallback((nextTab: Tab) => {
     const cleared = clearEngagementNav({
       tab: nextTab,
@@ -224,15 +286,11 @@ export function ElevationWorkspace({
       detail,
       dealInitialTab,
     }, nextTab);
-    if (openEngagementId) {
-      setLastEngagementId(openEngagementId);
-      setLastEngagementName(detail?.name ?? lastEngagementName);
-    }
     setOpenEngagementId(cleared.openEngagementId);
     setDetail(null);
     setDealInitialTab(cleared.dealInitialTab);
     setTab(cleared.tab);
-  }, [dealInitialTab, detail, lastEngagementName, openEngagementId]);
+  }, [dealInitialTab, detail, openEngagementId]);
 
   const openEngagement = useCallback((id: string, initialTab: ElevationDealTab = "overview") => {
     setOpenEngagementId(id);
@@ -242,8 +300,6 @@ export function ElevationWorkspace({
     void api.engagement(id).then((result) => {
       if (result.ok && result.data) {
         setDetail(result.data);
-        setLastEngagementId(id);
-        setLastEngagementName(result.data.name);
       }
     });
   }, [api]);
@@ -470,6 +526,16 @@ export function ElevationWorkspace({
         <InboxView
           items={inboxLoad.data ?? []}
           loading={inboxLoad.loading}
+          questions={(questionsLoad.data ?? []) as WebOsQuestionThread[]}
+          questionsLoading={questionsLoad.loading}
+          questionsError={questionsLoad.error?.message ?? null}
+          onRetryQuestions={questionsLoad.reload}
+          onReply={async (dealId, reply) => {
+            const result = await api?.replyQuestion(dealId, reply);
+            if (!result?.ok) return { ok: false, message: result?.message ?? "The reply could not be sent." };
+            questionsLoad.reload();
+            return { ok: true };
+          }}
           onOpen={(item) => {
             if (item.source === "approval") {
               setTab("approvals");
@@ -575,66 +641,121 @@ export function ElevationWorkspace({
     return null;
   }
 
+  const awaiting = awaitingReplyCount((questionsLoad.data ?? []) as WebOsQuestionThread[]);
+  const railCollapsed = railState.collapsed;
+  const railWidth = visibleLeftRailWidth(railState);
+
+  function startClaudeSignIn() {
+    setClaudeLoginStatus(CLAUDE_SIGN_IN_OPENING);
+    void window.hermesDesk.subscriptionLogin("claude").then(async () => {
+      const status = await window.hermesDesk.subscriptionStatus();
+      setClaudeAuth(status.claude);
+      setClaudeLoginStatus(status.claude === "signed-in" ? "Claude signed in" : "Finish Claude sign-in in the browser, then return here.");
+    }).catch((error: unknown) => {
+      setClaudeLoginStatus(error instanceof Error ? error.message : "Claude sign-in could not start.");
+    });
+  }
+
+  function renderNavButton(item: { id: Tab; label: string }) {
+    const badge = item.id === "inbox" && awaiting > 0 ? awaiting : 0;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className={tab === item.id && !openEngagementId ? "on" : ""}
+        title={item.label}
+        aria-label={item.label}
+        onClick={() => leaveEngagement(item.id)}
+      >
+        <span className="elevation-nav-icon" aria-hidden="true"><ElevationNavIcon id={item.id} /></span>
+        <span className="elevation-nav-label">{item.label}</span>
+        {badge ? <span className="elevation-nav-badge">{badge}</span> : null}
+      </button>
+    );
+  }
+
   return (
-    <div className="elevation-shell">
-      <header className="elevation-header">
-        <div className="elevation-brand">
-          <span className="elevation-mark" aria-hidden="true">E</span>
-          <div>
-            <h1>Elevation HFC</h1>
-            <p>Native workspace in Elevate OS · runs locally on this laptop</p>
+    <div
+      className={railCollapsed ? "elevation-shell elevation-shell-rail collapsed" : "elevation-shell elevation-shell-rail"}
+      style={{ "--elevation-rail-width": `${railWidth}px` } as CSSProperties}
+    >
+      <aside className="elevation-sidebar" aria-label="Elevation HFC">
+        <div className="elevation-sidebar-head">
+          <button className="elevation-brand elevation-home-reset" type="button" title="Elevation HFC" onClick={resetWorkspaceHome}>
+            <span className="elevation-mark" aria-hidden="true">E</span>
+            <span className="elevation-brand-copy">
+              <strong>Elevation HFC</strong>
+              <span>Workspace Home</span>
+            </span>
+          </button>
+          <button
+            className="rail-collapse"
+            type="button"
+            aria-label={railCollapsed ? "Expand Elevation sidebar" : "Collapse Elevation sidebar"}
+            title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => setRailState((current) => current.collapsed ? expandLeftRail(current) : collapseLeftRail(current))}
+          ><PanelIcon /></button>
+        </div>
+        <nav className="elevation-tabs elevation-sidebar-nav" aria-label="Elevation sections">
+          {PRIMARY_TABS.map((item) => renderNavButton(item))}
+          <div className="elevation-nav-group">
+            <button
+              type="button"
+              className="elevation-nav-group-toggle"
+              aria-expanded={libraryOpen}
+              title="Library"
+              onClick={() => setLibraryOpen((open) => !open)}
+            >Library</button>
+            {libraryOpen || railCollapsed ? LIBRARY_TABS.map((item) => renderNavButton(item)) : null}
           </div>
-        </div>
-        <div className="elevation-header-status">
-          <span className="elevation-live-pill">{auth?.signedIn ? `Supabase Synced · ${auth.projectRef}` : "Supabase · Sign in"}</span>
-          <span className="elevation-live-pill">Elevate Web OS live</span>
-        </div>
-      </header>
-      <nav className="elevation-tabs" aria-label="Elevation sections">
-        {TAB_GROUPS.map((group) => (
-          <div key={group} className="elevation-tab-group">
-            <span className="elevation-tab-group-label">{group}</span>
-            {TABS.filter((item) => item.group === group).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={tab === item.id ? "on" : ""}
-                onClick={() => leaveEngagement(item.id)}
-              >{item.label}</button>
-            ))}
+          <div className="elevation-nav-group">
+            <button
+              type="button"
+              className="elevation-nav-group-toggle"
+              aria-expanded={governanceOpen}
+              title="Governance"
+              onClick={() => setGovernanceOpen((open) => !open)}
+            >Governance</button>
+            {governanceOpen || railCollapsed ? GOVERNANCE_TABS.map((item) => renderNavButton(item)) : null}
           </div>
-        ))}
-      </nav>
-      {claudeAuth === "signed-out" ? (
-        <button
-          type="button"
-          className="elevation-claude-signin"
-          onClick={() => {
-            setClaudeLoginStatus(CLAUDE_SIGN_IN_OPENING);
-            void window.hermesDesk.subscriptionLogin("claude").then(async () => {
-              const status = await window.hermesDesk.subscriptionStatus();
-              setClaudeAuth(status.claude);
-              setClaudeLoginStatus(status.claude === "signed-in" ? "Claude signed in" : "Finish Claude sign-in in the browser, then return here.");
-            }).catch((error: unknown) => {
-              setClaudeLoginStatus(error instanceof Error ? error.message : "Claude sign-in could not start.");
-            });
-          }}
-        >{claudeLoginStatus || "Claude signed out — Sign in"}</button>
-      ) : null}
-      {openEngagementId && detail ? (
-        <div className="elevation-breadcrumb" role="navigation" aria-label="Engagement breadcrumb">
-          <button className="text-btn" type="button" onClick={() => leaveEngagement("engagements")}>← Engagements</button>
-          <span>{detail.name}</span>
-          <button className="text-btn" type="button" onClick={() => leaveEngagement(tab)}>Back to {TABS.find((item) => item.id === tab)?.label ?? "workspace"}</button>
+        </nav>
+        <div className="elevation-status-footer">
+          <button
+            type="button"
+            className="elevation-status-dot"
+            aria-expanded={statusOpen}
+            aria-label="Workspace status"
+            title="Workspace status"
+            onClick={() => setStatusOpen((open) => !open)}
+          >
+            <span className={claudeAuth === "signed-out" ? "elevation-status-amber" : "elevation-status-ok"} />
+            Status
+          </button>
+          {statusOpen ? (
+            <div className="elevation-status-popover" role="dialog" aria-label="Workspace status">
+              <p>{auth?.signedIn ? "Supabase Synced" : "Supabase · Sign in"}</p>
+              <p>Elevate Web OS live</p>
+              {claudeAuth === "signed-out" ? (
+                <button type="button" className="elevation-claude-signin" onClick={startClaudeSignIn}>
+                  {claudeLoginStatus || "Claude signed out — Sign in"}
+                </button>
+              ) : (
+                <p>{claudeAuth === "signed-in" ? "Claude signed in" : "Claude status unavailable"}</p>
+              )}
+            </div>
+          ) : null}
         </div>
-      ) : lastEngagementId ? (
-        <div className="elevation-breadcrumb" role="navigation" aria-label="Return to engagement">
-          <button className="text-btn" type="button" onClick={() => openEngagement(lastEngagementId, dealInitialTab)}>Return to {lastEngagementName || "engagement"}</button>
-        </div>
-      ) : null}
+      </aside>
+      <SplitPaneDivider
+        side="left"
+        onResize={(delta) => setRailState((current) => applyLeftRailDrag(current, delta))}
+        onReset={() => setRailState({ width: 280, collapsed: false })}
+      />
+      <div className="elevation-main">
       {notice && <p className="elevation-notice" role="status">{notice}</p>}
       <div className="elevation-body" ref={bodyRef}>{renderBody()}</div>
-      <footer className="elevation-footer meta">Live advisor data from Supabase · files from {config.localWorkingFolder} or Elevation Google Drive</footer>
+      <footer className="elevation-footer meta">Live advisor data from this laptop · files from {config.localWorkingFolder} or Elevation Google Drive</footer>
+      </div>
       <ElevationAskHaloDrawer
         snapshot={workspaceSnapshot}
         engagementId={openEngagementId}
@@ -888,8 +1009,34 @@ function inboxSourceBadge(source: ElevationInboxSource): string {
   return "Inbound";
 }
 
-function InboxView({ items, loading, onOpen }: { items: ElevationInboxItem[]; loading: boolean; onOpen: (item: ElevationInboxItem) => void }) {
+function InboxView({
+  items, loading, questions, questionsLoading, questionsError, onRetryQuestions, onReply, onOpen,
+}: {
+  items: ElevationInboxItem[];
+  loading: boolean;
+  questions: WebOsQuestionThread[];
+  questionsLoading: boolean;
+  questionsError: string | null;
+  onRetryQuestions: () => void;
+  onReply: (dealId: string, reply: string) => Promise<{ ok: boolean; message?: string }>;
+  onOpen: (item: ElevationInboxItem) => void;
+}) {
   return (
+    <div className="elevation-inbox-stack">
+    <section className="elevation-panel">
+      <h2>Client questions</h2>
+      <p className="meta">Questions from Elevate Web OS. Reply here and the client is emailed.</p>
+      <ElevationClientQuestions
+        threads={questions}
+        loading={questionsLoading}
+        error={questionsError}
+        replyLabel="Reply"
+        sendLabel="Send reply"
+        empty="No client questions waiting."
+        onRetry={onRetryQuestions}
+        onReply={onReply}
+      />
+    </section>
     <section className="elevation-panel">
       <h2>Inbox</h2>
       <p className="meta">Actionable client uploads and inbound approvals — not the full audit log.</p>
@@ -916,6 +1063,7 @@ function InboxView({ items, loading, onOpen }: { items: ElevationInboxItem[]; lo
         </ul>
       )}
     </section>
+    </div>
   );
 }
 

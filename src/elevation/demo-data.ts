@@ -14,6 +14,7 @@ import type {
   ElevationHaloRunRequest,
   ElevationHaloRunResult,
   ElevationHaloSkillsSnapshot,
+  ElevationInboxItem,
   ElevationKpis,
   ElevationLibraryItem,
   ElevationListingDraft,
@@ -50,6 +51,8 @@ import type {
   WebOsEnvelopeSendResult,
   WebOsIndustryRow,
   WebOsLibraryItem,
+  WebOsQuestionReplyResult,
+  WebOsQuestionThread,
   WebOsSopSearch,
 } from "../shared/web-os-desktop";
 import { WEB_OS_DESKTOP_COPY } from "../shared/web-os-desktop";
@@ -393,6 +396,27 @@ function demoFigures(): ElevationBuyerFaq {
   };
 }
 
+const demoQuestionThreads: WebOsQuestionThread[] = [
+  {
+    id: "demo-q-acme",
+    dealId: DEMO_ENGAGEMENT_ID,
+    businessName: "Acme HVAC Services",
+    contactName: "Acme Owner LLC",
+    clientEmail: "owner@acmehvac.example",
+    needsReply: true,
+    updatedAt: "2026-12-21T16:40:00.000Z",
+    messages: [
+      {
+        id: "demo-q-acme-1",
+        role: "client",
+        body: "Can you confirm the working-capital peg before we send the LOI?",
+        createdAt: "2026-12-21T16:40:00.000Z",
+        authorName: "Acme Owner LLC",
+      },
+    ],
+  },
+];
+
 export const elevationDemo = {
   authStatus: demoAuthStatus,
   commandCenter: () => ok(demoCommandCenter()),
@@ -403,6 +427,43 @@ export const elevationDemo = {
   },
   engagement: (id: string) => ok(demoEngagementDetail(id)),
   pipeline: () => ok(demoPipeline()),
+  inbox: (): ElevationDataResult<ElevationInboxItem[]> => ok([
+    {
+      id: "demo-inbox-upload",
+      title: "Trailing-12 P&L uploaded",
+      subtitle: "Acme HVAC Services · Elevate Web OS",
+      createdAt: "2026-12-21T15:10:00.000Z",
+      status: "New",
+      source: "client_upload",
+      engagementId: DEMO_ENGAGEMENT_ID,
+      engagementName: "Acme HVAC Services",
+    },
+  ]),
+  listQuestions: (dealId?: string): ElevationDataResult<WebOsQuestionThread[]> => {
+    const rows = demoQuestionThreads
+      .filter((row) => !dealId || row.dealId === dealId)
+      .map((row) => ({ ...row, messages: row.messages.map((message) => ({ ...message })) }));
+    return ok(rows);
+  },
+  replyQuestion: (dealId: string, reply: string): ElevationDataResult<WebOsQuestionReplyResult> => {
+    const text = reply.trim();
+    if (!text) return { ok: false, code: "error", message: "Write a reply before sending.", retryable: false };
+    const thread = demoQuestionThreads.find((row) => row.dealId === dealId);
+    if (!thread) return { ok: false, code: "error", message: "No client question thread for this deal.", retryable: false };
+    thread.messages = [
+      ...thread.messages,
+      {
+        id: `demo-q-reply-${Date.now().toString(16).slice(-6)}`,
+        role: "advisor",
+        body: text,
+        createdAt: new Date().toISOString(),
+        authorName: "Advisor",
+      },
+    ];
+    thread.needsReply = false;
+    thread.updatedAt = new Date().toISOString();
+    return ok({ thread: { ...thread, messages: thread.messages.map((message) => ({ ...message })) }, emailed: true });
+  },
   documents: () => ok(demoDealDocs.map((row) => ({ ...row }))),
   portalState: (): ElevationDataResult<ElevationPortalState> => ok({
     liveUrl: CLIENT_LINK_ORIGIN,

@@ -14,6 +14,8 @@ export const WEB_OS_DESKTOP_COPY = {
   libraryMissing: "Elevate Web OS library is unavailable. Showing workspace templates from Supabase.",
   sopMissing: "Elevate Web OS SOP search is unavailable. Try again after the website is updated.",
   industryMissing: "Elevate Web OS industry benchmarks are unavailable. Try again after the website is updated.",
+  questionsMissing: "Elevate Web OS does not have the desktop client questions service yet. Try again after the website is updated.",
+  replyEmpty: "Write a reply before sending.",
 } as const;
 
 export type WebOsDesktopErr = {
@@ -104,6 +106,30 @@ export type WebOsFilePayload = {
   fileName: string;
   mimeType: string;
   bytes: Uint8Array;
+};
+
+export type WebOsQuestionMessage = {
+  id: string;
+  role: "client" | "advisor";
+  body: string;
+  createdAt: string | null;
+  authorName: string;
+};
+
+export type WebOsQuestionThread = {
+  id: string;
+  dealId: string;
+  businessName: string;
+  contactName: string;
+  clientEmail: string;
+  needsReply: boolean;
+  updatedAt: string | null;
+  messages: WebOsQuestionMessage[];
+};
+
+export type WebOsQuestionReplyResult = {
+  thread: WebOsQuestionThread | null;
+  emailed: boolean;
 };
 
 export function webOsDesktopUrl(path: string, origin = ELEVATE_WEB_OS_DESKTOP_ORIGIN): string {
@@ -307,6 +333,70 @@ export function signerStatusLabel(status: WebOsEnvelopeSigner["status"]): string
   if (status === "viewed") return "Viewed";
   if (status === "sent") return "Sent";
   return "Pending";
+}
+
+function parseQuestionRole(value: unknown): WebOsQuestionMessage["role"] {
+  const raw = asString(value).toLowerCase();
+  if (raw === "advisor" || raw === "staff" || raw === "reply") return "advisor";
+  return "client";
+}
+
+export function parseWebOsQuestionMessage(value: unknown, index = 0): WebOsQuestionMessage | null {
+  const item = asRecord(value);
+  if (!item) return null;
+  const body = asString(item.body) || asString(item.text) || asString(item.message) || asString(item.reply);
+  if (!body) return null;
+  return {
+    id: asString(item.id) || `msg-${index + 1}`,
+    role: parseQuestionRole(item.role ?? item.author ?? item.from),
+    body,
+    createdAt: asString(item.createdAt) || asString(item.created_at) || null,
+    authorName: asString(item.authorName) || asString(item.contactName) || asString(item.name),
+  };
+}
+
+export function parseWebOsQuestionThread(value: unknown): WebOsQuestionThread | null {
+  const item = asRecord(value);
+  if (!item) return null;
+  const dealId = asString(item.dealId) || asString(item.engagementId) || asString(item.id);
+  if (!dealId) return null;
+  const messagesRaw = Array.isArray(item.messages) ? item.messages : Array.isArray(item.thread) ? item.thread : [];
+  const messages = messagesRaw.flatMap((row, index) => {
+    const parsed = parseWebOsQuestionMessage(row, index);
+    return parsed ? [parsed] : [];
+  });
+  const last = messages[messages.length - 1];
+  const needsReply = item.needsReply === true || item.awaitingReply === true
+    || (item.needsReply !== false && last?.role === "client");
+  return {
+    id: asString(item.id) || asString(item.threadId) || dealId,
+    dealId,
+    businessName: asString(item.businessName) || asString(item.dealName) || asString(item.name),
+    contactName: asString(item.contactName) || asString(item.clientName),
+    clientEmail: asString(item.clientEmail) || asString(item.email),
+    needsReply,
+    updatedAt: asString(item.updatedAt) || asString(item.updated_at) || last?.createdAt || null,
+    messages,
+  };
+}
+
+export function parseWebOsQuestionThreads(payload: unknown): WebOsQuestionThread[] {
+  const root = asRecord(payload);
+  const rows = Array.isArray(payload)
+    ? payload
+    : Array.isArray(root?.threads) ? root.threads
+      : Array.isArray(root?.questions) ? root.questions
+        : Array.isArray(root?.data) ? root.data
+          : root && (root.dealId || root.messages) ? [root]
+            : [];
+  return rows.flatMap((row) => {
+    const parsed = parseWebOsQuestionThread(row);
+    return parsed ? [parsed] : [];
+  });
+}
+
+export function awaitingReplyCount(threads: WebOsQuestionThread[]): number {
+  return threads.filter((row) => row.needsReply).length;
 }
 
 export function mergeLibraryItems<T extends { id: string; fileName: string; title: string }>(

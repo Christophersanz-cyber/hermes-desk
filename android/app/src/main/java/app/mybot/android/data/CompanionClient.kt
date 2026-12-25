@@ -358,6 +358,17 @@ class CompanionClient(
         parseApprovals(authed(baseUrl, token, "/api/elevation/approvals"))
     }
 
+    suspend fun elevationQuestions(baseUrl: String, token: String, dealId: String? = null): List<ElevationQuestionThread> = withContext(Dispatchers.IO) {
+        val path = if (dealId.isNullOrBlank()) "/api/elevation/questions" else "/api/elevation/questions?id=${java.net.URLEncoder.encode(dealId, "UTF-8")}"
+        parseElevationQuestions(authed(baseUrl, token, path))
+    }
+
+    suspend fun elevationReplyQuestion(baseUrl: String, token: String, dealId: String, reply: String): Boolean = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("dealId", dealId).put("reply", reply)
+        val json = authedPost(baseUrl, token, "/api/elevation/questions/reply", body)
+        json.optBoolean("ok", false)
+    }
+
     suspend fun elevationHaloRun(baseUrl: String, token: String, engagementId: String, skillId: String): String = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("engagementId", engagementId)

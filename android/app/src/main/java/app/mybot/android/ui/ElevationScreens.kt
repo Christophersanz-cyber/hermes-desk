@@ -45,9 +45,10 @@ import app.mybot.android.data.ElevationCommandCenter
 import app.mybot.android.data.ElevationDocumentRow
 import app.mybot.android.data.ElevationEngagementDetail
 import app.mybot.android.data.ElevationEngagementRow
+import app.mybot.android.data.ElevationQuestionThread
 import app.mybot.android.data.LinkStatus
 
-private enum class ElevationDetailTab { Overview, Checklist, Documents, Approvals, Halo }
+private enum class ElevationDetailTab { Overview, Checklist, Documents, Questions, Approvals, Halo }
 
 @Composable
 fun ElevationSettingsCard(
@@ -91,6 +92,8 @@ fun ElevationCommandScreen(
     onOpenEngagement: (String) -> Unit,
     search: String,
     onSearch: (String) -> Unit,
+    questions: List<ElevationQuestionThread> = emptyList(),
+    onReply: (String, String) -> Unit = { _, _ -> },
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -121,6 +124,16 @@ fun ElevationCommandScreen(
             error != null -> Text(error, color = Danger, fontSize = 14.sp)
             data != null -> {
                 ElevationKpiRow(data)
+                Spacer(Modifier.height(12.dp))
+                Text("Client questions", color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                if (questions.isEmpty()) {
+                    Text("No client questions waiting.", color = FgSoft, fontSize = 13.sp)
+                } else {
+                    questions.forEach { thread ->
+                        QuestionThreadCard(thread, onReply)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("Engagements", color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -193,12 +206,14 @@ fun ElevationDetailScreen(
     checklist: List<ElevationChecklistRow>,
     documents: List<ElevationDocumentRow>,
     approvals: List<ElevationApprovalRow>,
+    questions: List<ElevationQuestionThread> = emptyList(),
     haloText: String,
     haloLoading: Boolean,
     loading: Boolean,
     error: String?,
     onBack: () -> Unit,
     onRunHalo: () -> Unit,
+    onReply: (String, String) -> Unit = { _, _ -> },
 ) {
     var tab by remember { mutableStateOf(ElevationDetailTab.Overview) }
     Column(Modifier.fillMaxSize()) {
@@ -257,6 +272,13 @@ fun ElevationDetailScreen(
                         Text("${doc.folder} · ${doc.sizeLabel}", color = FgSoft, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                     }
                 }
+                tab == ElevationDetailTab.Questions -> {
+                    if (questions.isEmpty()) Text("No client questions for this deal.", color = FgSoft)
+                    questions.forEach { thread ->
+                        QuestionThreadCard(thread, onReply)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
                 tab == ElevationDetailTab.Approvals -> {
                     if (approvals.isEmpty()) Text("No approval gates.", color = FgSoft)
                     approvals.forEach { gate ->
@@ -276,5 +298,44 @@ fun ElevationDetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuestionThreadCard(
+    thread: ElevationQuestionThread,
+    onReply: (String, String) -> Unit,
+) {
+    var draft by remember { mutableStateOf("") }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Elevated)
+            .padding(14.dp),
+    ) {
+        Text(thread.businessName.ifBlank { "Engagement" }, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Text(listOf(thread.contactName, thread.clientEmail).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Client" }, color = FgSoft, fontSize = 13.sp)
+        if (thread.needsReply) Text("Awaiting reply", color = Warn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+        thread.messages.forEach { message ->
+            Text(if (message.role == "advisor") "Advisor" else message.authorName.ifBlank { "Client" }, color = FgSoft, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Text(message.body, color = Fg, fontSize = 14.sp, lineHeight = 20.sp)
+        }
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            label = { Text("Reply to client", color = FgSoft) },
+        )
+        TextButton(
+            onClick = {
+                val text = draft.trim()
+                if (text.isNotEmpty()) {
+                    onReply(thread.dealId, text)
+                    draft = ""
+                }
+            },
+            enabled = draft.isNotBlank(),
+        ) { Text("Send reply", color = Accent) }
     }
 }
