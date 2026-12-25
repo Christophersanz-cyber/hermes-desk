@@ -1353,7 +1353,14 @@ export class ElevationService {
   }
 
   async sendPortalEmail(input: SendPortalEmailRequest): Promise<SendPortalEmailResult> {
-    if (elevationDemoActive()) return elevationDemo.sendPortalEmail(input);
+    if (elevationDemoActive()) {
+      const delay = Number(process.env.HERMES_DESK_PORTAL_SEND_DELAY_MS || "0");
+      if (Number.isFinite(delay) && delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (process.env.HERMES_DESK_PORTAL_SEND_FAIL === "1") {
+        return { ok: false, code: "error", websiteCode: "error", message: CLIENT_LINK_COPY.sendFailed, retryable: true };
+      }
+      return elevationDemo.sendPortalEmail(input);
+    }
     const token = await this.advisorAccessToken();
     if (!token.ok) return { ...token, websiteCode: token.code === "signed-out" ? "signed_out" : null };
     return sendPortalEmail({ token: token.token, request: input });

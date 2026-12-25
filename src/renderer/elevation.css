@@ -261,6 +261,27 @@
   color: var(--text);
   font-weight: 700;
 }
+.elevation-send-feedback { margin: 8px 0 4px; }
+.elevation-send-banner {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--elevated);
+  color: var(--text);
+  font-weight: 700;
+}
+.elevation-send-error {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-weight: 700;
+  border-color: var(--danger);
+}
+.elevation-client-link .text-btn:disabled,
+.elevation-dialog .text-btn:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
 .elevation-nda-send {
   margin-top: 16px;
   padding-top: 14px;

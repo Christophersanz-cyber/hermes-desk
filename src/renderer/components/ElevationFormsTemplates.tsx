@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ElevationEngagement, ElevationLibraryItem } from "../../shared/elevation";
 import { ADD_TO_DEAL_COPY, REQUEST_FROM_CLIENT_COPY } from "../../shared/elevation-portal-copy";
 import { TEMPLATE_CATEGORIES, templateCategoryLabel } from "../../shared/elevation-templates";
-import { CLIENT_LINK_COPY, looksLikeEmail, sentToCopy } from "../../shared/client-link";
+import { CLIENT_LINK_COPY, SEND_RESEND_HOLD_MS, looksLikeEmail, sendButtonLabel, sendFailureMessage, sendingToCopy, sentToCopy } from "../../shared/client-link";
 
 export function ElevationFormsTemplates({
   rows,
@@ -43,7 +43,11 @@ export function ElevationFormsTemplates({
   const [emailEdited, setEmailEdited] = useState(false);
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState("");
+  const [sendError, setSendError] = useState("");
+  const [sentHold, setSentHold] = useState(false);
+  const sentHoldTimer = useRef<number | null>(null);
   const categories = useMemo(() => ["all", ...TEMPLATE_CATEGORIES.map((item) => item.value)], []);
+  const sendPhase = sending ? "sending" : sentTo ? "sent" : "idle";
 
   useEffect(() => {
     if (!requestDialog || !dealId) return;
@@ -54,6 +58,10 @@ export function ElevationFormsTemplates({
     });
     return () => { live = false; };
   }, [api, dealId, emailEdited, requestDialog]);
+
+  useEffect(() => () => {
+    if (sentHoldTimer.current) window.clearTimeout(sentHoldTimer.current);
+  }, []);
 
   if (error) {
     return (
@@ -67,40 +75,56 @@ export function ElevationFormsTemplates({
   }
 
   async function createRequest(sendEmail: boolean) {
-    if (!requestDialog || !dealId || sending) return;
+    if (!requestDialog || !dealId || sending || (sendEmail && sentHold && sentTo)) return;
     if (sendEmail && !looksLikeEmail(clientEmail)) {
-      onNotice(CLIENT_LINK_COPY.badEmail);
+      setSentTo("");
+      setSendError(CLIENT_LINK_COPY.needEmail);
+      onNotice(CLIENT_LINK_COPY.needEmail);
       return;
     }
     setSending(true);
     setSentTo("");
-    const created = await api?.requestTemplateFromClient(requestDialog.id, dealId, note);
-    if (!created?.ok) {
+    setSendError("");
+    setSentHold(false);
+    try {
+      const created = await api?.requestTemplateFromClient(requestDialog.id, dealId, note);
+      if (!created?.ok) {
+        const message = created?.message ?? "The request could not be added.";
+        setSendError(message);
+        onNotice(message);
+        return;
+      }
+      if (!sendEmail) {
+        onNotice(`Requested ${created.data.checklistTitle}. ${created.data.portalNote}`);
+        setRequestDialog(null);
+        return;
+      }
+      const emailed = await api?.sendPortalEmail({
+        dealId,
+        kind: "document_request",
+        email: clientEmail.trim(),
+        itemTitle: requestDialog.title,
+        message: note.trim() || undefined,
+        role: "client",
+      });
+      if (!emailed?.ok) {
+        const message = emailed?.message ?? CLIENT_LINK_COPY.sendFailed;
+        setSendError(message);
+        onNotice(`Requested ${created.data.checklistTitle}. ${message}`);
+        return;
+      }
+      setSentTo(emailed.to);
+      setSentHold(true);
+      if (sentHoldTimer.current) window.clearTimeout(sentHoldTimer.current);
+      sentHoldTimer.current = window.setTimeout(() => setSentHold(false), SEND_RESEND_HOLD_MS);
+      onNotice(`Requested ${created.data.checklistTitle}. ${sentToCopy(emailed.to)}`);
+    } catch (error) {
+      const message = sendFailureMessage(error);
+      setSendError(message);
+      onNotice(message);
+    } finally {
       setSending(false);
-      onNotice(created?.message ?? "The request could not be added.");
-      return;
     }
-    if (!sendEmail) {
-      setSending(false);
-      onNotice(`Requested ${created.data.checklistTitle}. ${created.data.portalNote}`);
-      setRequestDialog(null);
-      return;
-    }
-    const emailed = await api?.sendPortalEmail({
-      dealId,
-      kind: "document_request",
-      email: clientEmail.trim(),
-      itemTitle: requestDialog.title,
-      message: note.trim() || undefined,
-      role: "client",
-    });
-    setSending(false);
-    if (!emailed?.ok) {
-      onNotice(`Requested ${created.data.checklistTitle}. ${emailed?.message ?? CLIENT_LINK_COPY.sendFailed}`);
-      return;
-    }
-    setSentTo(emailed.to);
-    onNotice(`Requested ${created.data.checklistTitle}. ${sentToCopy(emailed.to)}`);
   }
 
   return (
@@ -144,22 +168,25 @@ export function ElevationFormsTemplates({
           <p>Ask for <strong>{requestDialog.title}</strong> on a deal. This files the blank form and a requested checklist item.</p>
           <p>{REQUEST_FROM_CLIENT_COPY}</p>
           <label className="elevation-field">Deal
-            <select aria-label="Deal for client request" value={dealId} disabled={sending} onChange={(event) => { setDealId(event.target.value); setEmailEdited(false); setSentTo(""); }}>
+            <select aria-label="Deal for client request" value={dealId} disabled={sending} onChange={(event) => { setDealId(event.target.value); setEmailEdited(false); setSentTo(""); setSendError(""); setSentHold(false); }}>
               {deals.map((deal) => <option key={deal.id} value={deal.id}>{deal.name}</option>)}
             </select>
           </label>
           <label className="elevation-field">Client email
-            <input aria-label="Client email for request" type="email" value={clientEmail} disabled={sending} onChange={(event) => { setEmailEdited(true); setClientEmail(event.target.value); }} />
+            <input aria-label="Client email for request" type="email" value={clientEmail} disabled={sending} onChange={(event) => { setEmailEdited(true); setClientEmail(event.target.value); setSentTo(""); setSendError(""); setSentHold(false); }} />
           </label>
           <label className="elevation-field">Note (optional)
             <textarea aria-label="Client request note" rows={3} maxLength={400} value={note} disabled={sending} onChange={(event) => setNote(event.target.value)} />
           </label>
-          {sending ? <p className="elevation-client-link-copy" role="status">{CLIENT_LINK_COPY.sendingRequest}</p> : null}
-          {sentTo ? <p className="elevation-send-confirm" role="status">{sentToCopy(sentTo)}</p> : null}
           <div className="row-actions">
-            <button className="text-btn primary" type="button" disabled={!dealId || sending || !looksLikeEmail(clientEmail)} onClick={() => void createRequest(true)}>Create & Send Email</button>
+            <button className="text-btn primary" type="button" disabled={!dealId || sending || (sentHold && Boolean(sentTo))} onClick={() => void createRequest(true)}>{sendButtonLabel(CLIENT_LINK_COPY.sendRequest, sendPhase)}</button>
             <button className="text-btn" type="button" disabled={!dealId || sending} onClick={() => void createRequest(false)}>Add requested checklist item</button>
             <button className="text-btn" type="button" disabled={sending} onClick={() => setRequestDialog(null)}>Cancel</button>
+          </div>
+          <div className="elevation-send-feedback">
+            {sending ? <p className="elevation-send-banner" role="status">{looksLikeEmail(clientEmail) ? sendingToCopy(clientEmail) : CLIENT_LINK_COPY.sendingRequest}</p> : null}
+            {sentTo ? <p className="elevation-send-banner elevation-send-confirm" role="status">{sentToCopy(sentTo)}</p> : null}
+            {sendError ? <p className="elevation-send-banner elevation-send-error" role="alert">{sendError}</p> : null}
           </div>
         </div>
       )}
@@ -198,7 +225,7 @@ export function ElevationFormsTemplates({
                   <button className="text-btn" type="button" onClick={() => void api?.openTemplate(row.id).then((result) => onNotice(result.ok ? `Opened ${result.data.file}` : result.message))}>Open</button>
                   <button className="text-btn" type="button" onClick={() => void api?.downloadTemplate(row.id).then((result) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message))}>Download</button>
                   <button className="text-btn" type="button" onClick={() => { setDealDialog(row); setDealId(deals[0]?.id ?? ""); }}>Add to deal</button>
-                  <button className="text-btn" type="button" onClick={() => { setRequestDialog(row); setDealId(deals[0]?.id ?? ""); setNote(""); setClientEmail(""); setEmailEdited(false); setSentTo(""); }}>Request from client</button>
+                  <button className="text-btn" type="button" onClick={() => { setRequestDialog(row); setDealId(deals[0]?.id ?? ""); setNote(""); setClientEmail(""); setEmailEdited(false); setSentTo(""); setSendError(""); setSentHold(false); }}>Request from client</button>
                 </td>
               </tr>
             ))}
