@@ -333,6 +333,7 @@
 .elevation-inbox-item:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
 .elevation-inbox-copy { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .elevation-inbox-empty { padding: 12px 0; max-width: 52ch; }
+.elevation-inbox-error { margin-bottom: 12px; padding: 10px 12px; }
 .elevation-panel-flash {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
   transition: box-shadow 0.35s ease;

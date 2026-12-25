@@ -31,19 +31,32 @@ function missingTable(name: string) {
 }
 
 function mockSupabase(tables: Record<string, { missing?: boolean; rows?: LooseRow[] }>): SupabaseClient {
+  const selectColumns = new Map<string, string>();
+  const resolve = (table: string, entry: { missing?: boolean; rows?: LooseRow[] } | undefined) => (
+    entry?.missing || !entry
+      ? { data: null, error: missingTable(table) }
+      : { data: entry.rows ?? [{ id: "probe-1" }], error: null }
+  );
   return {
     from(table: string) {
       const entry = tables[table];
       const chain = {
-        select: () => chain,
+        select: (columns: string) => {
+          selectColumns.set(table, columns);
+          return chain;
+        },
         eq: () => chain,
         or: () => chain,
         is: () => chain,
-        in: () => chain,
+        in: () => {
+          const cols = selectColumns.get(table) ?? "";
+          if ((table === "deals" && cols.includes("business_entity_id")) || (table === "entities" && cols.includes("name"))) {
+            return Promise.resolve(resolve(table, entry));
+          }
+          return chain;
+        },
         order: () => chain,
-        limit: () => Promise.resolve(entry?.missing || !entry
-          ? { data: null, error: missingTable(table) }
-          : { data: entry.rows ?? [{ id: "probe-1" }], error: null }),
+        limit: () => Promise.resolve(resolve(table, entry)),
         maybeSingle: () => Promise.resolve({ data: null, error: null }),
         single: () => Promise.resolve({ data: null, error: null }),
         insert: () => chain,
@@ -90,7 +103,10 @@ describe("elevation inbox v0.16.5", () => {
         }],
       },
       deals: {
-        rows: [{ id: "deal-1", workspace_id: "ws-1", name: "Acme HVAC" }],
+        rows: [{ id: "deal-1", workspace_id: "ws-1", business_entity_id: "ent-1", contact_name: "Acme Owner" }],
+      },
+      entities: {
+        rows: [{ id: "ent-1", name: "Acme HVAC" }],
       },
     });
     const items = await loadInbox(client, {}, "ws-1", 20);
