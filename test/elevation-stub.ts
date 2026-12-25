@@ -26,6 +26,9 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     engagements: async () => err("signed-out"),
     engagement: async () => err("signed-out"),
     createEngagement: async () => err("signed-out"),
+    archiveEngagement: async () => err("signed-out"),
+    restoreEngagement: async () => err("signed-out"),
+    deleteEngagement: async () => err("signed-out"),
     setEngagementStage: async () => err("signed-out"),
     clients: async () => err("signed-out"),
     pipeline: async () => err("signed-out"),
@@ -101,6 +104,8 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     }),
     haloRun: async () => ({ ok: false, message: "Not available in test." }),
     onHaloStream: () => () => undefined,
+    dealBuild: async () => ({ ok: false, message: "Not available in test." }),
+    onDealBuildStream: () => () => undefined,
   };
   return { ...base, ...overrides };
 }

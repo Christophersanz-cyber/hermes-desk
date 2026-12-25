@@ -3,6 +3,7 @@ import { MarkdownView } from "./MarkdownView";
 import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-context";
 import { actionNeedsConfirm, parseHaloWorkspaceReply, type ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
 import type { ElevationHaloSkillView, ElevationHaloStep, ElevationHaloStreamPayload } from "../../shared/elevation";
+import { looksLikeCreateEngagementRequest } from "../../shared/deal-builder";
 import { CloseIcon, PaperclipIcon } from "../icons";
 import { Halo } from "./Halo";
 import { HaloThinkingPanel } from "./HaloThinkingPanel";
@@ -41,11 +42,13 @@ export function ElevationAskHaloDrawer({
   engagementId,
   onNavigate,
   onNotice,
+  onStartDealBuild,
 }: {
   snapshot: () => ElevationWorkspaceSnapshot;
   engagementId: string | null;
   onNavigate: (action: Extract<ElevationHaloWorkspaceAction, { type: "navigate" }>) => void;
   onNotice: (message: string) => void;
+  onStartDealBuild?: (files: HaloAttachment[], instructions: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
@@ -276,6 +279,14 @@ export function ElevationAskHaloDrawer({
     const outgoing = attachments;
     if (!api || running) return;
     if (!text.trim() && outgoing.length === 0) return;
+    if (outgoing.length > 0 && looksLikeCreateEngagementRequest(text) && onStartDealBuild) {
+      onStartDealBuild(outgoing, text.trim());
+      setDraft("");
+      setAttachments([]);
+      setAttachError("");
+      onNotice("Halo opened New Deal with Halo using the attached files.");
+      return;
+    }
     const targetId = engagementId ?? snapshot().activeEngagement?.id ?? snapshot().engagementsSummary[0]?.id;
     if (!targetId) {
       onNotice("Open or create an engagement so Halo can act on the workspace.");
@@ -368,7 +379,7 @@ export function ElevationAskHaloDrawer({
       setRunning(false);
       onNotice(error instanceof Error ? error.message : "Halo could not run.");
     }
-  }, [api, attachments, engagementId, onNotice, running, skillId, snapshot]);
+  }, [api, attachments, engagementId, onNotice, onStartDealBuild, running, skillId, snapshot]);
 
   async function executeAction(action: ElevationHaloWorkspaceAction) {
     if (!api) return;

@@ -19,7 +19,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/main/**/*.ts", "src/hermes/**/*.ts", "test/**/*.ts", "scripts/**/*.mjs"],
+    files: ["src/main/**/*.ts", "src/hermes/**/*.ts", "src/elevation/**/*.ts", "test/**/*.ts", "scripts/**/*.mjs"],
     languageOptions: { globals: { ...globals.node } },
   },
   {

@@ -66,6 +66,8 @@ function toEngagementRow(mapped: ReturnType<typeof mapDealRow> | ReturnType<type
     value: mapped.value,
     nextStep: mapped.nextStep,
     side: mapped.side,
+    archived: mapped.archived,
+    archivedAt: mapped.archivedAt,
   };
 }
 
@@ -95,14 +97,23 @@ async function mapDealEngagementRows(client: SupabaseClient, cache: TableCache, 
   return rows.map((row) => mapDealRow(row, names.get(String(row.business_entity_id ?? "")) ?? mapEngagement(row).name));
 }
 
-export async function loadEngagements(client: SupabaseClient, cache: TableCache, limit = 50, workspaceId?: string): Promise<ElevationEngagement[]> {
+export async function loadEngagements(
+  client: SupabaseClient,
+  cache: TableCache,
+  limit = 50,
+  workspaceId?: string,
+  view: "active" | "archived" | "all" = "active",
+): Promise<ElevationEngagement[]> {
   const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
   let rows = await queryRows(client, table, "*", { order: "updated_at", ascending: false, limit });
   if (workspaceId && table === "deals") {
     rows = rows.filter((row) => String(row.workspace_id ?? "") === workspaceId);
   }
   const mapped = await mapDealEngagementRows(client, cache, rows);
-  return mapped.map(toEngagementRow);
+  const engagements = mapped.map(toEngagementRow);
+  if (view === "all") return engagements;
+  if (view === "archived") return engagements.filter((row) => row.archived);
+  return engagements.filter((row) => !row.archived);
 }
 
 export async function loadEngagementDetail(client: SupabaseClient, cache: TableCache, id: string): Promise<ElevationEngagementDetail | null> {
@@ -115,8 +126,19 @@ export async function loadEngagementDetail(client: SupabaseClient, cache: TableC
   return toEngagementDetail(mapped, closing);
 }
 
-export async function createEngagement(client: SupabaseClient, cache: TableCache, input: { name: string; workspaceId?: string }): Promise<ElevationEngagementDetail> {
+export async function createEngagement(client: SupabaseClient, cache: TableCache, input: {
+  name: string;
+  workspaceId?: string;
+  side?: string;
+  summary?: string;
+  value?: number | null;
+  stage?: string;
+}): Promise<ElevationEngagementDetail> {
   const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
+  const stage = (input.stage ?? "Intake").trim().slice(0, 120) || "Intake";
+  const summary = (input.summary ?? "").trim().slice(0, 4000);
+  const side = (input.side ?? "").trim().slice(0, 40);
+  const amountCents = input.value != null && Number.isFinite(input.value) ? Math.round(input.value * 100) : null;
   if (table === "deals" && input.workspaceId) {
     cache.entity = "entities";
     const business = await client.from("entities").insert({
@@ -133,15 +155,22 @@ export async function createEngagement(client: SupabaseClient, cache: TableCache
     }).select("*").single();
     if (contact.error) throw contact.error;
     const contactId = String((contact.data as LooseRow).id ?? "");
-    const { data, error } = await client.from(table).insert({
+    const payload: LooseRow = {
       workspace_id: input.workspaceId,
       business_entity_id: businessId,
       contact_name: "Primary contact",
-      stage: "Intake",
-      amount_cents: null,
-      summary: "",
-    }).select("*").single();
-    if (error) throw error;
+      stage,
+      amount_cents: amountCents,
+      summary,
+    };
+    if (side) payload.side = side;
+    let inserted = await client.from(table).insert(payload).select("*").single();
+    if (inserted.error && side) {
+      delete payload.side;
+      inserted = await client.from(table).insert(payload).select("*").single();
+    }
+    if (inserted.error) throw inserted.error;
+    const data = inserted.data;
     await client.from("deal_participants").insert({
       workspace_id: input.workspaceId,
       deal_id: String((data as LooseRow).id ?? ""),
@@ -149,17 +178,41 @@ export async function createEngagement(client: SupabaseClient, cache: TableCache
       role: "Primary contact",
     });
     const [mapped] = await mapDealEngagementRows(client, cache, [data as LooseRow]);
-    return toEngagementDetail(mapped, { closingStatus: mapped.stage, milestones: "" });
+    return toEngagementDetail({ ...mapped, side: mapped.side || side }, { closingStatus: mapped.stage, milestones: "" });
   }
   const payload: LooseRow = {
     name: input.name.trim().slice(0, 200),
-    stage: "Lead",
+    stage: input.stage?.trim() || "Lead",
     status: "active",
+    summary,
   };
+  if (side) payload.side = side;
   const { data, error } = await client.from(table).insert(payload).select("*").single();
   if (error) throw error;
   const mapped = mapDealRow(data as LooseRow, input.name);
-  return toEngagementDetail(mapped, { closingStatus: mapped.stage, milestones: "" });
+  return toEngagementDetail({ ...mapped, side: mapped.side || side }, { closingStatus: mapped.stage, milestones: "" });
+}
+
+export async function updateEngagementRecord(
+  client: SupabaseClient,
+  cache: TableCache,
+  id: string,
+  patch: { summary?: string; side?: string; value?: number | null; stage?: string },
+): Promise<void> {
+  const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
+  const values: LooseRow = { updated_at: new Date().toISOString() };
+  if (patch.summary !== undefined) values.summary = patch.summary.trim().slice(0, 4000);
+  if (patch.stage !== undefined) values.stage = patch.stage.trim().slice(0, 120);
+  if (patch.value !== undefined) values.amount_cents = patch.value == null ? null : Math.round(patch.value * 100);
+  if (patch.side) values.side = patch.side.trim().slice(0, 40);
+  const { error } = await client.from(table).update(values).eq("id", id);
+  if (error && patch.side) {
+    delete values.side;
+    const retry = await client.from(table).update(values).eq("id", id);
+    if (retry.error) throw retry.error;
+    return;
+  }
+  if (error) throw error;
 }
 
 export async function updateEngagementStage(client: SupabaseClient, cache: TableCache, id: string, stage: string): Promise<void> {
@@ -331,7 +384,7 @@ export async function loadApprovals(client: SupabaseClient, cache: TableCache, l
 }
 
 function buildKpis(engagements: ElevationEngagement[], uploads: ElevationUpload[], approvals: ElevationApproval[]): ElevationKpis {
-  const active = engagements.filter((row) => !/closed|won|lost|archived/i.test(row.stage));
+  const active = engagements.filter((row) => !row.archived && !/closed|won|lost|archived/i.test(row.stage));
   const pipelineValue = active.reduce((sum, row) => sum + (row.value ?? 0), 0);
   const dueDiligence = active.filter((row) => /due diligence|diligence|cim/i.test(row.stage)).length;
   const pendingApprovals = approvals.filter((row) => /pending|review|awaiting/i.test(row.status)).length;
@@ -365,7 +418,7 @@ export async function loadPipeline(client: SupabaseClient, cache: TableCache): P
 
 export async function loadCommandCenter(client: SupabaseClient, cache: TableCache): Promise<ElevationCommandCenter> {
   const [engagements, uploads, approvals] = await Promise.all([
-    loadEngagements(client, cache, 12),
+    loadEngagements(client, cache, 12, undefined, "active"),
     loadUploads(client, cache, 12),
     loadApprovals(client, cache, 50),
   ]);

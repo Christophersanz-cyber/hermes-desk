@@ -258,9 +258,12 @@ const api: DeskApi = {
     signInMfa: (code, factorId) => ipcRenderer.invoke("elevation:sign-in-mfa", code, factorId),
     signOut: () => ipcRenderer.invoke("elevation:sign-out"),
     commandCenter: () => ipcRenderer.invoke("elevation:command-center"),
-    engagements: (search) => ipcRenderer.invoke("elevation:engagements", search),
+    engagements: (search, view) => ipcRenderer.invoke("elevation:engagements", search, view),
     engagement: (id) => ipcRenderer.invoke("elevation:engagement", id),
     createEngagement: (name) => ipcRenderer.invoke("elevation:engagement-create", name),
+    archiveEngagement: (id) => ipcRenderer.invoke("elevation:engagement-archive", id),
+    restoreEngagement: (id) => ipcRenderer.invoke("elevation:engagement-restore", id),
+    deleteEngagement: (id, confirmName) => ipcRenderer.invoke("elevation:engagement-delete", id, confirmName),
     setEngagementStage: (id, stage) => ipcRenderer.invoke("elevation:engagement-stage", id, stage),
     clients: () => ipcRenderer.invoke("elevation:clients"),
     pipeline: () => ipcRenderer.invoke("elevation:pipeline"),
@@ -329,6 +332,12 @@ const api: DeskApi = {
       const wrapped = (_event: unknown, payload: import("../shared/elevation").ElevationHaloStreamPayload) => listener(payload);
       ipcRenderer.on("elevation:halo-stream", wrapped);
       return () => ipcRenderer.removeListener("elevation:halo-stream", wrapped);
+    },
+    dealBuild: (request) => ipcRenderer.invoke("elevation:deal-build", request),
+    onDealBuildStream: (listener) => {
+      const wrapped = (_event: unknown, payload: import("../shared/deal-builder").ElevationDealBuildStreamPayload) => listener(payload);
+      ipcRenderer.on("elevation:deal-build-stream", wrapped);
+      return () => ipcRenderer.removeListener("elevation:deal-build-stream", wrapped);
     },
   },
 };

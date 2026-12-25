@@ -30,6 +30,7 @@ import {
   type ElevationPortalAccess,
   type ElevationPortalState,
   type ElevationWorkspaceConfig,
+  type ElevationEngagementListView,
   supabaseProjectRef,
 } from "../shared/elevation";
 import {
@@ -93,9 +94,36 @@ import {
   loadInbox,
   loadPipeline,
   loadUploads,
+  updateEngagementRecord,
   updateEngagementStage,
   wrapElevation,
 } from "./data";
+import { runDealBuild, type DealBuilderHost } from "./deal-builder";
+import {
+  archiveEngagementRecord,
+  deleteEngagementRecord,
+  restoreEngagementRecord,
+} from "./engagement-lifecycle";
+import {
+  demoAddDocument,
+  demoArchiveEngagement,
+  demoCommandEngagements,
+  demoCreateEngagement,
+  demoDealChecklist,
+  demoDealContacts,
+  demoDealDocuments,
+  demoDeleteEngagement,
+  demoGetEngagement,
+  demoListEngagements,
+  demoRestoreEngagement,
+  demoSaveContact,
+  demoSetChecklist,
+} from "./demo-store";
+import type {
+  ElevationDealBuildResult,
+  ElevationDealBuilderRequest,
+} from "../shared/deal-builder";
+import { emptyListingDraft } from "./listing";
 import { elevationLocalFilePath, engagementDealFolder, rejectJDrive } from "./paths";
 import type { StoredElevationSession } from "./session-store";
 import { ElevationSessionStore } from "./session-store";
@@ -156,7 +184,7 @@ import { runHaloPrompt, type HaloLocalRun } from "./halo-runner";
 import { attachmentNote, prepareAttachments } from "../hermes/attachments";
 import type { ElevationHaloRunProgress } from "../shared/elevation";
 import type { ModelAvailability } from "../shared/models";
-import { demoEngagementDetail, elevationDemo, elevationDemoActive } from "./demo-data";
+import { DEMO_WORKSPACE_ID, demoEngagementDetail, elevationDemo, elevationDemoActive } from "./demo-data";
 
 function demoEngagementDetailSafe(id: string) {
   return demoEngagementDetail(id);
@@ -557,6 +585,7 @@ export class ElevationService {
   }
 
   private async workspace(): Promise<string> {
+    if (elevationDemoActive()) return this.workspaceId ?? DEMO_WORKSPACE_ID;
     if (this.workspaceId) return this.workspaceId;
     if (!this.client) throw new Error("signed out");
     const { data } = await this.client.auth.getSession();
@@ -595,18 +624,32 @@ export class ElevationService {
   }
 
   commandCenter(): Promise<ElevationDataResult<ElevationCommandCenter>> {
-    if (elevationDemoActive()) return Promise.resolve(elevationDemo.commandCenter());
+    if (elevationDemoActive()) {
+      const base = elevationDemo.commandCenter();
+      if (!base.ok) return Promise.resolve(base);
+      return Promise.resolve({
+        ok: true,
+        data: {
+          ...base.data,
+          engagements: demoCommandEngagements(),
+          kpis: {
+            ...base.data.kpis,
+            activeEngagements: demoListEngagements("", "active").length,
+          },
+        },
+      });
+    }
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
       return loadCommandCenter(this.client, this.tableCache);
     });
   }
 
-  listEngagements(search = "") {
-    if (elevationDemoActive()) return Promise.resolve(elevationDemo.engagements(search));
+  listEngagements(search = "", view: ElevationEngagementListView = "active") {
+    if (elevationDemoActive()) return Promise.resolve({ ok: true as const, data: demoListEngagements(search, view) });
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
-      const rows = await loadEngagements(this.client, this.tableCache, 200);
+      const rows = await loadEngagements(this.client, this.tableCache, 200, undefined, view);
       const q = search.trim().toLowerCase();
       if (!q) return rows;
       return rows.filter((row) => `${row.name} ${row.stage} ${row.side}`.toLowerCase().includes(q));
@@ -614,18 +657,69 @@ export class ElevationService {
   }
 
   getEngagement(id: string): Promise<ElevationDataResult<ElevationEngagementDetail | null>> {
-    if (elevationDemoActive()) return Promise.resolve(elevationDemo.engagement(id));
+    if (elevationDemoActive()) return Promise.resolve({ ok: true, data: demoGetEngagement(id) });
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
       return loadEngagementDetail(this.client, this.tableCache, id);
     });
   }
 
-  createEngagement(name: string): Promise<ElevationDataResult<ElevationEngagementDetail>> {
+  createEngagement(name: string, extras?: { side?: string; summary?: string; value?: number | null; stage?: string }): Promise<ElevationDataResult<ElevationEngagementDetail>> {
+    if (elevationDemoActive()) return Promise.resolve({ ok: true, data: demoCreateEngagement({ name, ...extras }) });
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
-      return createEngagement(this.client, this.tableCache, { name, workspaceId });
+      return createEngagement(this.client, this.tableCache, { name, workspaceId, ...extras });
+    });
+  }
+
+  archiveEngagement(id: string): Promise<ElevationDataResult<ElevationEngagementDetail>> {
+    if (elevationDemoActive()) {
+      try {
+        return Promise.resolve({ ok: true, data: demoArchiveEngagement(id) });
+      } catch (error) {
+        return Promise.resolve({ ok: false, code: "error", message: error instanceof Error ? error.message : "Could not archive.", retryable: false });
+      }
+    }
+    return wrapElevation(async () => {
+      if (!await this.signedIn() || !this.client) throw new Error("signed out");
+      await archiveEngagementRecord(this.client, this.tableCache, id);
+      const detail = await loadEngagementDetail(this.client, this.tableCache, id);
+      if (!detail) throw new Error("Engagement was archived but could not be reloaded.");
+      return { ...detail, archived: true };
+    });
+  }
+
+  restoreEngagement(id: string): Promise<ElevationDataResult<ElevationEngagementDetail>> {
+    if (elevationDemoActive()) {
+      try {
+        return Promise.resolve({ ok: true, data: demoRestoreEngagement(id) });
+      } catch (error) {
+        return Promise.resolve({ ok: false, code: "error", message: error instanceof Error ? error.message : "Could not restore.", retryable: false });
+      }
+    }
+    return wrapElevation(async () => {
+      if (!await this.signedIn() || !this.client) throw new Error("signed out");
+      await restoreEngagementRecord(this.client, this.tableCache, id);
+      const detail = await loadEngagementDetail(this.client, this.tableCache, id);
+      if (!detail) throw new Error("Engagement was restored but could not be reloaded.");
+      return { ...detail, archived: false, archivedAt: null };
+    });
+  }
+
+  deleteEngagement(id: string, confirmName: string): Promise<ElevationDataResult<true>> {
+    if (elevationDemoActive()) {
+      try {
+        demoDeleteEngagement(id, confirmName);
+        return Promise.resolve({ ok: true, data: true });
+      } catch (error) {
+        return Promise.resolve({ ok: false, code: "error", message: error instanceof Error ? error.message : "Could not delete.", retryable: false });
+      }
+    }
+    return wrapElevation(async (): Promise<true> => {
+      if (!await this.signedIn() || !this.client) throw new Error("signed out");
+      await deleteEngagementRecord(this.client, this.tableCache, id, confirmName);
+      return true;
     });
   }
 
@@ -687,6 +781,10 @@ export class ElevationService {
   }
 
   pickLocalFiles(defaultPath?: string): Promise<ElevationFilePickResult> {
+    const captureFiles = (process.env.HERMES_DESK_DEAL_CAPTURE_FILES ?? "").split(path.delimiter).map((item) => item.trim()).filter(Boolean);
+    if (captureFiles.length) {
+      return Promise.resolve({ ok: true, paths: captureFiles });
+    }
     return this.files.pickFiles(defaultPath)
       .then((paths) => {
         for (const file of paths) rejectJDrive(file);
@@ -794,7 +892,7 @@ export class ElevationService {
   }
 
   listDocuments(engagementId: string) {
-    if (elevationDemoActive()) return Promise.resolve(elevationDemo.documents());
+    if (elevationDemoActive()) return Promise.resolve({ ok: true as const, data: demoDealDocuments(engagementId) });
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -865,6 +963,7 @@ export class ElevationService {
   }
 
   listContacts(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve({ ok: true as const, data: demoDealContacts(engagementId) });
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -873,6 +972,13 @@ export class ElevationService {
   }
 
   saveContact(engagementId: string, contact: ElevationContact) {
+    if (elevationDemoActive()) {
+      try {
+        return Promise.resolve({ ok: true as const, data: demoSaveContact(engagementId, contact) });
+      } catch (error) {
+        return Promise.resolve({ ok: false as const, code: "error" as const, message: error instanceof Error ? error.message : "Could not save contact.", retryable: false });
+      }
+    }
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -902,7 +1008,11 @@ export class ElevationService {
   }
 
   checklist(engagementId: string) {
-    if (elevationDemoActive()) return Promise.resolve(elevationDemo.checklist());
+    if (elevationDemoActive()) {
+      const rows = demoDealChecklist(engagementId);
+      if (rows.length) return Promise.resolve({ ok: true as const, data: rows });
+      return Promise.resolve(elevationDemo.checklist());
+    }
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -1315,7 +1425,7 @@ export class ElevationService {
 
   private async persistWorkbook(workbook: FinancialWorkbook): Promise<FinancialWorkbook> {
     this.workbookCache.write(workbook);
-    if (!this.client || !(await this.signedIn())) return workbook;
+    if (elevationDemoActive() || !this.client || !(await this.signedIn())) return workbook;
     try {
       const workspaceId = await this.workspace();
       const { userId } = await this.actor();
@@ -1339,7 +1449,7 @@ export class ElevationService {
 
   private async loadWorkbookMerged(engagementId: string): Promise<{ workbook: FinancialWorkbook; source: ElevationWorkbookBundle["workbook"]["source"] }> {
     const cached = this.workbookCache.read(engagementId);
-    if (!this.client || !(await this.signedIn())) {
+    if (elevationDemoActive() || !this.client || !(await this.signedIn())) {
       const base = cached ?? emptyWorkbook(engagementId);
       return { workbook: base, source: cached ? "cache" : "default" };
     }
@@ -1478,7 +1588,7 @@ export class ElevationService {
 
   private async loadCimList(engagementId: string): Promise<ElevationCimSection[]> {
     const cached = this.cimCache.read(engagementId);
-    if (!this.client || !(await this.signedIn())) return mergeCimSections(null, cached);
+    if (elevationDemoActive() || !this.client || !(await this.signedIn())) return mergeCimSections(null, cached);
     const workspaceId = await this.workspace();
     try {
       const remote = await loadCimSections(this.client, this.tableCache, workspaceId, engagementId);
@@ -1628,6 +1738,115 @@ export class ElevationService {
       const skills = mergeHaloSkills(clean, null);
       return { skills: skills as ElevationHaloSkillView[], source: "local" };
     });
+  }
+
+  dealBuild(
+    request: ElevationDealBuilderRequest,
+    progress?: ElevationHaloRunProgress,
+  ): Promise<ElevationDealBuildResult> {
+    return runDealBuild(this.dealBuilderHost(), request, progress);
+  }
+
+  private dealBuilderHost(): DealBuilderHost {
+    return {
+      readFile: (filePath) => this.files.readFile(filePath),
+      createEngagement: async (input) => {
+        const created = await this.createEngagement(input.name, input);
+        if (!created.ok) throw new Error(created.message);
+        if (!elevationDemoActive() && this.client) {
+          await updateEngagementRecord(this.client, this.tableCache, created.data.id, {
+            summary: input.summary,
+            side: input.side,
+            value: input.value,
+            stage: input.stage,
+          }).catch(() => undefined);
+        }
+        return { id: created.data.id, name: created.data.name };
+      },
+      uploadDocument: async (engagementId, input) => {
+        if (elevationDemoActive()) {
+          demoAddDocument(engagementId, {
+            id: `doc-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+            name: input.name,
+            folder: input.folder,
+            mimeType: this.guessMime(input.name),
+            byteSize: input.bytes.length,
+            version: 1,
+            createdAt: new Date().toISOString(),
+            storagePath: `demo/${engagementId}/${input.name}`,
+          });
+          return;
+        }
+        if (!this.client) throw new Error("signed out");
+        const workspaceId = await this.workspace();
+        const { userId } = await this.actor();
+        await uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
+          name: input.name,
+          folder: input.folder,
+          mimeType: this.guessMime(input.name),
+          bytes: input.bytes,
+        });
+      },
+      saveContact: async (engagementId, contact) => {
+        const saved = await this.saveContact(engagementId, {
+          id: "",
+          entityId: "",
+          name: contact.name,
+          role: contact.role,
+          phone: contact.phone,
+          email: contact.email,
+          notes: contact.notes,
+        });
+        if (!saved.ok) throw new Error(saved.message);
+      },
+      applyWorkbookPreview: async (engagementId, preview) => {
+        const applied = await this.workbookApplyImport(engagementId, preview);
+        if (!applied.ok) throw new Error(applied.message);
+        return preview.mappings.filter((row) => row.enabled).length;
+      },
+      saveListing: async (engagementId, draft) => {
+        const current = emptyListingDraft();
+        const saved = await this.saveListing(engagementId, {
+          ...current,
+          listing_headline: draft.listing_headline,
+          business_description: draft.business_description,
+        });
+        if (!saved.ok) throw new Error(saved.message);
+      },
+      saveCimDraft: async (engagementId, markdown) => {
+        const loaded = await this.cimLoad(engagementId);
+        if (!loaded.ok) throw new Error(loaded.message);
+        const first = loaded.data[0];
+        if (!first) return;
+        const saved = await this.cimSaveSection(engagementId, { ...first, bodyMarkdown: markdown, status: "draft" });
+        if (!saved.ok) throw new Error(saved.message);
+      },
+      addDealNote: async (engagementId, note) => {
+        const saved = await this.applyHaloAction({ type: "add_deal_note", engagementId, note });
+        if (!saved.ok) throw new Error(saved.message);
+      },
+      syncMissingItems: async (engagementId, items) => {
+        if (elevationDemoActive()) {
+          demoSetChecklist(engagementId, items.map((item) => ({
+            id: item.id,
+            title: item.title,
+            group: item.group,
+            status: item.status === "received" ? "uploaded" : "requested",
+            notes: item.notes,
+          })));
+          return;
+        }
+        for (const item of items) {
+          const added = await this.addChecklist(engagementId, item.title, item.group);
+          if (!added.ok) throw new Error(added.message);
+          const match = added.data.find((row) => row.title === item.title);
+          if (match && item.status === "received") {
+            const saved = await this.saveChecklist(engagementId, match.id, "uploaded", item.notes);
+            if (!saved.ok) throw new Error(saved.message);
+          }
+        }
+      },
+    };
   }
 
   haloRun(

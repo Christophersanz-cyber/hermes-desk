@@ -120,6 +120,8 @@ export type ElevationEngagement = {
   value: number | null;
   nextStep: string;
   side: string;
+  archived?: boolean;
+  archivedAt?: string | null;
 };
 
 export type ElevationEngagementDetail = ElevationEngagement & {
@@ -133,6 +135,8 @@ export type ElevationEngagementDetail = ElevationEngagement & {
   closingStatus: string;
   milestones: string;
 };
+
+export type ElevationEngagementListView = "active" | "archived" | "all";
 
 export type ElevationChecklistStatus = "requested" | "uploaded" | "approved" | "waived";
 
