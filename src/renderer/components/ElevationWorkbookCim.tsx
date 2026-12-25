@@ -12,6 +12,14 @@ import {
 } from "../../shared/elevation";
 import type { ElevationHaloLaunch } from "./ElevationHaloPanel";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
+import {
+  WORKBOOK_LINE_TARGETS,
+  buildFinancialExtractionPrompt,
+  parseHaloSpreadJson,
+} from "../../shared/halo-spread";
+import type { ElevationHaloSpreadApplyResult } from "../../shared/elevation";
+
+type SpreadSummaryView = ElevationHaloSpreadApplyResult["summary"] & { haloFailed?: string };
 
 type SubView = "workbook" | "cim";
 
@@ -80,6 +88,9 @@ export function ElevationWorkbookCim({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [uploadAfterExport, setUploadAfterExport] = useState(false);
+  const [spreading, setSpreading] = useState(false);
+  const [spreadSummary, setSpreadSummary] = useState<SpreadSummaryView | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
 
   const reload = useCallback(() => {
     if (!api) return;
@@ -155,7 +166,86 @@ export function ElevationWorkbookCim({
   const activeCim = cimSections.find((row) => row.id === activeCimId) ?? cimSections[0];
 
   function launchHalo(skillId: ElevationHaloSkillId, extra?: Partial<ElevationHaloLaunch>) {
-    onAskHalo?.({ skillId, ...extra });
+    onAskHalo?.({ skillId, returnToTab: "workbook", autoRun: true, ...extra });
+  }
+
+  async function spreadImportedDocument(preview: ElevationImportPreview) {
+    if (!api) return;
+    setImportPreview(preview);
+    setSpreadSummary(null);
+    setManualOpen(false);
+    if (preview.pdfStatus === "needs_ocr" && preview.rows.length === 0) {
+      setManualOpen(true);
+      return;
+    }
+    setSpreading(true);
+    const requestId = `${Date.now().toString(36)}-spread`;
+    const workbook = bundle?.workbook;
+    const result = await api.haloRun(detail.id, {
+      requestId,
+      skillId: "financial-extraction",
+      importPreview: preview,
+      customPrompt: buildFinancialExtractionPrompt({
+        sourceName: preview.sourceName,
+        periodLabels: preview.periodLabels,
+        rows: preview.rows,
+        rawText: preview.rawText || preview.pdfTextSample,
+        workbook: {
+          periods: workbook?.periods ?? [],
+          cells: workbook?.cells ?? {},
+          addBacks: workbook?.addBacks ?? [],
+        },
+      }),
+    });
+    setSpreading(false);
+    if (!result.ok) {
+      setSpreadSummary({
+        countsByStatement: {},
+        periods: preview.periodLabels,
+        flagged: [],
+        skipped: [],
+        brain: "",
+        appliedCount: 0,
+        haloFailed: result.message,
+      });
+      setManualOpen(true);
+      onNotice(result.message);
+      return;
+    }
+    const parsed = parseHaloSpreadJson(result.text);
+    if (!parsed.ok) {
+      setSpreadSummary({
+        countsByStatement: {},
+        periods: preview.periodLabels,
+        flagged: [],
+        skipped: [],
+        brain: result.brainLabel || result.provider,
+        appliedCount: 0,
+        haloFailed: parsed.message,
+      });
+      setManualOpen(true);
+      onNotice(parsed.message);
+      return;
+    }
+    const applied = await api.workbookApplyHaloSpread(detail.id, parsed.payload, result.brainLabel || result.provider);
+    if (!applied.ok) {
+      setSpreadSummary({
+        countsByStatement: {},
+        periods: preview.periodLabels,
+        flagged: parsed.payload.rows.filter((row) => row.confidence !== "high"),
+        skipped: parsed.payload.skipped,
+        brain: result.brainLabel || result.provider,
+        appliedCount: 0,
+        haloFailed: applied.message,
+      });
+      setManualOpen(true);
+      onNotice(applied.message);
+      return;
+    }
+    setBundle(applied.data.bundle);
+    setSpreadSummary(applied.data.summary);
+    setImportPreview(preview);
+    onNotice("Halo spread the document into the workbook. Review the summary above the grid.");
   }
 
   if (loading) return <p className="meta">Loading workbook & CIM…</p>;
@@ -181,7 +271,7 @@ export function ElevationWorkbookCim({
             <button className="text-btn primary" type="button" onClick={() => {
               void api?.workbookImportFromLocal(detail.id).then((result) => {
                 if (!result.ok) { onNotice(result.message); return; }
-                setImportPreview(result.data);
+                void spreadImportedDocument(result.data);
               });
             }}>Import from C:\</button>
             <button className="text-btn" type="button" onClick={() => {
@@ -195,13 +285,13 @@ export function ElevationWorkbookCim({
                 if (action.kind === "folder") {
                   void api?.workbookImportFromLocal(detail.id).then((result) => {
                     if (!result.ok) { onNotice(result.message); return; }
-                    setImportPreview(result.data);
+                    void spreadImportedDocument(result.data);
                   });
                   return;
                 }
                 void api?.workbookImportFromGdrive(detail.id).then((result) => {
                   if (!result.ok) { onNotice(result.message); return; }
-                  setImportPreview(result.data);
+                  void spreadImportedDocument(result.data);
                 });
               });
             }}>Import from Elevation Google Drive</button>
@@ -227,7 +317,7 @@ export function ElevationWorkbookCim({
                 onNotice(`Exported to ${result.data.filePath}`);
               });
             }}>Export CSV</button>
-            <button className="text-btn elevation-halo-shortcut" type="button" onClick={() => launchHalo("sde-ebitda-review")}>
+            <button className="text-btn elevation-halo-shortcut" type="button" onClick={() => launchHalo("sde-ebitda-review", { returnToTab: "workbook", autoRun: true })}>
               Review spreads with Halo
             </button>
             {importPreview?.pdfStatus === "needs_ocr" && (
@@ -241,6 +331,21 @@ export function ElevationWorkbookCim({
             )}
           </div>
           <p className="meta">Deal folder · {winPath(config.localWorkingFolder, detail.name, "Exports")}</p>
+          {spreading && <p className="elevation-halo-spread-progress" role="status">Halo is spreading your document…</p>}
+          {spreadSummary && (
+            <HaloSpreadSummaryPanel
+              summary={spreadSummary}
+              onUndo={() => {
+                void api?.workbookUndoImport(detail.id).then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  setBundle(result.data);
+                  setSpreadSummary(null);
+                  setImportPreview(null);
+                  onNotice("Import undone. The workbook is restored.");
+                });
+              }}
+            />
+          )}
           <table className="elevation-table elevation-fin-table">
             <thead>
               <tr>
@@ -302,19 +407,22 @@ export function ElevationWorkbookCim({
             </tbody>
           </table>
           {importPreview && (
-            <ImportPreviewPanel
-              preview={importPreview}
-              onMapping={(mappings) => setImportPreview({ ...importPreview, mappings })}
-              onCancel={() => setImportPreview(null)}
-              onApply={() => {
-                void api?.workbookApplyImport(detail.id, importPreview).then((result) => {
-                  if (!result.ok) { onNotice(result.message); return; }
-                  setBundle(result.data);
-                  setImportPreview(null);
-                  onNotice("Import applied to workbook.");
-                });
-              }}
-            />
+            <details className="elevation-manual-mapping" open={manualOpen} onToggle={(event) => setManualOpen((event.target as HTMLDetailsElement).open)}>
+              <summary>Manual row mapping</summary>
+              <ImportPreviewPanel
+                preview={importPreview}
+                onMapping={(mappings) => setImportPreview({ ...importPreview, mappings })}
+                onCancel={() => { setImportPreview(null); setManualOpen(false); }}
+                onApply={() => {
+                  void api?.workbookApplyImport(detail.id, importPreview).then((result) => {
+                    if (!result.ok) { onNotice(result.message); return; }
+                    setBundle(result.data);
+                    setImportPreview(null);
+                    onNotice("Import applied to workbook.");
+                  });
+                }}
+              />
+            </details>
           )}
         </section>
       ) : (
@@ -400,6 +508,53 @@ export function ElevationWorkbookCim({
   );
 }
 
+function HaloSpreadSummaryPanel({
+  summary,
+  onUndo,
+}: {
+  summary: SpreadSummaryView;
+  onUndo: () => void;
+}) {
+  const statements = Object.entries(summary.countsByStatement);
+  return (
+    <section className="elevation-halo-spread-summary" aria-label="Halo Spread Summary — Review & Edit">
+      <h3>Halo Spread Summary — Review & Edit</h3>
+      {summary.haloFailed ? <p className="elevation-error" role="alert">{summary.haloFailed} Use Manual row mapping below if you want to place the rows yourself.</p> : null}
+      <p>Halo populated {summary.appliedCount} cell(s){summary.brain ? ` · brain ${summary.brain}` : ""}.</p>
+      <p>Periods: {summary.periods.length ? summary.periods.join(", ") : "none detected"}</p>
+      <ul>
+        {statements.map(([statement, count]) => (
+          <li key={statement}>{statement}: {count}</li>
+        ))}
+        {statements.length === 0 && <li>No statement counts yet.</li>}
+      </ul>
+      {summary.flagged.length > 0 && (
+        <>
+          <h4>Review medium or low confidence items</h4>
+          <ul>
+            {summary.flagged.map((row, index) => (
+              <li key={`${row.lineKey}-${row.period}-${index}`}>
+                {row.label} · {row.period} · {row.value} · {row.confidence}{row.note ? ` · ${row.note}` : ""}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {summary.skipped.length > 0 && (
+        <>
+          <h4>Skipped or unmapped rows</h4>
+          <ul>
+            {summary.skipped.map((row) => (
+              <li key={row.label}>{row.label}{row.reason ? ` · ${row.reason}` : ""}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <button className="text-btn" type="button" onClick={onUndo}>Undo import</button>
+    </section>
+  );
+}
+
 function ImportPreviewPanel({
   preview,
   onMapping,
@@ -418,22 +573,31 @@ function ImportPreviewPanel({
         <p className="elevation-error">This PDF looks scanned or image-only. Queue it for Halo AI extraction (Phase 4) or enter values manually.</p>
       )}
       <table className="elevation-table elevation-fin-table">
-        <thead><tr><th>Source row</th><th>Map to line key</th><th>Use</th></tr></thead>
+        <thead><tr><th>Source row</th><th>Extracted values</th><th>Map to statement / line</th><th>Use</th></tr></thead>
         <tbody>
           {preview.rows.map((row) => {
             const mapping = preview.mappings.find((item) => item.rowIndex === row.rowIndex);
+            const selected = `${mapping?.statement ?? "income"}:${mapping?.lineKey ?? ""}`;
             return (
               <tr key={row.rowIndex}>
                 <td>{row.label}</td>
+                <td className="elevation-fin-figure">{row.values.map((value) => value.toLocaleString("en-US")).join(" · ") || "—"}</td>
                 <td>
-                  <input
-                    value={mapping?.lineKey ?? ""}
+                  <select
+                    aria-label={`Map ${row.label}`}
+                    value={WORKBOOK_LINE_TARGETS.some((item) => `${item.statement}:${item.key}` === selected) ? selected : ""}
                     onChange={(event) => {
+                      const [statement, lineKey] = event.target.value.split(":");
                       const mappings = preview.mappings.map((item) =>
-                        item.rowIndex === row.rowIndex ? { ...item, lineKey: event.target.value } : item);
+                        item.rowIndex === row.rowIndex ? { ...item, statement: statement as ElevationStatementType, lineKey: lineKey ?? "" } : item);
                       onMapping(mappings);
                     }}
-                  />
+                  >
+                    <option value="">Choose a workbook line</option>
+                    {WORKBOOK_LINE_TARGETS.map((item) => (
+                      <option key={`${item.statement}:${item.key}`} value={`${item.statement}:${item.key}`}>{item.label}</option>
+                    ))}
+                  </select>
                 </td>
                 <td>
                   <input

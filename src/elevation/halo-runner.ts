@@ -1,5 +1,5 @@
 import type { ElevationHaloEngine, ElevationHaloRunProgress } from "../shared/elevation";
-import { assembleHaloPrompt, haloDraftEmailGuardrail, haloProviderUnavailableMessage, resolveHaloBrain, type ElevationHaloPromptBundle } from "./halo";
+import { assembleHaloPrompt, haloBrainDisplayName, haloDraftEmailGuardrail, haloFallbackUsed, haloProviderUnavailableMessage, resolveHaloBrain, type ElevationHaloPromptBundle } from "./halo";
 import type { BrainId } from "../shared/brain";
 import type { ModelAvailability } from "../shared/models";
 
@@ -19,7 +19,7 @@ export async function runHaloPrompt(
   runLocal: HaloLocalRun,
   onDelta?: (text: string) => void,
   progress?: ElevationHaloRunProgress,
-): Promise<{ ok: true; text: string; provider: string } | { ok: false; message: string }> {
+): Promise<{ ok: true; text: string; provider: string; brainLabel: string; fallbackUsed: boolean; requestedBrain: string } | { ok: false; message: string }> {
   const brain = resolveHaloBrain(engine, deskBrain);
   const ready = brain === "ollama"
     ? availability.ollama && (availability.ollamaModels?.length ?? 0) > 0
@@ -48,5 +48,12 @@ export async function runHaloPrompt(
   if (!reply.ok) return reply;
   const guard = haloDraftEmailGuardrail(bundle.skillId, reply.text);
   if (!guard.ok) return { ok: false, message: guard.message };
-  return reply;
+  const requestedBrain = haloBrainDisplayName(brain);
+  const brainLabel = haloBrainDisplayName(reply.provider || brain);
+  return {
+    ...reply,
+    brainLabel,
+    requestedBrain,
+    fallbackUsed: haloFallbackUsed(brain, reply.provider || brain),
+  };
 }

@@ -108,7 +108,7 @@ import {
 import { dealPackageStatus } from "./deal-package";
 import { formatMoneyFigure } from "./buyer-faq";
 import { type ListingDraft } from "./listing";
-import { applyDealNote, applyWorkbookAdjustment, applyWorkbookNote } from "./halo-actions";
+import { applyDealNote, applyWorkbookAdjustment, applyWorkbookCells, applyWorkbookNote } from "./halo-actions";
 import {
   createEngagement,
   loadApprovals,
@@ -159,10 +159,12 @@ import { loadFinancialWorkbook, loadCimSections, saveCimSections, saveFinancialW
 import { WorkbookCacheStore, mergeCachedWorkbook } from "./workbook-cache";
 import { CimCacheStore, mergeCimSections } from "./cim-cache";
 import {
+  applyHaloSpreadToWorkbook,
   applyImportToWorkbook,
   computeAllMetrics,
   emptyWorkbook,
   setCellValue,
+  statementLineDefs,
   type FinancialWorkbook,
   type StatementType,
 } from "./workbook";
@@ -185,6 +187,7 @@ import type {
   ElevationHaloRunResult,
   ElevationHaloSkillsSnapshot,
   ElevationHaloSkillView,
+  ElevationHaloSpreadApplyResult,
   ElevationImportPreview,
   ElevationPeriodMetrics,
   ElevationStatementType,
@@ -194,10 +197,19 @@ import type {
 import {
   buildHaloEngagementContext,
   buildHaloPromptBundle,
+  haloBrainDisplayName,
   haloWebOsKnowledgeQuery,
   mergeHaloSkills,
+  resolveHaloBrain,
   type ElevationHaloPromptBundle,
 } from "./halo";
+import {
+  buildUnifiedHaloContext,
+  formatHaloMemoryBlock,
+  loadEnabledHermesSkills,
+} from "./halo-context";
+import type { ElevationWorkspaceSnapshot } from "./halo-workspace-context";
+import { parseHaloSpreadJson, summarizeHaloSpread, type HaloSpreadPayload } from "../shared/halo-spread";
 import type { ElevationHaloSkillRow } from "../shared/elevation";
 import {
   defaultHaloSkillRows,
@@ -235,6 +247,7 @@ export type ElevationHaloHost = {
   haloEngine: () => import("../shared/elevation").ElevationHaloEngine;
   modelAvailability: () => Promise<ModelAvailability>;
   runLocal: HaloLocalRun;
+  hermesHome?: () => string;
 };
 
 export type ElevationSignInResult =
@@ -258,6 +271,7 @@ export class ElevationService {
   private readonly sessions: ElevationSessionStore;
   private readonly workbookCache: WorkbookCacheStore;
   private readonly cimCache: CimCacheStore;
+  private readonly importUndo = new Map<string, FinancialWorkbook>();
 
   constructor(
     private readonly dataDir: string,
@@ -1371,6 +1385,13 @@ export class ElevationService {
         }
         return { saved: true, message: "Workbook adjustment saved to Supabase." };
       }
+      if (row.type === "set_workbook_cells") {
+        const cells = Array.isArray((row as { cells?: unknown }).cells) ? (row as { cells: Array<{ statement: string; lineKey: string; periodId: string; value: number | null; label?: string }> }).cells : [];
+        const { workbook } = await this.loadWorkbookMerged(engagementId);
+        const next = applyWorkbookCells(workbook, cells);
+        await this.persistWorkbookStrict({ ...next, syncPending: true });
+        return { saved: true, message: "Workbook cells saved to Supabase." };
+      }
       throw new Error("That Halo action is not saved here.");
     });
   }
@@ -1771,12 +1792,41 @@ export class ElevationService {
   }
 
   workbookApplyImport(engagementId: string, preview: ElevationImportPreview) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookApplyImport(preview));
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
       const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
+      this.importUndo.set(engagementId, current);
       const mapped = applyImportMapping(preview, preview.mappings);
       const updated = applyImportToWorkbook(current, preview.periodLabels, mapped);
       const saved = await this.persistWorkbook({ ...updated, engagementId, syncPending: true, updatedAt: new Date().toISOString() });
       return this.bundle(saved, saved.syncPending ? "cache" : source);
+    });
+  }
+
+  workbookApplyHaloSpread(engagementId: string, payload: HaloSpreadPayload, brain = "") {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookApplyHaloSpread(payload, brain));
+    return wrapElevation(async (): Promise<ElevationHaloSpreadApplyResult> => {
+      const parsed = parseHaloSpreadJson(JSON.stringify(payload));
+      if (!parsed.ok) throw new Error(parsed.message);
+      const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
+      this.importUndo.set(engagementId, current);
+      const updated = applyHaloSpreadToWorkbook(current, parsed.payload.rows);
+      const saved = await this.persistWorkbook({ ...updated, engagementId, syncPending: true, updatedAt: new Date().toISOString() });
+      return {
+        bundle: this.bundle(saved, saved.syncPending ? "cache" : source),
+        summary: summarizeHaloSpread(parsed.payload, brain),
+      };
+    });
+  }
+
+  workbookUndoImport(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookUndoImport());
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      const snapshot = this.importUndo.get(engagementId);
+      if (!snapshot) throw new Error("There is no workbook import to undo.");
+      const saved = await this.persistWorkbook({ ...snapshot, engagementId, syncPending: true, updatedAt: new Date().toISOString() });
+      this.importUndo.delete(engagementId);
+      return this.bundle(saved, "cache");
     });
   }
 
@@ -2157,6 +2207,9 @@ export class ElevationService {
         metrics: workbook ? this.bundle(workbook.workbook, workbook.source).metrics : [],
         importPreview: request.importPreview ?? null,
         cimSection,
+        workbook: workbook ? { periods: workbook.workbook.periods, cells: workbook.workbook.cells, addBacks: workbook.workbook.addBacks } : null,
+        cimSections: cim,
+        haloSkills: snapshot.data.skills,
       });
       const customPrompt = [request.customPrompt?.trim() ?? "", attached].filter(Boolean).join("\n\n");
       const knowledgeQuery = haloWebOsKnowledgeQuery({
@@ -2172,13 +2225,48 @@ export class ElevationService {
           progress?.onStep?.("Checking SOP and industry knowledge");
           const loaded = await loadHaloWebOsKnowledge({ token: token.token, query: knowledgeQuery || detail.name });
           knowledge = formatHaloKnowledgeBlock(loaded);
+        } else {
+          knowledge = formatHaloKnowledgeBlock({
+            sop: null,
+            industry: [],
+            diagnostics: [token.message || "Elevate Web OS knowledge is unavailable until Elevation HFC is signed in."],
+          });
         }
-      } catch {
-        knowledge = "";
+      } catch (error) {
+        knowledge = formatHaloKnowledgeBlock({
+          sop: null,
+          industry: [],
+          diagnostics: [error instanceof Error ? error.message : "Elevate Web OS knowledge could not be loaded."],
+        });
       }
+      const snapshotBlock = this.haloWorkspaceSnapshot({
+        detail,
+        checklist,
+        documents,
+        gates,
+        workbook: workbook?.workbook ?? null,
+        cim,
+        skills: snapshot.data.skills,
+        incoming: request.workspaceSnapshot,
+      });
+      const unified = buildUnifiedHaloContext({
+        skills: snapshot.data.skills,
+        hermesSkills: loadEnabledHermesSkills(this.haloHost.hermesHome?.() ?? ""),
+        knowledge,
+        memory: formatHaloMemoryBlock({
+          dataDir: this.dataDir,
+          query: customPrompt || detail.name,
+          dealMemory: [detail.summary, detail.nextStep, workbook?.workbook.advisorNote ?? ""].filter(Boolean),
+        }),
+        history: request.conversationHistory,
+        snapshot: snapshotBlock,
+        extra: request.importPreview
+          ? `Import preview rows:\n${JSON.stringify(request.importPreview.rows.slice(0, 80))}\nRaw text:\n${(request.importPreview.rawText || request.importPreview.pdfTextSample || "").slice(0, 8000)}`
+          : "",
+      });
       const bundle = buildHaloPromptBundle(snapshot.data.skills, {
         skillId: request.skillId,
-        customPrompt: [customPrompt, knowledge].filter(Boolean).join("\n\n") || undefined,
+        customPrompt: [customPrompt, unified].filter(Boolean).join("\n\n") || undefined,
         context,
       });
       if ("ok" in bundle && bundle.ok === false) return { ok: false, message: bundle.message };
@@ -2201,6 +2289,9 @@ export class ElevationService {
         provider: reply.provider,
         skillId: promptBundle.skillId,
         draftOnlyEmail: promptBundle.draftOnlyEmail,
+        brainLabel: reply.brainLabel,
+        fallbackUsed: reply.fallbackUsed,
+        requestedBrain: reply.requestedBrain || haloBrainDisplayName(resolveHaloBrain(engine, this.haloHost.deskBrain())),
       };
     } finally {
       progress?.onFinished?.(new Date().toISOString());
@@ -2209,6 +2300,49 @@ export class ElevationService {
 
   private wrapHalo<T>(fn: () => Promise<T>): Promise<ElevationDataResult<T>> {
     return wrapElevation(fn);
+  }
+
+  private haloWorkspaceSnapshot(input: {
+    detail: ElevationEngagementDetail;
+    checklist: ElevationChecklistItem[];
+    documents: ElevationDocument[];
+    gates: ElevationApprovalGate[];
+    workbook: FinancialWorkbook | null;
+    cim: ElevationCimSection[];
+    skills: ElevationHaloSkillView[];
+    incoming: unknown;
+  }): ElevationWorkspaceSnapshot {
+    const incoming = input.incoming && typeof input.incoming === "object" ? input.incoming as ElevationWorkspaceSnapshot : null;
+    const lines = input.workbook
+      ? (["income", "balance", "cashflow", "debt"] as StatementType[]).flatMap((statement) =>
+        statementLineDefs(statement).map((line) => ({
+          statement,
+          lineKey: line.key,
+          label: line.label,
+          values: Object.fromEntries(input.workbook!.periods.map((period) => [period.label, input.workbook!.cells[statement]?.[line.key]?.[period.id] ?? null])),
+        })))
+      : [];
+    return {
+      view: incoming?.view ?? { area: "engagement", tab: "halo", engagementId: input.detail.id, dealTab: "halo" },
+      engagementsSummary: incoming?.engagementsSummary ?? [{ id: input.detail.id, name: input.detail.name, stage: input.detail.stage, value: input.detail.value ?? undefined }],
+      activeEngagement: incoming?.activeEngagement ?? {
+        id: input.detail.id,
+        name: input.detail.name,
+        stage: input.detail.stage,
+        notes: input.detail.summary,
+        nextStep: input.detail.nextStep,
+      },
+      openChecklist: input.checklist.map((row) => ({ id: row.id, title: row.title, status: row.status })),
+      recentDocuments: input.documents.map((row) => ({ id: row.id, name: row.name, folder: row.folder })),
+      pendingApprovals: input.gates.slice(0, 8).map((row) => ({ id: row.id, title: row.gateName, status: row.status })),
+      workbook: input.workbook ? {
+        periods: input.workbook.periods.map((period) => period.label),
+        kpis: {},
+        lines,
+      } : incoming?.workbook ?? null,
+      cimSections: input.cim.map((row) => ({ id: row.id, title: row.title, status: row.status })),
+      haloSkills: input.skills,
+    };
   }
 
   private async requireEngagement(id: string): Promise<ElevationEngagementDetail> {

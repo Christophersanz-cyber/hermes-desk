@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MarkdownView } from "./MarkdownView";
 import { HaloThinkingPanel } from "./HaloThinkingPanel";
 import type {
@@ -21,6 +21,8 @@ export type ElevationHaloLaunch = {
   customPrompt?: string;
   cimSectionId?: string;
   importPreview?: ElevationImportPreview | null;
+  returnToTab?: "workbook";
+  autoRun?: boolean;
 };
 
 export function ElevationHaloPanel({
@@ -29,12 +31,14 @@ export function ElevationHaloPanel({
   cimSections,
   onApplyCim,
   onNotice,
+  onBackToWorkbook,
 }: {
   detail: ElevationEngagementDetail;
   launch?: ElevationHaloLaunch | null;
   cimSections: ElevationCimSection[];
   onApplyCim: (sectionId: string, markdown: string) => void;
   onNotice: (message: string) => void;
+  onBackToWorkbook?: () => void;
 }) {
   const api = window.hermesDesk.elevation;
   const [skills, setSkills] = useState<ElevationHaloSkillView[]>([]);
@@ -48,6 +52,9 @@ export function ElevationHaloPanel({
   const [resultText, setResultText] = useState("");
   const [draftOnly, setDraftOnly] = useState(false);
   const [provider, setProvider] = useState("");
+  const [brainLabel, setBrainLabel] = useState("");
+  const [fallbackUsed, setFallbackUsed] = useState(false);
+  const autoRan = useRef<string>("");
   const [lastSkill, setLastSkill] = useState<ElevationHaloSkillId | "custom" | null>(null);
   const [applySectionId, setApplySectionId] = useState("");
   const [steps, setSteps] = useState<ElevationHaloStep[]>([]);
@@ -74,6 +81,15 @@ export function ElevationHaloPanel({
     if (launch.skillId) setActiveSkill(launch.skillId);
     if (launch.customPrompt) setCustomPrompt(launch.customPrompt);
     if (launch.cimSectionId) setCimSectionId(launch.cimSectionId);
+    if (launch.autoRun && launch.skillId) {
+      const key = `${launch.skillId}:${launch.customPrompt ?? ""}:${launch.returnToTab ?? ""}`;
+      if (autoRan.current !== key) {
+        autoRan.current = key;
+        void run(launch.skillId);
+      }
+    }
+    // Auto-run uses the latest launch payload from the workbook or CIM shortcut.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launch]);
 
   const enabledSkills = useMemo(() => skills.filter((row) => row.enabled), [skills]);
@@ -116,6 +132,8 @@ export function ElevationHaloPanel({
     setResultText(result.text);
     setStreamText(result.text);
     setProvider(result.provider);
+    setBrainLabel(result.brainLabel || result.provider);
+    setFallbackUsed(Boolean(result.fallbackUsed));
     setDraftOnly(result.draftOnlyEmail);
     setLastSkill(result.skillId);
     if (result.skillId === "cim-section-draft" && cimSectionId) setApplySectionId(cimSectionId);
@@ -126,12 +144,21 @@ export function ElevationHaloPanel({
 
   return (
     <section className="elevation-panel elevation-halo-panel">
+      {launch?.returnToTab === "workbook" && (
+        <button className="text-btn primary elevation-halo-back" type="button" onClick={() => onBackToWorkbook?.()}>
+          ← Back to Financial Workbook
+        </button>
+      )}
       <header className="elevation-halo-head">
         <div>
           <h3>Halo AI</h3>
           <p className="meta">Local advisor on this laptop · structured deal context only</p>
         </div>
-        {provider && <span className="elevation-status-pill on">{provider}</span>}
+        {(brainLabel || provider) && (
+          <span className="elevation-status-pill on elevation-halo-brain-badge">
+            {brainLabel || provider}{fallbackUsed ? " · fallback" : ""}
+          </span>
+        )}
       </header>
       {skillsError && <p className="meta" role="status">{skillsError}</p>}
       <div className="elevation-halo-chips" role="toolbar" aria-label="Halo skills">

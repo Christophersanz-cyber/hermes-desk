@@ -161,7 +161,7 @@ export function ElevationEngagementRoom({
           onNotice={setNotice}
           onOpenSettings={onOpenSettings}
           onAskHalo={(launch) => {
-            setHaloLaunch(launch);
+            setHaloLaunch({ ...launch, returnToTab: "workbook" });
             setTab("halo");
           }}
         />
@@ -183,6 +183,9 @@ export function ElevationEngagementRoom({
           launch={haloLaunch}
           cimSections={cimForHalo.data ?? []}
           onNotice={setNotice}
+          onBackToWorkbook={() => {
+            setTab("workbook");
+          }}
           onApplyCim={(sectionId, markdown) => {
             const section = (cimForHalo.data ?? []).find((row) => row.id === sectionId);
             if (!section || !api) return;

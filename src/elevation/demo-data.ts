@@ -43,7 +43,11 @@ import { parseTemplateCategory } from "./templates";
 import { ELEVATION_SUPABASE_URL_DEFAULT, supabaseProjectRef } from "../shared/elevation";
 import { mergeHaloSkills } from "./halo";
 import { defaultCimSections } from "./cim";
-import { computeAllMetrics, emptyWorkbook, setCellValue } from "./workbook";
+import { applyHaloSpreadToWorkbook, applyImportToWorkbook, computeAllMetrics, emptyWorkbook, setCellValue } from "./workbook";
+import { applyImportMapping } from "./workbook-parse";
+import { applyWorkbookCells } from "./halo-actions";
+import { parseHaloSpreadJson, summarizeHaloSpread, type HaloSpreadPayload } from "../shared/halo-spread";
+import type { ElevationHaloSpreadApplyResult, ElevationImportPreview } from "../shared/elevation";
 import type {
   WebOsDesktopResult,
   WebOsEnvelope,
@@ -247,13 +251,39 @@ export function demoHaloSkills(): ElevationHaloSkillsSnapshot {
 }
 
 export function demoHaloRun(request: ElevationHaloRunRequest): ElevationHaloRunResult {
-  void request;
+  if (request.skillId === "financial-extraction") {
+    return {
+      ok: true,
+      text: [
+        "Halo spread the example document. Review the figures before relying on them.",
+        "```halo-spread",
+        JSON.stringify({
+          rows: [
+            { statement: "income", lineKey: "revenue", label: "Revenue", period: "FY2024", value: 5740000, confidence: "high" },
+            { statement: "income", lineKey: "cogs", label: "COGS", period: "FY2024", value: 3120000, confidence: "medium", note: "Confirm classification of subcontract labor." },
+            { statement: "balance", lineKey: "cash", label: "Cash", period: "FY2024", value: 410000, confidence: "high" },
+          ],
+          skipped: [{ label: "Miscellaneous other", reason: "No matching workbook line." }],
+        }),
+        "```",
+      ].join("\n"),
+      provider: "Demo advisor (capture)",
+      skillId: "financial-extraction",
+      draftOnlyEmail: false,
+      brainLabel: "Demo advisor",
+      fallbackUsed: false,
+      requestedBrain: "Demo advisor",
+    };
+  }
   return {
     ok: true,
     text: `### SDE / EBITDA review (draft)\n\n**Revenue trend:** FY22–FY24 revenue grew from **$4.82M** to **$5.74M** (~9% CAGR).\n\n**Adjusted EBITDA (illustrative):** Reported EBITDA near **$870K** on FY24 revenue; add-backs for normalized owner comp suggest **adjusted EBITDA ~$945K**.\n\n**SDE view:** With owner comp and discretionary add-backs, **SDE is approximately $1.05M**.\n\n**Red flags to confirm:** verify maintenance capex vs growth capex in the fleet schedule; reconcile intercompany rent if any.\n\n*Draft for advisor review only — do not send to buyers without edits.*`,
     provider: "Demo advisor (capture)",
     skillId: request.skillId ?? "sde-ebitda-review",
     draftOnlyEmail: true,
+    brainLabel: "Demo advisor",
+    fallbackUsed: false,
+    requestedBrain: "Demo advisor",
   };
 }
 
@@ -319,6 +349,7 @@ let demoDealDocs: ElevationDocument[] = demoDocuments();
 let demoDealChecklist: ElevationChecklistItem[] = demoChecklist();
 let demoNote = "";
 let demoWorkbookCache: ElevationWorkbookBundle | null = null;
+let demoWorkbookUndo: ElevationWorkbookBundle | null = null;
 
 const DEMO_CLIENT_LINK_URL = `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`;
 
@@ -522,6 +553,29 @@ export const elevationDemo = {
     if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
     return ok(demoWorkbookCache);
   },
+  workbookApplyImport: (preview: ElevationImportPreview): ElevationDataResult<ElevationWorkbookBundle> => {
+    const bundle = demoWorkbookCache ?? buildDemoWorkbook();
+    demoWorkbookUndo = bundle;
+    const mapped = applyImportMapping(preview, preview.mappings);
+    const workbook = applyImportToWorkbook(bundle.workbook, preview.periodLabels, mapped);
+    demoWorkbookCache = { workbook: { ...workbook, source: "cache" }, metrics: computeAllMetrics(workbook) };
+    return ok(demoWorkbookCache);
+  },
+  workbookApplyHaloSpread: (payload: HaloSpreadPayload, brain = "Demo advisor"): ElevationDataResult<ElevationHaloSpreadApplyResult> => {
+    const parsed = parseHaloSpreadJson(JSON.stringify(payload));
+    if (!parsed.ok) return { ok: false, code: "error", message: parsed.message, retryable: false };
+    const bundle = demoWorkbookCache ?? buildDemoWorkbook();
+    demoWorkbookUndo = bundle;
+    const workbook = applyHaloSpreadToWorkbook(bundle.workbook, parsed.payload.rows);
+    demoWorkbookCache = { workbook: { ...workbook, source: "cache" }, metrics: computeAllMetrics(workbook) };
+    return ok({ bundle: demoWorkbookCache, summary: summarizeHaloSpread(parsed.payload, brain) });
+  },
+  workbookUndoImport: (): ElevationDataResult<ElevationWorkbookBundle> => {
+    if (!demoWorkbookUndo) return { ok: false, code: "error", message: "There is no workbook import to undo.", retryable: false };
+    demoWorkbookCache = demoWorkbookUndo;
+    demoWorkbookUndo = null;
+    return ok(demoWorkbookCache);
+  },
   cimLoad: () => ok(demoCimSections()),
   haloSkills: () => ok(demoHaloSkills()),
   haloRun: demoHaloRun,
@@ -700,7 +754,7 @@ export const elevationDemo = {
     const figures = demoFigures();
     return ok({ ...figures, answers: { ...demoFaqAnswers } });
   },
-  applyHaloAction: (action: { type?: string; note?: string; label?: string; amount?: number; periodId?: string; engagementId?: string }): ElevationDataResult<ElevationHaloActionResult> => {
+  applyHaloAction: (action: { type?: string; note?: string; label?: string; amount?: number; periodId?: string; engagementId?: string; cells?: unknown }): ElevationDataResult<ElevationHaloActionResult> => {
     if (action.type === "add_deal_note") {
       demoNote = String(action.note ?? "").trim();
       if (!demoNote) return { ok: false, code: "error", message: "Deal note was empty, so nothing was saved.", retryable: false };
@@ -717,6 +771,15 @@ export const elevationDemo = {
       const addBacks = [...bundle.workbook.addBacks, { id: `adj-${Date.now()}`, label: String(action.label ?? "Adjustment"), values: { [periodId]: Number(action.amount ?? 0) } }];
       demoWorkbookCache = { ...bundle, workbook: { ...bundle.workbook, addBacks } };
       return ok({ saved: true, message: `Workbook adjustment saved only in this demo session on this laptop. ${EXAMPLE_NOTE}.` });
+    }
+    if (action.type === "set_workbook_cells") {
+      const bundle = demoWorkbookCache ?? buildDemoWorkbook();
+      const cells = Array.isArray((action as { cells?: unknown }).cells)
+        ? (action as { cells: Array<{ statement: string; lineKey: string; periodId: string; value: number | null; label?: string }> }).cells
+        : [];
+      const workbook = applyWorkbookCells(bundle.workbook, cells);
+      demoWorkbookCache = { workbook: { ...workbook, source: "cache" }, metrics: computeAllMetrics(workbook) };
+      return ok({ saved: true, message: `Workbook cells saved only in this demo session on this laptop. ${EXAMPLE_NOTE}.` });
     }
     return { ok: false, code: "error", message: "That Halo action is not saved by this demo.", retryable: false };
   },

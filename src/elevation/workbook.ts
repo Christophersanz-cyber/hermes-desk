@@ -256,29 +256,116 @@ export function serializeWorkbook(workbook: FinancialWorkbook): string {
   return JSON.stringify(workbook);
 }
 
+export function normalizePeriodLabel(label: string): string {
+  return label.trim().toLowerCase().replace(/\s+/g, " ").replace(/^fy\s*/, "").replace(/^fy/, "");
+}
+
+function samePeriodLabel(left: string, right: string): boolean {
+  return normalizePeriodLabel(left) === normalizePeriodLabel(right)
+    || left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+export function periodKindFromLabel(label: string): FinancialPeriodKind {
+  const text = label.trim().toLowerCase();
+  if (/\bytd\b/.test(text)) return "ytd";
+  if (/\b(?:ttm|ltm)\b/.test(text)) return "ltm";
+  return "historical";
+}
+
+export function mergeWorkbookPeriods(workbook: FinancialWorkbook, periodLabels: string[]): FinancialWorkbook {
+  if (!periodLabels.length) return workbook;
+  const periods = [...workbook.periods];
+  for (const label of periodLabels) {
+    const clean = label.trim();
+    if (!clean) continue;
+    const existing = periods.find((period) => samePeriodLabel(period.label, clean));
+    if (existing) continue;
+    periods.push({
+      id: randomUUID(),
+      label: clean,
+      kind: periodKindFromLabel(clean),
+      sortOrder: periods.length,
+    });
+  }
+  return { ...workbook, periods };
+}
+
+export function periodIdForLabel(workbook: FinancialWorkbook, label: string, index?: number): string | null {
+  const clean = label.trim();
+  if (clean) {
+    const match = workbook.periods.find((period) => samePeriodLabel(period.label, clean));
+    if (match) return match.id;
+  }
+  if (typeof index === "number") return workbook.periods[index]?.id ?? null;
+  return null;
+}
+
 export function applyImportToWorkbook(
   workbook: FinancialWorkbook,
   periodLabels: string[],
-  mapped: Array<{ lineKey: string; values: number[] }>,
+  mapped: Array<{ lineKey: string; values: number[]; statement?: StatementType }>,
 ): FinancialWorkbook {
-  let next: FinancialWorkbook = { ...workbook };
-  if (periodLabels.length) {
-    next = {
-      ...next,
-      periods: periodLabels.map((label, index) => ({
-        id: randomUUID(),
-        label,
-        kind: index === periodLabels.length - 1 ? "ltm" : "historical",
-        sortOrder: index,
-      })),
-    };
-  }
+  let next = mergeWorkbookPeriods(workbook, periodLabels);
   for (const row of mapped) {
+    const statement = row.statement ?? "income";
     row.values.forEach((value, index) => {
-      const periodId = next.periods[index]?.id;
+      const label = periodLabels[index] ?? "";
+      const periodId = periodIdForLabel(next, label, index);
       if (!periodId) return;
-      next = setCellValue(next, "income", row.lineKey, periodId, value);
+      if (statement === "addbacks") {
+        const existing = next.addBacks.find((item) => item.label.toLowerCase() === row.lineKey.toLowerCase());
+        if (existing) {
+          next = {
+            ...next,
+            addBacks: next.addBacks.map((item) => item.id === existing.id
+              ? { ...item, values: { ...item.values, [periodId]: value } }
+              : item),
+          };
+        } else {
+          next = {
+            ...next,
+            addBacks: [...next.addBacks, { id: randomUUID(), label: row.lineKey, values: { [periodId]: value } }],
+          };
+        }
+        return;
+      }
+      next = setCellValue(next, statement, row.lineKey, periodId, value);
     });
+  }
+  return next;
+}
+
+export function applyHaloSpreadToWorkbook(
+  workbook: FinancialWorkbook,
+  rows: Array<{ statement: string; lineKey: string; label: string; period: string; value: number }>,
+): FinancialWorkbook {
+  const labels = [...new Set(rows.map((row) => row.period.trim()).filter(Boolean))];
+  let next = mergeWorkbookPeriods(workbook, labels);
+  for (const row of rows) {
+    const periodId = periodIdForLabel(next, row.period);
+    if (!periodId) continue;
+    const statement = row.statement === "sde" ? "addbacks" : row.statement;
+    if (statement === "addbacks") {
+      const label = row.label.trim() || row.lineKey;
+      const existing = next.addBacks.find((item) => item.label.toLowerCase() === label.toLowerCase());
+      if (existing) {
+        next = {
+          ...next,
+          addBacks: next.addBacks.map((item) => item.id === existing.id
+            ? { ...item, values: { ...item.values, [periodId]: row.value } }
+            : item),
+        };
+      } else {
+        next = {
+          ...next,
+          addBacks: [...next.addBacks, { id: randomUUID(), label, values: { [periodId]: row.value } }],
+        };
+      }
+      continue;
+    }
+    if (statement === "income" || statement === "balance" || statement === "cashflow" || statement === "debt") {
+      next = setCellValue(next, statement, row.lineKey, periodId, row.value);
+    }
   }
   return next;
 }

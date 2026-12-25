@@ -86,6 +86,8 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:workbook-import-local", wrap((engagementId) => service.workbookImportFromLocal(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-import-gdrive", wrap((engagementId) => service.workbookImportFromGdrive(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-apply-import", wrap((engagementId, preview) => service.workbookApplyImport(String(engagementId ?? ""), preview as never)));
+  ipcMain.handle("elevation:workbook-apply-halo-spread", wrap((engagementId, payload, brain) => service.workbookApplyHaloSpread(String(engagementId ?? ""), payload as never, String(brain ?? ""))));
+  ipcMain.handle("elevation:workbook-undo-import", wrap((engagementId) => service.workbookUndoImport(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-export", wrap((engagementId, options) => service.workbookExport(String(engagementId ?? ""), options as never)));
   ipcMain.handle("elevation:cim-load", wrap((engagementId) => service.cimLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:cim-save-section", wrap((engagementId, section) => service.cimSaveSection(String(engagementId ?? ""), section as never)));
@@ -131,6 +133,8 @@ export function registerElevationHaloRunIpc(
         cimSectionId?: string;
         importPreview?: unknown;
         attachments?: unknown;
+        conversationHistory?: unknown;
+        workspaceSnapshot?: unknown;
       };
       const requestId = String(body.requestId ?? "");
       const send = (payload: unknown) => {
@@ -146,6 +150,8 @@ export function registerElevationHaloRunIpc(
         cimSectionId: typeof body.cimSectionId === "string" ? body.cimSectionId : undefined,
         importPreview: body.importPreview as never,
         attachments: cleanAttachments(body.attachments, allowedPath),
+        conversationHistory: Array.isArray(body.conversationHistory) ? body.conversationHistory as never : undefined,
+        workspaceSnapshot: body.workspaceSnapshot,
       }, (text) => {
         trace.delta(text);
       }, trace.progress());

@@ -419,16 +419,39 @@ export async function loadHaloWebOsKnowledge(options: {
   query: string;
   fetchImpl?: FetchLike;
   origin?: string;
-}): Promise<{ sop: WebOsSopSearch | null; industry: WebOsIndustryRow[]; libraryTitles: string[] }> {
+}): Promise<{
+  sop: WebOsSopSearch | null;
+  industry: WebOsIndustryRow[];
+  libraryTitles: string[];
+  libraryItems: Array<{ title: string; description: string; category: string }>;
+  knowledgeNotes: string[];
+  diagnostics: string[];
+}> {
   const query = options.query.trim().slice(0, 240);
   const [sop, industry, library] = await Promise.all([
-    query ? fetchWebOsSop({ ...options, query }) : Promise.resolve({ ok: false as const, code: "error" as const, message: "", retryable: false }),
+    query ? fetchWebOsSop({ ...options, query }) : Promise.resolve({ ok: false as const, code: "error" as const, message: "No knowledge query was available.", retryable: false }),
     fetchWebOsIndustry({ ...options, query }),
     fetchWebOsLibrary({ ...options, search: "" }),
   ]);
+  const diagnostics: string[] = [];
+  if (!sop.ok) diagnostics.push(sop.message || "SBA SOP search is unavailable.");
+  if (!industry.ok) diagnostics.push(industry.message || "Industry benchmarks are unavailable.");
+  if (!library.ok) diagnostics.push(library.message || "Forms & Templates library is unavailable.");
+  const libraryItems = library.ok
+    ? library.data.map((row) => ({ title: row.title, description: row.description, category: row.category }))
+    : [];
+  const knowledgeNotes = library.ok
+    ? library.data
+      .filter((row) => /knowledge|sop|guide|note/i.test(`${row.category} ${row.kind} ${row.title}`))
+      .slice(0, 8)
+      .map((row) => `${row.title}: ${row.description || row.fileName}`)
+    : [];
   return {
     sop: sop.ok ? sop.data : null,
     industry: industry.ok ? industry.data : [],
     libraryTitles: library.ok ? library.data.map((row) => row.title) : [],
+    libraryItems,
+    knowledgeNotes,
+    diagnostics,
   };
 }

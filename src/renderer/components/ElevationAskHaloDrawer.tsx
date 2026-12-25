@@ -64,6 +64,8 @@ export function ElevationAskHaloDrawer({
   const [liveSteps, setLiveSteps] = useState<ElevationHaloStep[]>([]);
   const [liveThinking, setLiveThinking] = useState("");
   const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [brainLabel, setBrainLabel] = useState("");
+  const [fallbackUsed, setFallbackUsed] = useState(false);
   const [position, setPosition] = useState<AskHaloPosition | null>(() => readAskHaloPosition());
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -301,13 +303,8 @@ export function ElevationAskHaloDrawer({
     setDraft("");
     setAttachments([]);
     setAttachError("");
-    const workspaceJson = JSON.stringify(snapshot(), null, 2);
-    const customPrompt = [
-      text.trim() || "Read the attached files.",
-      "",
-      "Workspace snapshot:",
-      workspaceJson,
-    ].join("\n");
+    const customPrompt = text.trim() || "Read the attached files.";
+    const conversationHistory = lines.slice(-12).map((line) => ({ role: line.role, text: line.text }));
     const requestId = `${Date.now().toString(36)}-halo`;
     let latestSteps: ElevationHaloStep[] = [];
     let latestThinking = "";
@@ -348,6 +345,8 @@ export function ElevationAskHaloDrawer({
         skillId: skillId as never,
         customPrompt,
         attachments: outgoing,
+        conversationHistory,
+        workspaceSnapshot: snapshot(),
       });
       stopStream?.();
       const finishedAt = latestFinish || new Date().toISOString();
@@ -364,6 +363,8 @@ export function ElevationAskHaloDrawer({
         }]);
         return;
       }
+      setBrainLabel(result.brainLabel || result.provider);
+      setFallbackUsed(Boolean(result.fallbackUsed));
       const parsed = parseHaloWorkspaceReply(result.text);
       setLines((rows) => [...rows.filter((row) => row.role === "user" || row.text !== parsed.text), {
         role: "assistant",
@@ -379,7 +380,7 @@ export function ElevationAskHaloDrawer({
       setRunning(false);
       onNotice(error instanceof Error ? error.message : "Halo could not run.");
     }
-  }, [api, attachments, engagementId, onNotice, onStartDealBuild, running, skillId, snapshot]);
+  }, [api, attachments, engagementId, lines, onNotice, onStartDealBuild, running, skillId, snapshot]);
 
   async function executeAction(action: ElevationHaloWorkspaceAction) {
     if (!api) return;
@@ -417,7 +418,8 @@ export function ElevationAskHaloDrawer({
           break;
         case "add_deal_note":
         case "add_workbook_adjustment":
-        case "update_workbook_note": {
+        case "update_workbook_note":
+        case "set_workbook_cells": {
           const saved = await api.applyHaloAction(action);
           if (!saved.ok) throw new Error(saved.message);
           if (!saved.data.saved) throw new Error(saved.data.message || "Halo action was not saved.");
@@ -506,6 +508,7 @@ export function ElevationAskHaloDrawer({
           <div className="elevation-ask-halo-context meta" aria-label="Workspace context">
             View: {snapshot().view.tab}
             {snapshot().activeEngagement?.name ? ` · ${snapshot().activeEngagement?.name}` : ""}
+            {brainLabel ? ` · ${brainLabel}${fallbackUsed ? " · fallback" : ""}` : ""}
           </div>
           <div className="elevation-ask-halo-chips" role="group" aria-label="Halo skills">
             {skills.slice(0, 6).map((skill) => (

@@ -1804,6 +1804,7 @@ app.whenReady().then(async () => {
       haloEngine: () => cleanElevationWorkspaceConfig(desk.getSettings().elevation).haloEngine,
       modelAvailability: () => loadCurrentModels(),
       runLocal: async ({ brain, prompt, onDelta, onThinking, onStep }) => desk.runHaloAdvisor({ brain, prompt, onDelta, onThinking, onStep }),
+      hermesHome: () => desk.getSettings().hermesHome,
     },
     (status) => broadcastElevationAuth(status),
   );

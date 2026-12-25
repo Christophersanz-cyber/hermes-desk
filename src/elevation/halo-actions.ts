@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { FinancialWorkbook } from "./workbook";
+import { setCellValue, type FinancialWorkbook, type StatementType } from "./workbook";
 
 export function applyDealNote(note: string): string {
   const clean = note.trim().slice(0, 2000);
@@ -27,4 +27,42 @@ export function applyWorkbookAdjustment(
     addBacks: [...workbook.addBacks, { id: randomUUID(), label: cleanLabel, values: { [period]: amount } }],
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function applyWorkbookCells(
+  workbook: FinancialWorkbook,
+  cells: Array<{ statement: string; lineKey: string; periodId: string; value: number | null; label?: string }>,
+): FinancialWorkbook {
+  if (!cells.length) throw new Error("No workbook cells were provided, so nothing was saved.");
+  let next = workbook;
+  for (const cell of cells) {
+    const statement = cell.statement as StatementType;
+    const lineKey = cell.lineKey.trim();
+    const periodId = cell.periodId.trim();
+    if (!lineKey || !periodId) throw new Error("Each workbook cell needs a line and period.");
+    if (cell.value !== null && !Number.isFinite(cell.value)) throw new Error("Workbook cell values must be numbers.");
+    if (statement === "addbacks") {
+      const label = (cell.label || lineKey).trim();
+      const existing = next.addBacks.find((item) => item.label.toLowerCase() === label.toLowerCase() || item.id === lineKey);
+      if (existing) {
+        next = {
+          ...next,
+          addBacks: next.addBacks.map((item) => item.id === existing.id
+            ? { ...item, values: { ...item.values, [periodId]: cell.value } }
+            : item),
+        };
+      } else {
+        next = {
+          ...next,
+          addBacks: [...next.addBacks, { id: randomUUID(), label, values: { [periodId]: cell.value } }],
+        };
+      }
+      continue;
+    }
+    if (statement !== "income" && statement !== "balance" && statement !== "cashflow" && statement !== "debt") {
+      throw new Error("That workbook statement is not valid.");
+    }
+    next = setCellValue(next, statement, lineKey, periodId, cell.value);
+  }
+  return next;
 }

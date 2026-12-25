@@ -7,13 +7,12 @@ import { builtInHaloSkills } from "./halo";
 
 const LOCAL_FILE = "halo-skills.json";
 
-const SKILL_IDS = new Set<ElevationHaloSkillId>([
-  "financial-extraction",
-  "sde-ebitda-review",
-  "cim-section-draft",
-  "client-checklist-followup",
-  "deal-readiness-red-flags",
-]);
+const SKILL_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+function cleanSkillId(value: string): ElevationHaloSkillId | null {
+  const id = value.trim();
+  return SKILL_ID.test(id) ? id : null;
+}
 
 type LocalFile = { skills?: ElevationHaloSkillRow[]; updatedAt?: string };
 
@@ -44,9 +43,10 @@ function normalizeRows(value: unknown): ElevationHaloSkillRow[] {
   return value.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const row = item as ElevationHaloSkillRow;
-    if (typeof row.id !== "string" || !SKILL_IDS.has(row.id as ElevationHaloSkillId)) return [];
+    const id = typeof row.id === "string" ? cleanSkillId(row.id) : null;
+    if (!id) return [];
     return [{
-      id: row.id as ElevationHaloSkillId,
+      id,
       enabled: row.enabled !== false,
       systemPrompt: typeof row.systemPrompt === "string" ? row.systemPrompt.slice(0, 4000) : undefined,
       userPromptTemplate: typeof row.userPromptTemplate === "string" ? row.userPromptTemplate.slice(0, 4000) : undefined,
@@ -56,10 +56,11 @@ function normalizeRows(value: unknown): ElevationHaloSkillRow[] {
 
 function mapRemoteRow(row: Record<string, unknown>): ElevationHaloSkillRow | null {
   const id = String(row.skill_id ?? row.skill_key ?? row.skill ?? row.id ?? "").trim();
-  if (!SKILL_IDS.has(id as ElevationHaloSkillId)) return null;
+  const cleanId = cleanSkillId(id);
+  if (!cleanId) return null;
   const enabled = row.active !== false && row.enabled !== false && row.is_active !== false;
   return {
-    id: id as ElevationHaloSkillId,
+    id: cleanId,
     enabled,
     systemPrompt: typeof row.system_prompt === "string" ? row.system_prompt : typeof row.prompt === "string" ? row.prompt : undefined,
     userPromptTemplate: typeof row.user_prompt_template === "string" ? row.user_prompt_template : undefined,
