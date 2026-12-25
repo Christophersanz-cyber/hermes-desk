@@ -181,7 +181,7 @@ Financial figures (deal tables, workbook inputs, CIM figures) and Halo / live-st
 - Side rail: **280px** expanded, **84px** compact (`--sidebar-width`, `--sidebar-compact`)
 - Info pane: 336px. Settings nav: 200px
 - Spacing scale: 4 / 8 / 12 / 16 / 20 / 24px
-- Deal workspace: Elevation HFC opens in the main pane with tabs (Command Center, Inbox, deal room subtabs such as Workbook & CIM and Halo AI)
+- Deal workspace: Elevation HFC opens in the main pane with grouped top tabs (Workspace, Deal work, Library including Forms & Templates and Knowledge, Governance). Clicking any top tab leaves an open engagement. Deal room subtabs include Portals & NDAs, Workbook & CIM, and Halo AI.
 - Ask Halo: floating drawer, default bottom-right, stays inside an **8px** viewport clamp
 - Window minimum: 960×640. Narrow layout below 1120px
 

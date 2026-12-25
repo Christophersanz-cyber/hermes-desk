@@ -1,0 +1,355 @@
+/** Elevate Web OS origin used by the desktop `/api/desktop/*` client. */
+export const ELEVATE_WEB_OS_DESKTOP_ORIGIN = "https://elevate-web-os.vercel.app";
+export const WEB_OS_DESKTOP_TIMEOUT_MS = 15_000;
+
+export const WEB_OS_DESKTOP_COPY = {
+  missing: "Elevate Web OS does not have this desktop service yet. Try again after the website is updated.",
+  html: "Elevate Web OS returned a web page instead of the desktop response. Try again after the website is updated.",
+  redirect: "Elevate Web OS tried to send this request somewhere else, so it was stopped.",
+  timeout: "The Elevate Web OS request timed out. Check your network, then retry.",
+  offline: "Could not reach Elevate Web OS. Check your network, then retry.",
+  signedOut: "Sign in under Settings → Elevation HFC, then try again.",
+  generic: "Elevate OS could not load that Elevate Web OS resource.",
+  envelopesMissing: "Elevate Web OS does not have the desktop NDA envelope service yet. Portal links still work below. Try again after the website is updated.",
+  libraryMissing: "Elevate Web OS library is unavailable. Showing workspace templates from Supabase.",
+  sopMissing: "Elevate Web OS SOP search is unavailable. Try again after the website is updated.",
+  industryMissing: "Elevate Web OS industry benchmarks are unavailable. Try again after the website is updated.",
+} as const;
+
+export type WebOsDesktopErr = {
+  ok: false;
+  code: "signed-out" | "offline" | "missing" | "error";
+  message: string;
+  retryable: boolean;
+};
+
+export type WebOsDesktopOk<T> = { ok: true; data: T };
+export type WebOsDesktopResult<T> = WebOsDesktopOk<T> | WebOsDesktopErr;
+
+export type WebOsLibraryItem = {
+  id: string;
+  kind: string;
+  category: string;
+  title: string;
+  description: string;
+  fileName: string;
+  updatedAt: string | null;
+  source: "builtin" | "workspace";
+};
+
+export type WebOsSopHit = {
+  citation: string;
+  sectionId: string;
+  heading: string;
+  excerpt: string;
+};
+
+export type WebOsSopSearch = {
+  query: string;
+  summary: string;
+  hits: WebOsSopHit[];
+};
+
+export type WebOsIndustryRow = {
+  industry: string;
+  naics: string;
+  sdeMultipleLow: number | null;
+  sdeMultipleHigh: number | null;
+  sdeCostPct: number | null;
+  edition: string;
+};
+
+export type WebOsEnvelopeSigner = {
+  signerId: string;
+  slot: number;
+  name: string;
+  email: string;
+  title: string;
+  role: string;
+  status: "pending" | "sent" | "viewed" | "signed";
+  signedAt: string | null;
+  sentAt: string | null;
+  viewedAt: string | null;
+  accessId: string | null;
+};
+
+export type WebOsEnvelope = {
+  envelopeId: string;
+  status: string;
+  dealId: string;
+  sendBlank: boolean;
+  prefillFields: { effectiveDate: string; partyName: string; partyLocation: string; title: string };
+  signers: WebOsEnvelopeSigner[];
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type WebOsEnvelopeSend = {
+  dealId: string;
+  envelopeId?: string;
+  sendBlank: boolean;
+  intent: "send" | "copy";
+  signer: { name: string; email: string; title?: string; role?: string; organization?: string };
+  prefillFields?: { effectiveDate?: string; partyName?: string; partyLocation?: string; title?: string };
+};
+
+export type WebOsEnvelopeSendResult = {
+  to: string;
+  url: string;
+  sent: boolean;
+  envelope: WebOsEnvelope | null;
+};
+
+export type WebOsFilePayload = {
+  fileName: string;
+  mimeType: string;
+  bytes: Uint8Array;
+};
+
+export function webOsDesktopUrl(path: string, origin = ELEVATE_WEB_OS_DESKTOP_ORIGIN): string {
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  return `${origin}${clean}`;
+}
+
+export function allowedWebOsDesktopUrl(value: string | null | undefined, origin = ELEVATE_WEB_OS_DESKTOP_ORIGIN): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.origin !== origin) return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function allowedWebOsSigningUrl(value: string | null | undefined, origin = ELEVATE_WEB_OS_DESKTOP_ORIGIN): string | null {
+  const allowed = allowedWebOsDesktopUrl(value, origin);
+  if (!allowed) return null;
+  try {
+    const parsed = new URL(allowed);
+    if (parsed.pathname.startsWith("/nda/") || parsed.pathname.startsWith("/invite/") || parsed.pathname.startsWith("/portal/")) {
+      return allowed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function webOsTemplatesPageUrl(origin = ELEVATE_WEB_OS_DESKTOP_ORIGIN): string {
+  return `${origin}/templates`;
+}
+
+export function webOsDealPortalsUrl(dealId: string, origin = ELEVATE_WEB_OS_DESKTOP_ORIGIN): string {
+  return `${origin}/deals/${encodeURIComponent(dealId)}/portals`;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function asNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  return null;
+}
+
+export function parseWebOsLibraryItems(payload: unknown): WebOsLibraryItem[] {
+  const root = asRecord(payload);
+  const rows = Array.isArray(payload) ? payload : Array.isArray(root?.items) ? root.items : Array.isArray(root?.data) ? root.data : [];
+  return rows.flatMap((row) => {
+    const item = asRecord(row);
+    if (!item) return [];
+    const title = asString(item.title) || asString(item.name);
+    const fileName = asString(item.fileName) || asString(item.file_name);
+    const id = asString(item.id) || (fileName ? `builtin:${fileName}` : "");
+    if (!id || !title) return [];
+    const sourceRaw = asString(item.source) || asString(item.origin);
+    const source: "builtin" | "workspace" = sourceRaw === "workspace" || sourceRaw === "uploaded" || Boolean(item.workspace)
+      ? "workspace"
+      : (id.startsWith("builtin:") || sourceRaw === "builtin" || sourceRaw === "shipped" ? "builtin" : "workspace");
+    return [{
+      id,
+      kind: asString(item.kind) || "template",
+      category: asString(item.category) || "form",
+      title,
+      description: asString(item.description),
+      fileName,
+      updatedAt: asString(item.updatedAt) || asString(item.updated_at) || null,
+      source,
+    }];
+  });
+}
+
+export function parseWebOsSopSearch(payload: unknown, query: string): WebOsSopSearch {
+  const root = asRecord(payload) ?? {};
+  const hitsRaw = Array.isArray(root.hits) ? root.hits : Array.isArray(root.results) ? root.results : [];
+  const hits = hitsRaw.flatMap((row) => {
+    const item = asRecord(row);
+    if (!item) return [];
+    const chunk = asRecord(item.chunk) ?? item;
+    const citation = asString(item.citation) || `${asString(chunk.sectionId)} ${asString(chunk.heading)}`.trim();
+    const excerpt = asString(item.excerpt) || asString(item.body) || asString(chunk.body);
+    if (!citation && !excerpt) return [];
+    return [{
+      citation: citation || "SOP 50 10 8.1",
+      sectionId: asString(chunk.sectionId) || asString(item.sectionId),
+      heading: asString(chunk.heading) || asString(item.heading),
+      excerpt: excerpt.slice(0, 800),
+    }];
+  });
+  return {
+    query: asString(root.query) || query,
+    summary: asString(root.summary) || asString(root.answer) || (hits[0]?.excerpt ?? ""),
+    hits,
+  };
+}
+
+export function parseWebOsIndustryRows(payload: unknown): WebOsIndustryRow[] {
+  const root = asRecord(payload);
+  const rows = Array.isArray(payload) ? payload : Array.isArray(root?.rows) ? root.rows : Array.isArray(root?.items) ? root.items : [];
+  return rows.flatMap((row) => {
+    const item = asRecord(row);
+    if (!item) return [];
+    const industry = asString(item.industry) || asString(item.name);
+    const naics = asString(item.naics);
+    if (!industry && !naics) return [];
+    const metrics = asRecord(item.metrics);
+    const range = asRecord(metrics?.sde_multiple_range) ?? asRecord(item.sdeMultipleRange);
+    const cost = asRecord(metrics?.cost_structure_pct_of_sales);
+    return [{
+      industry: industry || "Industry",
+      naics,
+      sdeMultipleLow: asNumber(item.sdeMultipleLow) ?? asNumber(range?.low),
+      sdeMultipleHigh: asNumber(item.sdeMultipleHigh) ?? asNumber(range?.high),
+      sdeCostPct: asNumber(item.sdeCostPct) ?? asNumber(cost?.sde) ?? asNumber(item.sde),
+      edition: asString(item.edition) || asString(root?.edition) || "",
+    }];
+  });
+}
+
+function parseSignerStatus(value: unknown): WebOsEnvelopeSigner["status"] {
+  if (value === "signed" || value === "sent" || value === "viewed" || value === "pending") return value;
+  if (value === "Viewed") return "viewed";
+  if (value === "Signed") return "signed";
+  if (value === "Sent") return "sent";
+  return "pending";
+}
+
+export function parseWebOsEnvelope(value: unknown): WebOsEnvelope | null {
+  const item = asRecord(value);
+  if (!item) return null;
+  const envelopeId = asString(item.envelopeId) || asString(item.id);
+  if (!envelopeId) return null;
+  const prefill = asRecord(item.prefillFields) ?? {};
+  const signers = Array.isArray(item.signers) ? item.signers.flatMap((row, index) => {
+    const signer = asRecord(row);
+    if (!signer) return [];
+    return [{
+      signerId: asString(signer.signerId) || `slot-${index + 1}`,
+      slot: asNumber(signer.slot) ?? index + 1,
+      name: asString(signer.name),
+      email: asString(signer.email),
+      title: asString(signer.title),
+      role: asString(signer.role),
+      status: parseSignerStatus(signer.status),
+      signedAt: asString(signer.signedAt) || null,
+      sentAt: asString(signer.sentAt) || null,
+      viewedAt: asString(signer.viewedAt) || null,
+      accessId: asString(signer.accessId) || null,
+    }];
+  }) : [];
+  return {
+    envelopeId,
+    status: asString(item.status) || "sent",
+    dealId: asString(item.dealId),
+    sendBlank: item.sendBlank !== false && item.sendMode !== "prefill",
+    prefillFields: {
+      effectiveDate: asString(prefill.effectiveDate),
+      partyName: asString(prefill.partyName),
+      partyLocation: asString(prefill.partyLocation),
+      title: asString(prefill.title),
+    },
+    signers,
+    createdAt: asString(item.createdAt) || null,
+    updatedAt: asString(item.updatedAt) || null,
+  };
+}
+
+export function parseWebOsEnvelopes(payload: unknown): WebOsEnvelope[] {
+  const root = asRecord(payload);
+  const rows = Array.isArray(payload) ? payload : Array.isArray(root?.envelopes) ? root.envelopes : Array.isArray(root?.data) ? root.data : [];
+  return rows.flatMap((row) => {
+    const parsed = parseWebOsEnvelope(row);
+    return parsed ? [parsed] : [];
+  });
+}
+
+export function envelopeStatusLabel(envelope: Pick<WebOsEnvelope, "status" | "signers">): string {
+  const signed = envelope.signers.filter((row) => row.status === "signed").length;
+  const total = envelope.signers.length;
+  if (envelope.status === "completed") return "Completed";
+  if (envelope.status === "partially_signed") return `Partially signed (${signed}/${total || signed})`;
+  if (envelope.status === "draft") return "Draft";
+  if (signed > 0 && signed < total) return `Partially signed (${signed}/${total})`;
+  if (signed > 0 && signed === total) return "Completed";
+  return "Sent";
+}
+
+export function signerStatusLabel(status: WebOsEnvelopeSigner["status"]): string {
+  if (status === "signed") return "Signed";
+  if (status === "viewed") return "Viewed";
+  if (status === "sent") return "Sent";
+  return "Pending";
+}
+
+export function mergeLibraryItems<T extends { id: string; fileName: string; title: string }>(
+  webOs: T[],
+  workspace: T[],
+): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const row of [...webOs, ...workspace]) {
+    const key = `${row.id}::${row.fileName || row.title}`.toLowerCase();
+    if (seen.has(key) || seen.has(row.id.toLowerCase())) continue;
+    seen.add(key);
+    seen.add(row.id.toLowerCase());
+    out.push(row);
+  }
+  return out;
+}
+
+export function formatHaloKnowledgeBlock(input: {
+  sop?: WebOsSopSearch | null;
+  industry?: WebOsIndustryRow[] | null;
+  libraryTitles?: string[] | null;
+}): string {
+  const lines: string[] = ["Elevate Web OS knowledge (live):"];
+  if (input.sop?.hits.length) {
+    lines.push("SBA SOP 50 10 8.1:");
+    if (input.sop.summary) lines.push(input.sop.summary.slice(0, 600));
+    for (const hit of input.sop.hits.slice(0, 4)) {
+      lines.push(`- ${hit.citation}: ${hit.excerpt.slice(0, 280)}`);
+    }
+  }
+  if (input.industry?.length) {
+    lines.push("Industry benchmarks:");
+    for (const row of input.industry.slice(0, 6)) {
+      const multiple = row.sdeMultipleLow !== null && row.sdeMultipleHigh !== null
+        ? `SDE multiple ${row.sdeMultipleLow}–${row.sdeMultipleHigh}`
+        : "SDE multiple n/a";
+      const cost = row.sdeCostPct !== null ? `SDE ${row.sdeCostPct}% of sales` : "cost structure n/a";
+      lines.push(`- ${row.industry} · NAICS ${row.naics || "—"} · ${multiple} · ${cost}`);
+    }
+  }
+  if (input.libraryTitles?.length) {
+    lines.push(`Forms & Templates: ${input.libraryTitles.slice(0, 12).join("; ")}`);
+  }
+  return lines.length > 1 ? lines.join("\n") : "";
+}

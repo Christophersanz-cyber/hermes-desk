@@ -131,9 +131,12 @@ export function ElevationFormsTemplates({
     <section className="elevation-panel elevation-forms-panel">
       <h2>Forms & Templates</h2>
       <p className="meta">
-        Advisor templates only. Deal files stay in each engagement Data Room.
+        Web OS built-in forms and workspace uploads. Deal files stay in each engagement Data Room.
         {demo ? " Example rows are labelled Example data." : ""}
       </p>
+      <div className="row-actions">
+        <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/templates")}>Open in Elevate Web OS</button>
+      </div>
       <div className="elevation-toolbar">
         <input className="elevation-search" aria-label="Search templates" placeholder="Search templates" value={search} onChange={(event) => onSearch(event.target.value)} />
         <select aria-label="Template category" value={category} onChange={(event) => onCategory(event.target.value)}>
@@ -211,7 +214,7 @@ export function ElevationFormsTemplates({
       </div>
       {loading ? <p className="meta">Loading templates…</p> : (
         <table className="elevation-table">
-          <thead><tr><th>Title</th><th>Category</th><th>Description</th><th></th></tr></thead>
+          <thead><tr><th>Title</th><th>Category</th><th>Source</th><th>Description</th><th></th></tr></thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
@@ -220,16 +223,23 @@ export function ElevationFormsTemplates({
                   <div className="meta">{row.fileName}</div>
                 </td>
                 <td>{templateCategoryLabel(row.category)}</td>
+                <td>{row.source === "builtin" ? "Web OS built-in" : "Workspace"}</td>
                 <td>{row.description || "—"}</td>
                 <td className="elevation-row-actions">
                   <button className="text-btn" type="button" onClick={() => void api?.openTemplate(row.id).then((result) => onNotice(result.ok ? `Opened ${result.data.file}` : result.message))}>Open</button>
-                  <button className="text-btn" type="button" onClick={() => void api?.downloadTemplate(row.id).then((result) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message))}>Download</button>
+                  <button className="text-btn" type="button" onClick={() => {
+                    const download = row.source === "builtin" || row.id.startsWith("builtin:")
+                      ? api?.downloadWebOsLibraryFile({ name: row.fileName })
+                      : api?.downloadTemplate(row.id);
+                    void download?.then((result) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message));
+                  }}>Download / Save to C:\</button>
+                  <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/templates")}>Open in Elevate Web OS</button>
                   <button className="text-btn" type="button" onClick={() => { setDealDialog(row); setDealId(deals[0]?.id ?? ""); }}>Add to deal</button>
                   <button className="text-btn" type="button" onClick={() => { setRequestDialog(row); setDealId(deals[0]?.id ?? ""); setNote(""); setClientEmail(""); setEmailEdited(false); setSentTo(""); setSendError(""); setSentHold(false); }}>Request from client</button>
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={4}>No templates yet. Upload a checklist, form, guide, or workbook.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={5}>No templates yet. Upload a checklist, form, guide, or workbook.</td></tr>}
           </tbody>
         </table>
       )}

@@ -1,0 +1,111 @@
+export type ElevationTopTab =
+  | "command"
+  | "clients"
+  | "engagements"
+  | "workbook"
+  | "pipeline"
+  | "inbox"
+  | "dataroom"
+  | "templates"
+  | "knowledge"
+  | "approvals"
+  | "audit";
+
+export type ElevationDealTab =
+  | "overview"
+  | "documents"
+  | "portal"
+  | "contacts"
+  | "checklist"
+  | "workbook"
+  | "package"
+  | "halo"
+  | "approvals"
+  | "audit";
+
+export const ELEVATION_TOP_TABS: { id: ElevationTopTab; label: string; group: string }[] = [
+  { id: "command", label: "Command Center", group: "Workspace" },
+  { id: "clients", label: "Clients", group: "Workspace" },
+  { id: "engagements", label: "Engagements", group: "Workspace" },
+  { id: "pipeline", label: "Pipeline", group: "Workspace" },
+  { id: "inbox", label: "Inbox", group: "Workspace" },
+  { id: "workbook", label: "Workbook", group: "Deal work" },
+  { id: "dataroom", label: "Data Room", group: "Deal work" },
+  { id: "templates", label: "Forms & Templates", group: "Library" },
+  { id: "knowledge", label: "Knowledge", group: "Library" },
+  { id: "approvals", label: "Approvals", group: "Governance" },
+  { id: "audit", label: "Audit Log", group: "Governance" },
+];
+
+export const ELEVATION_DEAL_TABS: { id: ElevationDealTab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "documents", label: "Documents" },
+  { id: "portal", label: "Portals & NDAs" },
+  { id: "contacts", label: "Contacts & Closing" },
+  { id: "checklist", label: "Checklist" },
+  { id: "workbook", label: "Workbook & CIM" },
+  { id: "package", label: "Deal Package" },
+  { id: "halo", label: "Halo AI" },
+  { id: "approvals", label: "Approvals" },
+  { id: "audit", label: "Audit Log" },
+];
+
+export type ElevationNavState = {
+  tab: ElevationTopTab;
+  openEngagementId: string | null;
+  detail: unknown;
+  dealInitialTab: ElevationDealTab;
+};
+
+export function clearEngagementNav(state: ElevationNavState, tab: ElevationTopTab): ElevationNavState {
+  void state;
+  return {
+    tab,
+    openEngagementId: null,
+    detail: null,
+    dealInitialTab: "overview",
+  };
+}
+
+const HALO_TOP_TAB: Record<string, ElevationTopTab> = {
+  "command-center": "command",
+  clients: "clients",
+  engagements: "engagements",
+  workbook: "workbook",
+  pipeline: "pipeline",
+  inbox: "inbox",
+  dataroom: "dataroom",
+  templates: "templates",
+  knowledge: "knowledge",
+  approvals: "approvals",
+  audit: "audit",
+  "audit-log": "audit",
+};
+
+const HALO_DEAL_TAB: Record<string, ElevationDealTab> = {
+  "deal-room": "overview",
+  overview: "overview",
+  workbook: "workbook",
+  cim: "workbook",
+  checklists: "checklist",
+  documents: "documents",
+  approvals: "approvals",
+  halo: "halo",
+  portal: "portal",
+  contacts: "contacts",
+  package: "package",
+  audit: "audit",
+};
+
+export function haloNavigateClearsEngagement(tab: string, engagementId?: string): boolean {
+  if (engagementId && HALO_DEAL_TAB[tab]) return false;
+  return true;
+}
+
+export function haloTopTab(tab: string): ElevationTopTab | null {
+  return HALO_TOP_TAB[tab] ?? null;
+}
+
+export function haloDealTab(tab: string): ElevationDealTab {
+  return HALO_DEAL_TAB[tab] ?? "overview";
+}

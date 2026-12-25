@@ -92,6 +92,16 @@ import type {
   ElevationHaloStreamPayload,
 } from "./elevation";
 import type { ClientLinkDataResult, ClientLinkDraft, ClientLinkRequest, SendPortalEmailRequest, SendPortalEmailResult } from "./client-link";
+import type {
+  WebOsDesktopResult,
+  WebOsEnvelope,
+  WebOsEnvelopeSend,
+  WebOsEnvelopeSendResult,
+  WebOsIndustryRow,
+  WebOsLibraryItem,
+  WebOsSopSearch,
+} from "./web-os-desktop";
+import type { SubscriptionLoginResult } from "./subscription-login";
 
 export type ElevationDeskApi = {
   authStatus: () => Promise<ElevationAuthStatus>;
@@ -153,6 +163,17 @@ export type ElevationDeskApi = {
   copyClientLink: (url: string) => Promise<ElevationDataResult<true>>;
   copyClientLinkDraft: (draft: ClientLinkDraft) => Promise<ElevationDataResult<true>>;
   sendPortalEmail: (input: SendPortalEmailRequest) => Promise<SendPortalEmailResult>;
+  webOsLibrary: (search?: string, category?: string) => Promise<ElevationDataResult<WebOsLibraryItem[]>>;
+  downloadWebOsLibraryFile: (input: { id?: string; name?: string }) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  openWebOs: (path?: string) => Promise<ElevationDataResult<true>>;
+  searchSop: (query: string) => Promise<ElevationDataResult<WebOsSopSearch>>;
+  searchIndustry: (query: string) => Promise<ElevationDataResult<WebOsIndustryRow[]>>;
+  listNdaEnvelopes: (dealId: string) => Promise<ElevationDataResult<WebOsEnvelope[]>>;
+  sendNdaEnvelope: (input: WebOsEnvelopeSend) => Promise<WebOsDesktopResult<WebOsEnvelopeSendResult>>;
+  downloadEnvelopePdf: (dealId: string, envelopeId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  downloadBlankNda: (dealId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  downloadSignedNda: (dealId: string, accessId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  copyNdaSigningLink: (url: string) => Promise<ElevationDataResult<true>>;
   workbookLoad: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookSaveCell: (
     engagementId: string,
@@ -458,7 +479,8 @@ export type DeskApi = {
   t3Disconnect: () => Promise<T3Status>;
   t3Open: () => Promise<DesktopLaunch>;
   subscriptionStatus: () => Promise<{ claude: "signed-in" | "signed-out" | "missing"; chatgpt: "signed-in" | "signed-out" | "missing"; grok: "signed-in" | "signed-out" | "missing" }>;
-  subscriptionLogin: (provider: "claude" | "chatgpt" | "grok") => Promise<boolean>;
+  subscriptionLogin: (provider: "claude" | "chatgpt" | "grok") => Promise<boolean | SubscriptionLoginResult>;
+  onSubscriptionLoginStatus?: (listener: (message: string) => void) => () => void;
   showTool: (id: string, bounds: { x: number; y: number; width: number; height: number }) => Promise<boolean>;
   hideTool: () => Promise<void>;
   commandTool: (id: string, command: "back" | "forward" | "reload" | "external" | "home") => Promise<boolean>;

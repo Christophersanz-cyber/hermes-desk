@@ -218,6 +218,11 @@ const api: DeskApi = {
   t3Open: () => ipcRenderer.invoke("t3:open"),
   subscriptionStatus: () => ipcRenderer.invoke("subscription:status"),
   subscriptionLogin: (provider) => ipcRenderer.invoke("subscription:login", provider),
+  onSubscriptionLoginStatus: (listener) => {
+    const wrapped = (_event: unknown, message: string) => listener(message);
+    ipcRenderer.on("subscription:login-status", wrapped);
+    return () => ipcRenderer.removeListener("subscription:login-status", wrapped);
+  },
   showTool: (id, bounds) => ipcRenderer.invoke("tools:show", id, bounds),
   hideTool: () => ipcRenderer.invoke("tools:hide"),
   commandTool: (id, command) => ipcRenderer.invoke("tools:command", id, command),
@@ -311,6 +316,17 @@ const api: DeskApi = {
     copyClientLink: (url) => ipcRenderer.invoke("elevation:client-link-copy", url),
     copyClientLinkDraft: (draft) => ipcRenderer.invoke("elevation:client-link-copy-draft", draft),
     sendPortalEmail: (input) => ipcRenderer.invoke("elevation:portal-email-send", input),
+    webOsLibrary: (search, category) => ipcRenderer.invoke("elevation:web-os-library", search, category),
+    downloadWebOsLibraryFile: (input) => ipcRenderer.invoke("elevation:web-os-library-file", input),
+    openWebOs: (path) => ipcRenderer.invoke("elevation:web-os-open", path),
+    searchSop: (query) => ipcRenderer.invoke("elevation:sop-search", query),
+    searchIndustry: (query) => ipcRenderer.invoke("elevation:industry-search", query),
+    listNdaEnvelopes: (dealId) => ipcRenderer.invoke("elevation:nda-envelopes", dealId),
+    sendNdaEnvelope: (input) => ipcRenderer.invoke("elevation:nda-envelope-send", input),
+    downloadEnvelopePdf: (dealId, envelopeId) => ipcRenderer.invoke("elevation:nda-envelope-pdf", dealId, envelopeId),
+    downloadBlankNda: (dealId) => ipcRenderer.invoke("elevation:nda-blank", dealId),
+    downloadSignedNda: (dealId, accessId) => ipcRenderer.invoke("elevation:nda-signed", dealId, accessId),
+    copyNdaSigningLink: (url) => ipcRenderer.invoke("elevation:nda-copy-link", url),
     workbookLoad: (engagementId) => ipcRenderer.invoke("elevation:workbook-load", engagementId),
     workbookSaveCell: (engagementId, statement, lineKey, periodId, value) =>
       ipcRenderer.invoke("elevation:workbook-save-cell", engagementId, statement, lineKey, periodId, value),

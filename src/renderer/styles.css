@@ -1023,6 +1023,22 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .model-menu button.on { background: var(--selected); color: var(--text); }
 .model-group .meta, .model-menu .meta { color: var(--text); margin: 0 8px 8px; }
 .model-stamp { margin: 4px 0 0; color: var(--text); font-size: 12px; }
+.sign-in-banner { padding: 0; }
+.sign-in-banner-btn {
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  background: var(--elevated);
+  border: 1px solid var(--text);
+  font-weight: 650;
+}
+.sign-in-banner-btn:hover,
+.sign-in-banner-btn:focus-visible {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .thread-chip, .file-chip, .banner, .lock, .error-list {
   margin-bottom: var(--space-2);
   padding: 8px 12px;

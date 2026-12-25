@@ -183,6 +183,7 @@ export type ElevationLibraryItem = {
   description: string;
   fileName: string;
   updatedAt: string | null;
+  source?: "builtin" | "workspace" | "supabase";
 };
 
 export type ElevationListingDraft = {

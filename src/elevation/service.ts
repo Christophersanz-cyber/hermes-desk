@@ -45,6 +45,27 @@ import {
   type SendPortalEmailResult,
 } from "../shared/client-link";
 import { requestClientLink, sendPortalEmail } from "./client-link";
+import {
+  fetchWebOsBlankNda,
+  fetchWebOsEnvelopePdf,
+  fetchWebOsEnvelopes,
+  fetchWebOsIndustry,
+  fetchWebOsLibrary,
+  fetchWebOsLibraryFile,
+  fetchWebOsSignedNda,
+  fetchWebOsSop,
+  loadHaloWebOsKnowledge,
+  sendWebOsEnvelope,
+} from "./web-os-desktop";
+import {
+  allowedWebOsDesktopUrl,
+  allowedWebOsSigningUrl,
+  formatHaloKnowledgeBlock,
+  mergeLibraryItems,
+  webOsDealPortalsUrl,
+  webOsTemplatesPageUrl,
+  type WebOsEnvelopeSend,
+} from "../shared/web-os-desktop";
 import type { Cipher } from "../hermes/secret-box";
 import {
   addChecklistItem,
@@ -171,6 +192,7 @@ import type {
 import {
   buildHaloEngagementContext,
   buildHaloPromptBundle,
+  haloWebOsKnowledgeQuery,
   mergeHaloSkills,
   type ElevationHaloPromptBundle,
 } from "./halo";
@@ -898,7 +920,26 @@ export class ElevationService {
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
-      return listEngagementDocuments(this.client, this.tableCache, workspaceId, engagementId);
+      const docs = await listEngagementDocuments(this.client, this.tableCache, workspaceId, engagementId);
+      const envelopes = await this.listNdaEnvelopes(engagementId);
+      if (!envelopes.ok) return docs;
+      const extra = envelopes.data.flatMap((envelope) => {
+        const signed = envelope.signers.filter((row) => row.status === "signed");
+        if (!signed.length) return [];
+        const name = `Signed NDA ${envelope.envelopeId}.pdf`;
+        if (docs.some((row) => row.name === name || /signed nda/i.test(row.name))) return [];
+        return [{
+          id: `nda-envelope-${envelope.envelopeId}`,
+          name,
+          folder: "NDA",
+          mimeType: "application/pdf",
+          byteSize: 0,
+          version: 1,
+          createdAt: envelope.updatedAt,
+          storagePath: `webos-envelope:${envelope.envelopeId}`,
+        }];
+      });
+      return [...extra, ...docs];
     });
   }
 
@@ -925,6 +966,9 @@ export class ElevationService {
   }
 
   saveDocumentToLocal(engagementId: string, documentId: string) {
+    if (documentId.startsWith("nda-envelope-")) {
+      return this.downloadEnvelopePdf(engagementId, documentId.slice("nda-envelope-".length));
+    }
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -1092,7 +1136,30 @@ export class ElevationService {
     return wrapElevation(async (): Promise<ElevationLibraryItem[]> => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
-      return listTemplates(this.client, this.tableCache, workspaceId, search, category);
+      let local: ElevationLibraryItem[];
+      try {
+        local = await listTemplates(this.client, this.tableCache, workspaceId, search, category);
+      } catch {
+        local = [];
+      }
+      const remote = await this.webOsLibrary(search, category);
+      const web = remote.ok ? remote.data.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        category: row.category,
+        title: row.title,
+        description: row.description,
+        fileName: row.fileName,
+        updatedAt: row.updatedAt,
+        source: row.source,
+      })) : [];
+      const merged = mergeLibraryItems(web, local.map((row) => ({ ...row, source: row.source ?? "supabase" as const })));
+      const q = search.trim().toLowerCase();
+      return merged.filter((item) => {
+        if (category && category !== "all" && item.category.toLowerCase() !== category.toLowerCase()) return false;
+        if (!q) return true;
+        return `${item.title} ${item.description} ${item.fileName} ${item.category}`.toLowerCase().includes(q);
+      });
     });
   }
 
@@ -1121,10 +1188,15 @@ export class ElevationService {
   }
 
   private async writeTemplateLocal(itemId: string): Promise<{ folder: string; file: string; fileName: string }> {
+    const remote = await this.downloadWebOsLibraryFile({
+      id: itemId.startsWith("builtin:") ? undefined : itemId,
+      name: itemId.startsWith("builtin:") ? itemId.slice("builtin:".length) : undefined,
+    });
+    if (remote.ok) return { folder: remote.data.folder, file: remote.data.file, fileName: remote.data.file.split(/[\\/]/).pop() || "template.bin" };
     if (!this.client) throw new Error("signed out");
     const workspaceId = await this.workspace();
     const file = await downloadTemplatePayload(this.client, this.tableCache, workspaceId, itemId);
-    if (!file) throw new Error("This template has no downloadable file.");
+    if (!file) throw new Error(remote.ok === false ? remote.message : "This template has no downloadable file.");
     const folder = engagementDealFolder(this.config().localWorkingFolder, "Forms and Templates");
     await mkdir(folder, { recursive: true });
     const target = path.win32.join(folder, file.fileName);
@@ -1383,6 +1455,126 @@ export class ElevationService {
   copyClientLinkDraft(draft: ClientLinkDraft): ElevationDataResult<true> {
     if (!draftUrlsAllowed(draft)) return { ok: false, code: "error", message: CLIENT_LINK_COPY.unsafeUrl, retryable: false };
     clipboard.writeText(formatClientLinkDraft(draft));
+    return { ok: true, data: true };
+  }
+
+  private async saveWebOsFile(folderLabel: string, fileName: string, bytes: Uint8Array): Promise<{ folder: string; file: string }> {
+    const folder = engagementDealFolder(this.config().localWorkingFolder, folderLabel);
+    await mkdir(folder, { recursive: true });
+    const target = path.win32.join(folder, fileName);
+    rejectJDrive(target);
+    await writeFile(target, bytes);
+    return { folder, file: target };
+  }
+
+  private desktopFail<T>(result: { ok: false; code: string; message: string; retryable: boolean }): ElevationDataResult<T> {
+    return {
+      ok: false,
+      code: result.code === "signed-out" ? "signed-out" : result.code === "offline" ? "offline" : "error",
+      message: result.message,
+      retryable: result.retryable,
+    };
+  }
+
+  async webOsLibrary(search = "", category = "all"): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsLibraryItem[]>> {
+    if (elevationDemoActive()) return elevationDemo.webOsLibrary(search, category);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const remote = await fetchWebOsLibrary({ token: token.token, search, category });
+    if (remote.ok) return remote;
+    if (!this.client) return this.desktopFail(remote);
+    try {
+      const workspaceId = await this.workspace();
+      const local = await listTemplates(this.client, this.tableCache, workspaceId, search, category);
+      return {
+        ok: true,
+        data: local.map((row) => ({ ...row, source: "workspace" as const })),
+      };
+    } catch {
+      return this.desktopFail(remote);
+    }
+  }
+
+  async downloadWebOsLibraryFile(input: { id?: string; name?: string }): Promise<ElevationDataResult<{ folder: string; file: string }>> {
+    if (elevationDemoActive()) return elevationDemo.downloadWebOsLibraryFile(input);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const file = await fetchWebOsLibraryFile({ token: token.token, id: input.id, name: input.name });
+    if (!file.ok) return this.desktopFail(file);
+    return { ok: true, data: await this.saveWebOsFile("Forms and Templates", file.data.fileName, file.data.bytes) };
+  }
+
+  async openWebOs(pathName = "/"): Promise<ElevationDataResult<true>> {
+    const target = pathName.startsWith("/deals/")
+      ? allowedWebOsDesktopUrl(webOsDealPortalsUrl(pathName.split("/")[2] ?? ""))
+      : allowedWebOsDesktopUrl(pathName === "/templates" ? webOsTemplatesPageUrl() : `https://elevate-web-os.vercel.app${pathName.startsWith("/") ? pathName : `/${pathName}`}`);
+    if (!target) return { ok: false, code: "error", message: "Elevate OS will not open that Elevate Web OS address.", retryable: false };
+    await shell.openExternal(target);
+    return { ok: true, data: true };
+  }
+
+  async searchSop(query: string): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsSopSearch>> {
+    if (elevationDemoActive()) return elevationDemo.searchSop(query);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchWebOsSop({ token: token.token, query });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async searchIndustry(query: string): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsIndustryRow[]>> {
+    if (elevationDemoActive()) return elevationDemo.searchIndustry(query);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchWebOsIndustry({ token: token.token, query });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async listNdaEnvelopes(dealId: string): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsEnvelope[]>> {
+    if (elevationDemoActive()) return elevationDemo.listNdaEnvelopes(dealId);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchWebOsEnvelopes({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async sendNdaEnvelope(input: WebOsEnvelopeSend) {
+    if (elevationDemoActive()) return elevationDemo.sendNdaEnvelope(input);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return { ok: false as const, code: token.code === "signed-out" ? "signed-out" as const : "error" as const, message: token.message, retryable: token.retryable };
+    return sendWebOsEnvelope({ token: token.token, request: input });
+  }
+
+  async downloadEnvelopePdf(dealId: string, envelopeId: string): Promise<ElevationDataResult<{ folder: string; file: string }>> {
+    if (elevationDemoActive()) return elevationDemo.downloadNdaFile("Signed_NDA.pdf");
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const file = await fetchWebOsEnvelopePdf({ token: token.token, dealId, envelopeId });
+    if (!file.ok) return this.desktopFail(file);
+    return { ok: true, data: await this.saveWebOsFile("NDA", file.data.fileName, file.data.bytes) };
+  }
+
+  async downloadBlankNda(dealId: string): Promise<ElevationDataResult<{ folder: string; file: string }>> {
+    if (elevationDemoActive()) return elevationDemo.downloadNdaFile("NDA_Blank_Form.pdf");
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const file = await fetchWebOsBlankNda({ token: token.token, dealId });
+    if (!file.ok) return this.desktopFail(file);
+    return { ok: true, data: await this.saveWebOsFile("NDA", file.data.fileName, file.data.bytes) };
+  }
+
+  async downloadSignedNda(dealId: string, accessId: string): Promise<ElevationDataResult<{ folder: string; file: string }>> {
+    if (elevationDemoActive()) return elevationDemo.downloadNdaFile("Signed_NDA.pdf");
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const file = await fetchWebOsSignedNda({ token: token.token, dealId, accessId });
+    if (!file.ok) return this.desktopFail(file);
+    return { ok: true, data: await this.saveWebOsFile("NDA", file.data.fileName, file.data.bytes) };
+  }
+
+  copyNdaSigningLink(url: string): ElevationDataResult<true> {
+    const allowed = allowedWebOsSigningUrl(url) ?? allowedWebOsDesktopUrl(url);
+    if (!allowed) return { ok: false, code: "error", message: "Elevate OS will not copy that signing link.", retryable: false };
+    clipboard.writeText(allowed);
     return { ok: true, data: true };
   }
 
@@ -1948,9 +2140,26 @@ export class ElevationService {
         cimSection,
       });
       const customPrompt = [request.customPrompt?.trim() ?? "", attached].filter(Boolean).join("\n\n");
+      const knowledgeQuery = haloWebOsKnowledgeQuery({
+        customPrompt: request.customPrompt,
+        skillId: request.skillId,
+        businessName: detail.name,
+        summary: detail.summary,
+      });
+      let knowledge = "";
+      try {
+        const token = await this.advisorAccessToken();
+        if (token.ok) {
+          progress?.onStep?.("Checking SOP and industry knowledge");
+          const loaded = await loadHaloWebOsKnowledge({ token: token.token, query: knowledgeQuery || detail.name });
+          knowledge = formatHaloKnowledgeBlock(loaded);
+        }
+      } catch {
+        knowledge = "";
+      }
       const bundle = buildHaloPromptBundle(snapshot.data.skills, {
         skillId: request.skillId,
-        customPrompt: customPrompt || undefined,
+        customPrompt: [customPrompt, knowledge].filter(Boolean).join("\n\n") || undefined,
         context,
       });
       if ("ok" in bundle && bundle.ok === false) return { ok: false, message: bundle.message };

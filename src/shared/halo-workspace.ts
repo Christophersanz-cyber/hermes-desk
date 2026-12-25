@@ -1,12 +1,23 @@
 export type ElevationHaloNavigateTab =
   | "command-center"
+  | "clients"
+  | "engagements"
+  | "pipeline"
+  | "inbox"
+  | "dataroom"
+  | "templates"
+  | "knowledge"
   | "deal-room"
   | "documents"
   | "checklists"
   | "workbook"
   | "cim"
   | "approvals"
-  | "halo";
+  | "halo"
+  | "audit"
+  | "portal"
+  | "contacts"
+  | "package";
 
 export type ElevationHaloWorkspaceAction =
   | { type: "navigate"; engagementId?: string; tab: ElevationHaloNavigateTab }
