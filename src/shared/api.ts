@@ -100,9 +100,12 @@ export type ElevationDeskApi = {
   signInMfa: (code: string, factorId?: string) => Promise<{ ok: true; mfaRequired: false } | { ok: false; message: string }>;
   signOut: () => Promise<void>;
   commandCenter: () => Promise<ElevationDataResult<ElevationCommandCenter>>;
-  engagements: (search?: string) => Promise<ElevationDataResult<ElevationEngagement[]>>;
+  engagements: (search?: string, view?: "active" | "archived" | "all") => Promise<ElevationDataResult<ElevationEngagement[]>>;
   engagement: (id: string) => Promise<ElevationDataResult<ElevationEngagementDetail | null>>;
   createEngagement: (name: string) => Promise<ElevationDataResult<ElevationEngagementDetail>>;
+  archiveEngagement: (id: string) => Promise<ElevationDataResult<ElevationEngagementDetail>>;
+  restoreEngagement: (id: string) => Promise<ElevationDataResult<ElevationEngagementDetail>>;
+  deleteEngagement: (id: string, confirmName: string) => Promise<ElevationDataResult<true>>;
   setEngagementStage: (id: string, stage: string) => Promise<ElevationDataResult<true>>;
   clients: () => Promise<ElevationDataResult<ElevationClient[]>>;
   pipeline: () => Promise<ElevationDataResult<ElevationPipelineStage[]>>;
@@ -178,6 +181,8 @@ export type ElevationDeskApi = {
   haloSaveSkills: (rows: ElevationHaloSkillRow[]) => Promise<ElevationDataResult<ElevationHaloSkillsSnapshot>>;
   haloRun: (engagementId: string, request: ElevationHaloRunRequest) => Promise<ElevationHaloRunResult>;
   onHaloStream: (listener: (payload: ElevationHaloStreamPayload) => void) => () => void;
+  dealBuild: (request: import("./deal-builder").ElevationDealBuilderRequest) => Promise<import("./deal-builder").ElevationDealBuildResult>;
+  onDealBuildStream: (listener: (payload: import("./deal-builder").ElevationDealBuildStreamPayload) => void) => () => void;
 };
 
 export type BootInfo = {

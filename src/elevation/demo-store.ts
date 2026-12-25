@@ -1,0 +1,170 @@
+import { randomUUID } from "node:crypto";
+import type {
+  ElevationChecklistItem,
+  ElevationContact,
+  ElevationDocument,
+  ElevationEngagement,
+  ElevationEngagementDetail,
+} from "../shared/elevation";
+import { DEMO_ENGAGEMENT_ID, DEMO_WORKSPACE_ID, demoChecklist, demoDocuments, demoEngagementDetail } from "./demo-data";
+
+type DemoDeal = {
+  detail: ElevationEngagementDetail;
+  archived: boolean;
+  documents: ElevationDocument[];
+  contacts: ElevationContact[];
+  checklist: ElevationChecklistItem[];
+};
+
+const seed = (): DemoDeal[] => {
+  const rows: Array<ElevationEngagementDetail> = [
+    demoEngagementDetail(DEMO_ENGAGEMENT_ID)!,
+    demoEngagementDetail("demo-summit-plumbing")!,
+    demoEngagementDetail("demo-river-retail")!,
+  ];
+  return rows.map((detail, index) => ({
+    detail: { ...detail },
+    archived: false,
+    documents: index === 0 ? demoDocuments() : [],
+    contacts: index === 0 ? [{
+      id: "demo-contact-1",
+      entityId: "demo-entity-1",
+      name: "Acme Owner LLC",
+      role: "Primary contact",
+      phone: "(555) 214-8820",
+      email: "owner@acmehvac.example",
+      notes: "Example data",
+    }] : [],
+    checklist: index === 0 ? demoChecklist() : [],
+  }));
+};
+
+let deals = seed();
+
+export function resetDemoStore(): void {
+  deals = seed();
+}
+
+function listRow(deal: DemoDeal): ElevationEngagement {
+  return {
+    id: deal.detail.id,
+    name: deal.detail.name,
+    stage: deal.archived ? "Archived" : deal.detail.stage,
+    value: deal.detail.value,
+    nextStep: deal.detail.nextStep,
+    side: deal.detail.side,
+    archived: deal.archived,
+    archivedAt: deal.archived ? deal.detail.updatedAt : null,
+  };
+}
+
+export function demoListEngagements(search = "", view: "active" | "archived" | "all" = "active"): ElevationEngagement[] {
+  const q = search.trim().toLowerCase();
+  return deals
+    .filter((deal) => (view === "all" ? true : view === "archived" ? deal.archived : !deal.archived))
+    .map(listRow)
+    .filter((row) => !q || `${row.name} ${row.stage} ${row.side}`.toLowerCase().includes(q));
+}
+
+export function demoGetEngagement(id: string): ElevationEngagementDetail | null {
+  const deal = deals.find((row) => row.detail.id === id);
+  if (!deal) return null;
+  return {
+    ...deal.detail,
+    stage: deal.archived ? "Archived" : deal.detail.stage,
+    archived: deal.archived,
+    archivedAt: deal.archived ? deal.detail.updatedAt : null,
+  };
+}
+
+export function demoCreateEngagement(input: {
+  name: string;
+  side?: string;
+  summary?: string;
+  value?: number | null;
+  stage?: string;
+}): ElevationEngagementDetail {
+  const id = `demo-${randomUUID().slice(0, 8)}`;
+  const detail: ElevationEngagementDetail = {
+    id,
+    name: input.name.trim().slice(0, 200) || "New engagement",
+    stage: input.stage?.trim() || "Intake",
+    value: input.value ?? null,
+    nextStep: "Halo is building this engagement from the dropped files.",
+    side: input.side?.trim() || "sell",
+    summary: input.summary?.trim() || "",
+    clientName: input.name.trim(),
+    updatedAt: new Date().toISOString(),
+    workspaceId: DEMO_WORKSPACE_ID,
+    contactPhone: "",
+    contactEmail: "",
+    closingDate: null,
+    closingStatus: "Intake",
+    milestones: "",
+    archived: false,
+    archivedAt: null,
+  };
+  deals = [{ detail, archived: false, documents: [], contacts: [], checklist: [] }, ...deals];
+  return { ...detail };
+}
+
+export function demoArchiveEngagement(id: string): ElevationEngagementDetail {
+  const deal = deals.find((row) => row.detail.id === id);
+  if (!deal) throw new Error("Engagement not found.");
+  deal.archived = true;
+  deal.detail = { ...deal.detail, updatedAt: new Date().toISOString(), archived: true };
+  return demoGetEngagement(id)!;
+}
+
+export function demoRestoreEngagement(id: string): ElevationEngagementDetail {
+  const deal = deals.find((row) => row.detail.id === id);
+  if (!deal) throw new Error("Engagement not found.");
+  deal.archived = false;
+  deal.detail = { ...deal.detail, stage: deal.detail.stage === "Archived" ? "Intake" : deal.detail.stage, updatedAt: new Date().toISOString(), archived: false, archivedAt: null };
+  return demoGetEngagement(id)!;
+}
+
+export function demoDeleteEngagement(id: string, confirmName: string): void {
+  const deal = deals.find((row) => row.detail.id === id);
+  if (!deal) throw new Error("Engagement not found.");
+  if (confirmName.trim() !== deal.detail.name.trim()) {
+    throw new Error("Type the exact engagement name to confirm delete.");
+  }
+  deals = deals.filter((row) => row.detail.id !== id);
+}
+
+export function demoDealDocuments(id: string): ElevationDocument[] {
+  return (deals.find((row) => row.detail.id === id)?.documents ?? []).map((row) => ({ ...row }));
+}
+
+export function demoAddDocument(id: string, doc: ElevationDocument): void {
+  const deal = deals.find((row) => row.detail.id === id);
+  if (!deal) return;
+  deal.documents = [doc, ...deal.documents];
+}
+
+export function demoDealContacts(id: string): ElevationContact[] {
+  return (deals.find((row) => row.detail.id === id)?.contacts ?? []).map((row) => ({ ...row }));
+}
+
+export function demoSaveContact(id: string, contact: ElevationContact): ElevationContact {
+  const deal = deals.find((row) => row.detail.id === id);
+  if (!deal) throw new Error("Engagement not found.");
+  const saved = { ...contact, id: contact.id || `ct-${randomUUID().slice(0, 8)}`, entityId: contact.entityId || `en-${randomUUID().slice(0, 8)}` };
+  deal.contacts = [...deal.contacts.filter((row) => row.id !== saved.id), saved];
+  return saved;
+}
+
+export function demoDealChecklist(id: string): ElevationChecklistItem[] {
+  return (deals.find((row) => row.detail.id === id)?.checklist ?? []).map((row) => ({ ...row }));
+}
+
+export function demoSetChecklist(id: string, items: ElevationChecklistItem[]): void {
+  const deal = deals.find((row) => row.detail.id === id);
+  if (!deal) return;
+  deal.checklist = items.map((row) => ({ ...row }));
+}
+
+export function demoCommandEngagements(): ElevationEngagement[] {
+  return demoListEngagements("", "active").slice(0, 8);
+}

@@ -36,21 +36,28 @@ export function mapEngagement(row: LooseRow): {
   summary: string;
   clientName: string;
   updatedAt: string | null;
+  archived: boolean;
+  archivedAt: string | null;
 } {
   const name = pickString(row, ["name", "title", "company_name", "company", "deal_name"], "Untitled engagement");
   const stage = pickString(row, ["stage", "pipeline_stage", "status_label", "phase"], "—");
   const side = pickString(row, ["side", "deal_side", "transaction_type", "type"], "");
   const value = pickNumber(row, ["value", "deal_value", "value_usd", "amount", "enterprise_value"]);
+  const archivedAt = pickIso(row, ["archived_at", "archivedAt"]);
+  const status = pickString(row, ["status", "lifecycle", "state"], "").toLowerCase();
+  const archived = Boolean(archivedAt) || status === "archived" || /^archived$/i.test(stage);
   return {
     id: pickString(row, ["id"], ""),
     name,
-    stage,
+    stage: archived && !/^archived$/i.test(stage) ? stage : stage,
     value,
     nextStep: pickString(row, ["next_step", "nextStep", "next_action"], ""),
     side,
     summary: pickString(row, ["summary", "description", "notes"], ""),
     clientName: pickString(row, ["client_name", "clientName", "company_name"], ""),
     updatedAt: pickIso(row, ["updated_at", "updatedAt", "modified_at"]),
+    archived,
+    archivedAt,
   };
 }
 

@@ -1837,6 +1837,138 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01616") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1100);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      const theme = process.env.HERMES_DESK_HALO_SHOT_THEME === "light" ? "light" : "dark";
+      desk.updateSettings({ theme, themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const save = async (name: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        await contents.capturePage();
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      const waitFor = async (selector: string, timeoutMs = 12000) => {
+        const started = Date.now();
+        while (Date.now() - started < timeoutMs) {
+          const found = await contents.executeJavaScript(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+          if (found) return true;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        return false;
+      };
+      const waitForText = async (selector: string, text: string, timeoutMs = 12000) => {
+        const started = Date.now();
+        while (Date.now() - started < timeoutMs) {
+          const found = await contents.executeJavaScript(`(() => [...document.querySelectorAll(${JSON.stringify(selector)})].some((node) => (node.textContent || "").includes(${JSON.stringify(text)})))()`);
+          if (found) return true;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        return false;
+      };
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await clickText("button", "New Deal with Halo");
+      await waitFor(".elevation-deal-builder");
+      await clickText("button", "Choose files");
+      await waitFor(".elevation-builder-files li");
+      await contents.executeJavaScript(`(() => {
+        const select = document.querySelector(".elevation-deal-builder select");
+        if (select instanceof HTMLSelectElement) {
+          select.value = "sell_side";
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        const area = document.querySelector(".elevation-deal-builder textarea");
+        if (area instanceof HTMLTextAreaElement) {
+          area.focus();
+          area.select();
+        }
+      })()`);
+      contents.insertText("Create a sell-side engagement for Harborlight Manufacturing LLC.");
+      const instructed = await (async () => {
+        const started = Date.now();
+        while (Date.now() - started < 4000) {
+          const value = String(await contents.executeJavaScript(`document.querySelector(".elevation-deal-builder textarea")?.value || ""`));
+          if (value.includes("Harborlight Manufacturing LLC")) return true;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        return false;
+      })();
+      if (!instructed) throw new Error("Deal builder instructions did not stick.");
+      if (!await waitFor(".elevation-deal-builder")) throw new Error("Deal builder closed before the screenshot.");
+      await save(`deal-builder-${theme}.png`);
+      await clickText("button", "Build engagement");
+      const built = await waitFor(".elevation-build-summary", 20000);
+      if (!built) {
+        const failed = await contents.executeJavaScript(`(() => ({
+          error: document.querySelector(".elevation-builder-error")?.textContent || "",
+          thinking: document.querySelector("[data-testid='halo-thinking']")?.textContent || "",
+          modal: document.querySelector(".elevation-deal-builder")?.innerText?.slice(0, 1800) || "",
+        }))()`);
+        await save(`deal-builder-failed-${theme}.png`);
+        throw new Error(`Deal builder summary did not appear. ${JSON.stringify(failed)}`);
+      }
+      await contents.executeJavaScript(`(() => {
+        const modal = document.querySelector(".elevation-deal-builder");
+        const summary = document.querySelector(".elevation-build-summary");
+        if (modal instanceof HTMLElement && summary instanceof HTMLElement) {
+          modal.scrollTop = Math.max(0, summary.offsetTop - 16);
+        }
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await save(`deal-builder-summary-${theme}.png`);
+      await clickText(".elevation-deal-builder button", "Close");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await clickText(".elevation-tabs button", "Engagements");
+      if (!await waitForText(".elevation-engagements h3, .elevation-panel h3", "Active engagements")) {
+        throw new Error("Engagements list did not open.");
+      }
+      await clickText(".elevation-row-actions .text-btn", "Archive");
+      if (!await waitForText("body", "Harborlight Manufacturing LLC archived")) throw new Error("Archive did not finish.");
+      await clickText(".elevation-view-toggle button", "Archived");
+      if (!await waitForText(".elevation-panel h3", "Archived engagements")) {
+        throw new Error("Archived engagements view did not open.");
+      }
+      await save(`engagements-archived-${theme}.png`);
+      const archivedName = String(await contents.executeJavaScript(`(() => document.querySelector(".elevation-table tbody tr td")?.textContent || "")()`) ?? "").trim();
+      await clickText(".elevation-row-actions .text-btn.danger", "Delete");
+      if (!await waitFor("input[aria-label='Type the exact engagement name']")) {
+        throw new Error("Delete confirmation did not open.");
+      }
+      await contents.executeJavaScript(`(() => {
+        const input = document.querySelector("input[aria-label='Type the exact engagement name']");
+        if (input instanceof HTMLInputElement) {
+          input.focus();
+          input.select();
+        }
+      })()`);
+      contents.insertText(archivedName);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await save(`engagement-delete-${theme}.png`);
+    } catch (error) {
+      logMain(`v01616 capture ${error instanceof Error ? (error.stack || error.message) : String(error)}`);
+      process.exitCode = 1;
+    }
+    quitting = true;
+    app.exit(typeof process.exitCode === "number" ? process.exitCode : 0);
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "appearance") {
     if (mainWindow) {
       mainWindow.setSize(1440, 1100);

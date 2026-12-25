@@ -95,6 +95,9 @@ export function ElevationEngagementRoom({
   onBack,
   onOpenSettings,
   onRefreshDetail,
+  onArchive,
+  onRestore,
+  onDelete,
   initialTab = "overview",
 }: {
   detail: ElevationEngagementDetail;
@@ -102,6 +105,9 @@ export function ElevationEngagementRoom({
   onBack: () => void;
   onOpenSettings: () => void;
   onRefreshDetail: () => void;
+  onArchive?: () => void;
+  onRestore?: () => void;
+  onDelete?: () => void;
   initialTab?: DealTab;
 }) {
   const api = window.hermesDesk.elevation;
@@ -416,7 +422,15 @@ export function ElevationEngagementRoom({
           <h2>{detail.name}</h2>
           <p className="meta">{detail.clientName} · {detail.stage} · {formatMoney(detail.value)}</p>
         </div>
-        <span className="elevation-live-pill">Saved to {savedFolder}</span>
+        <div className="elevation-deal-actions">
+          <span className="elevation-live-pill">Saved to {savedFolder}</span>
+          {detail.archived ? (
+            <button className="text-btn" type="button" onClick={onRestore}>Restore</button>
+          ) : (
+            <button className="text-btn" type="button" onClick={onArchive}>Archive</button>
+          )}
+          <button className="text-btn danger" type="button" onClick={onDelete}>Delete engagement</button>
+        </div>
       </header>
       <nav className="elevation-subtabs" aria-label="Engagement sections">
         {DEAL_TABS.map((item) => (

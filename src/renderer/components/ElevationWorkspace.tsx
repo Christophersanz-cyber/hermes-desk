@@ -4,6 +4,10 @@ import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-
 import type { ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
 import { ElevationEngagementRoom } from "./ElevationEngagementRoom";
 import { ElevationFormsTemplates } from "./ElevationFormsTemplates";
+import { ElevationDealBuilder } from "./ElevationDealBuilder";
+import { ElevationDeleteModal } from "./ElevationDeleteModal";
+import type { HaloAttachment } from "../halo-attachments";
+import type { ElevationEngagementListView } from "../../shared/elevation";
 import {
   formatMoney,
   type ElevationApprovalGate,
@@ -106,6 +110,13 @@ export function ElevationWorkspace({
   const [dealInitialTab, setDealInitialTab] = useState<"overview" | "workbook">("overview");
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [workbookFlash, setWorkbookFlash] = useState(false);
+  const [listView, setListView] = useState<ElevationEngagementListView>("active");
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [builderFiles, setBuilderFiles] = useState<HaloAttachment[]>([]);
+  const [builderInstructions, setBuilderInstructions] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<ElevationEngagement | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const refreshAuth = useCallback(() => {
     void api?.authStatus().then(setAuth);
@@ -135,7 +146,7 @@ export function ElevationWorkspace({
   }, [active, refreshAuth]);
 
   const command = useLoad(() => api?.commandCenter() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
-  const engagementsLoad = useLoad(() => api?.engagements(search) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, search, auth?.signedIn]);
+  const engagementsLoad = useLoad(() => api?.engagements(search, tab === "engagements" ? listView : "active") ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, search, auth?.signedIn, listView]);
   const clientsLoad = useLoad(() => api?.clients() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const pipelineLoad = useLoad(() => api?.pipeline() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const inboxLoad = useLoad(() => api?.inbox() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
@@ -322,6 +333,26 @@ export function ElevationWorkspace({
               if (result.ok && result.data) setDetail(result.data);
             });
           }}
+          onArchive={() => {
+            void api?.archiveEngagement(detail.id).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(`${detail.name} archived.`);
+              setOpenEngagementId(null);
+              setDetail(null);
+              engagementsLoad.reload();
+              command.reload();
+            });
+          }}
+          onRestore={() => {
+            void api?.restoreEngagement(detail.id).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setDetail(result.data);
+              setNotice(`${detail.name} restored.`);
+              engagementsLoad.reload();
+              command.reload();
+            });
+          }}
+          onDelete={() => { setDeleteError(""); setDeleteTarget(detail); }}
         />
       );
     }
@@ -332,6 +363,7 @@ export function ElevationWorkspace({
         <CommandCenterView
           data={command.data!}
           onNew={() => setTab("engagements")}
+          onNewDealWithHalo={() => { setBuilderFiles([]); setBuilderInstructions(""); setBuilderOpen(true); }}
           onOpenEngagement={openEngagement}
           onOpenWorkbook={openWorkbookFromCommand}
           onImportFromLocal={importFromLocalDrive}
@@ -350,6 +382,26 @@ export function ElevationWorkspace({
           onOpen={openEngagement}
           newName={newName}
           onNewName={setNewName}
+          listView={listView}
+          onListView={setListView}
+          onNewDealWithHalo={() => { setBuilderFiles([]); setBuilderInstructions(""); setBuilderOpen(true); }}
+          onArchive={(row) => {
+            void api?.archiveEngagement(row.id).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(`${row.name} archived.`);
+              engagementsLoad.reload();
+              command.reload();
+            });
+          }}
+          onRestore={(row) => {
+            void api?.restoreEngagement(row.id).then((result) => {
+              if (!result.ok) { setNotice(result.message); return; }
+              setNotice(`${row.name} restored.`);
+              engagementsLoad.reload();
+              command.reload();
+            });
+          }}
+          onDelete={(row) => { setDeleteError(""); setDeleteTarget(row); }}
           onCreate={() => {
             void api?.createEngagement(newName).then((result) => {
               if (!result.ok) { setNotice(result.message); return; }
@@ -482,14 +534,56 @@ export function ElevationWorkspace({
         engagementId={openEngagementId}
         onNavigate={onHaloNavigate}
         onNotice={setNotice}
+        onStartDealBuild={(files, instructions) => {
+          setBuilderFiles(files);
+          setBuilderInstructions(instructions);
+          setBuilderOpen(true);
+        }}
       />
+      <ElevationDealBuilder
+        open={builderOpen}
+        seedFiles={builderFiles}
+        seedInstructions={builderInstructions}
+        onClose={() => setBuilderOpen(false)}
+        onNotice={setNotice}
+        onOpenEngagement={(id) => {
+          setBuilderOpen(false);
+          engagementsLoad.reload();
+          command.reload();
+          openEngagement(id);
+        }}
+      />
+      {deleteTarget && (
+        <ElevationDeleteModal
+          engagementName={deleteTarget.name}
+          busy={deleteBusy}
+          error={deleteError}
+          onCancel={() => { setDeleteTarget(null); setDeleteError(""); }}
+          onConfirm={(typed) => {
+            setDeleteBusy(true);
+            void api?.deleteEngagement(deleteTarget.id, typed).then((result) => {
+              setDeleteBusy(false);
+              if (!result.ok) { setDeleteError(result.message); return; }
+              setNotice(`${deleteTarget.name} deleted.`);
+              setDeleteTarget(null);
+              if (openEngagementId === deleteTarget.id) {
+                setOpenEngagementId(null);
+                setDetail(null);
+              }
+              engagementsLoad.reload();
+              command.reload();
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function CommandCenterView({ data, onNew, onOpenEngagement, onOpenWorkbook, onImportFromLocal, onElevationGoogleDrive }: {
+function CommandCenterView({ data, onNew, onNewDealWithHalo, onOpenEngagement, onOpenWorkbook, onImportFromLocal, onElevationGoogleDrive }: {
   data: ElevationCommandCenter;
   onNew: () => void;
+  onNewDealWithHalo: () => void;
   onOpenEngagement: (id: string) => void;
   onOpenWorkbook: () => void;
   onImportFromLocal: () => void;
@@ -507,9 +601,13 @@ function CommandCenterView({ data, onNew, onOpenEngagement, onOpenWorkbook, onIm
           <button className="text-btn" type="button" onClick={onImportFromLocal}>Import from C:\</button>
           <button className="text-btn" type="button" onClick={onOpenWorkbook}>Workbook & CIM</button>
           <button className="text-btn" type="button" onClick={onElevationGoogleDrive}>Elevation Google Drive</button>
-          <button className="text-btn primary" type="button" onClick={onNew}>+ New Engagement</button>
+          <button className="text-btn" type="button" onClick={onNew}>+ New Engagement</button>
+          <button className="text-btn primary" type="button" onClick={onNewDealWithHalo}>New Deal with Halo</button>
         </div>
       </div>
+      <button className="elevation-dropzone elevation-dropzone-inline" type="button" onClick={onNewDealWithHalo}>
+        Drop files here or choose New Deal with Halo to build a sell-side, buy-side, or loan origination engagement.
+      </button>
       <div className="elevation-kpis">
         <KpiCard title="Active Engagements" value={String(kpis.activeEngagements)} note={kpis.activeEngagementsNote} />
         <KpiCard title="Pipeline Value" value={formatMoney(kpis.pipelineValue)} note={`Across ${kpis.pipelineOpportunities} opportunities`} />
@@ -534,22 +632,37 @@ function KpiCard({ title, value, note }: { title: string; value: string; note: s
   );
 }
 
-function EngagementTable({ title, rows, onOpen }: { title: string; rows: ElevationEngagement[]; onOpen?: (id: string) => void }) {
+function EngagementTable({ title, rows, onOpen, onArchive, onRestore, onDelete }: {
+  title: string;
+  rows: ElevationEngagement[];
+  onOpen?: (id: string) => void;
+  onArchive?: (row: ElevationEngagement) => void;
+  onRestore?: (row: ElevationEngagement) => void;
+  onDelete?: (row: ElevationEngagement) => void;
+}) {
+  const actions = Boolean(onArchive || onRestore || onDelete);
   return (
     <section className="elevation-panel">
       <h3>{title}</h3>
       <table className="elevation-table">
-        <thead><tr><th>Engagement</th><th>Stage</th><th>Value</th><th>Next step</th></tr></thead>
+        <thead><tr><th>Engagement</th><th>Stage</th><th>Value</th><th>Next step</th>{actions ? <th>Actions</th> : null}</tr></thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.id} className={onOpen ? "elevation-click-row" : ""} onClick={onOpen ? () => onOpen(row.id) : undefined}>
               <td>{row.name}</td>
-              <td><span className="elevation-pill">{row.stage}</span></td>
+              <td><span className="elevation-pill">{row.archived ? "Archived" : row.stage}</span></td>
               <td>{formatMoney(row.value)}</td>
               <td>{row.nextStep || "—"}</td>
+              {actions ? (
+                <td className="elevation-row-actions" onClick={(event) => event.stopPropagation()}>
+                  {onRestore ? <button className="text-btn" type="button" onClick={() => onRestore(row)}>Restore</button> : null}
+                  {onArchive ? <button className="text-btn" type="button" onClick={() => onArchive(row)}>Archive</button> : null}
+                  {onDelete ? <button className="text-btn danger" type="button" onClick={() => onDelete(row)}>Delete</button> : null}
+                </td>
+              ) : null}
             </tr>
           ))}
-          {rows.length === 0 && <tr><td colSpan={4}>No engagements yet.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={actions ? 5 : 4}>No engagements yet.</td></tr>}
         </tbody>
       </table>
     </section>
@@ -578,6 +691,7 @@ function UploadList({ uploads }: { uploads: ElevationCommandCenter["uploads"] })
 
 function EngagementsView({
   rows, loading, search, onSearch, onOpen, newName, onNewName, onCreate,
+  listView, onListView, onNewDealWithHalo, onArchive, onRestore, onDelete,
 }: {
   rows: ElevationEngagement[];
   loading: boolean;
@@ -587,6 +701,12 @@ function EngagementsView({
   newName: string;
   onNewName: (value: string) => void;
   onCreate: () => void;
+  listView: ElevationEngagementListView;
+  onListView: (view: ElevationEngagementListView) => void;
+  onNewDealWithHalo: () => void;
+  onArchive: (row: ElevationEngagement) => void;
+  onRestore: (row: ElevationEngagement) => void;
+  onDelete: (row: ElevationEngagement) => void;
 }) {
   return (
     <div className="elevation-engagements">
@@ -594,8 +714,22 @@ function EngagementsView({
         <input aria-label="Search engagements" className="elevation-search" placeholder="Search engagements" value={search} onChange={(event) => onSearch(event.target.value)} />
         <input aria-label="New engagement name" placeholder="New engagement name" value={newName} onChange={(event) => onNewName(event.target.value)} />
         <button className="text-btn primary" type="button" onClick={onCreate} disabled={!newName.trim()}>Create</button>
+        <button className="text-btn primary" type="button" onClick={onNewDealWithHalo}>New Deal with Halo</button>
       </div>
-      {loading ? <p className="meta">Loading engagements…</p> : <EngagementTable title="All engagements" rows={rows} onOpen={onOpen} />}
+      <div className="elevation-view-toggle" role="tablist" aria-label="Engagement list filter">
+        <button type="button" className={listView === "active" ? "on" : ""} onClick={() => onListView("active")}>Active</button>
+        <button type="button" className={listView === "archived" ? "on" : ""} onClick={() => onListView("archived")}>Archived</button>
+      </div>
+      {loading ? <p className="meta">Loading engagements…</p> : (
+        <EngagementTable
+          title={listView === "archived" ? "Archived engagements" : "Active engagements"}
+          rows={rows}
+          onOpen={onOpen}
+          onArchive={listView === "active" ? onArchive : undefined}
+          onRestore={listView === "archived" ? onRestore : undefined}
+          onDelete={onDelete}
+        />
+      )}
     </div>
   );
 }

@@ -13,9 +13,12 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:cancel-mfa", wrap(() => { service.cancelPendingMfa(); return true; }));
   ipcMain.handle("elevation:sign-out", wrap(() => service.signOut()));
   ipcMain.handle("elevation:command-center", wrap(() => service.commandCenter()));
-  ipcMain.handle("elevation:engagements", wrap((search) => service.listEngagements(String(search ?? ""))));
+  ipcMain.handle("elevation:engagements", wrap((search, view) => service.listEngagements(String(search ?? ""), (view === "archived" || view === "all" ? view : "active"))));
   ipcMain.handle("elevation:engagement", wrap((id) => service.getEngagement(String(id ?? ""))));
   ipcMain.handle("elevation:engagement-create", wrap((name) => service.createEngagement(String(name ?? ""))));
+  ipcMain.handle("elevation:engagement-archive", wrap((id) => service.archiveEngagement(String(id ?? ""))));
+  ipcMain.handle("elevation:engagement-restore", wrap((id) => service.restoreEngagement(String(id ?? ""))));
+  ipcMain.handle("elevation:engagement-delete", wrap((id, confirmName) => service.deleteEngagement(String(id ?? ""), String(confirmName ?? ""))));
   ipcMain.handle("elevation:engagement-stage", wrap((id, stage) => service.setEngagementStage(String(id ?? ""), String(stage ?? ""))));
   ipcMain.handle("elevation:clients", wrap(() => service.listClients()));
   ipcMain.handle("elevation:pipeline", wrap(() => service.pipeline()));
@@ -80,7 +83,7 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:halo-skills-save", wrap((rows) => service.haloSaveSkills(Array.isArray(rows) ? rows as never : [])));
 }
 
-function cleanAttachments(raw: unknown, allowed?: (filePath: string) => boolean): ElevationHaloAttachment[] {
+function cleanAttachments(raw: unknown, allowed?: (filePath: string) => boolean, max = 8): ElevationHaloAttachment[] {
   if (!Array.isArray(raw)) return [];
   const files: ElevationHaloAttachment[] = [];
   for (const item of raw) {
@@ -96,7 +99,7 @@ function cleanAttachments(raw: unknown, allowed?: (filePath: string) => boolean)
       bytes: typeof row.bytes === "number" ? row.bytes : undefined,
     });
   }
-  return files.slice(0, 8);
+  return files.slice(0, max);
 }
 
 export function registerElevationHaloRunIpc(
@@ -134,6 +137,41 @@ export function registerElevationHaloRunIpc(
       }, trace.progress());
     } catch (error) {
       const message = redact(error instanceof Error ? error.message : "Halo could not run.");
+      throw new Error(message.slice(0, 300), { cause: error });
+    }
+  });
+
+  ipcMain.handle("elevation:deal-build", async (event, request) => {
+    try {
+      const body = (request ?? {}) as {
+        requestId?: string;
+        files?: unknown;
+        engagementType?: string;
+        instructions?: string;
+      };
+      const requestId = String(body.requestId ?? "");
+      const send = (payload: unknown) => {
+        if (event.sender.isDestroyed()) return;
+        event.sender.send("elevation:deal-build-stream", payload);
+      };
+      const trace = new HaloTrace(requestId, send);
+      trace.start();
+      const files = cleanAttachments(body.files, undefined, 12);
+      const engagementType = body.engagementType === "sell_side" || body.engagementType === "buy_side" || body.engagementType === "loan_origination"
+        ? body.engagementType
+        : "auto";
+      const result = await service.dealBuild({
+        requestId,
+        files,
+        engagementType,
+        instructions: typeof body.instructions === "string" ? body.instructions : "",
+      }, trace.progress());
+      if (result.ok) {
+        send({ ...trace.snapshot(), summary: result.summary, text: trace.snapshot().text });
+      }
+      return result;
+    } catch (error) {
+      const message = redact(error instanceof Error ? error.message : "Halo could not build this engagement.");
       throw new Error(message.slice(0, 300), { cause: error });
     }
   });
