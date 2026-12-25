@@ -11,6 +11,7 @@ import {
   restoreHiddenTool,
   navigationAllowed,
   oauthRedirectPolicy,
+  toolPopupAllowed,
   onSideRail,
   RAIL_TOOL_IDS,
   SIGN_IN_REDIRECT_MESSAGE,
@@ -60,6 +61,41 @@ describe("tool navigation", () => {
     expect(oauthRedirectPolicy("https://evil.example/oauth/callback?code=x&state=y", ["nousresearch.com"])).toBe("hold");
     expect(SIGN_IN_REDIRECT_MESSAGE).toContain("email code");
     expect(SIGN_IN_REDIRECT_MESSAGE).toContain("Open links from other domains in this view");
+  });
+
+  it("keeps Grok sign-in and standard identity providers in the tile", () => {
+    const grok = BUILTIN_TOOLS.find((tool) => tool.id === "grok");
+    if (!grok) throw new Error("missing grok");
+    const allowed = [
+      "https://accounts.x.ai/sign-in?redirect=grok-com",
+      "https://accounts.google.com/o/oauth2/v2/auth",
+      "https://x.com/i/oauth2/authorize",
+      "https://appleid.apple.com/auth/authorize",
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+      "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/",
+      "https://github.com/login/oauth/authorize",
+      "https://oauth2.googleapis.com/",
+      "https://login.windows.net/common",
+      "https://login.microsoftonline.com/",
+      "https://newassets.hcaptcha.com/captcha/",
+      "https://www.google.com/recaptcha/api2/anchor",
+      "https://www.recaptcha.net/recaptcha/api2/anchor",
+    ];
+    for (const url of allowed) {
+      expect(navigationAllowed(url, grok.hosts, false), url).toBe(true);
+      expect(oauthRedirectPolicy(url, grok.hosts, false), url).toBe("allow");
+    }
+    expect(navigationAllowed("https://grok.com/", grok.hosts, false)).toBe(true);
+    expect(navigationAllowed("https://example.com/", grok.hosts, false)).toBe(false);
+    expect(navigationAllowed("https://news.example.net/world", grok.hosts, false)).toBe(false);
+    expect(navigationAllowed("https://example.com/", grok.hosts, true)).toBe(true);
+    expect(navigationAllowed("https://github.com/", grok.hosts, false)).toBe(false);
+    expect(navigationAllowed("https://abcd.supabase.co/auth/v1/authorize", grok.hosts, false)).toBe(true);
+    expect(navigationAllowed("https://abcd.supabase.co/rest/v1/notes", grok.hosts, false)).toBe(false);
+    expect(navigationAllowed("https://www.google.com/", grok.hosts, false)).toBe(false);
+    expect(toolPopupAllowed("about:blank", grok.hosts, false)).toBe(true);
+    expect(toolPopupAllowed("https://accounts.google.com/o/oauth2/v2/auth", grok.hosts, false)).toBe(true);
+    expect(toolPopupAllowed("https://example.com/", grok.hosts, false)).toBe(false);
   });
 
   it("rejects a custom tool that is not https", () => {

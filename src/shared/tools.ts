@@ -116,24 +116,87 @@ export function defaultToolsDocument(): ToolsDocument {
   return { schema: 1, order: BUILTIN_TOOLS.map((tool) => tool.id), overrides: {}, custom: [] };
 }
 
+function hostMatches(host: string, suffix: string): boolean {
+  return host === suffix || host.endsWith(`.${suffix}`);
+}
+
+function pathIs(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+function githubAuthPath(pathname: string): boolean {
+  if (
+    pathIs(pathname, "/login")
+    || pathIs(pathname, "/logout")
+    || pathIs(pathname, "/session")
+    || pathIs(pathname, "/sessions")
+    || pathIs(pathname, "/oauth")
+    || pathIs(pathname, "/signup")
+    || pathIs(pathname, "/password_reset")
+    || pathIs(pathname, "/u2f")
+    || pathIs(pathname, "/webauthn")
+  ) return true;
+  return /^\/(orgs|enterprises)\/[^/]+\/sso(\/|$)/.test(pathname);
+}
+
+/** Host-wide identity, SSO, and challenge providers that stay inside a tile. */
 function isAuthHost(host: string): boolean {
-  if (host === "accounts.google.com" || host === "myaccount.google.com" || host === "accounts.youtube.com") return true;
+  if (
+    host === "accounts.google.com"
+    || host === "myaccount.google.com"
+    || host === "accounts.youtube.com"
+    || host === "oauth2.googleapis.com"
+    || host === "appleid.apple.com"
+    || host === "idmsa.apple.com"
+    || host === "login.microsoftonline.com"
+    || host === "login.live.com"
+    || host === "account.live.com"
+    || host === "login.windows.net"
+    || host === "challenges.cloudflare.com"
+  ) return true;
   const suffixes = [
+    "x.ai",
+    "x.com",
+    "twitter.com",
+    "spacexsi.com",
     "microsoftonline.com",
     "live.com",
+    "msauth.net",
+    "msftauth.net",
     "apple.com",
     "icloud.com",
-    "github.com",
     "auth0.com",
     "workos.com",
     "privy.io",
     "okta.com",
     "oktacdn.com",
+    "oktapreview.com",
+    "onelogin.com",
     "duosecurity.com",
+    "hcaptcha.com",
+    "recaptcha.net",
   ];
-  if (suffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) return true;
+  if (suffixes.some((suffix) => hostMatches(host, suffix))) return true;
   if (host === "clerk.com" || host.endsWith(".clerk.com") || host === "clerk.accounts.dev" || host.endsWith(".clerk.accounts.dev")) return true;
+  if (host.startsWith("clerk.")) return true;
   return false;
+}
+
+/** Sign-in hops that are limited to auth paths on a broader site. */
+function isAuthUrl(parsed: URL): boolean {
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (isAuthHost(host)) return true;
+  const pathname = parsed.pathname || "/";
+  if (host === "github.com" || host === "www.github.com") return githubAuthPath(pathname);
+  if (hostMatches(host, "supabase.co")) return pathIs(pathname, "/auth");
+  if (host === "google.com" || host === "www.google.com") return pathIs(pathname, "/recaptcha");
+  return false;
+}
+
+export function toolPopupAllowed(url: string, toolHosts: readonly string[], openAllHttps = false): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed === "about:blank" || trimmed.startsWith("about:blank#") || trimmed.startsWith("about:blank?")) return true;
+  return navigationAllowed(trimmed, toolHosts, openAllHttps);
 }
 
 export function isPrivateHost(hostname: string): boolean {
@@ -172,7 +235,8 @@ export function navigationAllowed(url: string, toolHosts: readonly string[], ope
   if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
   if (isPrivateHost(parsed.hostname)) return false;
   if (openAllHttps) return true;
-  return hostAllowed(parsed.hostname, toolHosts);
+  if (hostAllowed(parsed.hostname, toolHosts)) return true;
+  return isAuthUrl(parsed);
 }
 
 export function oauthRedirectPolicy(url: string, toolHosts: readonly string[], openAllHttps = false): "allow" | "hold" {

@@ -1,7 +1,7 @@
 import { BaseWindow, session, WebContentsView, shell, type WebContents } from "electron";
 import { IMAGINATION_TOOL_ID } from "../shared/imagination";
 import { imaginationPackFix } from "../shared/imagination-pack";
-import { navigationAllowed, oauthRedirectPolicy, SIGN_IN_REDIRECT_MESSAGE, toolSessionPartition, type ToolSpec } from "../shared/tools";
+import { navigationAllowed, oauthRedirectPolicy, SIGN_IN_REDIRECT_MESSAGE, toolPopupAllowed, toolSessionPartition, type ToolSpec } from "../shared/tools";
 
 const views = new Map<string, WebContentsView>();
 const specs = new Map<string, ToolSpec>();
@@ -49,7 +49,8 @@ function attachGuards(contents: WebContents, id: string): void {
   };
   contents.setWindowOpenHandler(({ url }) => {
     const tool = specs.get(id);
-    if (!allow(url)) {
+    const popupOk = Boolean(tool) && toolPopupAllowed(url, tool?.hosts ?? [], tool?.openAllHttps === true);
+    if (!popupOk) {
       if (url.startsWith("https:")) void shell.openExternal(url);
       return { action: "deny" };
     }
@@ -72,10 +73,11 @@ function attachGuards(contents: WebContents, id: string): void {
   });
   contents.on("will-redirect", (event, url) => {
     const tool = specs.get(id);
-    const decision = tool ? oauthRedirectPolicy(url, tool.hosts, tool.openAllHttps) : "hold";
+    const target = event.url || url;
+    const decision = tool ? oauthRedirectPolicy(target, tool.hosts, tool.openAllHttps) : "hold";
     if (decision === "allow") return;
     event.preventDefault();
-    showSignInHold(contents);
+    if (event.isMainFrame !== false) showSignInHold(contents);
   });
   contents.on("did-create-window", (popup) => {
     attachGuards(popup.webContents, id);
