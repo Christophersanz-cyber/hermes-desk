@@ -4,12 +4,14 @@ export const ELEVATION_LOCAL_FOLDER_DEFAULT = "C:\\Elevation HFC\\Deals";
 
 export type ElevationHaloEngine = "default" | "claude-code" | "codex" | "ollama";
 
-export type ElevationHaloSkillId =
+export type ElevationHaloBuiltinSkillId =
   | "financial-extraction"
   | "sde-ebitda-review"
   | "cim-section-draft"
   | "client-checklist-followup"
   | "deal-readiness-red-flags";
+
+export type ElevationHaloSkillId = ElevationHaloBuiltinSkillId | (string & {});
 
 export type ElevationHaloSkillView = {
   id: ElevationHaloSkillId;
@@ -58,6 +60,11 @@ export type ElevationHaloRunProgress = {
   onFinished?: (finishedAt: string) => void;
 };
 
+export type ElevationHaloConversationTurn = {
+  role: "user" | "assistant";
+  text: string;
+};
+
 export type ElevationHaloRunRequest = {
   requestId: string;
   skillId?: ElevationHaloSkillId;
@@ -65,10 +72,21 @@ export type ElevationHaloRunRequest = {
   cimSectionId?: string;
   importPreview?: ElevationImportPreview;
   attachments?: ElevationHaloAttachment[];
+  conversationHistory?: ElevationHaloConversationTurn[];
+  workspaceSnapshot?: unknown;
 };
 
 export type ElevationHaloRunResult =
-  | { ok: true; text: string; provider: string; skillId: ElevationHaloSkillId | "custom"; draftOnlyEmail: boolean }
+  | {
+    ok: true;
+    text: string;
+    provider: string;
+    skillId: ElevationHaloSkillId | "custom";
+    draftOnlyEmail: boolean;
+    brainLabel?: string;
+    fallbackUsed?: boolean;
+    requestedBrain?: string;
+  }
   | { ok: false; message: string };
 
 export type ElevationHaloSkillsSnapshot = {
@@ -473,9 +491,22 @@ export type ElevationImportPreview = {
   sourceKind: "csv" | "xlsx" | "xls" | "pdf" | "unknown";
   periodLabels: string[];
   rows: ElevationImportStagingRow[];
-  mappings: Array<{ rowIndex: number; lineKey: string; enabled: boolean }>;
+  mappings: Array<{ rowIndex: number; lineKey: string; enabled: boolean; statement?: ElevationStatementType }>;
   pdfStatus?: "text" | "needs_ocr";
   pdfTextSample?: string;
+  rawText?: string;
+};
+
+export type ElevationHaloSpreadApplyResult = {
+  bundle: ElevationWorkbookBundle;
+  summary: {
+    countsByStatement: Record<string, number>;
+    periods: string[];
+    flagged: Array<{ statement: string; lineKey: string; label: string; period: string; value: number; confidence: string; note?: string }>;
+    skipped: Array<{ label: string; reason?: string }>;
+    brain: string;
+    appliedCount: number;
+  };
 };
 
 export type CimSectionStatus = "draft" | "review" | "approved";

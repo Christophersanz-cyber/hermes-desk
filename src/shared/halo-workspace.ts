@@ -28,7 +28,18 @@ export type ElevationHaloWorkspaceAction =
   | { type: "update_workbook_note"; engagementId: string; note: string }
   | { type: "add_workbook_adjustment"; engagementId: string; label: string; amount: number; periodId?: string }
   | { type: "update_engagement_stage"; engagementId: string; stage: string }
-  | { type: "add_deal_note"; engagementId: string; note: string };
+  | { type: "add_deal_note"; engagementId: string; note: string }
+  | {
+    type: "set_workbook_cells";
+    engagementId: string;
+    cells: Array<{
+      statement: "income" | "balance" | "cashflow" | "debt" | "addbacks";
+      lineKey: string;
+      periodId: string;
+      value: number | null;
+      label?: string;
+    }>;
+  };
 
 export type ParsedHaloReply = {
   text: string;

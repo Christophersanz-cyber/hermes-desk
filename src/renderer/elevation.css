@@ -701,6 +701,31 @@
 .elevation-fin-figure { font-variant-numeric: tabular-nums; }
 .elevation-workbook-cim { display: flex; flex-direction: column; gap: 12px; }
 .elevation-import-preview { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.elevation-halo-spread-progress {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--elevated));
+  color: var(--text);
+  font-weight: 600;
+}
+.elevation-halo-spread-summary {
+  margin: 8px 0 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--elevated);
+  color: var(--text);
+}
+.elevation-halo-spread-summary h3,
+.elevation-halo-spread-summary h4,
+.elevation-halo-spread-summary p,
+.elevation-halo-spread-summary li { color: var(--text); }
+.elevation-manual-mapping { margin-top: 16px; color: var(--text); }
+.elevation-manual-mapping summary { cursor: pointer; color: var(--text); font-weight: 600; }
+.elevation-halo-back { align-self: flex-start; margin-bottom: 4px; }
+.elevation-halo-brain-badge { color: var(--text); }
 .elevation-inline-check { display: inline-flex; align-items: center; gap: 6px; }
 
 .elevation-halo-panel { display: flex; flex-direction: column; gap: 12px; }

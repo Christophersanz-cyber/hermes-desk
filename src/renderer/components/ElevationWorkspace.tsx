@@ -231,6 +231,11 @@ export function ElevationWorkspace({
   const resourcesLoad = useLoad(() => api?.webOsLibrary(resourceSearch, resourceCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, resourceSearch, resourceCategory, auth?.signedIn]);
   const questionsLoad = useLoad(() => api?.listQuestions() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn, openEngagementId]);
   const auditLoad = useLoad(() => api?.auditLog() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
+  const dealWorkbookLoad = useLoad(() => (openEngagementId ? api?.workbookLoad(openEngagementId) : Promise.resolve({ ok: false, code: "error", message: "No engagement.", retryable: false })) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [openEngagementId, auth?.signedIn]);
+  const dealChecklistLoad = useLoad(() => (openEngagementId ? api?.checklist(openEngagementId) : Promise.resolve({ ok: false, code: "error", message: "No engagement.", retryable: false })) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [openEngagementId, auth?.signedIn]);
+  const dealDocumentsLoad = useLoad(() => (openEngagementId ? api?.documents(openEngagementId) : Promise.resolve({ ok: false, code: "error", message: "No engagement.", retryable: false })) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [openEngagementId, auth?.signedIn]);
+  const dealCimLoad = useLoad(() => (openEngagementId ? api?.cimLoad(openEngagementId) : Promise.resolve({ ok: false, code: "error", message: "No engagement.", retryable: false })) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [openEngagementId, auth?.signedIn]);
+  const haloSkillsLoad = useLoad(() => api?.haloSkills() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [auth?.signedIn, openEngagementId]);
 
   const workspaceSnapshot = useCallback((): ElevationWorkspaceSnapshot => ({
     view: {
@@ -257,9 +262,31 @@ export function ElevationWorkspace({
       title: row.gateName,
       status: row.status,
     })),
-    cimSections: [],
-    haloSkills: [],
-  }), [approvalGatesLoad.data, command.data?.engagements, dealInitialTab, detail, engagementsLoad.data, openEngagementId, tab]);
+    openChecklist: (dealChecklistLoad.data ?? []).map((row) => ({ id: row.id, title: row.title, status: row.status })),
+    recentDocuments: (dealDocumentsLoad.data ?? []).map((row) => ({ id: row.id, name: row.name, folder: row.folder })),
+    workbook: dealWorkbookLoad.data ? {
+      periods: dealWorkbookLoad.data.workbook.periods.map((period) => period.label),
+      kpis: Object.fromEntries((dealWorkbookLoad.data.metrics[0] ? Object.entries({
+        revenue: dealWorkbookLoad.data.metrics[0].revenue,
+        ebitda: dealWorkbookLoad.data.metrics[0].ebitda,
+        sde: dealWorkbookLoad.data.metrics[0].sde,
+      }) : [])),
+      lines: (["income", "balance", "cashflow", "debt"] as const).flatMap((statement) => {
+        const keys = Object.keys(dealWorkbookLoad.data?.workbook.cells[statement] ?? {});
+        return keys.map((lineKey) => ({
+          statement,
+          lineKey,
+          label: lineKey,
+          values: Object.fromEntries((dealWorkbookLoad.data?.workbook.periods ?? []).map((period) => [
+            period.label,
+            dealWorkbookLoad.data?.workbook.cells[statement]?.[lineKey]?.[period.id] ?? null,
+          ])),
+        }));
+      }),
+    } : null,
+    cimSections: (dealCimLoad.data ?? []).map((row) => ({ id: row.id, title: row.title, status: row.status })),
+    haloSkills: haloSkillsLoad.data?.skills ?? [],
+  }), [approvalGatesLoad.data, command.data?.engagements, dealChecklistLoad.data, dealCimLoad.data, dealDocumentsLoad.data, dealInitialTab, dealWorkbookLoad.data, detail, engagementsLoad.data, haloSkillsLoad.data?.skills, openEngagementId, tab]);
 
   useEffect(() => {
     writeRailPrefs(ELEVATION_RAIL_PREFS_KEY, railState);

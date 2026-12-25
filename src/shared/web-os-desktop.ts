@@ -419,14 +419,19 @@ export function formatHaloKnowledgeBlock(input: {
   sop?: WebOsSopSearch | null;
   industry?: WebOsIndustryRow[] | null;
   libraryTitles?: string[] | null;
+  libraryItems?: Array<{ title: string; description?: string; category?: string }> | null;
+  knowledgeNotes?: string[] | null;
+  diagnostics?: string[] | null;
 }): string {
   const lines: string[] = ["Elevate Web OS knowledge (live):"];
   if (input.sop?.hits.length) {
     lines.push("SBA SOP 50 10 8.1:");
     if (input.sop.summary) lines.push(input.sop.summary.slice(0, 600));
-    for (const hit of input.sop.hits.slice(0, 4)) {
-      lines.push(`- ${hit.citation}: ${hit.excerpt.slice(0, 280)}`);
+    for (const hit of input.sop.hits.slice(0, 6)) {
+      lines.push(`- ${hit.citation}: ${hit.excerpt.slice(0, 400)}`);
     }
+  } else if (input.sop === null) {
+    lines.push("SBA SOP 50 10 8.1: unavailable. Elevate Web OS did not return SOP excerpts.");
   }
   if (input.industry?.length) {
     lines.push("Industry benchmarks:");
@@ -437,9 +442,26 @@ export function formatHaloKnowledgeBlock(input: {
       const cost = row.sdeCostPct !== null ? `SDE ${row.sdeCostPct}% of sales` : "cost structure n/a";
       lines.push(`- ${row.industry} · NAICS ${row.naics || "—"} · ${multiple} · ${cost}`);
     }
+  } else if (input.industry && input.industry.length === 0) {
+    lines.push("Industry benchmarks: none returned for this query.");
   }
-  if (input.libraryTitles?.length) {
-    lines.push(`Forms & Templates: ${input.libraryTitles.slice(0, 12).join("; ")}`);
+  if (input.knowledgeNotes?.length) {
+    lines.push("Knowledge tab documents and notes:");
+    for (const note of input.knowledgeNotes.slice(0, 8)) lines.push(`- ${note.slice(0, 400)}`);
   }
-  return lines.length > 1 ? lines.join("\n") : "";
+  if (input.libraryItems?.length) {
+    lines.push("Forms & Templates excerpts:");
+    for (const item of input.libraryItems.slice(0, 12)) {
+      const summary = item.description?.trim() ? ` — ${item.description.trim().slice(0, 240)}` : "";
+      lines.push(`- ${item.title}${item.category ? ` (${item.category})` : ""}${summary}`);
+    }
+  } else if (input.libraryTitles?.length) {
+    lines.push("Forms & Templates:");
+    for (const title of input.libraryTitles.slice(0, 12)) lines.push(`- ${title}`);
+  }
+  if (input.diagnostics?.length) {
+    lines.push("Knowledge diagnostics:");
+    for (const note of input.diagnostics) lines.push(`- ${note}`);
+  }
+  return lines.length > 1 ? lines.join("\n") : (input.diagnostics?.length ? `Elevate Web OS knowledge (live):\n${input.diagnostics.map((note) => `- ${note}`).join("\n")}` : "");
 }

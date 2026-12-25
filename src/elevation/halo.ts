@@ -44,6 +44,11 @@ export type ElevationHaloEngagementContext = {
   documentTitles: string[];
   importHint?: string;
   cimSectionTitle?: string;
+  workbookLines?: string;
+  checklistItems?: string[];
+  documents?: string[];
+  cimSections?: string[];
+  haloSkills?: string[];
 };
 
 export type ElevationHaloRunInput = {
@@ -67,9 +72,9 @@ const BUILTIN_HALO_SKILLS: ElevationHaloSkill[] = [
     enabled: true,
     draftOnlyEmail: false,
     systemPrompt:
-      "You are Halo, Elevation HFC's advisor for sell-side M&A. Normalize messy financial extracts into structured line items. Never invent numbers; label uncertain mappings and suggest review steps.",
+      "You are Halo, Elevation HFC's advisor for sell-side M&A. Normalize messy financial extracts into structured line items. Never invent numbers; label uncertain mappings and suggest review steps. When spreading a document, return a fenced halo-spread JSON block with rows that include statement, lineKey, label, period, value, confidence (high|medium|low), and optional note.",
     userPromptTemplate:
-      "Using the engagement context below, propose how to map imported labels into income statement, balance sheet, cash flow, debt schedule, and add-back lines. If importHint mentions a scanned PDF or needs_ocr, explain OCR and extraction steps before mapping.\n\nContext:\n{{context}}",
+      "Using the engagement context below, map imported labels into income, balance, cashflow, debt, and sde/add-back lines. Preserve detected periods. Return a fenced halo-spread JSON payload. If importHint mentions a scanned PDF or needs_ocr, explain OCR and extraction steps before mapping.\n\nContext:\n{{context}}",
   },
   {
     id: "sde-ebitda-review",
@@ -121,31 +126,43 @@ export function builtInHaloSkills(): ElevationHaloSkill[] {
   return BUILTIN_HALO_SKILLS.map((row) => ({ ...row }));
 }
 
+function customHaloSkill(row: ElevationHaloSkillRow): ElevationHaloSkill {
+  const name = row.id.replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return {
+    id: row.id,
+    name,
+    description: "Custom Halo skill saved in this workspace.",
+    enabled: row.enabled !== false,
+    draftOnlyEmail: false,
+    systemPrompt: row.systemPrompt?.trim() || "You are Halo, Elevation HFC's sell-side M&A advisor. Follow the custom skill instructions and use only the structured engagement context.",
+    userPromptTemplate: row.userPromptTemplate?.trim() || "Follow this custom skill using the engagement context.\n\nContext:\n{{context}}",
+  };
+}
+
+function applySkillRow(current: ElevationHaloSkill, row: ElevationHaloSkillRow): ElevationHaloSkill {
+  return {
+    ...current,
+    enabled: row.enabled,
+    systemPrompt: row.systemPrompt?.trim() || current.systemPrompt,
+    userPromptTemplate: row.userPromptTemplate?.trim() || current.userPromptTemplate,
+  };
+}
+
 export function mergeHaloSkills(
   overrides: ElevationHaloSkillRow[] | null | undefined,
   remoteRows: ElevationHaloSkillRow[] | null | undefined,
 ): ElevationHaloSkill[] {
-  const byId = new Map<ElevationHaloSkillId, ElevationHaloSkill>();
+  const byId = new Map<string, ElevationHaloSkill>();
   for (const base of builtInHaloSkills()) byId.set(base.id, { ...base });
   for (const row of remoteRows ?? []) {
-    if (!byId.has(row.id)) continue;
-    const current = byId.get(row.id)!;
-    byId.set(row.id, {
-      ...current,
-      enabled: row.enabled,
-      systemPrompt: row.systemPrompt?.trim() || current.systemPrompt,
-      userPromptTemplate: row.userPromptTemplate?.trim() || current.userPromptTemplate,
-    });
+    if (!row.id?.trim()) continue;
+    const current = byId.get(row.id);
+    byId.set(row.id, current ? applySkillRow(current, row) : customHaloSkill(row));
   }
   for (const row of overrides ?? []) {
-    if (!byId.has(row.id)) continue;
-    const current = byId.get(row.id)!;
-    byId.set(row.id, {
-      ...current,
-      enabled: row.enabled,
-      systemPrompt: row.systemPrompt?.trim() || current.systemPrompt,
-      userPromptTemplate: row.userPromptTemplate?.trim() || current.userPromptTemplate,
-    });
+    if (!row.id?.trim()) continue;
+    const current = byId.get(row.id);
+    byId.set(row.id, current ? applySkillRow(current, row) : customHaloSkill(row));
   }
   return [...byId.values()];
 }
@@ -165,6 +182,11 @@ export function formatEngagementContext(context: ElevationHaloEngagementContext)
   ];
   if (context.importHint) lines.push(`Import hint: ${context.importHint}`);
   if (context.cimSectionTitle) lines.push(`CIM section focus: ${context.cimSectionTitle}`);
+  if (context.workbookLines) lines.push(`Workbook lines and values:\n${context.workbookLines}`);
+  if (context.checklistItems?.length) lines.push(`Checklist: ${context.checklistItems.join("; ")}`);
+  if (context.documents?.length) lines.push(`Document list: ${context.documents.join("; ")}`);
+  if (context.cimSections?.length) lines.push(`CIM sections: ${context.cimSections.join("; ")}`);
+  if (context.haloSkills?.length) lines.push(`Halo skills: ${context.haloSkills.join("; ")}`);
   return lines.join("\n");
 }
 
@@ -259,10 +281,13 @@ export type BuildHaloContextInput = {
   metrics?: ElevationPeriodMetrics[];
   importPreview?: ElevationImportPreview | null;
   cimSection?: ElevationCimSection | null;
+  workbook?: { periods: Array<{ id: string; label: string }>; cells: unknown; addBacks: unknown } | null;
+  cimSections?: ElevationCimSection[];
+  haloSkills?: Array<{ id: string; name: string; enabled: boolean }>;
 };
 
 export function buildHaloEngagementContext(input: BuildHaloContextInput): ElevationHaloEngagementContext {
-  const { detail, checklist = [], documents = [], gates = [], metrics = [], importPreview, cimSection } = input;
+  const { detail, checklist = [], documents = [], gates = [], metrics = [], importPreview, cimSection, workbook, cimSections = [], haloSkills = [] } = input;
   const openChecklist = checklist
     .filter((row) => row.status === "requested" || row.status === "uploaded")
     .map((row) => `${row.title} (${row.status})`);
@@ -298,7 +323,33 @@ export function buildHaloEngagementContext(input: BuildHaloContextInput): Elevat
     documentTitles: documents.map((row) => row.name).slice(0, 40),
     importHint,
     cimSectionTitle: cimSection?.title,
+    workbookLines: workbook
+      ? JSON.stringify({ periods: workbook.periods, cells: workbook.cells, addBacks: workbook.addBacks }).slice(0, 12_000)
+      : metrics.length
+        ? kpiLines.join("\n")
+        : "",
+    checklistItems: checklist.map((row) => `${row.title} (${row.status})`),
+    documents: documents.map((row) => row.name),
+    cimSections: cimSections.map((row) => `${row.title} (${row.status})`),
+    haloSkills: haloSkills.filter((row) => row.enabled).map((row) => row.name),
   };
+}
+
+export function haloBrainDisplayName(brain: string): string {
+  if (brain === "chatgpt" || /codex|chatgpt/i.test(brain)) return "Codex";
+  if (brain === "ollama" || /ollama/i.test(brain)) return "Ollama";
+  if (brain === "claude" || /claude/i.test(brain)) return "Claude Code";
+  return brain.trim() || "Elevate OS default";
+}
+
+export function haloFallbackUsed(requestedBrain: string, provider: string): boolean {
+  const requested = haloBrainDisplayName(requestedBrain).toLowerCase();
+  const actual = provider.toLowerCase();
+  if (!actual) return false;
+  if (requested.includes("claude") && /claude/.test(actual)) return false;
+  if (requested.includes("codex") && /(codex|chatgpt|gpt)/.test(actual)) return false;
+  if (requested.includes("ollama") && /ollama/.test(actual)) return false;
+  return haloBrainDisplayName(provider).toLowerCase() !== requested;
 }
 
 /** Advisor question plus deal labels used to query Elevate Web OS SOP, industry, and library titles. */
