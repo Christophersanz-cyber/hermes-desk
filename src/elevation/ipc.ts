@@ -65,6 +65,7 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:client-link-open", wrap((url) => service.openClientLink(String(url ?? ""))));
   ipcMain.handle("elevation:client-link-copy", wrap((url) => service.copyClientLink(String(url ?? ""))));
   ipcMain.handle("elevation:client-link-copy-draft", wrap((draft) => service.copyClientLinkDraft((draft ?? {}) as never)));
+  ipcMain.handle("elevation:portal-email-send", wrap((input) => service.sendPortalEmail((input ?? {}) as never)));
   ipcMain.handle("elevation:workbook-load", wrap((engagementId) => service.workbookLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-save-cell", wrap((engagementId, statement, lineKey, periodId, value) =>
     service.workbookSaveCell(String(engagementId ?? ""), String(statement ?? "income") as never, String(lineKey ?? ""), String(periodId ?? ""), value === null || value === undefined ? null : Number(value))));

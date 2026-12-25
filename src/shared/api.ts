@@ -91,7 +91,7 @@ import type {
   ElevationHaloSkillRow,
   ElevationHaloStreamPayload,
 } from "./elevation";
-import type { ClientLinkDataResult, ClientLinkDraft, ClientLinkRequest } from "./client-link";
+import type { ClientLinkDataResult, ClientLinkDraft, ClientLinkRequest, SendPortalEmailRequest, SendPortalEmailResult } from "./client-link";
 
 export type ElevationDeskApi = {
   authStatus: () => Promise<ElevationAuthStatus>;
@@ -152,6 +152,7 @@ export type ElevationDeskApi = {
   openClientLink: (url: string) => Promise<ElevationDataResult<true>>;
   copyClientLink: (url: string) => Promise<ElevationDataResult<true>>;
   copyClientLinkDraft: (draft: ClientLinkDraft) => Promise<ElevationDataResult<true>>;
+  sendPortalEmail: (input: SendPortalEmailRequest) => Promise<SendPortalEmailResult>;
   workbookLoad: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookSaveCell: (
     engagementId: string,

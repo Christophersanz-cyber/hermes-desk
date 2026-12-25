@@ -41,8 +41,10 @@ import {
   type ClientLinkDataResult,
   type ClientLinkDraft,
   type ClientLinkRequest,
+  type SendPortalEmailRequest,
+  type SendPortalEmailResult,
 } from "../shared/client-link";
-import { requestClientLink } from "./client-link";
+import { requestClientLink, sendPortalEmail } from "./client-link";
 import type { Cipher } from "../hermes/secret-box";
 import {
   addChecklistItem,
@@ -1348,6 +1350,13 @@ export class ElevationService {
     const token = await this.advisorAccessToken();
     if (!token.ok) return { ...token, websiteCode: token.code === "signed-out" ? "signed_out" : null };
     return requestClientLink({ token: token.token, request: input });
+  }
+
+  async sendPortalEmail(input: SendPortalEmailRequest): Promise<SendPortalEmailResult> {
+    if (elevationDemoActive()) return elevationDemo.sendPortalEmail(input);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return { ...token, websiteCode: token.code === "signed-out" ? "signed_out" : null };
+    return sendPortalEmail({ token: token.token, request: input });
   }
 
   async openClientLink(url: string): Promise<ElevationDataResult<true>> {

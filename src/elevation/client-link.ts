@@ -4,15 +4,21 @@ import {
   CLIENT_LINK_ORIGIN,
   CLIENT_LINK_TIMEOUT_MS,
   allowedClientLinkUrl,
+  allowedPortalEmailUrl,
   draftUrlsAllowed,
   isClientLinkWebsiteCode,
+  isPortalEmailKind,
+  isPortalEmailRole,
   looksLikeEmail,
+  type ClientLinkDataErr,
   type ClientLinkDataResult,
   type ClientLinkDraft,
   type ClientLinkRecord,
   type ClientLinkRequest,
   type ClientLinkStatus,
   type ClientLinkWebsiteCode,
+  type SendPortalEmailRequest,
+  type SendPortalEmailResult,
 } from "../shared/client-link";
 
 type FetchLike = typeof fetch;
@@ -22,7 +28,7 @@ function fail(
   retryable = false,
   code: "signed-out" | "offline" | "error" = "error",
   websiteCode: ClientLinkWebsiteCode | null = null,
-): ClientLinkDataResult {
+): ClientLinkDataErr {
   return { ok: false, code, websiteCode, message, retryable };
 }
 
@@ -32,7 +38,7 @@ function isHtml(contentType: string, body: string): boolean {
   return type.includes("text/html") || trimmed.startsWith("<!doctype") || trimmed.startsWith("<html") || trimmed.startsWith("<");
 }
 
-function mapWebsiteCode(code: string, message: string): ClientLinkDataResult {
+function mapWebsiteCode(code: string, message: string, fallback: string = CLIENT_LINK_COPY.generic): ClientLinkDataErr {
   const websiteCode = isClientLinkWebsiteCode(code) ? code : "error";
   if (websiteCode === "invalid") return fail(CLIENT_LINK_COPY.invalid, false, "error", websiteCode);
   if (websiteCode === "signed_out") return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out", websiteCode);
@@ -44,7 +50,7 @@ function mapWebsiteCode(code: string, message: string): ClientLinkDataResult {
   if (safe && !/https?:\/\//i.test(safe) && !/bearer\s+/i.test(safe) && !/eyJ/.test(safe)) {
     return fail(safe, true, "error", websiteCode);
   }
-  return fail(CLIENT_LINK_COPY.generic, true, "error", websiteCode);
+  return fail(fallback, true, "error", websiteCode);
 }
 
 function parseStatus(value: unknown): ClientLinkStatus | null {
@@ -97,16 +103,18 @@ export function cleanClientLinkRequest(input: ClientLinkRequest): ClientLinkRequ
   };
 }
 
-export async function requestClientLink(options: {
+async function postAdvisorClientLink(options: {
   token: string;
-  request: ClientLinkRequest;
+  body: unknown;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
-}): Promise<ClientLinkDataResult> {
-  const cleaned = cleanClientLinkRequest(options.request);
-  if ("ok" in cleaned) return cleaned;
+  missingMessage?: string;
+  genericMessage?: string;
+}): Promise<{ ok: true; payload: Record<string, unknown>; status: number } | ClientLinkDataErr> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? CLIENT_LINK_TIMEOUT_MS;
+  const missingMessage = options.missingMessage ?? CLIENT_LINK_COPY.missing;
+  const genericMessage = options.genericMessage ?? CLIENT_LINK_COPY.generic;
   let response: Response;
   try {
     response = await fetchImpl(CLIENT_LINK_ENDPOINT, {
@@ -118,7 +126,7 @@ export async function requestClientLink(options: {
         "Content-Type": "application/json",
         Accept: "application/json",
       },
-      body: JSON.stringify(cleaned),
+      body: JSON.stringify(options.body),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message.toLowerCase() : "";
@@ -142,11 +150,11 @@ export async function requestClientLink(options: {
   try {
     body = await response.text();
   } catch {
-    return fail(CLIENT_LINK_COPY.generic, true);
+    return fail(genericMessage, true);
   }
   const contentType = response.headers.get("content-type") ?? "";
   if (response.status === 404 || response.status === 405 || (response.status === 403 && isHtml(contentType, body))) {
-    return fail(CLIENT_LINK_COPY.missing, true);
+    return fail(missingMessage, true);
   }
   if (isHtml(contentType, body)) return fail(CLIENT_LINK_COPY.html, true);
 
@@ -154,22 +162,89 @@ export async function requestClientLink(options: {
   try {
     parsed = body ? JSON.parse(body) : null;
   } catch {
-    if (response.status === 404 || response.status === 405) return fail(CLIENT_LINK_COPY.missing, true);
+    if (response.status === 404 || response.status === 405) return fail(missingMessage, true);
     return fail(CLIENT_LINK_COPY.html, true);
   }
 
-  if (!parsed || typeof parsed !== "object") return fail(CLIENT_LINK_COPY.generic, true);
+  if (!parsed || typeof parsed !== "object") return fail(genericMessage, true);
   const payload = parsed as Record<string, unknown>;
   if (payload.ok === false || response.status === 409) {
-    return mapWebsiteCode(String(payload.code ?? (response.status === 409 ? "exists" : "error")), String(payload.message ?? ""));
+    return mapWebsiteCode(String(payload.code ?? (response.status === 409 ? "exists" : "error")), String(payload.message ?? ""), genericMessage);
   }
   if (response.status === 401) return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out", "signed_out");
   if (response.status === 403) return fail(CLIENT_LINK_COPY.forbidden, false, "error", "forbidden");
-  if (!response.ok || payload.ok !== true) return fail(CLIENT_LINK_COPY.generic, true);
+  if (!response.ok || payload.ok !== true) return fail(genericMessage, true);
+  return { ok: true, payload, status: response.status };
+}
 
-  const link = parseLink(payload.link);
+export async function requestClientLink(options: {
+  token: string;
+  request: ClientLinkRequest;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}): Promise<ClientLinkDataResult> {
+  const cleaned = cleanClientLinkRequest(options.request);
+  if ("ok" in cleaned) return cleaned;
+  const posted = await postAdvisorClientLink({
+    token: options.token,
+    body: cleaned,
+    fetchImpl: options.fetchImpl,
+    timeoutMs: options.timeoutMs,
+  });
+  if (!posted.ok) return posted;
+
+  const link = parseLink(posted.payload.link);
   if (link === "unsafe") return fail(CLIENT_LINK_COPY.unsafeUrl);
-  const draft = parseDraft(payload.draft);
+  const draft = parseDraft(posted.payload.draft);
   if (draft === "unsafe") return fail(CLIENT_LINK_COPY.unsafeUrl);
   return { ok: true, data: { link, draft } };
+}
+
+export function cleanSendPortalEmailRequest(input: SendPortalEmailRequest): SendPortalEmailRequest | ClientLinkDataErr {
+  const dealId = String(input.dealId ?? "").trim();
+  const kind = String(input.kind ?? "").trim();
+  const email = String(input.email ?? "").trim();
+  const role = String(input.role ?? "").trim();
+  const recipientName = String(input.recipientName ?? "").trim().slice(0, 120);
+  const itemTitle = String(input.itemTitle ?? "").trim().slice(0, 160);
+  const message = String(input.message ?? "").trim().slice(0, 400);
+  if (!dealId) return fail(CLIENT_LINK_COPY.deal);
+  if (!isPortalEmailKind(kind) || !isPortalEmailRole(role)) return fail(CLIENT_LINK_COPY.invalid);
+  if (!looksLikeEmail(email)) return fail(CLIENT_LINK_COPY.badRecipient);
+  return {
+    dealId,
+    kind,
+    email,
+    role,
+    ...(recipientName ? { recipientName } : {}),
+    ...(itemTitle ? { itemTitle } : {}),
+    ...(message ? { message } : {}),
+  };
+}
+
+export async function sendPortalEmail(options: {
+  token: string;
+  request: SendPortalEmailRequest;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}): Promise<SendPortalEmailResult> {
+  const cleaned = cleanSendPortalEmailRequest(options.request);
+  if ("ok" in cleaned) return cleaned;
+  const posted = await postAdvisorClientLink({
+    token: options.token,
+    body: { action: "send", ...cleaned },
+    fetchImpl: options.fetchImpl,
+    timeoutMs: options.timeoutMs,
+    missingMessage: CLIENT_LINK_COPY.sendMissing,
+    genericMessage: CLIENT_LINK_COPY.sendFailed,
+  });
+  if (!posted.ok) return posted;
+
+  const to = typeof posted.payload.to === "string" ? posted.payload.to.trim() : cleaned.email;
+  const messageId = typeof posted.payload.messageId === "string" ? posted.payload.messageId.trim() : "";
+  const rawUrl = typeof posted.payload.url === "string" ? posted.payload.url : "";
+  const url = rawUrl ? allowedPortalEmailUrl(rawUrl) : "";
+  if (rawUrl && !url) return fail(CLIENT_LINK_COPY.unsafeUrl);
+  if (!looksLikeEmail(to) || !messageId) return fail(CLIENT_LINK_COPY.sendFailed, true);
+  return { ok: true, to, url: url ?? "", messageId };
 }
