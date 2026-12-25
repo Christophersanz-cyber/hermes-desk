@@ -17,8 +17,8 @@ android {
         applicationId = "app.mybot.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 48
-        versionName = "1.4.19"
+        versionCode = 49
+        versionName = "1.4.20"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

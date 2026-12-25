@@ -62,7 +62,7 @@ async function openPortal(host: HTMLElement) {
   await act(async () => { (row as HTMLTableRowElement).click(); });
   await flush();
   await flush();
-  const tab = [...host.querySelectorAll(".elevation-subtabs button")].find((node) => node.textContent === "Elevate Web OS");
+  const tab = [...host.querySelectorAll(".elevation-subtabs button")].find((node) => node.textContent === "Portals & NDAs");
   await act(async () => { (tab as HTMLButtonElement).click(); });
   await flush();
   await flush();

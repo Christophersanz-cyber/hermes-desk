@@ -36,6 +36,8 @@ import { START_SHELL } from "../hermes/screen";
 import { openScreenBridge, screenClientOrigin } from "./screen-bridge";
 import { readSubscriptionAuth, spawnCli, whereCommandOutput } from "../hermes/subscription-cli";
 import { loginTerminalPlans } from "../shared/subscription-auth";
+import { runSubscriptionLogin } from "../hermes/subscription-login-run";
+import type { SubscriptionLoginProvider } from "../shared/subscription-login";
 import { ollamaChat, ollamaModels, ollamaPull } from "../hermes/ollama";
 import { hostModelCache, invalidateHostModels } from "../hermes/model-cache";
 import { probeHost } from "../hermes/probe";
@@ -992,18 +994,36 @@ function wireIpc(): void {
     return readSubscriptionAuth(spawnCli);
   }));
   ipcMain.handle("subscription:login", wrap(async (provider: unknown) => {
-    const command = provider === "chatgpt" ? "codex" : provider === "grok" ? "grok" : "claude";
-    const whereOutput = process.platform === "win32" ? await whereCommandOutput(command) : "";
-    for (const plan of loginTerminalPlans(command, process.platform, whereOutput)) {
-      const opened = await new Promise<boolean>((resolve) => {
-        const child = spawn(plan.file, plan.args, { shell: false, detached: true, stdio: "ignore", windowsHide: false });
-        child.once("error", () => resolve(false));
-        child.once("exit", () => { forgetModels(); desk.releaseWarm(); });
-        child.once("spawn", () => { child.unref(); resolve(true); });
+    const chosen: SubscriptionLoginProvider = provider === "chatgpt" || provider === "grok" ? provider : "claude";
+    const sendStatus = (message: string) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send("subscription:login-status", message);
+      }
+    };
+    try {
+      const result = await runSubscriptionLogin({
+        provider: chosen,
+        openExternal: (url) => shell.openExternal(url),
+        onStatus: sendStatus,
       });
-      if (opened) return true;
+      forgetModels();
+      desk.releaseWarm();
+      if (!result.ok) throw new Error(result.message);
+      return result;
+    } catch (error) {
+      const command = chosen === "chatgpt" ? "codex" : chosen === "grok" ? "grok" : "claude";
+      const whereOutput = process.platform === "win32" ? await whereCommandOutput(command) : "";
+      for (const plan of loginTerminalPlans(command, process.platform, whereOutput)) {
+        const opened = await new Promise<boolean>((resolve) => {
+          const child = spawn(plan.file, plan.args, { shell: false, detached: true, stdio: "ignore", windowsHide: false });
+          child.once("error", () => resolve(false));
+          child.once("exit", () => { forgetModels(); desk.releaseWarm(); });
+          child.once("spawn", () => { child.unref(); resolve(true); });
+        });
+        if (opened) return { ok: true, signedIn: false, openedUrl: null, message: "Finish sign-in in the browser. Elevate OS will re-check automatically." };
+      }
+      throw error instanceof Error ? error : new Error("A terminal could not be opened.");
     }
-    throw new Error("A terminal could not be opened.");
   }));
   ipcMain.handle("t3:status", wrap(() => t3Host?.status() ?? Promise.reject(new Error("T3 Code is only on Elevation."))));
   ipcMain.handle("t3:connect", wrap(() => t3Host?.connect() ?? Promise.reject(new Error("T3 Code is only on Elevation."))));
@@ -1837,6 +1857,73 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01620") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1100);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      const theme = process.env.HERMES_DESK_HALO_SHOT_THEME === "light" ? "light" : "dark";
+      desk.updateSettings({ theme, themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const save = async (name: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        await contents.capturePage();
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await save(`${theme}-elevation-top-tabs.png`);
+      await clickText(".elevation-tabs button", "Knowledge");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await contents.executeJavaScript(`(() => {
+        const input = document.querySelector("[aria-label='Search SOP 50 10 8.1']");
+        if (input) {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+          setter?.call(input, "eligibility");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save(`${theme}-knowledge-sop.png`);
+      await clickText(".elevation-view-toggle button", "Industry Benchmarks");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save(`${theme}-knowledge-industry.png`);
+      await clickText(".elevation-tabs button", "Forms & Templates");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save(`${theme}-forms-templates.png`);
+      await clickText(".elevation-tabs button", "Engagements");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText("tbody tr", "Acme HVAC");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await clickText(".elevation-subtabs button", "Portals & NDAs");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await contents.executeJavaScript(`(() => {
+        const tracker = document.querySelector(".elevation-envelope-tracker");
+        if (tracker) tracker.scrollIntoView({ block: "center" });
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save(`${theme}-portals-ndas.png`);
+    } catch (error) {
+      writeFileSync(path.join(out, "capture-error.txt"), error instanceof Error ? (error.stack || error.message) : String(error));
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01618") {
     try {
       if (mainWindow) {
@@ -1868,7 +1955,7 @@ async function captureShots(contents: WebContents): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await clickText("tbody tr", "Acme HVAC");
       await new Promise((resolve) => setTimeout(resolve, 800));
-      await clickText(".elevation-subtabs button", "Elevate Web OS");
+      await clickText(".elevation-subtabs button", "Portals & NDAs");
       await new Promise((resolve) => setTimeout(resolve, 900));
       await contents.executeJavaScript(`(() => {
         const section = document.querySelector(".elevation-client-link");
@@ -1931,7 +2018,7 @@ async function captureShots(contents: WebContents): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await clickText("tbody tr", "Acme HVAC");
       await new Promise((resolve) => setTimeout(resolve, 800));
-      await clickText(".elevation-subtabs button", "Elevate Web OS");
+      await clickText(".elevation-subtabs button", "Portals & NDAs");
       await new Promise((resolve) => setTimeout(resolve, 900));
       await contents.executeJavaScript(`(() => {
         const section = document.querySelector(".elevation-client-link");
@@ -2398,7 +2485,7 @@ async function captureShots(contents: WebContents): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     await clickText("tbody tr", "Acme HVAC");
     await new Promise((resolve) => setTimeout(resolve, 800));
-    await clickText(".elevation-subtabs button", "Elevate Web OS");
+    await clickText(".elevation-subtabs button", "Portals & NDAs");
     await new Promise((resolve) => setTimeout(resolve, 900));
     await contents.executeJavaScript(`(() => {
       const section = document.querySelector(".elevation-client-link");

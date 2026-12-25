@@ -30,9 +30,10 @@ describe("signed-out sign-in action", () => {
     } as Window["hermesDesk"];
     await render(<SignInNotice text={signInPrompt("claude")} />);
     expect(document.body.textContent).toContain("Claude signed out — Sign in");
-    const button = document.querySelector("[aria-label='Sign in to Claude']");
+    const button = document.querySelector("[aria-label='Sign in to Claude']") as HTMLButtonElement | null;
     expect(button).toBeTruthy();
-    await act(async () => { (button as HTMLButtonElement).click(); });
+    expect(button?.type).toBe("button");
+    await act(async () => { button?.click(); });
     expect(logins).toEqual(["claude"]);
     await render(<SignInNotice text="Permission prompt timed out. PowerShell is blocked." />);
     expect(document.querySelector("[aria-label='Sign in to Claude']")).toBeNull();

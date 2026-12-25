@@ -300,3 +300,13 @@ export function buildHaloEngagementContext(input: BuildHaloContextInput): Elevat
     cimSectionTitle: cimSection?.title,
   };
 }
+
+/** Advisor question plus deal labels used to query Elevate Web OS SOP, industry, and library titles. */
+export function haloWebOsKnowledgeQuery(input: {
+  customPrompt?: string;
+  skillId?: string;
+  businessName?: string;
+  summary?: string;
+}): string {
+  return [input.customPrompt, input.skillId, input.businessName, input.summary].filter(Boolean).join(" ").trim();
+}

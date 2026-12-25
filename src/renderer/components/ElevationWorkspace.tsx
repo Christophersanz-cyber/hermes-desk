@@ -4,8 +4,20 @@ import type { ElevationWorkspaceSnapshot } from "../../elevation/halo-workspace-
 import type { ElevationHaloWorkspaceAction } from "../../shared/halo-workspace";
 import { ElevationEngagementRoom } from "./ElevationEngagementRoom";
 import { ElevationFormsTemplates } from "./ElevationFormsTemplates";
+import { ElevationKnowledge } from "./ElevationKnowledge";
 import { ElevationDealBuilder } from "./ElevationDealBuilder";
 import { ElevationDeleteModal } from "./ElevationDeleteModal";
+import {
+  ELEVATION_TOP_TABS,
+  clearEngagementNav,
+  haloDealTab,
+  haloNavigateClearsEngagement,
+  haloTopTab,
+  type ElevationDealTab,
+  type ElevationTopTab,
+} from "../elevation-nav";
+import { CLAUDE_SIGN_IN_OPENING } from "../../shared/subscription-login";
+import type { WebOsIndustryRow, WebOsLibraryItem, WebOsSopSearch } from "../../shared/web-os-desktop";
 import type { HaloAttachment } from "../halo-attachments";
 import type { ElevationEngagementListView } from "../../shared/elevation";
 import {
@@ -26,20 +38,10 @@ import {
 } from "../../shared/elevation";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 
-type Tab = "command" | "clients" | "engagements" | "workbook" | "pipeline" | "inbox" | "dataroom" | "templates" | "approvals" | "audit";
+type Tab = ElevationTopTab;
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "command", label: "Command Center" },
-  { id: "clients", label: "Clients" },
-  { id: "engagements", label: "Engagements" },
-  { id: "workbook", label: "Workbook" },
-  { id: "pipeline", label: "Pipeline" },
-  { id: "inbox", label: "Inbox" },
-  { id: "dataroom", label: "Data Room" },
-  { id: "templates", label: "Forms & Templates" },
-  { id: "approvals", label: "Approvals" },
-  { id: "audit", label: "Audit Log" },
-];
+const TABS = ELEVATION_TOP_TABS;
+const TAB_GROUPS = [...new Set(TABS.map((item) => item.group))];
 
 function ErrorPanel({ state, onRetry }: { state: { message: string; retryable: boolean }; onRetry: () => void }) {
   return (
@@ -107,7 +109,15 @@ export function ElevationWorkspace({
   const [templateCategory, setTemplateCategory] = useState("all");
   const [newName, setNewName] = useState("");
   const [notice, setNotice] = useState("");
-  const [dealInitialTab, setDealInitialTab] = useState<"overview" | "workbook">("overview");
+  const [dealInitialTab, setDealInitialTab] = useState<ElevationDealTab>("overview");
+  const [lastEngagementId, setLastEngagementId] = useState<string | null>(null);
+  const [lastEngagementName, setLastEngagementName] = useState("");
+  const [claudeAuth, setClaudeAuth] = useState<"signed-in" | "signed-out" | "missing" | null>(null);
+  const [claudeLoginStatus, setClaudeLoginStatus] = useState("");
+  const [sopQuery, setSopQuery] = useState("");
+  const [industryQuery, setIndustryQuery] = useState("");
+  const [resourceSearch, setResourceSearch] = useState("");
+  const [resourceCategory, setResourceCategory] = useState("all");
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [workbookFlash, setWorkbookFlash] = useState(false);
   const [listView, setListView] = useState<ElevationEngagementListView>("active");
@@ -145,6 +155,26 @@ export function ElevationWorkspace({
     return () => window.removeEventListener("focus", onFocus);
   }, [active, refreshAuth]);
 
+  const refreshClaudeAuth = useCallback(() => {
+    void window.hermesDesk.subscriptionStatus?.().then((status) => setClaudeAuth(status.claude)).catch(() => setClaudeAuth(null));
+  }, []);
+
+  useEffect(() => { refreshClaudeAuth(); }, [refreshClaudeAuth, active]);
+
+  useEffect(() => {
+    const onFocus = () => { if (active) refreshClaudeAuth(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [active, refreshClaudeAuth]);
+
+  useEffect(() => {
+    if (!window.hermesDesk.onSubscriptionLoginStatus) return;
+    return window.hermesDesk.onSubscriptionLoginStatus((message) => {
+      setClaudeLoginStatus(message);
+      refreshClaudeAuth();
+    });
+  }, [refreshClaudeAuth]);
+
   const command = useLoad(() => api?.commandCenter() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const engagementsLoad = useLoad(() => api?.engagements(search, tab === "engagements" ? listView : "active") ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, search, auth?.signedIn, listView]);
   const clientsLoad = useLoad(() => api?.clients() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
@@ -153,6 +183,9 @@ export function ElevationWorkspace({
   const approvalGatesLoad = useLoad(() => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const libraryLoad = useLoad(() => api?.library(librarySearch, libraryCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, librarySearch, libraryCategory, auth?.signedIn]);
   const templatesLoad = useLoad(() => api?.templates(templateSearch, templateCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, templateSearch, templateCategory, auth?.signedIn]);
+  const sopLoad = useLoad(() => api?.searchSop(sopQuery) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, sopQuery, auth?.signedIn]);
+  const industryLoad = useLoad(() => api?.searchIndustry(industryQuery) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, industryQuery, auth?.signedIn]);
+  const resourcesLoad = useLoad(() => api?.webOsLibrary(resourceSearch, resourceCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, resourceSearch, resourceCategory, auth?.signedIn]);
   const auditLoad = useLoad(() => api?.auditLog() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
 
   const workspaceSnapshot = useCallback((): ElevationWorkspaceSnapshot => ({
@@ -184,13 +217,34 @@ export function ElevationWorkspace({
     haloSkills: [],
   }), [approvalGatesLoad.data, command.data?.engagements, dealInitialTab, detail, engagementsLoad.data, openEngagementId, tab]);
 
-  const openEngagement = useCallback((id: string, initialTab: "overview" | "workbook" = "overview") => {
+  const leaveEngagement = useCallback((nextTab: Tab) => {
+    const cleared = clearEngagementNav({
+      tab: nextTab,
+      openEngagementId,
+      detail,
+      dealInitialTab,
+    }, nextTab);
+    if (openEngagementId) {
+      setLastEngagementId(openEngagementId);
+      setLastEngagementName(detail?.name ?? lastEngagementName);
+    }
+    setOpenEngagementId(cleared.openEngagementId);
+    setDetail(null);
+    setDealInitialTab(cleared.dealInitialTab);
+    setTab(cleared.tab);
+  }, [dealInitialTab, detail, lastEngagementName, openEngagementId]);
+
+  const openEngagement = useCallback((id: string, initialTab: ElevationDealTab = "overview") => {
     setOpenEngagementId(id);
     setDealInitialTab(initialTab);
     setTab("engagements");
     if (!api) return;
     void api.engagement(id).then((result) => {
-      if (result.ok && result.data) setDetail(result.data);
+      if (result.ok && result.data) {
+        setDetail(result.data);
+        setLastEngagementId(id);
+        setLastEngagementName(result.data.name);
+      }
     });
   }, [api]);
 
@@ -202,25 +256,13 @@ export function ElevationWorkspace({
   }, [openEngagementId, api]);
 
   const onHaloNavigate = useCallback((action: Extract<ElevationHaloWorkspaceAction, { type: "navigate" }>) => {
-    if (action.engagementId) {
-      const map: Record<string, "overview" | "workbook"> = {
-        "deal-room": "overview",
-        workbook: "workbook",
-        cim: "workbook",
-        checklists: "overview",
-        documents: "overview",
-        approvals: "overview",
-        "command-center": "overview",
-        halo: "overview",
-      };
-      openEngagement(action.engagementId, map[action.tab] ?? "overview");
+    if (action.engagementId && !haloNavigateClearsEngagement(action.tab, action.engagementId)) {
+      openEngagement(action.engagementId, haloDealTab(action.tab));
+      return;
     }
-    if (action.tab === "command-center") {
-      setOpenEngagementId(null);
-      setDetail(null);
-      setTab("command");
-    }
-  }, [openEngagement]);
+    const top = haloTopTab(action.tab);
+    if (top) leaveEngagement(top);
+  }, [leaveEngagement, openEngagement]);
 
   function openSettings() {
     onOpenSettings();
@@ -326,7 +368,7 @@ export function ElevationWorkspace({
           detail={detail}
           config={config}
           initialTab={dealInitialTab}
-          onBack={() => { setOpenEngagementId(null); setDetail(null); setDealInitialTab("overview"); }}
+          onBack={() => leaveEngagement("engagements")}
           onOpenSettings={openSettings}
           onRefreshDetail={() => {
             void api?.engagement(openEngagementId).then((result) => {
@@ -473,6 +515,33 @@ export function ElevationWorkspace({
         />
       );
     }
+    if (tab === "knowledge") {
+      return (
+        <ElevationKnowledge
+          sop={sopLoad.data as WebOsSopSearch | null}
+          industry={(industryLoad.data ?? []) as WebOsIndustryRow[]}
+          resources={(resourcesLoad.data ?? []) as WebOsLibraryItem[]}
+          sopQuery={sopQuery}
+          industryQuery={industryQuery}
+          resourceSearch={resourceSearch}
+          resourceCategory={resourceCategory}
+          sopLoading={sopLoad.loading}
+          industryLoading={industryLoad.loading}
+          resourcesLoading={resourcesLoad.loading}
+          sopError={sopLoad.error}
+          industryError={industryLoad.error}
+          resourcesError={resourcesLoad.error}
+          onSopQuery={setSopQuery}
+          onIndustryQuery={setIndustryQuery}
+          onResourceSearch={setResourceSearch}
+          onResourceCategory={setResourceCategory}
+          onRetrySop={sopLoad.reload}
+          onRetryIndustry={industryLoad.reload}
+          onRetryResources={resourcesLoad.reload}
+          onNotice={setNotice}
+        />
+      );
+    }
     if (tab === "approvals") {
       if (approvalGatesLoad.error) return <ErrorPanel state={approvalGatesLoad.error} onRetry={approvalGatesLoad.reload} />;
       return <ApprovalGatesView items={approvalGatesLoad.data ?? []} loading={approvalGatesLoad.loading} />;
@@ -522,10 +591,47 @@ export function ElevationWorkspace({
         </div>
       </header>
       <nav className="elevation-tabs" aria-label="Elevation sections">
-        {TABS.map((item) => (
-          <button key={item.id} type="button" className={tab === item.id ? "on" : ""} onClick={() => setTab(item.id)}>{item.label}</button>
+        {TAB_GROUPS.map((group) => (
+          <div key={group} className="elevation-tab-group">
+            <span className="elevation-tab-group-label">{group}</span>
+            {TABS.filter((item) => item.group === group).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={tab === item.id ? "on" : ""}
+                onClick={() => leaveEngagement(item.id)}
+              >{item.label}</button>
+            ))}
+          </div>
         ))}
       </nav>
+      {claudeAuth === "signed-out" ? (
+        <button
+          type="button"
+          className="elevation-claude-signin"
+          onClick={() => {
+            setClaudeLoginStatus(CLAUDE_SIGN_IN_OPENING);
+            void window.hermesDesk.subscriptionLogin("claude").then(async () => {
+              const status = await window.hermesDesk.subscriptionStatus();
+              setClaudeAuth(status.claude);
+              setClaudeLoginStatus(status.claude === "signed-in" ? "Claude signed in" : "Finish Claude sign-in in the browser, then return here.");
+            }).catch((error: unknown) => {
+              setClaudeLoginStatus(error instanceof Error ? error.message : "Claude sign-in could not start.");
+            });
+          }}
+        >{claudeLoginStatus || "Claude signed out — Sign in"}</button>
+      ) : null}
+      {openEngagementId && detail ? (
+        <div className="elevation-breadcrumb" role="navigation" aria-label="Engagement breadcrumb">
+          <button className="text-btn" type="button" onClick={() => leaveEngagement("engagements")}>← Engagements</button>
+          <span>{detail.name}</span>
+          <button className="text-btn" type="button" onClick={() => leaveEngagement(tab)}>Back to {TABS.find((item) => item.id === tab)?.label ?? "workspace"}</button>
+        </div>
+      ) : lastEngagementId ? (
+        <div className="elevation-breadcrumb" role="navigation" aria-label="Return to engagement">
+          <button className="text-btn" type="button" onClick={() => openEngagement(lastEngagementId, dealInitialTab)}>Return to {lastEngagementName || "engagement"}</button>
+        </div>
+      ) : null}
       {notice && <p className="elevation-notice" role="status">{notice}</p>}
       <div className="elevation-body" ref={bodyRef}>{renderBody()}</div>
       <footer className="elevation-footer meta">Live advisor data from Supabase · files from {config.localWorkingFolder} or Elevation Google Drive</footer>

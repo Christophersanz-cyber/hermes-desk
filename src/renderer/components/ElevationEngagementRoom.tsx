@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ElevationWorkbookCim } from "./ElevationWorkbookCim";
 import { ElevationDealPackage } from "./ElevationDealPackage";
 import { ElevationHaloPanel, type ElevationHaloLaunch } from "./ElevationHaloPanel";
+import { ElevationNdaPanel } from "./ElevationNdaPanel";
+import { ELEVATION_DEAL_TABS, type ElevationDealTab } from "../elevation-nav";
+import type { WebOsEnvelope } from "../../shared/web-os-desktop";
 import type { ElevationCimSection } from "../../shared/elevation";
 import {
   ELEVATION_CLIENT_PORTAL_URL,
@@ -31,20 +34,9 @@ import {
   type PortalEmailRole,
 } from "../../shared/client-link";
 
-type DealTab = "overview" | "documents" | "contacts" | "checklist" | "portal" | "approvals" | "audit" | "workbook" | "package" | "halo";
+type DealTab = ElevationDealTab;
 
-const DEAL_TABS: { id: DealTab; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "documents", label: "Documents" },
-  { id: "contacts", label: "Contacts & Closing" },
-  { id: "checklist", label: "Checklist" },
-  { id: "portal", label: "Elevate Web OS" },
-  { id: "approvals", label: "Approvals" },
-  { id: "audit", label: "Audit Log" },
-  { id: "workbook", label: "Workbook & CIM" },
-  { id: "package", label: "Deal Package" },
-  { id: "halo", label: "Halo AI" },
-];
+const DEAL_TABS = ELEVATION_DEAL_TABS;
 
 function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -135,8 +127,9 @@ export function ElevationEngagementRoom({
   }, [detail.id]);
   const documents = useDealLoad(tab === "documents" || tab === "checklist", () => api?.documents(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const checklist = useDealLoad(tab === "checklist", () => api?.checklist(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
-  const contacts = useDealLoad(tab === "contacts", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const contacts = useDealLoad(tab === "contacts" || tab === "portal", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const portal = useDealLoad(tab === "portal", () => api?.portalState(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const envelopes = useDealLoad(tab === "portal", () => api?.listNdaEnvelopes(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const clientLink = useDealLoad(tab === "portal", () => api?.clientLink({ action: "get", dealId: detail.id }) ?? Promise.resolve({ ok: false, code: "error", websiteCode: null, message: "Unavailable", retryable: false }), [detail.id, tab]);
   const audit = useDealLoad(tab === "audit", () => api?.auditLog(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const gates = useDealLoad(tab === "approvals" || tab === "halo", () => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
@@ -309,6 +302,17 @@ export function ElevationEngagementRoom({
     }
     if (tab === "portal") {
       return (
+        <>
+        <ElevationNdaPanel
+          dealId={detail.id}
+          businessName={detail.name}
+          contacts={contacts.data ?? []}
+          envelopes={(envelopes.data ?? []) as WebOsEnvelope[]}
+          loading={envelopes.loading}
+          error={envelopes.error}
+          onReload={() => { envelopes.reload(); documents.reload(); }}
+          onNotice={setNotice}
+        />
         <PortalTab
           key={detail.id}
           detail={detail}
@@ -411,6 +415,7 @@ export function ElevationEngagementRoom({
             }
           }}
         />
+        </>
       );
     }
     if (tab === "audit") {

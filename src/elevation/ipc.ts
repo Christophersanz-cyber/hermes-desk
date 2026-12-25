@@ -66,6 +66,17 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:client-link-copy", wrap((url) => service.copyClientLink(String(url ?? ""))));
   ipcMain.handle("elevation:client-link-copy-draft", wrap((draft) => service.copyClientLinkDraft((draft ?? {}) as never)));
   ipcMain.handle("elevation:portal-email-send", wrap((input) => service.sendPortalEmail((input ?? {}) as never)));
+  ipcMain.handle("elevation:web-os-library", wrap((search, category) => service.webOsLibrary(String(search ?? ""), String(category ?? "all"))));
+  ipcMain.handle("elevation:web-os-library-file", wrap((input) => service.downloadWebOsLibraryFile((input ?? {}) as never)));
+  ipcMain.handle("elevation:web-os-open", wrap((path) => service.openWebOs(String(path ?? "/"))));
+  ipcMain.handle("elevation:sop-search", wrap((query) => service.searchSop(String(query ?? ""))));
+  ipcMain.handle("elevation:industry-search", wrap((query) => service.searchIndustry(String(query ?? ""))));
+  ipcMain.handle("elevation:nda-envelopes", wrap((dealId) => service.listNdaEnvelopes(String(dealId ?? ""))));
+  ipcMain.handle("elevation:nda-envelope-send", wrap((input) => service.sendNdaEnvelope((input ?? {}) as never)));
+  ipcMain.handle("elevation:nda-envelope-pdf", wrap((dealId, envelopeId) => service.downloadEnvelopePdf(String(dealId ?? ""), String(envelopeId ?? ""))));
+  ipcMain.handle("elevation:nda-blank", wrap((dealId) => service.downloadBlankNda(String(dealId ?? ""))));
+  ipcMain.handle("elevation:nda-signed", wrap((dealId, accessId) => service.downloadSignedNda(String(dealId ?? ""), String(accessId ?? ""))));
+  ipcMain.handle("elevation:nda-copy-link", wrap((url) => service.copyNdaSigningLink(String(url ?? ""))));
   ipcMain.handle("elevation:workbook-load", wrap((engagementId) => service.workbookLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-save-cell", wrap((engagementId, statement, lineKey, periodId, value) =>
     service.workbookSaveCell(String(engagementId ?? ""), String(statement ?? "income") as never, String(lineKey ?? ""), String(periodId ?? ""), value === null || value === undefined ? null : Number(value))));

@@ -43,6 +43,16 @@ import { ELEVATION_SUPABASE_URL_DEFAULT, supabaseProjectRef } from "../shared/el
 import { mergeHaloSkills } from "./halo";
 import { defaultCimSections } from "./cim";
 import { computeAllMetrics, emptyWorkbook, setCellValue } from "./workbook";
+import type {
+  WebOsDesktopResult,
+  WebOsEnvelope,
+  WebOsEnvelopeSend,
+  WebOsEnvelopeSendResult,
+  WebOsIndustryRow,
+  WebOsLibraryItem,
+  WebOsSopSearch,
+} from "../shared/web-os-desktop";
+import { WEB_OS_DESKTOP_COPY } from "../shared/web-os-desktop";
 
 export const DEMO_ENGAGEMENT_ID = "demo-acme-hvac";
 export const DEMO_WORKSPACE_ID = "demo-ws-1";
@@ -151,6 +161,7 @@ export function demoDocuments(): ElevationDocument[] {
     { id: "doc-1", name: "T12 Profit and Loss.pdf", folder: "Financial", mimeType: "application/pdf", byteSize: 842_112, version: 1, createdAt: "2026-12-18T19:00:00.000Z", storagePath: "demo/t12.pdf" },
     { id: "doc-2", name: "2024 Tax Return.pdf", folder: "Financial", mimeType: "application/pdf", byteSize: 1_204_880, version: 1, createdAt: "2026-12-17T15:40:00.000Z", storagePath: "demo/tax.pdf" },
     { id: "doc-3", name: "Service contract summary.docx", folder: "Commercial", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", byteSize: 88_040, version: 2, createdAt: "2026-12-16T10:12:00.000Z", storagePath: "demo/contracts.docx" },
+    { id: "nda-envelope-demo-env-1", name: "Signed NDA demo-env-1.pdf", folder: "NDA", mimeType: "application/pdf", byteSize: 48_120, version: 1, createdAt: "2026-12-21T16:10:00.000Z", storagePath: "webos-envelope:demo-env-1" },
   ];
 }
 
@@ -245,13 +256,50 @@ export function demoHaloRun(request: ElevationHaloRunRequest): ElevationHaloRunR
 
 const EXAMPLE_NOTE = "Example data";
 
+const demoBuiltinTemplates: ElevationLibraryItem[] = [
+  { id: "builtin:florida-nda", kind: "template", category: "form", title: "Example Florida NDA Blank Form", description: `${EXAMPLE_NOTE} · shipped Web OS blank NDA`, fileName: "Example_Florida_NDA_Blank.pdf", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "builtin:deal-workbook", kind: "template", category: "workbook", title: "Example Deal workbook", description: `${EXAMPLE_NOTE} · shipped Web OS workbook`, fileName: "Example_Deal_Workbook.xlsx", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "builtin:sde-bridge-blank", kind: "template", category: "workbook", title: "Example SDE/EBITDA bridge blank", description: `${EXAMPLE_NOTE} · shipped Web OS bridge`, fileName: "Example_SDE_EBITDA_Bridge_Blank.xlsx", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "builtin:sde-bridge-example", kind: "template", category: "workbook", title: "Example SDE/EBITDA bridge example", description: `${EXAMPLE_NOTE} · shipped Web OS bridge example`, fileName: "Example_SDE_EBITDA_Bridge.xlsx", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "builtin:cim-agent", kind: "template", category: "guide", title: "Example CIM agent template", description: `${EXAMPLE_NOTE} · shipped Web OS CIM agent`, fileName: "Example_CIM_Agent.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "builtin:buyer-faq-agent", kind: "template", category: "guide", title: "Example Buyer FAQ agent template", description: `${EXAMPLE_NOTE} · shipped Web OS buyer FAQ agent`, fileName: "Example_Buyer_FAQ_Agent.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "builtin:cim-sections", kind: "template", category: "guide", title: "Example CIM template sections 1–8", description: `${EXAMPLE_NOTE} · shipped Web OS CIM sections`, fileName: "Example_CIM_Sections.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+];
+
 let demoTemplates: ElevationLibraryItem[] = [
-  { id: "tpl-1", kind: "template", category: "form", title: "Example buyer NDA", description: `${EXAMPLE_NOTE} · blank NDA for a sell-side deal`, fileName: "Example_Buyer_NDA.pdf", updatedAt: "2026-12-20T12:00:00.000Z" },
-  { id: "tpl-2", kind: "template", category: "checklist", title: "Example document checklist", description: `${EXAMPLE_NOTE} · seller document request list`, fileName: "Example_Document_Checklist.md", updatedAt: "2026-12-19T12:00:00.000Z" },
-  { id: "tpl-3", kind: "template", category: "workbook", title: "Example deal workbook", description: `${EXAMPLE_NOTE} · blank P&L and SDE bridge`, fileName: "Example_Deal_Workbook.xlsx", updatedAt: "2026-12-18T12:00:00.000Z" },
-  { id: "tpl-4", kind: "template", category: "guide", title: "Example CIM guide", description: `${EXAMPLE_NOTE} · CIM section spec, not a filled CIM`, fileName: "Example_CIM_Guide.md", updatedAt: "2026-12-17T12:00:00.000Z" },
-  { id: "tpl-5", kind: "template", category: "form", title: "Example seller questionnaire", description: `${EXAMPLE_NOTE} · blank seller intake form`, fileName: "Example_Seller_Questionnaire.pdf", updatedAt: "2026-12-16T12:00:00.000Z" },
-  { id: "tpl-6", kind: "template", category: "checklist", title: "Example closing checklist", description: `${EXAMPLE_NOTE} · closing document list`, fileName: "Example_Closing_Checklist.md", updatedAt: "2026-12-15T12:00:00.000Z" },
+  { id: "tpl-1", kind: "template", category: "form", title: "Example buyer NDA", description: `${EXAMPLE_NOTE} · blank NDA for a sell-side deal`, fileName: "Example_Buyer_NDA.pdf", updatedAt: "2026-12-20T12:00:00.000Z", source: "workspace" },
+  { id: "tpl-2", kind: "template", category: "checklist", title: "Example document checklist", description: `${EXAMPLE_NOTE} · seller document request list`, fileName: "Example_Document_Checklist.md", updatedAt: "2026-12-19T12:00:00.000Z", source: "workspace" },
+  { id: "tpl-3", kind: "template", category: "workbook", title: "Example deal workbook", description: `${EXAMPLE_NOTE} · blank P&L and SDE bridge`, fileName: "Example_Deal_Workbook.xlsx", updatedAt: "2026-12-18T12:00:00.000Z", source: "workspace" },
+  { id: "tpl-4", kind: "template", category: "guide", title: "Example CIM guide", description: `${EXAMPLE_NOTE} · CIM section spec, not a filled CIM`, fileName: "Example_CIM_Guide.md", updatedAt: "2026-12-17T12:00:00.000Z", source: "workspace" },
+  { id: "tpl-5", kind: "template", category: "form", title: "Example seller questionnaire", description: `${EXAMPLE_NOTE} · blank seller intake form`, fileName: "Example_Seller_Questionnaire.pdf", updatedAt: "2026-12-16T12:00:00.000Z", source: "workspace" },
+  { id: "tpl-6", kind: "template", category: "checklist", title: "Example closing checklist", description: `${EXAMPLE_NOTE} · closing document list`, fileName: "Example_Closing_Checklist.md", updatedAt: "2026-12-15T12:00:00.000Z", source: "workspace" },
+];
+
+const demoSopHits = [
+  { citation: "Example SOP 50 10 8.1 · Section A", sectionId: "A", heading: "Example eligibility", excerpt: `${EXAMPLE_NOTE} · invented SOP excerpt for capture. Live SOP text is loaded from Elevate Web OS at runtime.` },
+  { citation: "Example SOP 50 10 8.1 · Section B", sectionId: "B", heading: "Example equity injection", excerpt: `${EXAMPLE_NOTE} · invented equity-injection excerpt. No live SOP language is stored in this repository.` },
+];
+
+const demoIndustryRows: WebOsIndustryRow[] = [
+  { industry: "Example HVAC services", naics: "000001", sdeMultipleLow: 2.1, sdeMultipleHigh: 3.4, sdeCostPct: 42, edition: EXAMPLE_NOTE },
+  { industry: "Example plumbing contractors", naics: "000002", sdeMultipleLow: 2.0, sdeMultipleHigh: 3.2, sdeCostPct: 45, edition: EXAMPLE_NOTE },
+  { industry: "Example specialty retail", naics: "000003", sdeMultipleLow: 1.8, sdeMultipleHigh: 2.9, sdeCostPct: 38, edition: EXAMPLE_NOTE },
+];
+
+let demoEnvelopes: WebOsEnvelope[] = [
+  {
+    envelopeId: "demo-env-1",
+    status: "partial",
+    dealId: "demo-acme-hvac",
+    sendBlank: false,
+    prefillFields: { effectiveDate: "2026-12-21", partyName: "Example Buyer LLC", partyLocation: "Example City, FL", title: "Managing Member" },
+    signers: [
+      { signerId: "s1", slot: 1, name: "Example Buyer LLC", email: "buyer@examplehvac.test", title: "Managing Member", role: "Buyer", status: "signed", signedAt: "2026-12-21T16:10:00.000Z", sentAt: "2026-12-21T15:00:00.000Z", viewedAt: "2026-12-21T15:40:00.000Z", accessId: "demo-access-nda-1" },
+      { signerId: "s2", slot: 2, name: "Acme Owner LLC", email: "owner@acmehvac.example", title: "", role: "Client", status: "viewed", signedAt: null, sentAt: "2026-12-21T16:12:00.000Z", viewedAt: "2026-12-21T16:20:00.000Z", accessId: null },
+    ],
+    createdAt: "2026-12-21T15:00:00.000Z",
+    updatedAt: "2026-12-21T16:20:00.000Z",
+  },
 ];
 
 let demoListing: ElevationListingDraft = {
@@ -419,12 +467,99 @@ export const elevationDemo = {
   templates: (search = "", category = "all") => {
     if (elevationDemoMissingLibrary()) return missingLibrary<ElevationLibraryItem[]>();
     const q = search.trim().toLowerCase();
-    const rows = demoTemplates.filter((row) => {
+    const rows = [...demoBuiltinTemplates, ...demoTemplates].filter((row) => {
       if (category && category !== "all" && row.category !== category) return false;
       if (!q) return true;
       return `${row.title} ${row.description} ${row.fileName}`.toLowerCase().includes(q);
     });
     return ok(rows);
+  },
+  webOsLibrary: (search = "", category = "all"): ElevationDataResult<WebOsLibraryItem[]> => {
+    const listed = elevationDemo.templates(search, category);
+    if (!listed.ok) return listed;
+    return ok(listed.data.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      category: row.category,
+      title: row.title,
+      description: row.description,
+      fileName: row.fileName,
+      updatedAt: row.updatedAt,
+      source: row.source === "builtin" ? "builtin" as const : "workspace" as const,
+    })));
+  },
+  downloadWebOsLibraryFile: (input: { id?: string; name?: string }): ElevationDataResult<{ folder: string; file: string }> => {
+    const fileName = input.name || `${input.id || "template"}.pdf`;
+    return ok({ folder: "C:\\Elevation HFC\\Deals\\Forms and Templates", file: `C:\\Elevation HFC\\Deals\\Forms and Templates\\${fileName}` });
+  },
+  searchSop: (query: string): ElevationDataResult<WebOsSopSearch> => {
+    const q = query.trim().toLowerCase();
+    const hits = demoSopHits.filter((hit) => !q || `${hit.citation} ${hit.heading} ${hit.excerpt}`.toLowerCase().includes(q));
+    return ok({
+      query,
+      summary: hits[0]?.excerpt || `${EXAMPLE_NOTE} · no matching invented SOP excerpt.`,
+      hits,
+    });
+  },
+  searchIndustry: (query: string): ElevationDataResult<WebOsIndustryRow[]> => {
+    const q = query.trim().toLowerCase();
+    return ok(demoIndustryRows.filter((row) => !q || `${row.industry} ${row.naics}`.toLowerCase().includes(q)));
+  },
+  listNdaEnvelopes: (dealId: string): ElevationDataResult<WebOsEnvelope[]> => {
+    return ok(demoEnvelopes.filter((row) => row.dealId === dealId || dealId === "demo-acme-hvac").map((row) => ({ ...row, signers: row.signers.map((signer) => ({ ...signer })) })));
+  },
+  sendNdaEnvelope: (input: WebOsEnvelopeSend): WebOsDesktopResult<WebOsEnvelopeSendResult> => {
+    if (!looksLikeEmail(input.signer.email) || !input.signer.name.trim()) {
+      return { ok: false, code: "error", message: "Enter a signer name and email.", retryable: false };
+    }
+    const envelopeId = input.envelopeId || `demo-env-${Date.now().toString(16).slice(-6)}`;
+    const existing = demoEnvelopes.find((row) => row.envelopeId === envelopeId);
+    const signer = {
+      signerId: `s-${Date.now().toString(16).slice(-6)}`,
+      slot: (existing?.signers.length ?? 0) + 1,
+      name: input.signer.name.trim(),
+      email: input.signer.email.trim(),
+      title: input.signer.title?.trim() || "",
+      role: input.signer.role?.trim() || "Counterparty",
+      status: "sent" as const,
+      signedAt: null,
+      sentAt: new Date().toISOString(),
+      viewedAt: null,
+      accessId: null,
+    };
+    if (existing) {
+      existing.signers = [...existing.signers, signer];
+      existing.updatedAt = new Date().toISOString();
+    } else {
+      demoEnvelopes = [{
+        envelopeId,
+        status: "sent",
+        dealId: input.dealId,
+        sendBlank: input.sendBlank,
+        prefillFields: {
+          effectiveDate: input.prefillFields?.effectiveDate ?? "",
+          partyName: input.prefillFields?.partyName ?? "",
+          partyLocation: input.prefillFields?.partyLocation ?? "",
+          title: input.prefillFields?.title ?? "",
+        },
+        signers: [signer],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }, ...demoEnvelopes];
+    }
+    return {
+      ok: true,
+      data: {
+        to: input.signer.email.trim(),
+        url: `https://elevate-web-os.vercel.app/nda/${encodeURIComponent(envelopeId)}`,
+        sent: input.intent === "send",
+        envelope: demoEnvelopes.find((row) => row.envelopeId === envelopeId) ?? null,
+      },
+    };
+  },
+  downloadNdaFile: (fileName: string): ElevationDataResult<{ folder: string; file: string }> => {
+    void WEB_OS_DESKTOP_COPY;
+    return ok({ folder: "C:\\Elevation HFC\\Deals\\NDA", file: `C:\\Elevation HFC\\Deals\\NDA\\${fileName}` });
   },
   uploadTemplates: (input: ElevationTemplateUpload) => {
     if (elevationDemoMissingLibrary()) return missingLibrary<ElevationLibraryItem[]>();
@@ -442,7 +577,7 @@ export const elevationDemo = {
   },
   addTemplateToDeal: (itemId: string, dealId: string) => {
     if (elevationDemoMissingLibrary()) return missingLibrary<ElevationDocument>();
-    const item = demoTemplates.find((row) => row.id === itemId);
+    const item = [...demoBuiltinTemplates, ...demoTemplates].find((row) => row.id === itemId);
     if (!item) return { ok: false as const, code: "error" as const, message: "Template not found.", retryable: false };
     const document: ElevationDocument = {
       id: `doc-${Date.now()}`,
@@ -461,7 +596,7 @@ export const elevationDemo = {
     if (elevationDemoMissingLibrary()) return missingLibrary<{ checklistTitle: string; document: ElevationDocument; portalNote: string }>();
     const copied = elevationDemo.addTemplateToDeal(itemId, dealId);
     if (!copied.ok) return copied;
-    const item = demoTemplates.find((row) => row.id === itemId);
+    const item = [...demoBuiltinTemplates, ...demoTemplates].find((row) => row.id === itemId);
     const title = item?.title ?? "Requested form";
     const open = demoDealChecklist.find((row) => row.title === title && row.group === "Requested forms" && row.status === "requested");
     if (open) return { ok: false as const, code: "error" as const, message: "This form is already requested on that deal.", retryable: false };
