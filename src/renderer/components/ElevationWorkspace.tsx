@@ -521,11 +521,12 @@ export function ElevationWorkspace({
       return <PipelineView stages={pipelineLoad.data ?? []} engagements={engagementsLoad.data ?? []} loading={pipelineLoad.loading} onOpen={openEngagement} />;
     }
     if (tab === "inbox") {
-      if (inboxLoad.error) return <ErrorPanel state={inboxLoad.error} onRetry={inboxLoad.reload} />;
       return (
         <InboxView
           items={inboxLoad.data ?? []}
           loading={inboxLoad.loading}
+          inboxError={inboxLoad.error}
+          onRetryInbox={inboxLoad.reload}
           questions={(questionsLoad.data ?? []) as WebOsQuestionThread[]}
           questionsLoading={questionsLoad.loading}
           questionsError={questionsLoad.error?.message ?? null}
@@ -1010,10 +1011,12 @@ function inboxSourceBadge(source: ElevationInboxSource): string {
 }
 
 function InboxView({
-  items, loading, questions, questionsLoading, questionsError, onRetryQuestions, onReply, onOpen,
+  items, loading, inboxError, onRetryInbox, questions, questionsLoading, questionsError, onRetryQuestions, onReply, onOpen,
 }: {
   items: ElevationInboxItem[];
   loading: boolean;
+  inboxError: { message: string; retryable: boolean } | null;
+  onRetryInbox: () => void;
   questions: WebOsQuestionThread[];
   questionsLoading: boolean;
   questionsError: string | null;
@@ -1040,6 +1043,12 @@ function InboxView({
     <section className="elevation-panel">
       <h2>Inbox</h2>
       <p className="meta">Actionable client uploads and inbound approvals — not the full audit log.</p>
+      {inboxError && (
+        <div className="elevation-error elevation-inbox-error" role="alert">
+          <p>{inboxError.message}</p>
+          {inboxError.retryable && <button className="text-btn primary" type="button" onClick={onRetryInbox}>Retry</button>}
+        </div>
+      )}
       {loading ? <p className="meta">Loading inbox…</p> : (
         <ul className="elevation-list elevation-inbox-list">
           {items.map((row) => (

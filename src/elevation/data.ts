@@ -262,14 +262,37 @@ async function loadEngagementNameMap(client: SupabaseClient, cache: TableCache, 
   const unique = [...new Set(dealIds.filter(Boolean))];
   const map = new Map<string, string>();
   if (!unique.length) return map;
-  const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
-  const { data, error } = await client.from(table).select("id,name,title").eq("workspace_id", workspaceId).in("id", unique);
-  if (error) throw error;
-  for (const row of Array.isArray(data) ? data : []) {
-    const loose = row as LooseRow;
-    const id = String(loose.id ?? "");
-    const name = String(loose.name ?? loose.title ?? "Engagement");
-    if (id) map.set(id, name);
+  try {
+    const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
+    if (table === "deals") {
+      const { data, error } = await client
+        .from(table)
+        .select("id,business_entity_id,contact_name")
+        .eq("workspace_id", workspaceId)
+        .in("id", unique);
+      if (error) throw error;
+      const rows = Array.isArray(data) ? data : [];
+      const names = await loadBusinessNames(client, cache, rows.map((row) => String((row as LooseRow).business_entity_id ?? "")));
+      for (const row of rows) {
+        const loose = row as LooseRow;
+        const id = String(loose.id ?? "");
+        if (!id) continue;
+        const entityName = names.get(String(loose.business_entity_id ?? ""));
+        const contactName = String(loose.contact_name ?? "").trim();
+        map.set(id, entityName || contactName || "Engagement");
+      }
+      return map;
+    }
+    const { data, error } = await client.from(table).select("id,name,title").eq("workspace_id", workspaceId).in("id", unique);
+    if (error) throw error;
+    for (const row of Array.isArray(data) ? data : []) {
+      const loose = row as LooseRow;
+      const id = String(loose.id ?? "");
+      const name = String(loose.name ?? loose.title ?? "Engagement");
+      if (id) map.set(id, name);
+    }
+  } catch {
+    return new Map();
   }
   return map;
 }
