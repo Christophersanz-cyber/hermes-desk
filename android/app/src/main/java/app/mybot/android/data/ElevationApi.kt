@@ -51,6 +51,23 @@ data class ElevationCommandCenter(
     val engagements: List<ElevationEngagementRow>,
 )
 
+data class ElevationQuestionMessage(
+    val id: String,
+    val role: String,
+    val body: String,
+    val authorName: String,
+)
+
+data class ElevationQuestionThread(
+    val id: String,
+    val dealId: String,
+    val businessName: String,
+    val contactName: String,
+    val clientEmail: String,
+    val needsReply: Boolean,
+    val messages: List<ElevationQuestionMessage>,
+)
+
 data class ElevationEngagementDetail(
     val id: String,
     val name: String,
@@ -166,6 +183,39 @@ fun parseDocuments(json: JSONObject): List<ElevationDocumentRow> = buildList {
                 name = item.optString("name"),
                 folder = item.optString("folder"),
                 sizeLabel = sizeLabel,
+            ),
+        )
+    }
+}
+
+fun parseElevationQuestions(json: JSONObject): List<ElevationQuestionThread> = buildList {
+    if (!json.optBoolean("ok", false)) return@buildList
+    val rows = json.optJSONArray("data") ?: return@buildList
+    for (i in 0 until rows.length()) {
+        val item = rows.optJSONObject(i) ?: continue
+        val messages = buildList {
+            val raw = item.optJSONArray("messages") ?: return@buildList
+            for (j in 0 until raw.length()) {
+                val message = raw.optJSONObject(j) ?: continue
+                add(
+                    ElevationQuestionMessage(
+                        id = message.optString("id"),
+                        role = message.optString("role"),
+                        body = message.optString("body"),
+                        authorName = message.optString("authorName"),
+                    ),
+                )
+            }
+        }
+        add(
+            ElevationQuestionThread(
+                id = item.optString("id"),
+                dealId = item.optString("dealId"),
+                businessName = item.optString("businessName"),
+                contactName = item.optString("contactName"),
+                clientEmail = item.optString("clientEmail"),
+                needsReply = item.optBoolean("needsReply"),
+                messages = messages,
             ),
         )
     }

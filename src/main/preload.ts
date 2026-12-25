@@ -327,6 +327,8 @@ const api: DeskApi = {
     downloadBlankNda: (dealId) => ipcRenderer.invoke("elevation:nda-blank", dealId),
     downloadSignedNda: (dealId, accessId) => ipcRenderer.invoke("elevation:nda-signed", dealId, accessId),
     copyNdaSigningLink: (url) => ipcRenderer.invoke("elevation:nda-copy-link", url),
+    listQuestions: (dealId) => ipcRenderer.invoke("elevation:questions", dealId),
+    replyQuestion: (dealId, reply) => ipcRenderer.invoke("elevation:questions-reply", dealId, reply),
     workbookLoad: (engagementId) => ipcRenderer.invoke("elevation:workbook-load", engagementId),
     workbookSaveCell: (engagementId, statement, lineKey, periodId, value) =>
       ipcRenderer.invoke("elevation:workbook-save-cell", engagementId, statement, lineKey, periodId, value),

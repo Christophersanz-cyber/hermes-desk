@@ -963,6 +963,20 @@ export class Companion {
         send(res, 200, await service.haloSkills());
         return;
       }
+      if (req.method === "GET" && pathname === "/api/elevation/questions") {
+        const id = query.get("id") ?? "";
+        send(res, 200, await service.listQuestions(id || undefined));
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/elevation/questions/reply") {
+        const body = await this.jsonBody(req, res, 20_000, "That reply is too large.");
+        if (!body) return;
+        const dealId = String(body.dealId ?? "");
+        const reply = String(body.reply ?? "");
+        if (!dealId) { send(res, 400, { error: "Missing engagement id." }); return; }
+        send(res, 200, await service.replyQuestion(dealId, reply));
+        return;
+      }
       if (req.method === "POST" && pathname === "/api/elevation/halo/run") {
         const body = await this.jsonBody(req, res, 64_000, "That Halo request is too large.");
         if (!body) return;

@@ -11,7 +11,7 @@ import {
 describe("elevation top-tab navigation", () => {
   it("lists Knowledge beside Forms & Templates and names the deal tab Portals & NDAs", () => {
     expect(ELEVATION_TOP_TABS.map((row) => row.label)).toEqual([
-      "Command Center",
+      "Home",
       "Clients",
       "Engagements",
       "Pipeline",
@@ -24,6 +24,7 @@ describe("elevation top-tab navigation", () => {
       "Audit Log",
     ]);
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Portals & NDAs");
+    expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Client Questions");
   });
 
   it("clears the open engagement when any top tab is chosen", () => {

@@ -3,8 +3,9 @@ import { ElevationWorkbookCim } from "./ElevationWorkbookCim";
 import { ElevationDealPackage } from "./ElevationDealPackage";
 import { ElevationHaloPanel, type ElevationHaloLaunch } from "./ElevationHaloPanel";
 import { ElevationNdaPanel } from "./ElevationNdaPanel";
-import { ELEVATION_DEAL_TABS, type ElevationDealTab } from "../elevation-nav";
-import type { WebOsEnvelope } from "../../shared/web-os-desktop";
+import { ElevationClientQuestions } from "./ElevationClientQuestions";
+import { ELEVATION_DEAL_HUBS, dealHubForTab, type ElevationDealTab } from "../elevation-nav";
+import type { WebOsEnvelope, WebOsQuestionThread } from "../../shared/web-os-desktop";
 import type { ElevationCimSection } from "../../shared/elevation";
 import {
   ELEVATION_CLIENT_PORTAL_URL,
@@ -35,8 +36,6 @@ import {
 } from "../../shared/client-link";
 
 type DealTab = ElevationDealTab;
-
-const DEAL_TABS = ELEVATION_DEAL_TABS;
 
 function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -112,6 +111,7 @@ export function ElevationEngagementRoom({
   const [tab, setTab] = useState<DealTab>(initialTab);
   const [notice, setNotice] = useState("");
   const [haloLaunch, setHaloLaunch] = useState<ElevationHaloLaunch | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [docFolder, setDocFolder] = useState("Advisor uploads");
   const [linkAction, setLinkAction] = useState<"create" | "replace" | null>(null);
   const [hiddenLink, setHiddenLink] = useState(false);
@@ -134,6 +134,9 @@ export function ElevationEngagementRoom({
   const audit = useDealLoad(tab === "audit", () => api?.auditLog(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const gates = useDealLoad(tab === "approvals" || tab === "halo", () => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const cimForHalo = useDealLoad(tab === "halo", () => api?.cimLoad(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const questions = useDealLoad(tab === "questions", () => api?.listQuestions(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const hub = dealHubForTab(tab);
+  const hubMeta = ELEVATION_DEAL_HUBS.find((item) => item.id === hub);
 
   const savedFolder = `${config.localWorkingFolder}\\${detail.name}`;
 
@@ -247,6 +250,25 @@ export function ElevationEngagementRoom({
             });
           }}
         />
+      );
+    }
+    if (tab === "questions") {
+      return (
+        <section className="elevation-panel">
+          <h3>Client Questions</h3>
+          <ElevationClientQuestions
+            threads={(questions.data ?? []) as WebOsQuestionThread[]}
+            loading={questions.loading}
+            error={questions.error}
+            onRetry={questions.reload}
+            onReply={async (dealId, reply) => {
+              const result = await api?.replyQuestion(dealId, reply);
+              if (!result?.ok) return { ok: false, message: result?.message ?? "The reply could not be sent." };
+              questions.reload();
+              return { ok: true };
+            }}
+          />
+        </section>
       );
     }
     if (tab === "contacts") {
@@ -442,29 +464,58 @@ export function ElevationEngagementRoom({
   }
 
   return (
-    <div className="elevation-deal-room">
+    <div className={menuOpen ? "elevation-deal-room menu-open" : "elevation-deal-room"}>
       <header className="elevation-deal-head">
-        <button className="text-btn" type="button" onClick={onBack}>← Back</button>
         <div>
-          <p className="meta">Elevation HFC / Engagements / {detail.name}</p>
-          <h2>{detail.name}</h2>
-          <p className="meta">{detail.clientName} · {detail.stage} · {formatMoney(detail.value)}</p>
+          <button className="text-btn elevation-deal-back" type="button" onClick={onBack}>← Engagements / {detail.name}</button>
+          <p className="meta">{detail.clientName || "Client"} · {detail.stage} · {formatMoney(detail.value)}</p>
         </div>
         <div className="elevation-deal-actions">
-          <span className="elevation-live-pill">Saved to {savedFolder}</span>
-          {detail.archived ? (
-            <button className="text-btn" type="button" onClick={onRestore}>Restore</button>
-          ) : (
-            <button className="text-btn" type="button" onClick={onArchive}>Archive</button>
-          )}
-          <button className="text-btn danger" type="button" onClick={onDelete}>Delete engagement</button>
+          <button
+            className="text-btn elevation-deal-menu-btn"
+            type="button"
+            aria-label="Deal actions"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >•••</button>
+          {menuOpen ? (
+            <div className="elevation-deal-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void api?.openFolder(savedFolder); }}>
+                Open local deal folder
+                <span className="meta">{savedFolder}</span>
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab("approvals"); }}>Approvals</button>
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab("audit"); }}>Audit Log</button>
+              {detail.archived ? (
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onRestore?.(); }}>Restore</button>
+              ) : (
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onArchive?.(); }}>Archive</button>
+              )}
+              <button type="button" role="menuitem" className="danger" onClick={() => { setMenuOpen(false); onDelete?.(); }}>Delete engagement</button>
+            </div>
+          ) : null}
         </div>
       </header>
       <nav className="elevation-subtabs" aria-label="Engagement sections">
-        {DEAL_TABS.map((item) => (
-          <button key={item.id} type="button" className={tab === item.id ? "on" : ""} onClick={() => setTab(item.id)}>{item.label}</button>
+        {ELEVATION_DEAL_HUBS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={hub === item.id ? "on" : ""}
+            onClick={() => setTab(item.tabs[0]!.id)}
+          >{item.label}</button>
         ))}
       </nav>
+      {hubMeta && hubMeta.tabs.length > 1 ? (
+        <div className="elevation-view-toggle elevation-hub-switch" role="tablist" aria-label={`${hubMeta.label} views`}>
+          {hubMeta.tabs.map((item) => (
+            <button key={item.id} type="button" className={tab === item.id ? "on" : ""} onClick={() => setTab(item.id)}>{item.label}</button>
+          ))}
+        </div>
+      ) : null}
+      {tab === "approvals" || tab === "audit" ? (
+        <p className="meta">{tab === "approvals" ? "Approvals" : "Audit Log"} · opened from the deal menu</p>
+      ) : null}
       {notice && <p className="elevation-notice" role="status">{notice}</p>}
       <div className="elevation-deal-body">{renderTab()}</div>
     </div>

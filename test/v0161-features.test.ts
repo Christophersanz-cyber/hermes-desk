@@ -18,6 +18,7 @@ import path from "node:path";
 describe("v0.16.1 rail layout", () => {
   it("clamps and persists left/right rail widths within bounds", () => {
     expect(clampLeftRailWidth(100)).toBe(LEFT_RAIL_MIN_PX);
+    expect(clampLeftRailWidth(156)).toBe(156);
     expect(clampLeftRailWidth(999)).toBe(LEFT_RAIL_MAX_PX);
     expect(clampRightRailWidth(200)).toBe(240);
     const clamped = clampRailsForViewport(900, 300, 400, true);

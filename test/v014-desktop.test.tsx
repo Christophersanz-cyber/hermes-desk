@@ -17,6 +17,7 @@ afterEach(() => {
   if (root) act(() => { root?.unmount(); });
   root = null;
   window.location.hash = "";
+  window.localStorage.clear();
 });
 
 async function render(node: ReactNode) {

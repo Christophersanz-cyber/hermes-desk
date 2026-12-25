@@ -99,6 +99,8 @@ import type {
   WebOsEnvelopeSendResult,
   WebOsIndustryRow,
   WebOsLibraryItem,
+  WebOsQuestionReplyResult,
+  WebOsQuestionThread,
   WebOsSopSearch,
 } from "./web-os-desktop";
 import type { SubscriptionLoginResult } from "./subscription-login";
@@ -174,6 +176,8 @@ export type ElevationDeskApi = {
   downloadBlankNda: (dealId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
   downloadSignedNda: (dealId: string, accessId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
   copyNdaSigningLink: (url: string) => Promise<ElevationDataResult<true>>;
+  listQuestions: (dealId?: string) => Promise<ElevationDataResult<WebOsQuestionThread[]>>;
+  replyQuestion: (dealId: string, reply: string) => Promise<ElevationDataResult<WebOsQuestionReplyResult>>;
   workbookLoad: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookSaveCell: (
     engagementId: string,

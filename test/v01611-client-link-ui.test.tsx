@@ -326,7 +326,7 @@ describe("v0.16.11 client upload link UI", () => {
     expect(createCalls).toBe(1);
     expect(create.disabled).toBe(true);
     expect(host.textContent).toContain(CLIENT_LINK_COPY.creating);
-    const back = [...host.querySelectorAll("button")].find((node) => (node.textContent || "").includes("Back"));
+    const back = [...host.querySelectorAll("button")].find((node) => (node.textContent || "").includes("← Engagements"));
     await act(async () => { back?.click(); });
     await flush();
     await flush();

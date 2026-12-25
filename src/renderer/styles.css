@@ -36,6 +36,23 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
 .shell.compact .sidebar { width: var(--sidebar-compact); }
 .shell.compact .filter-wrap { display: none; }
 .shell.compact .search-launch { flex: none; width: 36px; padding: 0; justify-content: center; }
+.rail-collapse {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+}
+.rail-collapse:hover,
+.rail-collapse:focus-visible {
+  background: var(--hover);
+}
+.shell.compact .workspace-copy,
+.shell.compact .workspace-badge,
+.shell.compact .orch-copy,
 .shell.compact .bot-copy,
 .shell.compact .section-label,
 .shell.compact .search-launch span,
@@ -182,6 +199,8 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   padding: 0;
 }
 .shell.compact .bot-row { grid-template-columns: var(--avatar); justify-content: center; }
+.shell.compact .workspace-row { grid-template-columns: 44px; justify-content: center; padding: 8px 4px; }
+.shell.compact .rail-collapse { margin: 0 auto; }
 .bot-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .bot-line { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .bot-name, .bot-preview, .bot-time {
@@ -1700,6 +1719,9 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   .shell { position: relative; }
   .shell .sidebar { width: var(--sidebar-compact); }
   .shell .filter-wrap,
+  .shell .workspace-copy,
+  .shell .workspace-badge,
+  .shell .orch-copy,
   .shell .bot-copy,
   .shell .section-label,
   .shell .search-launch span,
@@ -1884,7 +1906,15 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   .space-sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .shell .sidebar-top { justify-content: center; gap: 4px; padding: 12px 4px 6px; }
 }
-.shell.compact .sidebar-top { justify-content: center; gap: 4px; padding: 12px 4px 6px; }
+.shell.compact .sidebar-top {
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px 6px;
+}
+.shell.compact .search-launch,
+.shell.compact .new-bot { width: 36px; height: 36px; }
 
 /* Messages sit closer: the time/Reply row and reactions float under the bubble on hover instead of
    holding space under every message. */

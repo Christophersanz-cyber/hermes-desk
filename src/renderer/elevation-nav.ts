@@ -16,6 +16,7 @@ export type ElevationDealTab =
   | "documents"
   | "portal"
   | "contacts"
+  | "questions"
   | "checklist"
   | "workbook"
   | "package"
@@ -24,7 +25,7 @@ export type ElevationDealTab =
   | "audit";
 
 export const ELEVATION_TOP_TABS: { id: ElevationTopTab; label: string; group: string }[] = [
-  { id: "command", label: "Command Center", group: "Workspace" },
+  { id: "command", label: "Home", group: "Workspace" },
   { id: "clients", label: "Clients", group: "Workspace" },
   { id: "engagements", label: "Engagements", group: "Workspace" },
   { id: "pipeline", label: "Pipeline", group: "Workspace" },
@@ -41,7 +42,8 @@ export const ELEVATION_DEAL_TABS: { id: ElevationDealTab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "documents", label: "Documents" },
   { id: "portal", label: "Portals & NDAs" },
-  { id: "contacts", label: "Contacts & Closing" },
+  { id: "contacts", label: "Contacts & Q&A" },
+  { id: "questions", label: "Client Questions" },
   { id: "checklist", label: "Checklist" },
   { id: "workbook", label: "Workbook & CIM" },
   { id: "package", label: "Deal Package" },
@@ -49,6 +51,28 @@ export const ELEVATION_DEAL_TABS: { id: ElevationDealTab; label: string }[] = [
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit Log" },
 ];
+
+export type ElevationDealHubId = "overview" | "documents" | "portal" | "contacts" | "workbook";
+
+export const ELEVATION_DEAL_HUBS: {
+  id: ElevationDealHubId;
+  label: string;
+  tabs: { id: ElevationDealTab; label: string }[];
+}[] = [
+  { id: "overview", label: "Overview", tabs: [{ id: "overview", label: "Summary" }, { id: "checklist", label: "Checklist" }] },
+  { id: "documents", label: "Documents", tabs: [{ id: "documents", label: "Documents" }, { id: "package", label: "Deal Package" }] },
+  { id: "portal", label: "Portals & NDAs", tabs: [{ id: "portal", label: "Portals & NDAs" }] },
+  { id: "contacts", label: "Contacts & Q&A", tabs: [{ id: "contacts", label: "Contacts & Closing" }, { id: "questions", label: "Client Questions" }] },
+  { id: "workbook", label: "Workbook & Halo", tabs: [{ id: "workbook", label: "Workbook & CIM" }, { id: "halo", label: "Halo AI" }] },
+];
+
+export function dealHubForTab(tab: ElevationDealTab): ElevationDealHubId | null {
+  if (tab === "approvals" || tab === "audit") return null;
+  for (const hub of ELEVATION_DEAL_HUBS) {
+    if (hub.tabs.some((item) => item.id === tab) || hub.id === tab) return hub.id;
+  }
+  return "overview";
+}
 
 export type ElevationNavState = {
   tab: ElevationTopTab;
@@ -93,6 +117,8 @@ const HALO_DEAL_TAB: Record<string, ElevationDealTab> = {
   halo: "halo",
   portal: "portal",
   contacts: "contacts",
+  questions: "questions",
+  "client-questions": "questions",
   package: "package",
   audit: "audit",
 };

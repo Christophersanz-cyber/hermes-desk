@@ -178,10 +178,10 @@ Financial figures (deal tables, workbook inputs, CIM figures) and Halo / live-st
 
 ## 4. Layout & Spacing
 
-- Side rail: **280px** expanded, **84px** compact (`--sidebar-width`, `--sidebar-compact`)
+- Side rail: **280px** expanded, **60px** icon-only (`--sidebar-width`, `--sidebar-compact`). Dragging below 156px snaps to icons; dragging above 170px restores labels. A collapse button sits on the main rail and the Elevation HFC sidebar.
 - Info pane: 336px. Settings nav: 200px
 - Spacing scale: 4 / 8 / 12 / 16 / 20 / 24px
-- Deal workspace: Elevation HFC opens in the main pane with grouped top tabs (Workspace, Deal work, Library including Forms & Templates and Knowledge, Governance). Clicking any top tab leaves an open engagement. Deal room subtabs include Portals & NDAs, Workbook & CIM, and Halo AI.
+- Deal workspace: Elevation HFC opens with a left sidebar (Home, Engagements, Clients, Pipeline, Inbox, Workbook, Data Room, Library, Governance). Clicking Elevation HFC resets to Workspace Home. The deal room uses one header and five hubs: Overview, Documents, Portals & NDAs, Contacts & Q&A, and Workbook & Halo.
 - Ask Halo: floating drawer, default bottom-right, stays inside an **8px** viewport clamp
 - Window minimum: 960×640. Narrow layout below 1120px
 

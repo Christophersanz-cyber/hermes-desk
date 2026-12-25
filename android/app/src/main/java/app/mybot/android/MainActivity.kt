@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
                     onOpenElevationEngagement = { model.openElevationEngagement(it) },
                     onCloseElevationEngagement = { model.closeElevationEngagement() },
                     onRunElevationHalo = { model.runElevationHalo() },
+                    onReplyElevationQuestion = { dealId, reply -> model.replyElevationQuestion(dealId, reply) },
                 )
                 val waiting by SmsRuntime.pending.collectAsState()
                 SmsConfirmDialog(

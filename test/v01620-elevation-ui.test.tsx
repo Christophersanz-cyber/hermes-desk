@@ -75,14 +75,13 @@ describe("v0.16.20 Elevation navigation and Web OS parity UI", () => {
     await act(async () => { (row as HTMLTableRowElement).click(); });
     await flush();
     await flush();
-    expect(host.textContent).toContain("← Back");
+    expect(host.textContent).toContain("← Engagements / Acme HVAC Services");
     const knowledge = [...host.querySelectorAll(".elevation-tabs button")].find((node) => node.textContent === "Knowledge");
     await act(async () => { (knowledge as HTMLButtonElement).click(); });
     await flush();
     await flush();
     expect(host.querySelector(".elevation-deal-room")).toBeNull();
     expect(host.textContent).toContain("SBA SOP 50 10 8.1 Search");
-    expect(host.textContent).toContain("Return to Acme HVAC Services");
   });
 
   it("shows built-in and workspace templates with Save to C:\\ and Open in Elevate Web OS", async () => {
