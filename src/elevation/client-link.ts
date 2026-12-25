@@ -38,18 +38,28 @@ function isHtml(contentType: string, body: string): boolean {
   return type.includes("text/html") || trimmed.startsWith("<!doctype") || trimmed.startsWith("<html") || trimmed.startsWith("<");
 }
 
+function websiteText(payload: Record<string, unknown>): string {
+  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  const error = typeof payload.error === "string" ? payload.error.trim() : "";
+  return message || error;
+}
+
+function safeWebsiteText(message: string): string {
+  const safe = message.trim().slice(0, 180);
+  if (safe && !/https?:\/\//i.test(safe) && !/bearer\s+/i.test(safe) && !/eyJ/.test(safe)) return safe;
+  return "";
+}
+
 function mapWebsiteCode(code: string, message: string, fallback: string = CLIENT_LINK_COPY.generic): ClientLinkDataErr {
   const websiteCode = isClientLinkWebsiteCode(code) ? code : "error";
   if (websiteCode === "invalid") return fail(CLIENT_LINK_COPY.invalid, false, "error", websiteCode);
   if (websiteCode === "signed_out") return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out", websiteCode);
   if (websiteCode === "mfa_required") return fail(CLIENT_LINK_COPY.mfa, false, "signed-out", websiteCode);
   if (websiteCode === "forbidden") return fail(CLIENT_LINK_COPY.forbidden, false, "error", websiteCode);
-  if (websiteCode === "deal") return fail(CLIENT_LINK_COPY.deal, false, "error", websiteCode);
+  if (websiteCode === "deal") return fail(safeWebsiteText(message) || CLIENT_LINK_COPY.deal, false, "error", websiteCode);
   if (websiteCode === "exists") return fail(CLIENT_LINK_COPY.exists, false, "error", websiteCode);
-  const safe = message.trim().slice(0, 180);
-  if (safe && !/https?:\/\//i.test(safe) && !/bearer\s+/i.test(safe) && !/eyJ/.test(safe)) {
-    return fail(safe, true, "error", websiteCode);
-  }
+  const safe = safeWebsiteText(message);
+  if (safe) return fail(safe, true, "error", websiteCode);
   return fail(fallback, true, "error", websiteCode);
 }
 
@@ -153,7 +163,7 @@ async function postAdvisorClientLink(options: {
     return fail(genericMessage, true);
   }
   const contentType = response.headers.get("content-type") ?? "";
-  if (response.status === 404 || response.status === 405 || (response.status === 403 && isHtml(contentType, body))) {
+  if ((response.status === 404 || response.status === 405 || response.status === 403) && isHtml(contentType, body)) {
     return fail(missingMessage, true);
   }
   if (isHtml(contentType, body)) return fail(CLIENT_LINK_COPY.html, true);
@@ -166,14 +176,28 @@ async function postAdvisorClientLink(options: {
     return fail(CLIENT_LINK_COPY.html, true);
   }
 
-  if (!parsed || typeof parsed !== "object") return fail(genericMessage, true);
+  if (!parsed || typeof parsed !== "object") {
+    if (response.status === 404 || response.status === 405) return fail(missingMessage, true);
+    return fail(`${genericMessage} HTTP ${response.status}.`, true);
+  }
   const payload = parsed as Record<string, unknown>;
+  const detail = websiteText(payload);
   if (payload.ok === false || response.status === 409) {
-    return mapWebsiteCode(String(payload.code ?? (response.status === 409 ? "exists" : "error")), String(payload.message ?? ""), genericMessage);
+    const code = String(payload.code ?? (response.status === 409 ? "exists" : response.status === 404 ? "deal" : "error"));
+    const mapped = mapWebsiteCode(code, detail, genericMessage);
+    if (!mapped.ok && !safeWebsiteText(detail) && !response.ok && mapped.message === genericMessage) {
+      return fail(`${genericMessage} HTTP ${response.status}.`, mapped.retryable, mapped.code, mapped.websiteCode);
+    }
+    return mapped;
   }
   if (response.status === 401) return fail(CLIENT_LINK_COPY.signedOut, false, "signed-out", "signed_out");
   if (response.status === 403) return fail(CLIENT_LINK_COPY.forbidden, false, "error", "forbidden");
-  if (!response.ok || payload.ok !== true) return fail(genericMessage, true);
+  if (response.status === 404 || response.status === 405) {
+    return fail(safeWebsiteText(detail) || missingMessage, true);
+  }
+  if (!response.ok || payload.ok !== true) {
+    return fail(safeWebsiteText(detail) || `${genericMessage} HTTP ${response.status}.`, true);
+  }
   return { ok: true, payload, status: response.status };
 }
 
@@ -245,6 +269,6 @@ export async function sendPortalEmail(options: {
   const rawUrl = typeof posted.payload.url === "string" ? posted.payload.url : "";
   const url = rawUrl ? allowedPortalEmailUrl(rawUrl) : "";
   if (rawUrl && !url) return fail(CLIENT_LINK_COPY.unsafeUrl);
-  if (!looksLikeEmail(to) || !messageId) return fail(CLIENT_LINK_COPY.sendFailed, true);
-  return { ok: true, to, url: url ?? "", messageId };
+  if (!looksLikeEmail(to) || (!messageId && posted.payload.sent !== true)) return fail(CLIENT_LINK_COPY.sendFailed, true);
+  return { ok: true, to, url: url ?? "", messageId: messageId || "sent" };
 }

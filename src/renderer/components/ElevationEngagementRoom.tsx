@@ -17,10 +17,14 @@ import {
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 import {
   CLIENT_LINK_COPY,
+  SEND_RESEND_HOLD_MS,
   clientLinkStatusLabel,
   formatClientLinkExpiry,
   looksLikeEmail,
   realContactName,
+  sendButtonLabel,
+  sendFailureMessage,
+  sendingToCopy,
   sentToCopy,
   type ClientLinkSnapshot,
   type ClientLinkWebsiteCode,
@@ -390,15 +394,21 @@ export function ElevationEngagementRoom({
             });
           }}
           onSendPortalEmail={async (input) => {
-            const result = await (api?.sendPortalEmail(input) ?? Promise.resolve({ ok: false as const, code: "error" as const, websiteCode: null, message: CLIENT_LINK_COPY.sendFailed, retryable: false }));
-            if (!result.ok) {
-              setNotice(result.message);
+            try {
+              const result = await (api?.sendPortalEmail(input) ?? Promise.resolve({ ok: false as const, code: "error" as const, websiteCode: null, message: CLIENT_LINK_COPY.sendFailed, retryable: false }));
+              if (!result.ok) {
+                setNotice(result.message);
+                return result;
+              }
+              setNotice(sentToCopy(result.to));
+              clientLink.reload();
+              portal.reload();
               return result;
+            } catch (error) {
+              const message = sendFailureMessage(error);
+              setNotice(message);
+              return { ok: false as const, message };
             }
-            setNotice(sentToCopy(result.to));
-            clientLink.reload();
-            portal.reload();
-            return result;
           }}
         />
       );
@@ -628,7 +638,7 @@ function PortalTab({
   onCopyLink: (url: string) => void;
   onOpenLink: (url: string) => void;
   onCopyDraft: (draft: NonNullable<ClientLinkSnapshot["draft"]>) => void;
-  onSendPortalEmail: (input: { dealId: string; kind: "portal_link" | "nda_signing"; email: string; recipientName?: string; role: PortalEmailRole }) => Promise<{ ok: true; to: string } | { ok: false; message: string }>;
+  onSendPortalEmail: (input: { dealId: string; kind: "portal_link" | "nda_signing"; email: string; recipientName?: string; role: PortalEmailRole }) => Promise<{ ok: true; to: string; url?: string } | { ok: false; message: string }>;
 }) {
   const [email, setEmail] = useState(detail.contactEmail ?? "");
   const [emailEdited, setEmailEdited] = useState(false);
@@ -636,17 +646,28 @@ function PortalTab({
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [sending, setSending] = useState<"portal_link" | "nda_signing" | null>(null);
   const [portalSentTo, setPortalSentTo] = useState("");
+  const [portalSentUrl, setPortalSentUrl] = useState("");
+  const [portalError, setPortalError] = useState("");
+  const [portalHold, setPortalHold] = useState(false);
   const [ndaEmail, setNdaEmail] = useState(detail.contactEmail ?? "");
   const [ndaRole, setNdaRole] = useState<PortalEmailRole>("buyer");
   const [ndaSentTo, setNdaSentTo] = useState("");
+  const [ndaSentUrl, setNdaSentUrl] = useState("");
   const [ndaError, setNdaError] = useState("");
+  const [ndaHold, setNdaHold] = useState(false);
   const previousLinkEmail = useRef<string | null>(null);
   const sendLock = useRef(false);
+  const portalHoldTimer = useRef<number | null>(null);
+  const ndaHoldTimer = useRef<number | null>(null);
   const link = snapshot?.link ?? null;
   const draft = snapshot?.draft ?? null;
   const emailChanged = Boolean(link && email.trim().toLowerCase() !== link.email.trim().toLowerCase());
   const needsReplace = Boolean(hiddenLink || (link && (link.status !== "active" || emailChanged)));
   const sendBusy = busy || sending !== null;
+  const portalPhase = sending === "portal_link" ? "sending" : portalSentTo ? "sent" : "idle";
+  const ndaPhase = sending === "nda_signing" ? "sending" : ndaSentTo ? "sent" : "idle";
+  const portalButtonDisabled = sendBusy || (portalHold && Boolean(portalSentTo));
+  const ndaButtonDisabled = sendBusy || (ndaHold && Boolean(ndaSentTo));
 
   useEffect(() => {
     const next = link?.email ?? null;
@@ -671,44 +692,95 @@ function PortalTab({
     onCreate(email.trim(), contactName.trim());
   }
 
+  useEffect(() => () => {
+    if (portalHoldTimer.current) window.clearTimeout(portalHoldTimer.current);
+    if (ndaHoldTimer.current) window.clearTimeout(ndaHoldTimer.current);
+  }, []);
+
+  function holdSent(kind: "portal" | "nda") {
+    if (kind === "portal") {
+      setPortalHold(true);
+      if (portalHoldTimer.current) window.clearTimeout(portalHoldTimer.current);
+      portalHoldTimer.current = window.setTimeout(() => setPortalHold(false), SEND_RESEND_HOLD_MS);
+      return;
+    }
+    setNdaHold(true);
+    if (ndaHoldTimer.current) window.clearTimeout(ndaHoldTimer.current);
+    ndaHoldTimer.current = window.setTimeout(() => setNdaHold(false), SEND_RESEND_HOLD_MS);
+  }
+
   async function sendPortalLink() {
-    if (sendLock.current || sendBusy || !looksLikeEmail(email)) return;
+    if (sendLock.current || sendBusy || portalButtonDisabled) return;
+    if (!looksLikeEmail(email)) {
+      setPortalSentTo("");
+      setPortalSentUrl("");
+      setPortalError(CLIENT_LINK_COPY.needEmail);
+      return;
+    }
     sendLock.current = true;
     setSending("portal_link");
     setPortalSentTo("");
-    const result = await onSendPortalEmail({
-      dealId: detail.id,
-      kind: "portal_link",
-      email: email.trim(),
-      recipientName: contactName.trim() || undefined,
-      role: "client",
-    });
-    sendLock.current = false;
-    setSending(null);
-    if (!result.ok) return;
-    setPortalSentTo(result.to);
+    setPortalSentUrl("");
+    setPortalError("");
+    setPortalHold(false);
+    try {
+      const result = await onSendPortalEmail({
+        dealId: detail.id,
+        kind: "portal_link",
+        email: email.trim(),
+        recipientName: contactName.trim() || undefined,
+        role: "client",
+      });
+      if (!result.ok) {
+        setPortalError(result.message || CLIENT_LINK_COPY.sendFailed);
+        return;
+      }
+      setPortalSentTo(result.to);
+      setPortalSentUrl(result.url ?? "");
+      holdSent("portal");
+    } catch (error) {
+      setPortalError(sendFailureMessage(error));
+    } finally {
+      sendLock.current = false;
+      setSending(null);
+    }
   }
 
   async function sendNdaLink() {
-    if (sendLock.current || sendBusy || !looksLikeEmail(ndaEmail)) return;
+    if (sendLock.current || sendBusy || ndaButtonDisabled) return;
+    if (!looksLikeEmail(ndaEmail)) {
+      setNdaSentTo("");
+      setNdaSentUrl("");
+      setNdaError(CLIENT_LINK_COPY.needRecipient);
+      return;
+    }
     sendLock.current = true;
     setSending("nda_signing");
     setNdaSentTo("");
+    setNdaSentUrl("");
     setNdaError("");
-    const result = await onSendPortalEmail({
-      dealId: detail.id,
-      kind: "nda_signing",
-      email: ndaEmail.trim(),
-      recipientName: contactName.trim() || undefined,
-      role: ndaRole,
-    });
-    sendLock.current = false;
-    setSending(null);
-    if (!result.ok) {
-      setNdaError(result.message);
-      return;
+    setNdaHold(false);
+    try {
+      const result = await onSendPortalEmail({
+        dealId: detail.id,
+        kind: "nda_signing",
+        email: ndaEmail.trim(),
+        recipientName: contactName.trim() || undefined,
+        role: ndaRole,
+      });
+      if (!result.ok) {
+        setNdaError(result.message || CLIENT_LINK_COPY.sendFailed);
+        return;
+      }
+      setNdaSentTo(result.to);
+      setNdaSentUrl(result.url ?? "");
+      holdSent("nda");
+    } catch (error) {
+      setNdaError(sendFailureMessage(error));
+    } finally {
+      sendLock.current = false;
+      setSending(null);
     }
-    setNdaSentTo(result.to);
   }
 
   return (
@@ -721,15 +793,13 @@ function PortalTab({
         <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.anyone}</p>
         <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.sendYourself}</p>
         <label className="elevation-field">Client email
-          <input aria-label="Client email" type="email" value={email} disabled={sendBusy} onChange={(event) => { setEmailEdited(true); setEmail(event.target.value); }} />
+          <input aria-label="Client email" type="email" value={email} disabled={sendBusy} onChange={(event) => { setEmailEdited(true); setEmail(event.target.value); setPortalSentTo(""); setPortalSentUrl(""); setPortalError(""); setPortalHold(false); }} />
         </label>
         <label className="elevation-field">Contact name
           <input aria-label="Contact name" value={contactName} disabled={sendBusy} onChange={(event) => setContactName(event.target.value)} />
         </label>
         {linkLoading ? <p className="elevation-client-link-copy">Loading the client upload link…</p> : null}
         {busy && busyLabel ? <p className="elevation-client-link-copy" role="status">{busyLabel}</p> : null}
-        {sending === "portal_link" ? <p className="elevation-client-link-copy" role="status">{CLIENT_LINK_COPY.sendingPortal}</p> : null}
-        {portalSentTo ? <p className="elevation-send-confirm" role="status">{sentToCopy(portalSentTo)}</p> : null}
         {linkError && !hiddenLink ? <p className="elevation-client-link-error" role="alert">{linkError}</p> : null}
         {hiddenLink && !link ? <p className="elevation-client-link-error" role="alert">{CLIENT_LINK_COPY.exists}</p> : null}
         {!linkLoading && !linkError && !hiddenLink && !link ? <p className="elevation-client-link-copy">{CLIENT_LINK_COPY.none}</p> : null}
@@ -738,13 +808,20 @@ function PortalTab({
             <p className="elevation-client-link-copy">Link for {link.email}</p>
             <p className="elevation-client-link-copy">Expires {formatClientLinkExpiry(link.expiresAt)}</p>
             <p className="elevation-client-link-copy">Status · {clientLinkStatusLabel(link.status)}</p>
-            <p className="elevation-client-link-url">{link.url}</p>
+            <p className="elevation-client-link-url">{portalSentUrl || link.url}</p>
             <div className="elevation-toolbar">
-              {link.status === "active" ? <button className="text-btn primary" type="button" onClick={() => onCopyLink(link.url)}>Copy link</button> : null}
-              {link.status === "active" ? <button className="text-btn primary" type="button" disabled={sendBusy || !looksLikeEmail(email)} onClick={() => void sendPortalLink()}>{CLIENT_LINK_COPY.sendPortal}</button> : null}
-              <button className="text-btn" type="button" onClick={() => onOpenLink(link.url)}>Open client view</button>
+              {link.status === "active" ? <button className="text-btn primary" type="button" onClick={() => onCopyLink(portalSentUrl || link.url)}>Copy link</button> : null}
+              {link.status === "active" ? <button className="text-btn primary" type="button" disabled={portalButtonDisabled} onClick={() => void sendPortalLink()}>{sendButtonLabel(CLIENT_LINK_COPY.sendPortal, portalPhase)}</button> : null}
+              <button className="text-btn" type="button" onClick={() => onOpenLink(portalSentUrl || link.url)}>Open client view</button>
               {draft ? <button className="text-btn" type="button" onClick={() => onCopyDraft(draft)}>Copy email text</button> : null}
             </div>
+            {link.status === "active" ? (
+              <div className="elevation-send-feedback">
+                {sending === "portal_link" ? <p className="elevation-send-banner" role="status">{sendingToCopy(email)}</p> : null}
+                {portalSentTo ? <p className="elevation-send-banner elevation-send-confirm" role="status">{sentToCopy(portalSentTo)}</p> : null}
+                {portalError ? <p className="elevation-send-banner elevation-send-error" role="alert">{portalError}</p> : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
         <div className="elevation-toolbar">
@@ -754,9 +831,17 @@ function PortalTab({
             <button className="text-btn primary" type="button" disabled={sendBusy || !looksLikeEmail(email)} onClick={submitLink}>Replace link</button>
           ) : null}
           {(!link || link.status !== "active") ? (
-            <button className="text-btn primary" type="button" disabled={sendBusy || !looksLikeEmail(email)} onClick={() => void sendPortalLink()}>{CLIENT_LINK_COPY.sendPortal}</button>
+            <button className="text-btn primary" type="button" disabled={portalButtonDisabled} onClick={() => void sendPortalLink()}>{sendButtonLabel(CLIENT_LINK_COPY.sendPortal, portalPhase)}</button>
           ) : null}
         </div>
+        {(!link || link.status !== "active") ? (
+          <div className="elevation-send-feedback">
+            {sending === "portal_link" ? <p className="elevation-send-banner" role="status">{sendingToCopy(email)}</p> : null}
+            {portalSentTo ? <p className="elevation-send-banner elevation-send-confirm" role="status">{sentToCopy(portalSentTo)}</p> : null}
+            {portalError ? <p className="elevation-send-banner elevation-send-error" role="alert">{portalError}</p> : null}
+            {portalSentUrl ? <p className="elevation-client-link-url">{portalSentUrl}</p> : null}
+          </div>
+        ) : null}
         {confirmReplace ? (
           <div className="elevation-dialog" role="dialog" aria-label="Replace upload link">
             <h3>Replace this upload link?</h3>
@@ -771,19 +856,22 @@ function PortalTab({
           <h3>{CLIENT_LINK_COPY.ndaHeading}</h3>
           <p className="elevation-client-link-copy">Email a signing link to a buyer or the client. Elevate OS sends it through Elevate Web OS.</p>
           <label className="elevation-field">Buyer or client email
-            <input aria-label="Buyer or client email" type="email" value={ndaEmail} disabled={sendBusy} onChange={(event) => setNdaEmail(event.target.value)} />
+            <input aria-label="Buyer or client email" type="email" value={ndaEmail} disabled={sendBusy} onChange={(event) => { setNdaEmail(event.target.value); setNdaSentTo(""); setNdaSentUrl(""); setNdaError(""); setNdaHold(false); }} />
           </label>
           <label className="elevation-field">Recipient
-            <select aria-label="NDA recipient role" value={ndaRole} disabled={sendBusy} onChange={(event) => setNdaRole(event.target.value === "client" ? "client" : "buyer")}>
+            <select aria-label="NDA recipient role" value={ndaRole} disabled={sendBusy} onChange={(event) => { setNdaRole(event.target.value === "client" ? "client" : "buyer"); setNdaSentTo(""); setNdaSentUrl(""); setNdaError(""); setNdaHold(false); }}>
               <option value="buyer">Buyer</option>
               <option value="client">Client</option>
             </select>
           </label>
-          {sending === "nda_signing" ? <p className="elevation-client-link-copy" role="status">{CLIENT_LINK_COPY.sendingNda}</p> : null}
-          {ndaSentTo ? <p className="elevation-send-confirm" role="status">{sentToCopy(ndaSentTo)}</p> : null}
-          {ndaError ? <p className="elevation-client-link-error" role="alert">{ndaError}</p> : null}
           <div className="elevation-toolbar">
-            <button className="text-btn primary" type="button" disabled={sendBusy || !looksLikeEmail(ndaEmail)} onClick={() => void sendNdaLink()}>{CLIENT_LINK_COPY.sendNda}</button>
+            <button className="text-btn primary" type="button" disabled={ndaButtonDisabled} onClick={() => void sendNdaLink()}>{sendButtonLabel(CLIENT_LINK_COPY.sendNda, ndaPhase)}</button>
+          </div>
+          <div className="elevation-send-feedback">
+            {sending === "nda_signing" ? <p className="elevation-send-banner" role="status">{sendingToCopy(ndaEmail)}</p> : null}
+            {ndaSentTo ? <p className="elevation-send-banner elevation-send-confirm" role="status">{sentToCopy(ndaSentTo)}</p> : null}
+            {ndaError ? <p className="elevation-send-banner elevation-send-error" role="alert">{ndaError}</p> : null}
+            {ndaSentUrl ? <p className="elevation-client-link-url">{ndaSentUrl}</p> : null}
           </div>
         </div>
       </section>

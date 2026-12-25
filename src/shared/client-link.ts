@@ -119,9 +119,14 @@ export const CLIENT_LINK_COPY = {
   generic: "Elevate OS could not load the client upload link.",
   badEmail: "Enter the client's email address.",
   badRecipient: "Enter the recipient's email address.",
+  needEmail: "Enter a client email address first.",
+  needRecipient: "Enter a recipient email address first.",
   sendPortal: "Send portal link",
   sendNda: "Send NDA link",
+  sendRequest: "Create & Send Email",
   ndaHeading: "Send NDA signing link",
+  sending: "Sending...",
+  sent: "Sent",
   sendingPortal: "Sending the portal link…",
   sendingNda: "Sending the NDA signing link…",
   sendingRequest: "Sending the document request…",
@@ -129,8 +134,25 @@ export const CLIENT_LINK_COPY = {
   sendMissing: "Elevate Web OS does not have email sending for this link yet. Copy the link, or try again after the website is updated.",
 } as const;
 
+export const SEND_RESEND_HOLD_MS = 2500;
+
 export function sentToCopy(email: string): string {
   return `Sent to ${email.trim()}`;
+}
+
+export function sendingToCopy(email: string): string {
+  return `Sending email to ${email.trim()}...`;
+}
+
+export function sendButtonLabel(idle: string, phase: "idle" | "sending" | "sent"): string {
+  if (phase === "sending") return CLIENT_LINK_COPY.sending;
+  if (phase === "sent") return CLIENT_LINK_COPY.sent;
+  return idle;
+}
+
+export function sendFailureMessage(error: unknown, fallback: string = CLIENT_LINK_COPY.sendFailed): string {
+  const message = error instanceof Error ? error.message.trim() : "";
+  return message ? message.slice(0, 180) : fallback;
 }
 
 export function realContactName(value: string | null | undefined): string {
