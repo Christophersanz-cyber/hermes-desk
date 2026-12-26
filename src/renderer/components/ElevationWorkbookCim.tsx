@@ -25,6 +25,8 @@ import {
 } from "../../shared/halo-spread";
 import type { ElevationHaloSpreadApplyResult } from "../../shared/elevation";
 import { ElevationDocumentReviewPanel } from "./ElevationDocumentReviewPanel";
+import { ElevationWorkbookPages } from "./ElevationWorkbookPages";
+import type { WorkbookPagesSnapshot } from "../../elevation/web-workbook/types";
 
 type SpreadSummaryView = ElevationHaloSpreadApplyResult["summary"] & { haloFailed?: string; manualFallback?: boolean };
 
@@ -127,6 +129,12 @@ export function ElevationWorkbookCim({
   const [driveQuery, setDriveQuery] = useState("");
   const [driveLoading, setDriveLoading] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
+  const [pages, setPages] = useState<WorkbookPagesSnapshot | null>(null);
+
+  function applyBundle(next: ElevationWorkbookBundle) {
+    setBundle(next);
+    if (next.pages) setPages(next.pages);
+  }
 
   const reload = useCallback(() => {
     if (!api) return;
@@ -134,6 +142,7 @@ export function ElevationWorkbookCim({
     void Promise.all([api.workbookLoad(detail.id), api.cimLoad(detail.id)]).then(([workbook, cim]) => {
       if (workbook.ok) {
         setBundle(workbook.data);
+        setPages(workbook.data.pages ?? null);
         setError(null);
       } else {
         setBundle(null);
@@ -248,7 +257,8 @@ export function ElevationWorkbookCim({
     if (cleaned !== "" && !Number.isFinite(value)) return;
     void api.workbookSaveCell(detail.id, statement, lineKey, periodId, value).then((result) => {
       if (!result.ok) { onNotice(result.message); return; }
-      setBundle(result.data);
+      applyBundle(result.data);
+      if (result.data.pages) setPages(result.data.pages);
       onNotice(workbookSaveNotice(result.data.workbook));
     });
   }
@@ -435,7 +445,7 @@ export function ElevationWorkbookCim({
       onNotice(applied.message);
       return { sourceName: preview.sourceName, kind: "financial", appliedCount: 0, periods: preview.periodLabels, brain };
     }
-    setBundle(applied.data.bundle);
+    applyBundle(applied.data.bundle);
     setSpreadSummaries((current) => [...current, applied.data.summary]);
     setImportPreview(preview);
     onNotice(applied.data.bundle.workbook.syncPending || applied.data.bundle.workbook.sharedWorkbookSynced === false
@@ -485,7 +495,7 @@ export function ElevationWorkbookCim({
           <button className="text-btn" type="button" onClick={() => {
             void api?.workbookSetLock(detail.id, bundle.workbook.locked === false).then((result) => {
               if (!result.ok) { onNotice(result.message); return; }
-              setBundle(result.data);
+              applyBundle(result.data);
               onNotice(result.data.workbook.locked === false ? "Shared workbook unlocked." : "Shared workbook locked.");
             });
           }}>{bundle.workbook.locked === false ? "Lock workbook" : "Unlock workbook"}</button>
@@ -501,7 +511,7 @@ export function ElevationWorkbookCim({
                 onClick={() => {
                   void api?.workbookKeepDeskFigures(detail.id).then((result) => {
                     if (!result.ok) { onNotice(result.message); return; }
-                    setBundle(result.data);
+                    applyBundle(result.data);
                     onNotice(workbookSaveNotice(result.data.workbook, "Desk figures kept"));
                   });
                 }}
@@ -509,7 +519,7 @@ export function ElevationWorkbookCim({
               <button className="text-btn" type="button" onClick={() => {
                 void api?.workbookUseWebFigures(detail.id).then((result) => {
                   if (!result.ok) { onNotice(result.message); return; }
-                  setBundle(result.data);
+                  applyBundle(result.data);
                   onNotice("Loaded the newer web workbook figures.");
                 });
               }}>Use web figures</button>
@@ -526,7 +536,7 @@ export function ElevationWorkbookCim({
                   onClick={() => {
                     void api?.workbookChooseImportCompany(detail.id, row.id).then((result) => {
                       if (!result.ok) { onNotice(result.message); return; }
-                      setBundle(result.data);
+                      applyBundle(result.data);
                       onNotice(workbookSaveNotice(result.data.workbook, "Company figures saved"));
                     });
                   }}
@@ -564,6 +574,16 @@ export function ElevationWorkbookCim({
           }}
         />
       )}
+      {subView === "workbook" && pages ? (
+        <ElevationWorkbookPages
+          snapshot={pages}
+          onNotice={onNotice}
+          onReload={(next) => {
+            setPages(next);
+            setBundle((current) => current ? { ...current, pages: next, workbook: { ...current.workbook, locked: next.lock.locked } } : current);
+          }}
+        />
+      ) : null}
       {subView === "workbook" ? (
         <section className="elevation-panel">
           <div className="elevation-toolbar">
@@ -621,7 +641,7 @@ export function ElevationWorkbookCim({
               onUndo={() => {
                 void api?.workbookUndoImport(detail.id).then((result) => {
                   if (!result.ok) { onNotice(result.message); return; }
-                  setBundle(result.data);
+                  applyBundle(result.data);
                   setSpreadSummaries([]);
                   setImportPreview(null);
                   onNotice(result.data.workbook.sharedWorkbookSynced === false
@@ -703,7 +723,7 @@ export function ElevationWorkbookCim({
                 onApply={() => {
                   void api?.workbookApplyImport(detail.id, importPreview).then((result) => {
                     if (!result.ok) { onNotice(result.message); return; }
-                    setBundle(result.data);
+                    applyBundle(result.data);
                     setImportPreview(null);
                     onNotice(workbookSaveNotice(result.data.workbook, "Import applied"));
                   });

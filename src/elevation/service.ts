@@ -162,6 +162,14 @@ import { classifyElevationRestoreError } from "./auth-errors";
 import { ENGAGEMENT_TABLES } from "./tables";
 import { resolveWorkspaceId } from "./workspace";
 import { loadFinancialWorkbook, loadCimSections, saveCimSections, saveFinancialWorkbook, setWorkbookLock } from "./data-workbook";
+import {
+  assignWorkbookPageFile,
+  createWorkbookPageCompany,
+  loadWorkbookPages,
+  setWorkbookCompanyIncluded,
+  updateWorkbookPageLine,
+} from "./data-shared-workbook";
+import type { WorkbookLineStatus } from "./web-workbook/types";
 import { WorkbookCacheStore, mergeCachedWorkbook } from "./workbook-cache";
 import { DocumentReviewCacheStore } from "./document-review-cache";
 import { CimCacheStore, mergeCimSections } from "./cim-cache";
@@ -1902,6 +1910,18 @@ export class ElevationService {
     return { workbook: { ...workbook, source }, metrics: this.toApiMetrics(workbook) };
   }
 
+  private async withPages(engagementId: string, bundle: ElevationWorkbookBundle): Promise<ElevationWorkbookBundle> {
+    if (elevationDemoActive() || !this.client || !(await this.signedIn())) return bundle;
+    try {
+      const workspaceId = await this.workspace();
+      const detail = await this.requireEngagement(engagementId);
+      const pages = await loadWorkbookPages(this.client, this.tableCache, workspaceId, engagementId, detail.name, detail.clientName ?? "");
+      return pages ? { ...bundle, pages } : bundle;
+    } catch {
+      return bundle;
+    }
+  }
+
   private pendingNeedsChoice(workbook: FinancialWorkbook): boolean {
     if (workbook.syncConflict || workbook.needsCompanyChoice) return true;
     return /locked|newer web edit was kept|choose the company/i.test(workbook.syncMessage ?? "");
@@ -1996,7 +2016,7 @@ export class ElevationService {
     if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookLoad());
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
       const { workbook, source } = await this.loadWorkbookMerged(engagementId);
-      return this.bundle(workbook, source);
+      return this.withPages(engagementId, this.bundle(workbook, source));
     });
   }
 
@@ -2004,7 +2024,7 @@ export class ElevationService {
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
       const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
       const updated = await this.persistWorkbook(setCellValue(current, statement as StatementType, lineKey, periodId, value));
-      return this.bundle(updated, updated.syncPending ? "cache" : source);
+      return this.withPages(engagementId, this.bundle(updated, updated.syncPending ? "cache" : source));
     });
   }
 
@@ -2012,7 +2032,7 @@ export class ElevationService {
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
       const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
       const updated = await this.persistWorkbook({ ...current, assumptions, syncPending: true, updatedAt: new Date().toISOString() });
-      return this.bundle(updated, updated.syncPending ? "cache" : source);
+      return this.withPages(engagementId, this.bundle(updated, updated.syncPending ? "cache" : source));
     });
   }
 
@@ -2224,7 +2244,7 @@ export class ElevationService {
       const updated = applyImportToWorkbook(current, preview.periodLabels, mapped);
       const saved = await this.persistWorkbook({ ...updated, engagementId, syncPending: true, updatedAt: new Date().toISOString() });
       this.importUndo.set(engagementId, { snapshot: current, createdLineIds: await this.createdLineIds(engagementId, before) });
-      return this.bundle(saved, saved.syncPending ? "cache" : source);
+      return this.withPages(engagementId, this.bundle(saved, saved.syncPending ? "cache" : source));
     });
   }
 
@@ -2236,7 +2256,7 @@ export class ElevationService {
       const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
       if (!parsed.payload.rows.length || parsed.payload.documentKind === "non-financial") {
         return {
-          bundle: this.bundle(current, source),
+          bundle: await this.withPages(engagementId, this.bundle(current, source)),
           summary: {
             ...summarizeHaloSpread(parsed.payload, brain),
             appliedCount: 0,
@@ -2254,7 +2274,7 @@ export class ElevationService {
       });
       this.importUndo.set(engagementId, { snapshot: current, createdLineIds: await this.createdLineIds(engagementId, before) });
       return {
-        bundle: this.bundle(saved, saved.syncPending ? "cache" : source),
+        bundle: await this.withPages(engagementId, this.bundle(saved, saved.syncPending ? "cache" : source)),
         summary: summarizeHaloSpread(parsed.payload, brain),
       };
     });
@@ -2283,10 +2303,10 @@ export class ElevationService {
         updatedAt: new Date().toISOString(),
       }, { clearLineIds: undo.createdLineIds });
       if (saved.syncPending || saved.sharedWorkbookSynced === false) {
-        return this.bundle(saved, "cache");
+        return this.withPages(engagementId, this.bundle(saved, "cache"));
       }
       this.importUndo.delete(engagementId);
-      return this.bundle(saved, "supabase");
+      return this.withPages(engagementId, this.bundle(saved, "supabase"));
     });
   }
 
@@ -2302,6 +2322,7 @@ export class ElevationService {
   }
 
   workbookSetLock(engagementId: string, locked: boolean) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookSetLock(locked));
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
       if (!this.client || !(await this.signedIn())) throw new Error("Sign in to change the workbook lock.");
       const workspaceId = await this.workspace();
@@ -2312,10 +2333,70 @@ export class ElevationService {
       if (cached) this.workbookCache.write({ ...cached, locked });
       if (!locked && cached?.syncPending && !cached.syncConflict) {
         const saved = await this.persistWorkbook({ ...cached, locked: false, syncPending: true });
-        return this.bundle(saved, saved.syncPending ? "cache" : "supabase");
+        return this.withPages(engagementId, this.bundle(saved, saved.syncPending ? "cache" : "supabase"));
       }
       const { workbook, source } = await this.loadWorkbookMerged(engagementId);
-      return this.bundle({ ...workbook, locked }, source);
+      return this.withPages(engagementId, this.bundle({ ...workbook, locked }, source));
+    });
+  }
+
+  workbookUpdateLine(engagementId: string, lineId: string, patch: { amountCents?: number | null; textValue?: string | null; status?: WorkbookLineStatus | null }) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookUpdateLine(lineId, patch));
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      if (!this.client || !(await this.signedIn())) throw new Error("Sign in to edit the shared workbook.");
+      const workspaceId = await this.workspace();
+      const { userId, email } = await this.actor();
+      if (!userId) throw new Error("signed out");
+      await updateWorkbookPageLine(this.client, this.tableCache, workspaceId, engagementId, lineId, patch, userId, email);
+      return this.workbookLoad(engagementId).then((result) => {
+        if (!result.ok) throw new Error(result.message);
+        return result.data;
+      });
+    });
+  }
+
+  workbookSetCompanyIncluded(engagementId: string, companyId: string, included: boolean) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookSetCompanyIncluded(companyId, included));
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      if (!this.client || !(await this.signedIn())) throw new Error("Sign in to edit the shared workbook.");
+      const workspaceId = await this.workspace();
+      const { userId, email } = await this.actor();
+      if (!userId) throw new Error("signed out");
+      await setWorkbookCompanyIncluded(this.client, this.tableCache, workspaceId, engagementId, companyId, included, userId, email);
+      return this.workbookLoad(engagementId).then((result) => {
+        if (!result.ok) throw new Error(result.message);
+        return result.data;
+      });
+    });
+  }
+
+  workbookAssignFile(engagementId: string, fileId: string, companyId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookAssignFile(fileId, companyId));
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      if (!this.client || !(await this.signedIn())) throw new Error("Sign in to edit the shared workbook.");
+      const workspaceId = await this.workspace();
+      const { userId, email } = await this.actor();
+      if (!userId) throw new Error("signed out");
+      await assignWorkbookPageFile(this.client, this.tableCache, workspaceId, engagementId, fileId, companyId, userId, email);
+      return this.workbookLoad(engagementId).then((result) => {
+        if (!result.ok) throw new Error(result.message);
+        return result.data;
+      });
+    });
+  }
+
+  workbookCreateCompany(engagementId: string, name: string, code: string, kind: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookCreateCompany(name, code, kind));
+    return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      if (!this.client || !(await this.signedIn())) throw new Error("Sign in to edit the shared workbook.");
+      const workspaceId = await this.workspace();
+      const { userId, email } = await this.actor();
+      if (!userId) throw new Error("signed out");
+      await createWorkbookPageCompany(this.client, this.tableCache, workspaceId, engagementId, name, code, kind, userId, email);
+      return this.workbookLoad(engagementId).then((result) => {
+        if (!result.ok) throw new Error(result.message);
+        return result.data;
+      });
     });
   }
 
@@ -2331,7 +2412,7 @@ export class ElevationService {
         needsCompanyChoice: false,
         syncPending: true,
       }, { companyId: chosen.id });
-      return this.bundle(saved, saved.syncPending ? "cache" : "supabase");
+      return this.withPages(engagementId, this.bundle(saved, saved.syncPending ? "cache" : "supabase"));
     });
   }
 
@@ -2346,7 +2427,7 @@ export class ElevationService {
         if (remote?.locked !== false) throw new Error("Unlock the workbook before keeping desk figures.");
       }
       const saved = await this.persistWorkbook({ ...cached, locked: false, syncPending: true, syncConflict: false }, { overwriteConflicts: true });
-      return this.bundle(saved, saved.syncPending ? "cache" : "supabase");
+      return this.withPages(engagementId, this.bundle(saved, saved.syncPending ? "cache" : "supabase"));
     });
   }
 
@@ -2354,7 +2435,7 @@ export class ElevationService {
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
       this.workbookCache.clear(engagementId);
       const { workbook, source } = await this.loadWorkbookMerged(engagementId);
-      return this.bundle(workbook, source);
+      return this.withPages(engagementId, this.bundle(workbook, source));
     });
   }
 

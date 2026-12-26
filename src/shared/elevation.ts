@@ -564,6 +564,8 @@ export type ElevationPeriodMetrics = {
 export type ElevationWorkbookBundle = {
   workbook: ElevationFinancialWorkbook;
   metrics: ElevationPeriodMetrics[];
+  /** Full Elevate Web OS workbook pages, loaded from the same shared tables. */
+  pages?: import("../elevation/web-workbook/types").WorkbookPagesSnapshot;
 };
 
 export type ElevationImportStagingRow = {

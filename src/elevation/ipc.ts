@@ -101,6 +101,10 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:workbook-undo-import", wrap((engagementId) => service.workbookUndoImport(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-choose-company", wrap((engagementId, companyId) => service.workbookChooseImportCompany(String(engagementId ?? ""), String(companyId ?? ""))));
   ipcMain.handle("elevation:workbook-set-lock", wrap((engagementId, locked) => service.workbookSetLock(String(engagementId ?? ""), locked === true)));
+  ipcMain.handle("elevation:workbook-update-line", wrap((engagementId, lineId, patch) => service.workbookUpdateLine(String(engagementId ?? ""), String(lineId ?? ""), (patch ?? {}) as never)));
+  ipcMain.handle("elevation:workbook-set-included", wrap((engagementId, companyId, included) => service.workbookSetCompanyIncluded(String(engagementId ?? ""), String(companyId ?? ""), included === true)));
+  ipcMain.handle("elevation:workbook-assign-file", wrap((engagementId, fileId, companyId) => service.workbookAssignFile(String(engagementId ?? ""), String(fileId ?? ""), String(companyId ?? ""))));
+  ipcMain.handle("elevation:workbook-create-company", wrap((engagementId, name, code, kind) => service.workbookCreateCompany(String(engagementId ?? ""), String(name ?? ""), String(code ?? ""), String(kind ?? ""))));
   ipcMain.handle("elevation:workbook-keep-desk", wrap((engagementId) => service.workbookKeepDeskFigures(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-use-web", wrap((engagementId) => service.workbookUseWebFigures(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-export", wrap((engagementId, options) => service.workbookExport(String(engagementId ?? ""), options as never)));

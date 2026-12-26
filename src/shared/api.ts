@@ -218,6 +218,14 @@ export type ElevationDeskApi = {
   workbookUndoImport: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookChooseImportCompany: (engagementId: string, companyId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookSetLock: (engagementId: string, locked: boolean) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookUpdateLine: (
+    engagementId: string,
+    lineId: string,
+    patch: { amountCents?: number | null; textValue?: string | null; status?: "accepted" | "rejected" | "suggested" | null },
+  ) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookSetCompanyIncluded: (engagementId: string, companyId: string, included: boolean) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookAssignFile: (engagementId: string, fileId: string, companyId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookCreateCompany: (engagementId: string, name: string, code: string, kind: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookKeepDeskFigures: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookUseWebFigures: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookExport: (engagementId: string, options: ElevationWorkbookExportOptions) => Promise<ElevationDataResult<ElevationExportFileResult>>;
