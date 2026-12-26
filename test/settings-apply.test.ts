@@ -52,6 +52,7 @@ describe("settings that apply", () => {
     const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
     expect(version).toBe("1.4.28");
     expect(gradle).toContain("versionCode = 57");
+    expect(gradle).toContain("**/CalendarChatUiTest*");
     // The phone reads version.json (versionName + versionCode). The APK file name is not the version.
     expect(workflow).toContain("version.json");
     expect(workflow).toContain("versionCode");
