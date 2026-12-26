@@ -17,8 +17,8 @@ android {
         applicationId = "app.mybot.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 56
-        versionName = "1.4.27"
+        versionCode = 57
+        versionName = "1.4.28"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -59,7 +59,7 @@ android {
                 test.systemProperty("mybot.shots", (project.findProperty("shots") as String?) ?: "")
                 // Compose UI tests need the test activity from ui-test-manifest, which only the
                 // debug variant carries. The UI code is the same in release, so run them once.
-                if (test.name.contains("Release")) test.exclude("**/ChatScrollTest*", "**/PhoneScreenshotsTest*", "**/ThemeColorsTest*", "**/AttachmentUiTest*", "**/BackupSettingsTest*", "**/TextsUiTest*", "**/VoiceStopUiTest*", "**/ElevationSwipeUiTest*")
+                if (test.name.contains("Release")) test.exclude("**/ChatScrollTest*", "**/PhoneScreenshotsTest*", "**/ThemeColorsTest*", "**/AttachmentUiTest*", "**/BackupSettingsTest*", "**/TextsUiTest*", "**/VoiceStopUiTest*", "**/ElevationSwipeUiTest*", "**/CalendarChatUiTest*")
             }
         }
     }
