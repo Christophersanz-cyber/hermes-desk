@@ -457,6 +457,13 @@ const demoSopHits = [
   { citation: "Example SOP 50 10 8.1 · Section B", sectionId: "B", heading: "Example equity injection", excerpt: `${EXAMPLE_NOTE} · invented equity-injection excerpt. No live SOP language is stored in this repository.` },
 ];
 
+const demoResources: WebOsLibraryItem[] = [
+  { id: "demo-resource-sop", kind: "resource", category: "sop", title: "Example SOP resource", description: `${EXAMPLE_NOTE} · shipped SOP excerpts`, fileName: "Example_SOP.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "demo-resource-valuation", kind: "resource", category: "valuation", title: "Example valuation notes", description: `${EXAMPLE_NOTE} · shipped valuation notes`, fileName: "Example_Valuation.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "demo-resource-industry", kind: "resource", category: "industry", title: "Example industry notes", description: `${EXAMPLE_NOTE} · shipped industry notes`, fileName: "Example_Industry.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "demo-resource-workspace", kind: "resource", category: "note", title: "Example workspace note", description: `${EXAMPLE_NOTE} · advisor resource`, fileName: "Example_Workspace_Note.md", updatedAt: "2026-12-19T12:00:00.000Z", source: "workspace" },
+];
+
 const demoIndustryRows: WebOsIndustryRow[] = [
   { industry: "Example HVAC services", naics: "000001", sdeMultipleLow: 2.1, sdeMultipleHigh: 3.4, sdeCostPct: 42, edition: EXAMPLE_NOTE },
   { industry: "Example plumbing contractors", naics: "000002", sdeMultipleLow: 2.0, sdeMultipleHigh: 3.2, sdeCostPct: 45, edition: EXAMPLE_NOTE },
@@ -773,18 +780,14 @@ export const elevationDemo = {
     return ok(rows);
   },
   webOsLibrary: (search = "", category = "all"): ElevationDataResult<WebOsLibraryItem[]> => {
-    const listed = elevationDemo.templates(search, category);
-    if (!listed.ok) return listed;
-    return ok(listed.data.map((row) => ({
-      id: row.id,
-      kind: row.kind,
-      category: row.category,
-      title: row.title,
-      description: row.description,
-      fileName: row.fileName,
-      updatedAt: row.updatedAt,
-      source: row.source === "builtin" ? "builtin" as const : "workspace" as const,
-    })));
+    if (elevationDemoMissingLibrary()) return missingLibrary<WebOsLibraryItem[]>();
+    const q = search.trim().toLowerCase();
+    const rows = demoResources.filter((row) => {
+      if (category && category !== "all" && row.category !== category) return false;
+      if (!q) return true;
+      return `${row.title} ${row.description} ${row.fileName}`.toLowerCase().includes(q);
+    });
+    return ok(rows);
   },
   downloadWebOsLibraryFile: (input: { id?: string; name?: string }): ElevationDataResult<{ folder: string; file: string }> => {
     const fileName = input.name || `${input.id || "template"}.pdf`;
@@ -795,7 +798,7 @@ export const elevationDemo = {
     const hits = demoSopHits.filter((hit) => !q || `${hit.citation} ${hit.heading} ${hit.excerpt}`.toLowerCase().includes(q));
     return ok({
       query,
-      summary: hits[0]?.excerpt || `${EXAMPLE_NOTE} · no matching invented SOP excerpt.`,
+      summary: q ? (hits[0]?.excerpt || `${EXAMPLE_NOTE} · no matching invented SOP excerpt.`) : `${EXAMPLE_NOTE} · SOP excerpts load when Knowledge opens.`,
       hits,
     });
   },

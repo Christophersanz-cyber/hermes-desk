@@ -3,6 +3,7 @@ import type { ElevationEngagement, ElevationLibraryItem } from "../../shared/ele
 import { ADD_TO_DEAL_COPY, REQUEST_FROM_CLIENT_COPY } from "../../shared/elevation-portal-copy";
 import { TEMPLATE_CATEGORIES, templateCategoryLabel } from "../../shared/elevation-templates";
 import { CLIENT_LINK_COPY, SEND_RESEND_HOLD_MS, looksLikeEmail, sendButtonLabel, sendFailureMessage, sendingToCopy, sentToCopy } from "../../shared/client-link";
+import { webOsLibraryFileQuery } from "../../shared/web-os-desktop";
 
 export function ElevationFormsTemplates({
   rows,
@@ -210,7 +211,7 @@ export function ElevationFormsTemplates({
             setDescription("");
             onReload();
           });
-        }}>Upload from laptop</button>
+        }}>Upload</button>
       </div>
       {loading ? <p className="meta">Loading templates…</p> : (
         <table className="elevation-table">
@@ -228,8 +229,8 @@ export function ElevationFormsTemplates({
                 <td className="elevation-row-actions">
                   <button className="text-btn" type="button" onClick={() => void api?.openTemplate(row.id).then((result) => onNotice(result.ok ? `Opened ${result.data.file}` : result.message))}>Open</button>
                   <button className="text-btn" type="button" onClick={() => {
-                    const download = row.source === "builtin" || row.id.startsWith("builtin:")
-                      ? api?.downloadWebOsLibraryFile({ name: row.fileName })
+                    const download = row.source === "builtin" || row.id.startsWith("builtin:") || row.id.startsWith("shipped:")
+                      ? api?.downloadWebOsLibraryFile(webOsLibraryFileQuery({ id: row.id, fileName: row.fileName, kind: row.kind, source: row.source === "builtin" ? "builtin" : "workspace" }))
                       : api?.downloadTemplate(row.id);
                     void download?.then((result) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message));
                   }}>Download / Save to C:\</button>

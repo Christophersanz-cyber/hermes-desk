@@ -186,47 +186,75 @@ function asNumber(value: unknown): number | null {
   return null;
 }
 
-export function parseWebOsLibraryItems(payload: unknown): WebOsLibraryItem[] {
+function parseWebOsLibraryRow(row: unknown, fallbackKind: string): WebOsLibraryItem | null {
+  const item = asRecord(row);
+  if (!item) return null;
+  const title = asString(item.title) || asString(item.name);
+  const fileName = asString(item.fileName) || asString(item.file_name);
+  const id = asString(item.id) || (fileName ? `shipped:${fileName}` : "");
+  if (!id || !title) return null;
+  const sourceRaw = asString(item.source) || asString(item.origin);
+  const source: "builtin" | "workspace" = sourceRaw === "workspace" || sourceRaw === "uploaded" || Boolean(item.workspace)
+    ? "workspace"
+    : (id.startsWith("builtin:") || id.startsWith("shipped:") || sourceRaw === "builtin" || sourceRaw === "shipped" ? "builtin" : "workspace");
+  return {
+    id,
+    kind: asString(item.kind) || fallbackKind,
+    category: asString(item.category) || (fallbackKind === "resource" ? "note" : "form"),
+    title,
+    description: asString(item.description),
+    fileName,
+    updatedAt: asString(item.updatedAt) || asString(item.updated_at) || null,
+    source,
+  };
+}
+
+export function parseWebOsLibraryItems(payload: unknown, kind?: "template" | "resource"): WebOsLibraryItem[] {
   const root = asRecord(payload);
-  const rows = Array.isArray(payload) ? payload : Array.isArray(root?.items) ? root.items : Array.isArray(root?.data) ? root.data : [];
-  return rows.flatMap((row) => {
-    const item = asRecord(row);
-    if (!item) return [];
-    const title = asString(item.title) || asString(item.name);
-    const fileName = asString(item.fileName) || asString(item.file_name);
-    const id = asString(item.id) || (fileName ? `builtin:${fileName}` : "");
-    if (!id || !title) return [];
-    const sourceRaw = asString(item.source) || asString(item.origin);
-    const source: "builtin" | "workspace" = sourceRaw === "workspace" || sourceRaw === "uploaded" || Boolean(item.workspace)
-      ? "workspace"
-      : (id.startsWith("builtin:") || sourceRaw === "builtin" || sourceRaw === "shipped" ? "builtin" : "workspace");
-    return [{
-      id,
-      kind: asString(item.kind) || "template",
-      category: asString(item.category) || "form",
-      title,
-      description: asString(item.description),
-      fileName,
-      updatedAt: asString(item.updatedAt) || asString(item.updated_at) || null,
-      source,
-    }];
+  const templates = Array.isArray(root?.templates) ? root.templates : [];
+  const resources = Array.isArray(root?.resources) ? root.resources : [];
+  const legacy = Array.isArray(payload) ? payload : Array.isArray(root?.items) ? root.items : Array.isArray(root?.data) ? root.data : [];
+  const rows = templates.length || resources.length
+    ? [
+      ...templates.map((row) => parseWebOsLibraryRow(row, "template")),
+      ...resources.map((row) => parseWebOsLibraryRow(row, "resource")),
+    ]
+    : legacy.map((row) => parseWebOsLibraryRow(row, "template"));
+  const items = rows.filter((row): row is WebOsLibraryItem => Boolean(row));
+  const filtered = kind ? items.filter((row) => row.kind === kind) : items;
+  const seen = new Set<string>();
+  return filtered.filter((row) => {
+    const key = row.id.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
+}
+
+export function webOsLibraryFileQuery(item: Pick<WebOsLibraryItem, "id" | "fileName" | "kind" | "source">): { id?: string; name?: string } {
+  if (item.id.startsWith("shipped:") || item.id.startsWith("builtin:")) {
+    return { name: item.fileName || item.id.replace(/^(shipped|builtin):/, "") };
+  }
+  if (item.kind === "template" && item.source === "builtin" && item.fileName) return { name: item.fileName };
+  return { id: item.id };
 }
 
 export function parseWebOsSopSearch(payload: unknown, query: string): WebOsSopSearch {
   const root = asRecord(payload) ?? {};
-  const hitsRaw = Array.isArray(root.hits) ? root.hits : Array.isArray(root.results) ? root.results : [];
+  const hitsRaw = Array.isArray(root.hits) ? root.hits : Array.isArray(root.results) ? root.results : Array.isArray(root.matches) ? root.matches : [];
   const hits = hitsRaw.flatMap((row) => {
     const item = asRecord(row);
     if (!item) return [];
     const chunk = asRecord(item.chunk) ?? item;
-    const citation = asString(item.citation) || `${asString(chunk.sectionId)} ${asString(chunk.heading)}`.trim();
+    const sectionId = asString(chunk.sectionId) || asString(item.sectionId) || asString(item.section) || asString(item.id);
+    const heading = asString(chunk.heading) || asString(item.heading) || asString(item.title);
+    const citation = asString(item.citation) || [sectionId, heading].filter(Boolean).join(" · ");
     const excerpt = asString(item.excerpt) || asString(item.body) || asString(chunk.body);
     if (!citation && !excerpt) return [];
     return [{
       citation: citation || "SOP 50 10 8.1",
-      sectionId: asString(chunk.sectionId) || asString(item.sectionId),
-      heading: asString(chunk.heading) || asString(item.heading),
+      sectionId,
+      heading,
       excerpt: excerpt.slice(0, 800),
     }];
   });
@@ -235,6 +263,12 @@ export function parseWebOsSopSearch(payload: unknown, query: string): WebOsSopSe
     summary: asString(root.summary) || asString(root.answer) || (hits[0]?.excerpt ?? ""),
     hits,
   };
+}
+
+function sdeCostFromText(value: unknown): number | null {
+  const text = asString(value);
+  const match = /SDE\s+([0-9]+(?:\.[0-9]+)?)\s*%/i.exec(text);
+  return match ? Number(match[1]) : null;
 }
 
 export function parseWebOsIndustryRows(payload: unknown): WebOsIndustryRow[] {
@@ -254,7 +288,7 @@ export function parseWebOsIndustryRows(payload: unknown): WebOsIndustryRow[] {
       naics,
       sdeMultipleLow: asNumber(item.sdeMultipleLow) ?? asNumber(range?.low),
       sdeMultipleHigh: asNumber(item.sdeMultipleHigh) ?? asNumber(range?.high),
-      sdeCostPct: asNumber(item.sdeCostPct) ?? asNumber(cost?.sde) ?? asNumber(item.sde),
+      sdeCostPct: asNumber(item.sdeCostPct) ?? asNumber(cost?.sde) ?? asNumber(item.sde) ?? sdeCostFromText(item.costStructure),
       edition: asString(item.edition) || asString(root?.edition) || "",
     }];
   });

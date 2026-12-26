@@ -1208,7 +1208,7 @@ export class ElevationService {
       } catch {
         local = [];
       }
-      const remote = await this.webOsLibrary(search, category);
+      const remote = await this.webOsLibraryItems(search, category, "template");
       const web = remote.ok ? remote.data.map((row) => ({
         id: row.id,
         kind: row.kind,
@@ -1254,10 +1254,12 @@ export class ElevationService {
   }
 
   private async writeTemplateLocal(itemId: string): Promise<{ folder: string; file: string; fileName: string }> {
-    const remote = await this.downloadWebOsLibraryFile({
-      id: itemId.startsWith("builtin:") ? undefined : itemId,
-      name: itemId.startsWith("builtin:") ? itemId.slice("builtin:".length) : undefined,
-    });
+    const shippedName = itemId.startsWith("shipped:")
+      ? itemId.slice("shipped:".length)
+      : itemId.startsWith("builtin:")
+        ? itemId.slice("builtin:".length)
+        : "";
+    const remote = await this.downloadWebOsLibraryFile(shippedName ? { name: shippedName } : { id: itemId });
     if (remote.ok) return { folder: remote.data.folder, file: remote.data.file, fileName: remote.data.file.split(/[\\/]/).pop() || "template.bin" };
     if (!this.client) throw new Error("signed out");
     const workspaceId = await this.workspace();
@@ -1550,14 +1552,44 @@ export class ElevationService {
   }
 
   async webOsLibrary(search = "", category = "all"): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsLibraryItem[]>> {
-    if (elevationDemoActive()) return elevationDemo.webOsLibrary(search, category);
+    return this.webOsLibraryItems(search, category, "resource");
+  }
+
+  private async webOsLibraryItems(
+    search = "",
+    category = "all",
+    kind?: "template" | "resource",
+  ): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsLibraryItem[]>> {
+    if (elevationDemoActive()) {
+      if (kind === "template") {
+        const listed = elevationDemo.templates(search, category);
+        if (!listed.ok) return listed;
+        return {
+          ok: true,
+          data: listed.data.map((row) => ({
+            ...row,
+            source: row.source === "builtin" ? "builtin" as const : "workspace" as const,
+          })),
+        };
+      }
+      return elevationDemo.webOsLibrary(search, category);
+    }
     const token = await this.advisorAccessToken();
     if (!token.ok) return this.desktopFail(token);
-    const remote = await fetchWebOsLibrary({ token: token.token, search, category });
+    const remote = await fetchWebOsLibrary({ token: token.token, search, category, kind });
     if (remote.ok) return remote;
     if (!this.client) return this.desktopFail(remote);
     try {
       const workspaceId = await this.workspace();
+      if (kind === "resource") {
+        const local = await listLibrary(this.client, this.tableCache, workspaceId, search, category);
+        return {
+          ok: true,
+          data: local
+            .filter((row) => row.kind === "resource")
+            .map((row) => ({ ...row, source: "workspace" as const })),
+        };
+      }
       const local = await listTemplates(this.client, this.tableCache, workspaceId, search, category);
       return {
         ok: true,
