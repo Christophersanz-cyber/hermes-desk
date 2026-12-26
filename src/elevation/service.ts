@@ -62,6 +62,19 @@ import {
   sendWebOsEnvelope,
 } from "./web-os-desktop";
 import {
+  downloadDealLoanReport,
+  fetchCreditPolicy,
+  fetchDealLoanSuite,
+  fetchLoanBoard,
+  fetchLosMath,
+  fetchReviewQueue,
+  fetchUseOfFunds,
+  saveCreditPolicy as saveCreditPolicyRemote,
+  saveDealLoanAction,
+  saveLoanBoardSubmission,
+} from "./loan-suite";
+import { loanSuiteDemo } from "./loan-suite-demo";
+import {
   allowedWebOsDesktopUrl,
   allowedWebOsSigningUrl,
   formatHaloKnowledgeBlock,
@@ -1845,6 +1858,87 @@ export class ElevationService {
     if (!token.ok) return this.desktopFail(token);
     const result = await fetchWebOsQuestions({ token: token.token, dealId });
     return result.ok ? result : this.desktopFail(result);
+  }
+
+  async loanBoard(q = "", sort = "name"): Promise<ElevationDataResult<import("../shared/loan-suite").LoanBoard>> {
+    if (elevationDemoActive()) return loanSuiteDemo.loanBoard(q, sort);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchLoanBoard({ token: token.token, q, sort });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async saveLenderSubmission(input: { dealId: string; lender: string; status: string; submittedOn: string }): Promise<ElevationDataResult<true>> {
+    if (elevationDemoActive()) return loanSuiteDemo.saveLenderSubmission(input);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await saveLoanBoardSubmission({ token: token.token, ...input });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async useOfFunds(input: { description?: string; amount?: string; product?: string; useId?: string }): Promise<ElevationDataResult<import("../shared/loan-suite").UseOfFundsStudio>> {
+    if (elevationDemoActive()) return loanSuiteDemo.useOfFunds(input);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchUseOfFunds({ token: token.token, ...input });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async losMath(input: { principal: string; ratePct: string; termMonths: string; grossSde: number | null }): Promise<ElevationDataResult<import("../shared/loan-suite").LosMath>> {
+    if (elevationDemoActive()) return loanSuiteDemo.losMath(input);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchLosMath({ token: token.token, ...input });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async reviewQueue(): Promise<ElevationDataResult<import("../shared/loan-suite").ReviewQueue>> {
+    if (elevationDemoActive()) return loanSuiteDemo.reviewQueue();
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchReviewQueue({ token: token.token });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async creditPolicy(): Promise<ElevationDataResult<import("../shared/loan-suite").CreditPolicy>> {
+    if (elevationDemoActive()) return loanSuiteDemo.creditPolicy();
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchCreditPolicy({ token: token.token });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async saveCreditPolicy(enabled: string[]): Promise<ElevationDataResult<true>> {
+    if (elevationDemoActive()) return loanSuiteDemo.saveCreditPolicy(enabled);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await saveCreditPolicyRemote({ token: token.token, enabled });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async dealLoanSuite(dealId: string): Promise<ElevationDataResult<import("../shared/loan-suite").DealLoanSuite>> {
+    if (elevationDemoActive()) return loanSuiteDemo.dealSuite(dealId);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchDealLoanSuite({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async saveDealLoanAction(dealId: string, action: Record<string, unknown>): Promise<ElevationDataResult<{ suite: import("../shared/loan-suite").DealLoanSuite; draft: string | null }>> {
+    if (elevationDemoActive()) return loanSuiteDemo.saveDealAction(dealId, action);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await saveDealLoanAction({ token: token.token, dealId, action });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async downloadDealLoanReport(dealId: string, input: { report: string; format: string; sections?: string; scenario?: string; preset?: string }): Promise<ElevationDataResult<{ folder: string; file: string }>> {
+    if (elevationDemoActive()) return loanSuiteDemo.downloadReport(input.report, input.format);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const file = await downloadDealLoanReport({ token: token.token, dealId, ...input });
+    if (!file.ok) return this.desktopFail(file);
+    return { ok: true, data: await this.saveWebOsFile("Loan reports", file.data.fileName, file.data.bytes) };
   }
 
   async replyQuestion(dealId: string, reply: string): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsQuestionReplyResult>> {

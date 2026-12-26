@@ -88,6 +88,16 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:nda-copy-link", wrap((url) => service.copyNdaSigningLink(String(url ?? ""))));
   ipcMain.handle("elevation:questions", wrap((dealId) => service.listQuestions(dealId ? String(dealId) : undefined)));
   ipcMain.handle("elevation:questions-reply", wrap((dealId, reply) => service.replyQuestion(String(dealId ?? ""), String(reply ?? ""))));
+  ipcMain.handle("elevation:loan-board", wrap((q, sort) => service.loanBoard(String(q ?? ""), String(sort ?? "name"))));
+  ipcMain.handle("elevation:loan-board-save", wrap((input) => service.saveLenderSubmission((input ?? {}) as never)));
+  ipcMain.handle("elevation:use-of-funds", wrap((input) => service.useOfFunds((input ?? {}) as never)));
+  ipcMain.handle("elevation:los-math", wrap((input) => service.losMath((input ?? {}) as never)));
+  ipcMain.handle("elevation:review-queue", wrap(() => service.reviewQueue()));
+  ipcMain.handle("elevation:credit-policy", wrap(() => service.creditPolicy()));
+  ipcMain.handle("elevation:credit-policy-save", wrap((enabled) => service.saveCreditPolicy(Array.isArray(enabled) ? enabled.map(String) : [])));
+  ipcMain.handle("elevation:deal-loans", wrap((dealId) => service.dealLoanSuite(String(dealId ?? ""))));
+  ipcMain.handle("elevation:deal-loans-save", wrap((dealId, action) => service.saveDealLoanAction(String(dealId ?? ""), (action ?? {}) as Record<string, unknown>)));
+  ipcMain.handle("elevation:deal-loans-download", wrap((dealId, input) => service.downloadDealLoanReport(String(dealId ?? ""), (input ?? {}) as never)));
   ipcMain.handle("elevation:workbook-load", wrap((engagementId) => service.workbookLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-save-cell", wrap((engagementId, statement, lineKey, periodId, value) =>
     service.workbookSaveCell(String(engagementId ?? ""), String(statement ?? "income") as never, String(lineKey ?? ""), String(periodId ?? ""), value === null || value === undefined ? null : Number(value))));

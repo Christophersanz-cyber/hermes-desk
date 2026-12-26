@@ -1861,6 +1861,77 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01634") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1100);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      desk.updateSettings({ theme: "dark", themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+      const save = async (name: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").trim() === ${JSON.stringify(text)} || (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Loan Board");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("loan-board.png");
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Use of Funds");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("use-of-funds.png");
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Review Queue");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("review-queue.png");
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Credit Policy");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("credit-policy.png");
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Engagements");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText("tbody tr, button", "Acme HVAC");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await clickText("button", "Loans & Underwriting");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("los-calculator.png");
+      await clickText(".elevation-view-toggle button", "Loan capacity");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("loan-capacity.png");
+      await clickText(".elevation-view-toggle button", "Scenarios");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("scenarios-rate-sensitivity.png");
+      await clickText(".elevation-view-toggle button", "Underwriting");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("underwriting.png");
+      await clickText(".elevation-view-toggle button", "Preflight");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("preflight-partner-bank.png");
+      await clickText(".elevation-view-toggle button", "Reports");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("reports-presets.png");
+      await clickText(".elevation-view-toggle button", "Financial master");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("financial-master.png");
+    } catch (error) {
+      writeFileSync(path.join(out, "capture-error.txt"), error instanceof Error ? (error.stack || error.message) : String(error));
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01632") {
     try {
       if (mainWindow) {

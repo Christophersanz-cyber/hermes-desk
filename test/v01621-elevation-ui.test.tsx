@@ -111,7 +111,7 @@ describe("v0.16.21 Elevation sidebar, deal hubs, and client questions", () => {
     expect(host.textContent).toContain("Command Center");
   });
 
-  it("shows five deal hubs, a single header, and the actions menu", async () => {
+  it("shows six deal hubs, a single header, and the actions menu", async () => {
     window.hermesDesk = {
       subscriptionStatus: async () => ({ claude: "signed-in", chatgpt: "signed-in", grok: "missing" }),
       elevation: elevationDeskStub({
@@ -129,7 +129,7 @@ describe("v0.16.21 Elevation sidebar, deal hubs, and client questions", () => {
     await flush();
     await flush();
     const hubs = [...host.querySelectorAll(".elevation-subtabs button")].map((node) => node.textContent);
-    expect(hubs).toEqual(["Overview", "Documents", "Portals & NDAs", "Contacts & Q&A", "Workbook & Halo"]);
+    expect(hubs).toEqual(["Overview", "Documents", "Portals & NDAs", "Contacts & Q&A", "Workbook & Halo", "Loans & Underwriting"]);
     expect(host.textContent).toContain("← Engagements / Acme HVAC Services");
     expect(host.textContent).not.toContain("← Back");
     await act(async () => { (host.querySelector("[aria-label='Deal actions']") as HTMLButtonElement).click(); });

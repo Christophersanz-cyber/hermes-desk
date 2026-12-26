@@ -18,6 +18,10 @@ describe("elevation top-tab navigation", () => {
       "Inbox",
       "Workbook",
       "Data Room",
+      "Loan Board",
+      "Use of Funds",
+      "Review Queue",
+      "Credit Policy",
       "Forms & Templates",
       "Knowledge",
       "Approvals",
@@ -25,6 +29,7 @@ describe("elevation top-tab navigation", () => {
     ]);
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Portals & NDAs");
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Client Questions");
+    expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Loans & Underwriting");
   });
 
   it("clears the open engagement when any top tab is chosen", () => {
