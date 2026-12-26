@@ -80,6 +80,7 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:sop-search", wrap((query) => service.searchSop(String(query ?? ""))));
   ipcMain.handle("elevation:industry-search", wrap((query) => service.searchIndustry(String(query ?? ""))));
   ipcMain.handle("elevation:nda-envelopes", wrap((dealId) => service.listNdaEnvelopes(String(dealId ?? ""))));
+  ipcMain.handle("elevation:seller-intake", wrap((engagementId) => service.sellerIntake(String(engagementId ?? ""))));
   ipcMain.handle("elevation:nda-envelope-send", wrap((input) => service.sendNdaEnvelope((input ?? {}) as never)));
   ipcMain.handle("elevation:nda-envelope-pdf", wrap((dealId, envelopeId) => service.downloadEnvelopePdf(String(dealId ?? ""), String(envelopeId ?? ""))));
   ipcMain.handle("elevation:nda-blank", wrap((dealId) => service.downloadBlankNda(String(dealId ?? ""))));

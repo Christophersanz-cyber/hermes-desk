@@ -161,6 +161,16 @@ export async function downloadTemplatePayload(
   };
 }
 
+export type TemplateFilePayload = {
+  fileName: string;
+  bytes: Buffer;
+  item: ElevationLibraryItem;
+};
+
+export function isShippedTemplateId(itemId: string): boolean {
+  return itemId.startsWith("shipped:") || itemId.startsWith("builtin:");
+}
+
 export async function addTemplateToDeal(
   client: SupabaseClient,
   cache: TableCache,
@@ -168,8 +178,9 @@ export async function addTemplateToDeal(
   actorId: string | null,
   itemId: string,
   dealId: string,
+  preloaded?: TemplateFilePayload,
 ): Promise<{ document: ElevationDocument; template: ElevationLibraryItem; portalNote: string }> {
-  const payload = await downloadTemplatePayload(client, cache, workspaceId, itemId);
+  const payload = preloaded ?? await downloadTemplatePayload(client, cache, workspaceId, itemId);
   if (!payload) throw new Error("That template has no file to copy.");
   const document = await uploadDocument(client, cache, workspaceId, dealId, actorId, {
     name: payload.fileName,
@@ -177,8 +188,10 @@ export async function addTemplateToDeal(
     mimeType: mimeFromName(payload.fileName),
     bytes: payload.bytes,
   });
-  const stillThere = await downloadTemplatePayload(client, cache, workspaceId, itemId);
-  if (!stillThere) throw new Error("The library copy of this template is missing after the deal copy was filed.");
+  if (!preloaded && !isShippedTemplateId(itemId)) {
+    const stillThere = await downloadTemplatePayload(client, cache, workspaceId, itemId);
+    if (!stillThere) throw new Error("The library copy of this template is missing after the deal copy was filed.");
+  }
   return { document, template: payload.item, portalNote: ADD_TO_DEAL_COPY };
 }
 
@@ -227,13 +240,14 @@ export async function requestTemplateFromClient(
   itemId: string,
   dealId: string,
   note: string,
+  preloaded?: TemplateFilePayload,
 ): Promise<{
   checklistTitle: string;
   document: ElevationDocument;
   portalNote: string;
   requestId: string;
 }> {
-  const payload = await downloadTemplatePayload(client, cache, workspaceId, itemId);
+  const payload = preloaded ?? await downloadTemplatePayload(client, cache, workspaceId, itemId);
   if (!payload) throw new Error("That template has no blank form to request.");
   const existingDocs = await listEngagementDocuments(client, cache, workspaceId, dealId);
   if (await openRequestForTemplate(client, cache, workspaceId, dealId, itemId, existingDocs.map((row) => row.name))) {

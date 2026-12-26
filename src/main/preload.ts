@@ -335,6 +335,7 @@ const api: DeskApi = {
     searchSop: (query) => ipcRenderer.invoke("elevation:sop-search", query),
     searchIndustry: (query) => ipcRenderer.invoke("elevation:industry-search", query),
     listNdaEnvelopes: (dealId) => ipcRenderer.invoke("elevation:nda-envelopes", dealId),
+    sellerIntake: (engagementId) => ipcRenderer.invoke("elevation:seller-intake", engagementId),
     sendNdaEnvelope: (input) => ipcRenderer.invoke("elevation:nda-envelope-send", input),
     downloadEnvelopePdf: (dealId, envelopeId) => ipcRenderer.invoke("elevation:nda-envelope-pdf", dealId, envelopeId),
     downloadBlankNda: (dealId) => ipcRenderer.invoke("elevation:nda-blank", dealId),

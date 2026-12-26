@@ -5,7 +5,7 @@ import { ElevationHaloPanel, type ElevationHaloLaunch } from "./ElevationHaloPan
 import { ElevationNdaPanel } from "./ElevationNdaPanel";
 import { ElevationClientQuestions } from "./ElevationClientQuestions";
 import { ELEVATION_DEAL_HUBS, dealHubForTab, type ElevationDealTab } from "../elevation-nav";
-import type { WebOsEnvelope, WebOsQuestionThread } from "../../shared/web-os-desktop";
+import type { WebOsEnvelopePanel, WebOsQuestionThread } from "../../shared/web-os-desktop";
 import type { ElevationCimSection, ElevationDocumentReview, ElevationImportFileResult, ElevationImportPreview } from "../../shared/elevation";
 import {
   ELEVATION_CLIENT_PORTAL_URL,
@@ -165,6 +165,7 @@ export function ElevationEngagementRoom({
   const gates = useDealLoad(tab === "approvals" || tab === "halo", () => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const cimForHalo = useDealLoad(tab === "halo", () => api?.cimLoad(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const questions = useDealLoad(tab === "questions", () => api?.listQuestions(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const intake = useDealLoad(tab === "overview", () => api?.sellerIntake(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const hub = dealHubForTab(tab);
   const hubMeta = ELEVATION_DEAL_HUBS.find((item) => item.id === hub);
 
@@ -180,6 +181,7 @@ export function ElevationEngagementRoom({
           <p className="meta">Client · {detail.clientName || "—"}</p>
           <p className="meta">Closing · {detail.closingDate || "Not set"} ({detail.closingStatus})</p>
           <p className="meta">Next · {detail.nextStep || "—"}</p>
+          <SellerIntakeView intake={intake.data} loading={intake.loading} error={intake.error} onRetry={intake.reload} />
         </section>
       );
     }
@@ -391,7 +393,7 @@ export function ElevationEngagementRoom({
           dealId={detail.id}
           businessName={detail.name}
           contacts={contacts.data ?? []}
-          envelopes={(envelopes.data ?? []) as WebOsEnvelope[]}
+          envelopes={(envelopes.data ?? { envelopes: [], legacySignedAccesses: [] }) as WebOsEnvelopePanel}
           loading={envelopes.loading}
           error={envelopes.error}
           onReload={() => { envelopes.reload(); documents.reload(); }}
@@ -1093,6 +1095,42 @@ function PortalTab({
   );
 }
 
+function SellerIntakeView({
+  intake, loading, error, onRetry,
+}: {
+  intake: import("../../shared/elevation").ElevationSellerIntake | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  if (error) {
+    return (
+      <div className="elevation-error" role="alert">
+        <p>{error}</p>
+        <button className="text-btn primary" type="button" onClick={onRetry}>Retry</button>
+      </div>
+    );
+  }
+  if (loading) return <p className="meta">Loading seller intake…</p>;
+  if (!intake || intake.source === "none" || intake.answers.length === 0) {
+    return <p className="meta">No submitted seller intake answers yet.</p>;
+  }
+  return (
+    <section className="elevation-seller-intake" aria-label="Seller intake answers">
+      <h3>Seller intake answers</h3>
+      <p className="meta">{intake.submittedAt ? `Submitted ${new Date(intake.submittedAt).toLocaleString()}` : "Submitted answers"}</p>
+      <dl className="elevation-web-workbook-dl">
+        {intake.answers.map((row) => (
+          <div key={`${row.label}-${row.value}`}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function AuditTab({ rows, loading }: { rows: import("../../shared/elevation").ElevationAuditEntry[]; loading: boolean }) {
   return (
     <section className="elevation-panel">
@@ -1103,6 +1141,11 @@ function AuditTab({ rows, loading }: { rows: import("../../shared/elevation").El
               <strong>{row.title}</strong>
               <p>{row.detail}</p>
               <span className="meta">{row.kind} · {row.createdAt ?? ""}</span>
+              {row.steps?.length ? (
+                <ol>
+                  {row.steps.map((step) => <li key={step.id}><strong>{step.title}</strong><p>{step.detail}</p></li>)}
+                </ol>
+              ) : null}
             </li>
           ))}
           {rows.length === 0 && <li className="meta">No audit events yet.</li>}

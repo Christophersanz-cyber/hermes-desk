@@ -61,6 +61,7 @@ import { demoSourceDocument } from "./web-workbook/demo-source";
 import type {
   WebOsDesktopResult,
   WebOsEnvelope,
+  WebOsEnvelopePanel,
   WebOsEnvelopeSend,
   WebOsEnvelopeSendResult,
   WebOsIndustryRow,
@@ -303,6 +304,8 @@ export function demoApprovalGates(): ElevationApprovalGate[] {
   ];
 }
 
+let demoLiveGates: ElevationApprovalGate[] = demoApprovalGates();
+
 function buildDemoWorkbook(): ElevationWorkbookBundle {
   let wb = emptyWorkbook(DEMO_ENGAGEMENT_ID);
   const [fy22, fy23, fy24] = wb.periods;
@@ -471,9 +474,9 @@ const demoResources: WebOsLibraryItem[] = [
 ];
 
 const demoIndustryRows: WebOsIndustryRow[] = [
-  { industry: "Example HVAC services", naics: "000001", sdeMultipleLow: 2.1, sdeMultipleHigh: 3.4, sdeCostPct: 42, edition: EXAMPLE_NOTE },
-  { industry: "Example plumbing contractors", naics: "000002", sdeMultipleLow: 2.0, sdeMultipleHigh: 3.2, sdeCostPct: 45, edition: EXAMPLE_NOTE },
-  { industry: "Example specialty retail", naics: "000003", sdeMultipleLow: 1.8, sdeMultipleHigh: 2.9, sdeCostPct: 38, edition: EXAMPLE_NOTE },
+  { industry: "Example HVAC services", naics: "000001", sdeMultipleLow: 2.1, sdeMultipleHigh: 3.4, sdeCostPct: 42, ebitdaPct: 30, netIncomePct: 18, costStructure: "SDE 42% of sales · EBITDA 30% · Net income 18%", notes: `${EXAMPLE_NOTE} · invented benchmark notes`, edition: EXAMPLE_NOTE },
+  { industry: "Example plumbing contractors", naics: "000002", sdeMultipleLow: 2.0, sdeMultipleHigh: 3.2, sdeCostPct: 45, ebitdaPct: 28, netIncomePct: 16, costStructure: "SDE 45% of sales · EBITDA 28% · Net income 16%", notes: `${EXAMPLE_NOTE} · invented benchmark notes`, edition: EXAMPLE_NOTE },
+  { industry: "Example specialty retail", naics: "000003", sdeMultipleLow: 1.8, sdeMultipleHigh: 2.9, sdeCostPct: 38, ebitdaPct: 22, netIncomePct: 12, costStructure: "SDE 38% of sales · EBITDA 22% · Net income 12%", notes: `${EXAMPLE_NOTE} · invented benchmark notes`, edition: EXAMPLE_NOTE },
 ];
 
 let demoEnvelopes: WebOsEnvelope[] = [
@@ -482,10 +485,11 @@ let demoEnvelopes: WebOsEnvelope[] = [
     status: "partial",
     dealId: "demo-acme-hvac",
     sendBlank: false,
+    modeKnown: true,
     prefillFields: { effectiveDate: "2026-12-21", partyName: "Example Buyer LLC", partyLocation: "Example City, FL", title: "Managing Member" },
     signers: [
-      { signerId: "s1", slot: 1, name: "Example Buyer LLC", email: "buyer@examplehvac.test", title: "Managing Member", role: "Buyer", status: "signed", signedAt: "2026-12-21T16:10:00.000Z", sentAt: "2026-12-21T15:00:00.000Z", viewedAt: "2026-12-21T15:40:00.000Z", accessId: "demo-access-nda-1" },
-      { signerId: "s2", slot: 2, name: "Acme Owner LLC", email: "owner@acmehvac.example", title: "", role: "Client", status: "viewed", signedAt: null, sentAt: "2026-12-21T16:12:00.000Z", viewedAt: "2026-12-21T16:20:00.000Z", accessId: null },
+      { signerId: "s1", slot: 1, name: "Example Buyer LLC", email: "buyer@examplehvac.test", title: "Managing Member", role: "Buyer", status: "signed", signedAt: "2026-12-21T16:10:00.000Z", sentAt: "2026-12-21T15:00:00.000Z", viewedAt: "2026-12-21T15:40:00.000Z", accessId: "demo-access-nda-1", portalUrl: "https://elevate-web-os.vercel.app/portal/example-demo-token?nda=1" },
+      { signerId: "s2", slot: 2, name: "Acme Owner LLC", email: "owner@acmehvac.example", title: "", role: "Client", status: "viewed", signedAt: null, sentAt: "2026-12-21T16:12:00.000Z", viewedAt: "2026-12-21T16:20:00.000Z", accessId: null, portalUrl: "https://elevate-web-os.vercel.app/portal/example-demo-token-2?nda=1" },
     ],
     createdAt: "2026-12-21T15:00:00.000Z",
     updatedAt: "2026-12-21T16:20:00.000Z",
@@ -754,7 +758,28 @@ export const elevationDemo = {
     };
   },
   checklist: () => ok(demoDealChecklist.map((row) => ({ ...row }))),
-  approvalGates: () => ok(demoApprovalGates()),
+  approvalGates: () => ok(demoLiveGates.map((row) => ({ ...row }))),
+  decideGate: (workflowId: string, gateId: string, decision: "approved" | "rejected", note: string): ElevationDataResult<ElevationApprovalGate[]> => {
+    demoLiveGates = demoLiveGates.map((row) => row.workflowId === workflowId && row.id === gateId
+      ? { ...row, status: decision, decidedBy: "advisor@elevationhfc.com", note: note.trim() }
+      : row);
+    return ok(demoLiveGates.map((row) => ({ ...row })));
+  },
+  sellerIntake: (engagementId: string) => ok(engagementId === DEMO_ENGAGEMENT_ID || engagementId === "demo-acme-hvac"
+    ? {
+      submittedAt: "2026-12-22T14:00:00.000Z",
+      source: "client-intake" as const,
+      answers: [
+        { label: "Company", value: "Acme HVAC Services" },
+        { label: "Contact", value: "Acme Owner LLC" },
+        { label: "Industry", value: "HVAC services" },
+        { label: "Location", value: "Example City, FL" },
+        { label: "Looking for", value: "Sell the business" },
+        { label: "Revenue", value: "$5.74M" },
+      ],
+      detail: "Company: Acme HVAC Services. Contact: Acme Owner LLC. Industry: HVAC services. Location: Example City, FL. Looking for: Sell the business. Revenue: $5.74M. Client intake interview.",
+    }
+    : { submittedAt: null, source: "none" as const, answers: [], detail: "" }),
   workbookLoad: () => {
     if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
     demoWorkbookCache = withDemoPages(demoWorkbookCache);
@@ -902,8 +927,13 @@ export const elevationDemo = {
     const q = query.trim().toLowerCase();
     return ok(demoIndustryRows.filter((row) => !q || `${row.industry} ${row.naics}`.toLowerCase().includes(q)));
   },
-  listNdaEnvelopes: (dealId: string): ElevationDataResult<WebOsEnvelope[]> => {
-    return ok(demoEnvelopes.filter((row) => row.dealId === dealId || dealId === "demo-acme-hvac").map((row) => ({ ...row, signers: row.signers.map((signer) => ({ ...signer })) })));
+  listNdaEnvelopes: (dealId: string): ElevationDataResult<WebOsEnvelopePanel> => {
+    return ok({
+      envelopes: demoEnvelopes.filter((row) => row.dealId === dealId || dealId === "demo-acme-hvac").map((row) => ({ ...row, signers: row.signers.map((signer) => ({ ...signer })) })),
+      legacySignedAccesses: dealId === "demo-acme-hvac" || dealId === DEMO_ENGAGEMENT_ID
+        ? [{ accessId: "demo-legacy-nda-1", signerName: "Example Prior Signer", signerEmail: "prior@examplehvac.test", signedAt: "2026-11-02T12:00:00.000Z" }]
+        : [],
+    });
   },
   sendNdaEnvelope: (input: WebOsEnvelopeSend): WebOsDesktopResult<WebOsEnvelopeSendResult> => {
     if (!looksLikeEmail(input.signer.email) || !input.signer.name.trim()) {
@@ -923,6 +953,7 @@ export const elevationDemo = {
       sentAt: new Date().toISOString(),
       viewedAt: null,
       accessId: null,
+      portalUrl: "https://elevate-web-os.vercel.app/portal/example-demo-token?nda=1",
     };
     if (existing) {
       existing.signers = [...existing.signers, signer];
@@ -933,6 +964,7 @@ export const elevationDemo = {
         status: "sent",
         dealId: input.dealId,
         sendBlank: input.sendBlank,
+        modeKnown: true,
         prefillFields: {
           effectiveDate: input.prefillFields?.effectiveDate ?? "",
           partyName: input.prefillFields?.partyName ?? "",

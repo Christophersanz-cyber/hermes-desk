@@ -6,7 +6,18 @@ import {
   signerStatusLabel,
   WEB_OS_DESKTOP_COPY,
   type WebOsEnvelope,
+  type WebOsEnvelopePanel,
+  type WebOsLegacySignedAccess,
 } from "../../shared/web-os-desktop";
+
+function asEnvelopePanel(value: WebOsEnvelopePanel | WebOsEnvelope[] | null | undefined): WebOsEnvelopePanel {
+  if (!value) return { envelopes: [], legacySignedAccesses: [] };
+  if (Array.isArray(value)) return { envelopes: value, legacySignedAccesses: [] };
+  return {
+    envelopes: Array.isArray(value.envelopes) ? value.envelopes : [],
+    legacySignedAccesses: Array.isArray(value.legacySignedAccesses) ? value.legacySignedAccesses : [],
+  };
+}
 
 export function ElevationNdaPanel({
   dealId,
@@ -21,7 +32,7 @@ export function ElevationNdaPanel({
   dealId: string;
   businessName: string;
   contacts: ElevationContact[];
-  envelopes: WebOsEnvelope[];
+  envelopes: WebOsEnvelopePanel | WebOsEnvelope[];
   loading: boolean;
   error: string | null;
   onReload: () => void;
@@ -40,7 +51,9 @@ export function ElevationNdaPanel({
   const [activeEnvelopeId, setActiveEnvelopeId] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const live = useMemo(() => envelopes, [envelopes]);
+  const panel = useMemo(() => asEnvelopePanel(envelopes), [envelopes]);
+  const live = panel.envelopes;
+  const legacy: WebOsLegacySignedAccess[] = panel.legacySignedAccesses;
 
   function pick(contact: ElevationContact) {
     setName(contact.name);
@@ -176,12 +189,18 @@ export function ElevationNdaPanel({
               return (
                 <li key={envelope.envelopeId}>
                   <strong>{envelopeStatusLabel(envelope)} · {envelope.envelopeId}</strong>
-                  <p className="meta">{envelope.sendBlank ? "Sent blank" : [envelope.prefillFields.effectiveDate, envelope.prefillFields.partyName, envelope.prefillFields.partyLocation].filter(Boolean).join(" · ") || "Prefill pending"}</p>
+                  <p className="meta">{envelope.modeKnown === false ? "Live envelope" : envelope.sendBlank ? "Sent blank" : [envelope.prefillFields.effectiveDate, envelope.prefillFields.partyName, envelope.prefillFields.partyLocation].filter(Boolean).join(" · ") || "Prefill pending"}</p>
                   <ul>
                     {envelope.signers.map((signer) => (
                       <li key={signer.signerId}>
                         Slot {signer.slot}: {signer.name || signer.email} · {signerStatusLabel(signer.status)}
                         {signer.signedAt ? ` · ${new Date(signer.signedAt).toLocaleString()}` : signer.sentAt ? ` · ${new Date(signer.sentAt).toLocaleString()}` : ""}
+                        {signer.portalUrl ? (
+                          <>
+                            {" "}
+                            <button className="text-btn" type="button" onClick={() => void api?.copyNdaSigningLink(signer.portalUrl!).then((result) => onNotice(result.ok ? "Copied the NDA signing link." : result.message))}>Copy signer link</button>
+                          </>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -208,6 +227,20 @@ export function ElevationNdaPanel({
               );
             })}
           </ul>
+          {legacy.length ? (
+            <div className="elevation-legacy-nda">
+              <h3>Earlier signed NDAs</h3>
+              <ul className="elevation-list">
+                {legacy.map((row) => (
+                  <li key={row.accessId}>
+                    <strong>{row.signerName || row.signerEmail || "Signed NDA"}</strong>
+                    <p className="meta">{row.signerEmail}{row.signedAt ? ` · ${new Date(row.signedAt).toLocaleString()}` : ""}</p>
+                    <button className="text-btn" type="button" onClick={() => void api?.downloadSignedNda(dealId, row.accessId).then((result) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message))}>Download signed NDA</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       )}
     </section>

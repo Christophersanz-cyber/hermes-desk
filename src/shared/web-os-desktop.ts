@@ -58,6 +58,10 @@ export type WebOsIndustryRow = {
   sdeMultipleLow: number | null;
   sdeMultipleHigh: number | null;
   sdeCostPct: number | null;
+  ebitdaPct: number | null;
+  netIncomePct: number | null;
+  costStructure: string;
+  notes: string;
   edition: string;
 };
 
@@ -73,6 +77,7 @@ export type WebOsEnvelopeSigner = {
   sentAt: string | null;
   viewedAt: string | null;
   accessId: string | null;
+  portalUrl: string | null;
 };
 
 export type WebOsEnvelope = {
@@ -80,10 +85,23 @@ export type WebOsEnvelope = {
   status: string;
   dealId: string;
   sendBlank: boolean;
+  modeKnown: boolean;
   prefillFields: { effectiveDate: string; partyName: string; partyLocation: string; title: string };
   signers: WebOsEnvelopeSigner[];
   createdAt: string | null;
   updatedAt: string | null;
+};
+
+export type WebOsLegacySignedAccess = {
+  accessId: string;
+  signerName: string;
+  signerEmail: string;
+  signedAt: string | null;
+};
+
+export type WebOsEnvelopePanel = {
+  envelopes: WebOsEnvelope[];
+  legacySignedAccesses: WebOsLegacySignedAccess[];
 };
 
 export type WebOsEnvelopeSend = {
@@ -165,7 +183,7 @@ export function allowedWebOsSigningUrl(value: string | null | undefined, origin 
 }
 
 export function webOsTemplatesPageUrl(origin = ELEVATE_WEB_OS_DESKTOP_ORIGIN): string {
-  return `${origin}/templates`;
+  return `${origin}/settings?tab=templates`;
 }
 
 export function webOsDealPortalsUrl(dealId: string, origin = ELEVATE_WEB_OS_DESKTOP_ORIGIN): string {
@@ -265,10 +283,14 @@ export function parseWebOsSopSearch(payload: unknown, query: string): WebOsSopSe
   };
 }
 
-function sdeCostFromText(value: unknown): number | null {
+function pctFromText(value: unknown, label: RegExp): number | null {
   const text = asString(value);
-  const match = /SDE\s+([0-9]+(?:\.[0-9]+)?)\s*%/i.exec(text);
+  const match = label.exec(text);
   return match ? Number(match[1]) : null;
+}
+
+function sdeCostFromText(value: unknown): number | null {
+  return pctFromText(value, /SDE\s+([0-9]+(?:\.[0-9]+)?)\s*%/i);
 }
 
 export function parseWebOsIndustryRows(payload: unknown): WebOsIndustryRow[] {
@@ -283,12 +305,17 @@ export function parseWebOsIndustryRows(payload: unknown): WebOsIndustryRow[] {
     const metrics = asRecord(item.metrics);
     const range = asRecord(metrics?.sde_multiple_range) ?? asRecord(item.sdeMultipleRange);
     const cost = asRecord(metrics?.cost_structure_pct_of_sales);
+    const costStructure = asString(item.costStructure);
     return [{
       industry: industry || "Industry",
       naics,
       sdeMultipleLow: asNumber(item.sdeMultipleLow) ?? asNumber(range?.low),
       sdeMultipleHigh: asNumber(item.sdeMultipleHigh) ?? asNumber(range?.high),
-      sdeCostPct: asNumber(item.sdeCostPct) ?? asNumber(cost?.sde) ?? asNumber(item.sde) ?? sdeCostFromText(item.costStructure),
+      sdeCostPct: asNumber(item.sdeCostPct) ?? asNumber(cost?.sde) ?? asNumber(item.sde) ?? sdeCostFromText(costStructure),
+      ebitdaPct: asNumber(item.ebitdaPct) ?? asNumber(cost?.ebitda) ?? pctFromText(costStructure, /EBITDA\s+([0-9]+(?:\.[0-9]+)?)\s*%/i),
+      netIncomePct: asNumber(item.netIncomePct) ?? asNumber(cost?.net_income) ?? pctFromText(costStructure, /Net income\s+([0-9]+(?:\.[0-9]+)?)\s*%/i),
+      costStructure,
+      notes: asString(item.notes),
       edition: asString(item.edition) || asString(root?.edition) || "",
     }];
   });
@@ -312,7 +339,7 @@ export function parseWebOsEnvelope(value: unknown): WebOsEnvelope | null {
     const signer = asRecord(row);
     if (!signer) return [];
     return [{
-      signerId: asString(signer.signerId) || `slot-${index + 1}`,
+      signerId: asString(signer.signerId) || asString(signer.id) || `slot-${index + 1}`,
       slot: asNumber(signer.slot) ?? index + 1,
       name: asString(signer.name),
       email: asString(signer.email),
@@ -323,18 +350,27 @@ export function parseWebOsEnvelope(value: unknown): WebOsEnvelope | null {
       sentAt: asString(signer.sentAt) || null,
       viewedAt: asString(signer.viewedAt) || null,
       accessId: asString(signer.accessId) || null,
+      portalUrl: asString(signer.portalUrl) || asString(signer.signingUrl) || null,
     }];
   }) : [];
+  const prefillSource = asRecord(item.prefill) ?? prefill;
+  const modeKnown = typeof item.sendBlank === "boolean" || item.mode === "blank" || item.mode === "prefill" || item.sendMode === "blank" || item.sendMode === "prefill";
+  const sendBlank = item.sendBlank === true || item.mode === "blank" || item.sendMode === "blank"
+    ? true
+    : item.sendBlank === false || item.mode === "prefill" || item.sendMode === "prefill"
+      ? false
+      : true;
   return {
     envelopeId,
     status: asString(item.status) || "sent",
     dealId: asString(item.dealId),
-    sendBlank: item.sendBlank !== false && item.sendMode !== "prefill",
+    sendBlank,
+    modeKnown,
     prefillFields: {
-      effectiveDate: asString(prefill.effectiveDate),
-      partyName: asString(prefill.partyName),
-      partyLocation: asString(prefill.partyLocation),
-      title: asString(prefill.title),
+      effectiveDate: asString(prefillSource.effectiveDate),
+      partyName: asString(prefillSource.partyName),
+      partyLocation: asString(prefillSource.partyLocation),
+      title: asString(prefillSource.title),
     },
     signers,
     createdAt: asString(item.createdAt) || null,
@@ -349,6 +385,30 @@ export function parseWebOsEnvelopes(payload: unknown): WebOsEnvelope[] {
     const parsed = parseWebOsEnvelope(row);
     return parsed ? [parsed] : [];
   });
+}
+
+export function parseWebOsLegacySignedAccesses(payload: unknown): WebOsLegacySignedAccess[] {
+  const root = asRecord(payload);
+  const rows = Array.isArray(root?.legacySignedAccesses) ? root.legacySignedAccesses : [];
+  return rows.flatMap((row) => {
+    const item = asRecord(row);
+    if (!item) return [];
+    const accessId = asString(item.accessId) || asString(item.id);
+    if (!accessId) return [];
+    return [{
+      accessId,
+      signerName: asString(item.signerName) || asString(item.contactName) || asString(item.name),
+      signerEmail: asString(item.signerEmail) || asString(item.email),
+      signedAt: asString(item.signedAt) || asString(item.ndaSignedAt) || null,
+    }];
+  });
+}
+
+export function parseWebOsEnvelopePanel(payload: unknown): WebOsEnvelopePanel {
+  return {
+    envelopes: parseWebOsEnvelopes(payload),
+    legacySignedAccesses: parseWebOsLegacySignedAccesses(payload),
+  };
 }
 
 export function envelopeStatusLabel(envelope: Pick<WebOsEnvelope, "status" | "signers">): string {
@@ -378,7 +438,7 @@ function parseQuestionRole(value: unknown): WebOsQuestionMessage["role"] {
 export function parseWebOsQuestionMessage(value: unknown, index = 0): WebOsQuestionMessage | null {
   const item = asRecord(value);
   if (!item) return null;
-  const body = asString(item.body) || asString(item.text) || asString(item.message) || asString(item.reply);
+  const body = asString(item.body) || asString(item.text) || asString(item.message) || asString(item.reply) || asString(item.detail) || asString(item.title);
   if (!body) return null;
   return {
     id: asString(item.id) || `msg-${index + 1}`,
@@ -409,7 +469,7 @@ export function parseWebOsQuestionThread(value: unknown): WebOsQuestionThread | 
     contactName: asString(item.contactName) || asString(item.clientName),
     clientEmail: asString(item.clientEmail) || asString(item.email),
     needsReply,
-    updatedAt: asString(item.updatedAt) || asString(item.updated_at) || last?.createdAt || null,
+    updatedAt: asString(item.updatedAt) || asString(item.updated_at) || asString(item.latestAt) || last?.createdAt || null,
     messages,
   };
 }
@@ -421,8 +481,9 @@ export function parseWebOsQuestionThreads(payload: unknown): WebOsQuestionThread
     : Array.isArray(root?.threads) ? root.threads
       : Array.isArray(root?.questions) ? root.questions
         : Array.isArray(root?.data) ? root.data
-          : root && (root.dealId || root.messages) ? [root]
-            : [];
+          : root?.thread && typeof root.thread === "object" && !Array.isArray(root.thread) ? [root.thread]
+            : root && (root.dealId || root.messages) ? [root]
+              : [];
   return rows.flatMap((row) => {
     const parsed = parseWebOsQuestionThread(row);
     return parsed ? [parsed] : [];
@@ -473,8 +534,15 @@ export function formatHaloKnowledgeBlock(input: {
       const multiple = row.sdeMultipleLow !== null && row.sdeMultipleHigh !== null
         ? `SDE multiple ${row.sdeMultipleLow}–${row.sdeMultipleHigh}`
         : "SDE multiple n/a";
-      const cost = row.sdeCostPct !== null ? `SDE ${row.sdeCostPct}% of sales` : "cost structure n/a";
-      lines.push(`- ${row.industry} · NAICS ${row.naics || "—"} · ${multiple} · ${cost}`);
+      const cost = row.costStructure
+        || [
+          row.sdeCostPct !== null ? `SDE ${row.sdeCostPct}% of sales` : "",
+          row.ebitdaPct !== null ? `EBITDA ${row.ebitdaPct}%` : "",
+          row.netIncomePct !== null ? `Net income ${row.netIncomePct}%` : "",
+        ].filter(Boolean).join(" · ")
+        || "cost structure n/a";
+      const notes = row.notes ? ` · ${row.notes}` : "";
+      lines.push(`- ${row.industry} · NAICS ${row.naics || "—"} · ${multiple} · ${cost}${notes}`);
     }
   } else if (input.industry && input.industry.length === 0) {
     lines.push("Industry benchmarks: none returned for this query.");

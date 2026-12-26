@@ -286,7 +286,20 @@ export type ElevationAuditEntry = {
   createdAt: string | null;
   engagementId: string | null;
   engagementName: string;
-  source: "activity" | "portal";
+  source: "activity" | "portal" | "workbook" | "agent";
+  steps?: Array<{ id: string; title: string; detail: string }>;
+};
+
+export type ElevationSellerIntakeAnswer = {
+  label: string;
+  value: string;
+};
+
+export type ElevationSellerIntake = {
+  submittedAt: string | null;
+  source: "client-intake" | "seller-intake" | "intake-draft" | "none";
+  answers: ElevationSellerIntakeAnswer[];
+  detail: string;
 };
 
 export type ElevationApprovalAction = "approved" | "rejected";
