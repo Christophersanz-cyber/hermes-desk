@@ -67,6 +67,7 @@ export function mapClient(row: LooseRow): {
   company: string;
   email: string;
   phone: string;
+  kind: string;
 } {
   return {
     id: pickString(row, ["id"], ""),
@@ -74,6 +75,7 @@ export function mapClient(row: LooseRow): {
     company: pickString(row, ["company", "company_name", "organization"], ""),
     email: pickString(row, ["email", "contact_email"], ""),
     phone: pickString(row, ["phone", "contact_phone", "mobile"], ""),
+    kind: pickString(row, ["kind", "role", "type"], ""),
   };
 }
 
@@ -132,13 +134,21 @@ export function mapInbox(row: LooseRow): {
   engagementId: string | null;
   engagementName: string;
 } {
+  const title = pickString(row, ["title", "subject", "name"], "Item");
+  const subtitle = pickString(row, ["subtitle", "body", "detail", "description"], "");
+  const kind = pickString(row, ["kind", "type", "source", "category"], "").toLowerCase();
+  const haystack = `${title} ${subtitle} ${kind}`;
+  const source = /invit/.test(haystack) ? "invitation"
+    : /upload|document|file/.test(haystack) ? "client_upload"
+    : /approv|gate/.test(haystack) ? "approval"
+    : "inbound";
   return {
     id: pickString(row, ["id"], ""),
-    title: pickString(row, ["title", "subject", "name"], "Item"),
-    subtitle: pickString(row, ["subtitle", "body", "detail", "description"], ""),
+    title,
+    subtitle,
     createdAt: pickIso(row, ["created_at", "received_at"]),
     status: pickString(row, ["status", "state"], "open"),
-    source: "inbound",
+    source,
     engagementId: pickString(row, ["deal_id", "engagement_id"], "") || null,
     engagementName: pickString(row, ["deal_name", "engagement_name", "client_name"], ""),
   };

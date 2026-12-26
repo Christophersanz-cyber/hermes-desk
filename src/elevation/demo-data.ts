@@ -4,6 +4,8 @@ import type {
   ElevationBuyerFaq,
   ElevationChecklistItem,
   ElevationCimSection,
+  ElevationClient,
+  ElevationClientDashboard,
   ElevationCommandCenter,
   ElevationDataResult,
   ElevationDealPackage,
@@ -20,6 +22,7 @@ import type {
   ElevationListingDraft,
   ElevationPipelineStage,
   ElevationPortalAccess,
+  ElevationPortalInvitation,
   ElevationPortalState,
   ElevationTemplateUpload,
   ElevationWorkbookBundle,
@@ -152,6 +155,109 @@ export function demoCommandCenter(): ElevationCommandCenter {
       { id: "u1", fileName: "T12_P_and_L.pdf", clientName: "Acme Owner LLC", kind: "Financial", createdAt: "2026-12-20T14:10:00.000Z" },
       { id: "u2", fileName: "Fleet_schedule.xlsx", clientName: "Summit Plumbing Group", kind: "Operations", createdAt: "2026-12-19T11:05:00.000Z" },
     ],
+  };
+}
+
+function demoClients(): ElevationClient[] {
+  return [
+    {
+      id: "demo-entity-acme",
+      name: "Acme HVAC Services",
+      company: "Acme HVAC Services",
+      email: "owner@acmehvac.example",
+      phone: "(555) 214-8820",
+      kind: "business",
+      businessName: "Acme HVAC Services",
+    },
+    {
+      id: "demo-entity-1",
+      name: "Acme Owner LLC",
+      company: "Acme HVAC Services",
+      email: "owner@acmehvac.example",
+      phone: "(555) 214-8820",
+      kind: "owner",
+      businessName: "Acme HVAC Services",
+    },
+    {
+      id: "demo-entity-summit",
+      name: "Summit Plumbing Group",
+      company: "Summit Plumbing Group",
+      email: "hello@summitplumbing.example",
+      phone: "(555) 310-4410",
+      kind: "business",
+      businessName: "Summit Plumbing Group",
+    },
+  ];
+}
+
+function demoPortalInvitations(): ElevationPortalInvitation[] {
+  return [
+    {
+      id: "demo-invite-client",
+      dealId: DEMO_ENGAGEMENT_ID,
+      email: "owner@acmehvac.example",
+      organization: "Acme Owner LLC",
+      contactName: "Acme Owner LLC",
+      role: "client",
+      tier: "teaser",
+      status: "pending",
+      expiresAt: "2027-01-21T17:00:00.000Z",
+      createdAt: "2026-12-22T11:00:00.000Z",
+      consumedAt: null,
+    },
+    {
+      id: "demo-invite-buyer",
+      dealId: DEMO_ENGAGEMENT_ID,
+      email: "buyer@examplehvac.test",
+      organization: "Example Buyer LLC",
+      contactName: "Example Buyer LLC",
+      role: "buyer",
+      tier: "nda",
+      status: "pending",
+      expiresAt: "2027-01-21T17:00:00.000Z",
+      createdAt: "2026-12-22T11:05:00.000Z",
+      consumedAt: null,
+    },
+  ];
+}
+
+function demoClientDashboard(clientId: string): ElevationClientDashboard | null {
+  const client = demoClients().find((row) => row.id === clientId);
+  if (!client) return null;
+  const engagementId = client.id === "demo-entity-summit" ? "demo-summit-plumbing" : DEMO_ENGAGEMENT_ID;
+  const engagement = demoEngagements().find((row) => row.id === engagementId);
+  const questions = demoQuestionThreads
+    .filter((row) => row.dealId === engagementId)
+    .map((row) => ({
+      id: row.id,
+      dealId: row.dealId,
+      businessName: row.businessName,
+      contactName: row.contactName,
+      needsReply: row.needsReply,
+      updatedAt: row.updatedAt,
+      preview: row.messages.at(-1)?.body ?? "",
+    }));
+  return {
+    client,
+    engagements: engagement ? [engagement] : [],
+    documents: engagementId === DEMO_ENGAGEMENT_ID
+      ? demoDocuments().map((row) => ({ ...row, engagementId, engagementName: engagement?.name ?? "Acme HVAC Services" }))
+      : [],
+    invitations: engagementId === DEMO_ENGAGEMENT_ID ? demoPortalInvitations() : [],
+    access: engagementId === DEMO_ENGAGEMENT_ID
+      ? demoPortalAccess.map((row) => ({ ...row, engagementId, engagementName: engagement?.name ?? "Acme HVAC Services" }))
+      : [],
+    questions,
+    activity: engagement ? [{
+      id: "demo-activity-1",
+      kind: "Portal",
+      title: "Portal invitation",
+      detail: `${client.name} is linked to ${engagement.name}.`,
+      createdAt: "2026-12-22T11:00:00.000Z",
+      engagementId: engagement.id,
+      engagementName: engagement.name,
+      source: "activity",
+    }] : [],
   };
 }
 
@@ -469,7 +575,32 @@ export const elevationDemo = {
       engagementId: DEMO_ENGAGEMENT_ID,
       engagementName: "Acme HVAC Services",
     },
+    {
+      id: "invite:demo-invite-client",
+      title: "Elevate Web OS client invitation pending",
+      subtitle: "Acme HVAC Services · Acme Owner LLC · owner@acmehvac.example · client",
+      createdAt: "2026-12-22T11:00:00.000Z",
+      status: "pending",
+      source: "invitation",
+      engagementId: DEMO_ENGAGEMENT_ID,
+      engagementName: "Acme HVAC Services",
+    },
+    {
+      id: "invite:demo-invite-buyer",
+      title: "Elevate Web OS buyer invitation pending",
+      subtitle: "Acme HVAC Services · Example Buyer LLC · buyer@examplehvac.test · buyer",
+      createdAt: "2026-12-22T11:05:00.000Z",
+      status: "pending",
+      source: "invitation",
+      engagementId: DEMO_ENGAGEMENT_ID,
+      engagementName: "Acme HVAC Services",
+    },
   ]),
+  clients: () => ok(demoClients()),
+  clientDashboard: (clientId: string) => {
+    const dashboard = demoClientDashboard(clientId);
+    return dashboard ? ok(dashboard) : ok(null);
+  },
   listQuestions: (dealId?: string): ElevationDataResult<WebOsQuestionThread[]> => {
     const rows = demoQuestionThreads
       .filter((row) => !dealId || row.dealId === dealId)
@@ -499,7 +630,8 @@ export const elevationDemo = {
   portalState: (): ElevationDataResult<ElevationPortalState> => ok({
     liveUrl: CLIENT_LINK_ORIGIN,
     access: demoPortalAccess.map((row) => ({ ...row })),
-    invitationsPending: 0,
+    invitationsPending: 2,
+    invitations: demoPortalInvitations(),
   }),
   setPortalAccess: (accessId: string, revoked: boolean): ElevationDataResult<ElevationPortalAccess[]> => {
     demoPortalAccess = demoPortalAccess.map((row) => row.id === accessId ? { ...row, revoked } : row);

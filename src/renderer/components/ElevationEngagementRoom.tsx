@@ -96,6 +96,9 @@ export function ElevationEngagementRoom({
   onRestore,
   onDelete,
   initialTab = "overview",
+  tab: controlledTab,
+  onTabChange,
+  focusInvitationId = null,
 }: {
   detail: ElevationEngagementDetail;
   config: ElevationWorkspaceConfig;
@@ -106,9 +109,17 @@ export function ElevationEngagementRoom({
   onRestore?: () => void;
   onDelete?: () => void;
   initialTab?: DealTab;
+  tab?: DealTab;
+  onTabChange?: (tab: DealTab) => void;
+  focusInvitationId?: string | null;
 }) {
   const api = window.hermesDesk.elevation;
-  const [tab, setTab] = useState<DealTab>(initialTab);
+  const [internalTab, setInternalTab] = useState<DealTab>(initialTab);
+  const tab = controlledTab ?? internalTab;
+  const setTab = (next: DealTab) => {
+    if (onTabChange) onTabChange(next);
+    else setInternalTab(next);
+  };
   const [notice, setNotice] = useState("");
   const [haloLaunch, setHaloLaunch] = useState<ElevationHaloLaunch | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -123,8 +134,9 @@ export function ElevationEngagementRoom({
     linkActionLock.current = false;
     setLinkAction(null);
     setHiddenLink(false);
+    if (!controlledTab) setInternalTab(initialTab);
     return () => { liveDealId.current = ""; };
-  }, [detail.id]);
+  }, [detail.id, initialTab, controlledTab]);
   const documents = useDealLoad(tab === "documents" || tab === "checklist", () => api?.documents(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const checklist = useDealLoad(tab === "checklist", () => api?.checklist(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const contacts = useDealLoad(tab === "contacts" || tab === "portal", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
@@ -340,6 +352,7 @@ export function ElevationEngagementRoom({
         />
         <PortalTab
           key={detail.id}
+          focusInvitationId={focusInvitationId}
           detail={detail}
           state={portal.data}
           loading={portal.loading}
@@ -678,6 +691,7 @@ function ChecklistToolbar({ title, group, onTitle, onGroup, onAdd }: {
 
 function PortalTab({
   detail, state, loading, accessError, snapshot, linkLoading, linkError, hiddenLink, busy, busyLabel, onRefresh, onOpenLive, onToggle, onCreate, onReplace, onCopyLink, onOpenLink, onCopyDraft, onSendPortalEmail,
+  focusInvitationId = null,
 }: {
   detail: ElevationEngagementDetail;
   state: ElevationPortalState | null;
@@ -698,6 +712,7 @@ function PortalTab({
   onOpenLink: (url: string) => void;
   onCopyDraft: (draft: NonNullable<ClientLinkSnapshot["draft"]>) => void;
   onSendPortalEmail: (input: { dealId: string; kind: "portal_link" | "nda_signing"; email: string; recipientName?: string; role: PortalEmailRole }) => Promise<{ ok: true; to: string; url?: string } | { ok: false; message: string }>;
+  focusInvitationId?: string | null;
 }) {
   const [email, setEmail] = useState(detail.contactEmail ?? "");
   const [emailEdited, setEmailEdited] = useState(false);
@@ -724,6 +739,11 @@ function PortalTab({
   const needsReplace = Boolean(hiddenLink || (link && (link.status !== "active" || emailChanged)));
   const sendBusy = busy || sending !== null;
   const portalPhase = sending === "portal_link" ? "sending" : portalSentTo ? "sent" : "idle";
+  useEffect(() => {
+    if (!focusInvitationId) return;
+    const row = document.querySelector(".elevation-invitation-focus");
+    row?.scrollIntoView({ block: "nearest" });
+  }, [focusInvitationId, state?.invitations]);
   const ndaPhase = sending === "nda_signing" ? "sending" : ndaSentTo ? "sent" : "idle";
   const portalButtonDisabled = sendBusy || (portalHold && Boolean(portalSentTo));
   const ndaButtonDisabled = sendBusy || (ndaHold && Boolean(ndaSentTo));
@@ -944,6 +964,21 @@ function PortalTab({
         {accessError ? <ErrorPanel message={accessError} onRetry={onRefresh} /> : loading ? <p className="elevation-client-link-copy">Loading Elevate Web OS access…</p> : (
           <>
             <p className="elevation-client-link-copy">{state?.invitationsPending ?? 0} pending invitation(s)</p>
+            {(state?.invitations ?? []).filter((row) => row.status !== "consumed").length > 0 ? (
+              <table className="elevation-table elevation-invitation-table">
+                <thead><tr><th>Invitation</th><th>Email</th><th>Role</th><th>Status</th></tr></thead>
+                <tbody>
+                  {(state?.invitations ?? []).filter((row) => row.status !== "consumed").map((row) => (
+                    <tr key={row.id} className={focusInvitationId === row.id ? "elevation-invitation-focus" : ""}>
+                      <td>{row.contactName || row.organization || "Invitation"}</td>
+                      <td>{row.email}</td>
+                      <td>{row.role}</td>
+                      <td><span className="elevation-pill">{row.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
             <table className="elevation-table">
               <thead><tr><th>Contact</th><th>Email</th><th>Tier</th><th>Status</th><th></th></tr></thead>
               <tbody>

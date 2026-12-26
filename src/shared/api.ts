@@ -51,6 +51,7 @@ import type {
   ElevationApproval,
   ElevationAuthStatus,
   ElevationClient,
+  ElevationClientDashboard,
   ElevationCommandCenter,
   ElevationDataResult,
   ElevationEngagement,
@@ -120,6 +121,7 @@ export type ElevationDeskApi = {
   deleteEngagement: (id: string, confirmName: string) => Promise<ElevationDataResult<true>>;
   setEngagementStage: (id: string, stage: string) => Promise<ElevationDataResult<true>>;
   clients: () => Promise<ElevationDataResult<ElevationClient[]>>;
+  clientDashboard: (clientId: string) => Promise<ElevationDataResult<ElevationClientDashboard | null>>;
   pipeline: () => Promise<ElevationDataResult<ElevationPipelineStage[]>>;
   inbox: () => Promise<ElevationDataResult<ElevationInboxItem[]>>;
   approvals: () => Promise<ElevationDataResult<ElevationApproval[]>>;

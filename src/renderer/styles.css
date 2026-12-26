@@ -18,7 +18,37 @@ button { cursor: pointer; }
 html[data-platform="win32"] .window-controls { display: none; }
 html[data-platform="win32"] .shell { padding-top: 40px; }
 
-.shell { display: flex; height: 100%; background: var(--chat); overflow: hidden; }
+.shell { display: flex; height: 100%; background: var(--chat); overflow: hidden; position: relative; }
+.desk-nav-buttons {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+  -webkit-app-region: no-drag;
+}
+.desk-nav-btn {
+  width: 32px;
+  height: 32px;
+  background: var(--elevated);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.desk-nav-btn svg { stroke-width: 2.25; }
+.desk-nav-btn:disabled { opacity: 0.55; color: var(--text); }
+.shell.compact .desk-nav-buttons { margin-right: 0; }
+.back-to-top {
+  position: absolute;
+  left: calc(var(--sidebar-width) + 20px);
+  bottom: 52px;
+  z-index: 28;
+  border: 1px solid var(--line);
+  background: var(--elevated);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-weight: 700;
+  box-shadow: var(--shadow);
+}
+.back-to-top:hover { background: var(--hover); }
 
 .sidebar {
   width: var(--sidebar-width);

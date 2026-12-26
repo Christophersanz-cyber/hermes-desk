@@ -271,6 +271,7 @@ const api: DeskApi = {
     deleteEngagement: (id, confirmName) => ipcRenderer.invoke("elevation:engagement-delete", id, confirmName),
     setEngagementStage: (id, stage) => ipcRenderer.invoke("elevation:engagement-stage", id, stage),
     clients: () => ipcRenderer.invoke("elevation:clients"),
+    clientDashboard: (clientId) => ipcRenderer.invoke("elevation:client-dashboard", clientId),
     pipeline: () => ipcRenderer.invoke("elevation:pipeline"),
     inbox: () => ipcRenderer.invoke("elevation:inbox"),
     approvals: () => ipcRenderer.invoke("elevation:approvals"),

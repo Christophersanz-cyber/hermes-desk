@@ -1858,6 +1858,76 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01625") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1100);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      const theme = process.env.HERMES_DESK_HALO_SHOT_THEME === "light" ? "light" : "dark";
+      desk.updateSettings({ theme, themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const save = async (name: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        await contents.capturePage();
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await save(`${theme}-nav-buttons.png`);
+      await clickText(".elevation-tabs button", "Inbox");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await clickText(".elevation-inbox-item", "client invitation");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await contents.executeJavaScript(`document.querySelector(".elevation-invitation-table")?.scrollIntoView({ block: "center" })`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save(`${theme}-inbox-invitation-portal.png`);
+      await contents.executeJavaScript(`document.querySelector("[aria-label='Back']")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save(`${theme}-nav-back.png`);
+      await clickText(".elevation-tabs button", "Clients");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await contents.executeJavaScript(`(() => {
+        const input = document.querySelector("[aria-label='Search clients']");
+        if (!(input instanceof HTMLInputElement)) return false;
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, "Acme");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save(`${theme}-clients-search.png`);
+      await clickText("tbody tr", "Acme HVAC");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save(`${theme}-client-dashboard.png`);
+      await contents.executeJavaScript(`(() => {
+        const body = document.querySelector(".elevation-body");
+        if (body) body.scrollTop = 640;
+        body?.dispatchEvent(new Event("scroll", { bubbles: true }));
+        return body ? body.scrollTop : -1;
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save(`${theme}-back-to-top.png`);
+    } catch (error) {
+      writeFileSync(path.join(out, "capture-error.txt"), error instanceof Error ? (error.stack || error.message) : String(error));
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01621") {
     try {
       if (mainWindow) {
