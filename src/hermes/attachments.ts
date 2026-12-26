@@ -329,7 +329,7 @@ async function extractPdf(bytes: Buffer): Promise<string> {
     const { readPdfDocument, joinedDocumentText } = await import("../elevation/ocr/read-document");
     const read = await readPdfDocument(bytes);
     const text = joinedDocumentText(read);
-    if (isReadableExtract(text) || text.replace(/[^A-Za-z0-9]/g, "").length >= 40) return text;
+    if (isReadableExtract(text) && text.replace(/[^A-Za-z0-9]/g, "").length >= 12) return text;
   } catch {
     /* Fall through to the literal reader. */
   }
