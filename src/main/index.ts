@@ -1888,6 +1888,16 @@ async function captureShots(contents: WebContents): Promise<void> {
       await clickText(".workspace-row", "Elevation HFC");
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await save(`${theme}-nav-buttons.png`);
+      await contents.executeJavaScript(`document.querySelector("[aria-label='Collapse sidebar']")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save(`${theme}-nav-buttons-rail-collapsed.png`);
+      await contents.executeJavaScript(`document.querySelector("[aria-label='Expand sidebar']")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await contents.executeJavaScript(`document.querySelector("[aria-label='Collapse Elevation sidebar']")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save(`${theme}-nav-buttons-elevation-collapsed.png`);
+      await contents.executeJavaScript(`document.querySelector("[aria-label='Expand Elevation sidebar']")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
       await clickText(".elevation-tabs button", "Inbox");
       await new Promise((resolve) => setTimeout(resolve, 800));
       await clickText(".elevation-inbox-item", "client invitation");
@@ -1913,6 +1923,14 @@ async function captureShots(contents: WebContents): Promise<void> {
       await clickText("tbody tr", "Acme HVAC");
       await new Promise((resolve) => setTimeout(resolve, 900));
       await save(`${theme}-client-dashboard.png`);
+      await contents.executeJavaScript(`(() => {
+        const body = document.querySelector(".elevation-body");
+        const activity = [...document.querySelectorAll("h3")].find((node) => (node.textContent || "").includes("Recent activity"));
+        activity?.scrollIntoView({ block: "center" });
+        return body ? body.scrollTop : -1;
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save(`${theme}-client-dashboard-activity.png`);
       await contents.executeJavaScript(`(() => {
         const body = document.querySelector(".elevation-body");
         if (body) body.scrollTop = 640;

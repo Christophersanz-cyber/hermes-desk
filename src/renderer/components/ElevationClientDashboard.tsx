@@ -1,5 +1,18 @@
-import type { ElevationClientDashboard as Dashboard } from "../../shared/elevation";
+import type { ElevationClientDashboard as Dashboard, ElevationPortalAccess } from "../../shared/elevation";
 import { formatMoney } from "../../shared/elevation";
+
+function accessStatus(row: ElevationPortalAccess): string {
+  if (row.revoked) return "Revoked";
+  if (row.ndaSignedAt) return "NDA signed";
+  return "Active";
+}
+
+function formatActivityTime(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
 
 export function ElevationClientDashboard({
   data,
@@ -97,8 +110,8 @@ export function ElevationClientDashboard({
               <tr key={`access-${row.id}`} className="elevation-click-row" onClick={() => onOpenEngagement(row.engagementId, "portal")}>
                 <td>{row.contactName}</td>
                 <td>{row.email}</td>
-                <td>{row.role}{row.ndaSignedAt ? " · NDA signed" : ""}</td>
-                <td><span className="elevation-pill">{row.revoked ? "Revoked" : row.tier}</span></td>
+                <td>{row.role || "—"}</td>
+                <td><span className="elevation-pill">{accessStatus(row)}</span></td>
               </tr>
             ))}
             {data.invitations.length === 0 && data.access.length === 0 && (
@@ -131,7 +144,7 @@ export function ElevationClientDashboard({
             <li key={`${row.source}-${row.id}`}>
               <strong>{row.title}</strong>
               <p>{row.detail}</p>
-              <span className="meta">{row.engagementName} · {row.createdAt ?? ""}</span>
+              <span className="meta">{row.engagementName} · {formatActivityTime(row.createdAt)}</span>
             </li>
           ))}
           {data.activity.length === 0 && <li className="meta">No recent activity for this client.</li>}

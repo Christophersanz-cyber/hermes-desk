@@ -139,9 +139,29 @@ describe("v0.16.25 Elevation inbox, clients, and restore", () => {
             engagements: [{ id: "deal-1", name: "Acme HVAC Services", stage: "Diligence", value: 1, nextStep: "", side: "sell" }],
             documents: [{ id: "d1", name: "Tax return.pdf", folder: "Client portal", kind: "Financial", createdAt: null, engagementId: "deal-1", engagementName: "Acme HVAC Services" }],
             invitations: [],
-            access: [],
+            access: [{
+              id: "a1",
+              email: "owner@acmehvac.example",
+              organization: "Acme Owner LLC",
+              contactName: "Acme Owner LLC",
+              tier: "client",
+              role: "owner",
+              revoked: false,
+              ndaSignedAt: "2026-12-01T00:00:00.000Z",
+              engagementId: "deal-1",
+              engagementName: "Acme HVAC Services",
+            }],
             questions: [],
-            activity: [],
+            activity: [{
+              id: "act-1",
+              kind: "Portal",
+              title: "Portal invitation",
+              detail: "Acme Owner LLC is linked to Acme HVAC Services.",
+              createdAt: "2026-12-22T11:00:00.000Z",
+              engagementId: "deal-1",
+              engagementName: "Acme HVAC Services",
+              source: "activity",
+            }],
           } : null,
         }),
         engagement: async () => ({ ok: true, data: detail }),
@@ -170,6 +190,11 @@ describe("v0.16.25 Elevation inbox, clients, and restore", () => {
     expect(host.textContent).toContain("← Clients / Acme Owner LLC");
     expect(host.textContent).toContain("owner@acmehvac.example");
     expect(host.textContent).toContain("Tax return.pdf");
+    const accessRow = [...host.querySelectorAll("tbody tr")].find((node) => (node.textContent || "").includes("NDA signed"));
+    expect(accessRow?.textContent).toContain("owner");
+    expect(accessRow?.textContent).not.toContain("owner · NDA signed");
+    expect(host.textContent).not.toContain("2026-12-22T11:00:00.000Z");
+    expect(host.textContent).toMatch(/2026/);
     const engagement = [...host.querySelectorAll("tbody tr")].find((node) => (node.textContent || "").includes("Acme HVAC Services"));
     await act(async () => { (engagement as HTMLTableRowElement).click(); });
     await flush();

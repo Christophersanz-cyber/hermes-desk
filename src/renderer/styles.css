@@ -25,28 +25,42 @@ html[data-platform="win32"] .shell { padding-top: 40px; }
   margin-right: auto;
   -webkit-app-region: no-drag;
 }
-.desk-nav-btn {
-  width: 32px;
-  height: 32px;
+.icon-btn.desk-nav-btn {
+  width: 36px;
+  height: 36px;
   background: var(--elevated);
   color: var(--text);
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--text) 42%, var(--line));
 }
-.desk-nav-btn svg { stroke-width: 2.25; }
-.desk-nav-btn:disabled { opacity: 0.55; color: var(--text); }
-.shell.compact .desk-nav-buttons { margin-right: 0; }
+.icon-btn.desk-nav-btn svg { stroke-width: 2.4; }
+.icon-btn.desk-nav-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn.desk-nav-btn:disabled {
+  opacity: 1;
+  color: var(--text-faint);
+  background: transparent;
+  border-color: var(--line);
+}
+.shell.compact .desk-nav-buttons {
+  flex-direction: column;
+  margin-right: 0;
+}
 .back-to-top {
   position: absolute;
-  left: calc(var(--sidebar-width) + 20px);
-  bottom: 52px;
-  z-index: 28;
-  border: 1px solid var(--line);
+  right: 20px;
+  bottom: 72px;
+  left: auto;
+  z-index: 29;
+  border: 1px solid color-mix(in srgb, var(--text) 35%, var(--line));
   background: var(--elevated);
   color: var(--text);
   border-radius: 999px;
   padding: 8px 12px;
   font-weight: 700;
   box-shadow: var(--shadow);
+}
+.chat:has(.elevation-shell) .back-to-top {
+  right: 172px;
+  bottom: 22px;
 }
 .back-to-top:hover { background: var(--hover); }
 

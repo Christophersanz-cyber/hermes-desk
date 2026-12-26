@@ -1161,7 +1161,6 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         "--info-width": `${shellWidths.right}px`,
       } as CSSProperties}
     >
-      <BackToTop />
       <aside className="sidebar" aria-label="Bots">
         <div className="sidebar-top">
           <DeskNavButtons
@@ -1316,6 +1315,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         onReset={() => setRailState({ width: LEFT_RAIL_DEFAULT_PX, collapsed: false })}
       />
       <main className="chat">
+        <BackToTop />
         {launchToast && (
           <button type="button" className="launch-toast" role="status" aria-label="Dismiss notice" onClick={() => setLaunchToast("")}>{launchToast}</button>
         )}
