@@ -44,16 +44,17 @@ export function ElevationDrivePicker({
           const on = selectedIds.includes(file.id);
           return (
             <li key={file.id}>
-              <button
-                className={`text-btn${on ? " primary" : ""}`}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setSelectedIds((current) => (
-                  current.includes(file.id) ? current.filter((id) => id !== file.id) : [...current, file.id]
-                ))}
-              >
-                {file.name}
-              </button>
+              <label className={`elevation-drive-file-row${on ? " is-selected" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  aria-label={`Select ${file.name}`}
+                  onChange={() => setSelectedIds((current) => (
+                    current.includes(file.id) ? current.filter((id) => id !== file.id) : [...current, file.id]
+                  ))}
+                />
+                <span>{file.name}</span>
+              </label>
             </li>
           );
         })}

@@ -6,7 +6,7 @@ import { ElevationNdaPanel } from "./ElevationNdaPanel";
 import { ElevationClientQuestions } from "./ElevationClientQuestions";
 import { ELEVATION_DEAL_HUBS, dealHubForTab, type ElevationDealTab } from "../elevation-nav";
 import type { WebOsEnvelope, WebOsQuestionThread } from "../../shared/web-os-desktop";
-import type { ElevationCimSection, ElevationImportPreview } from "../../shared/elevation";
+import type { ElevationCimSection, ElevationDocumentReview, ElevationImportFileResult, ElevationImportPreview } from "../../shared/elevation";
 import {
   ELEVATION_CLIENT_PORTAL_URL,
   formatMoney,
@@ -20,6 +20,7 @@ import {
 } from "../../shared/elevation";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 import { ElevationDrivePicker, type ElevationDriveFile } from "./ElevationDrivePicker";
+import { ElevationDocumentReviewPanel } from "./ElevationDocumentReviewPanel";
 import {
   CLIENT_LINK_COPY,
   SEND_RESEND_HOLD_MS,
@@ -140,6 +141,8 @@ export function ElevationEngagementRoom({
   const [driveQuery, setDriveQuery] = useState("");
   const [driveLoading, setDriveLoading] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
+  const [lastImportResults, setLastImportResults] = useState<ElevationImportFileResult[]>([]);
+  const [focusDocumentId, setFocusDocumentId] = useState<string | null>(null);
   const liveDealId = useRef(detail.id);
   const linkActionLock = useRef(false);
   liveDealId.current = detail.id;
@@ -152,6 +155,7 @@ export function ElevationEngagementRoom({
     return () => { liveDealId.current = ""; };
   }, [detail.id, initialTab, controlledTab]);
   const documents = useDealLoad(tab === "documents" || tab === "checklist", () => api?.documents(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
+  const documentReviews = useDealLoad(tab === "documents", () => api?.documentReviews(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const checklist = useDealLoad(tab === "checklist", () => api?.checklist(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const contacts = useDealLoad(tab === "contacts" || tab === "portal", () => api?.contacts(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
   const portal = useDealLoad(tab === "portal", () => api?.portalState(detail.id) ?? Promise.resolve({ ok: false, code: "error", message: "Unavailable", retryable: false }), [detail.id, tab]);
@@ -189,6 +193,12 @@ export function ElevationEngagementRoom({
           pendingPreviews={pendingWorkbookPreviews}
           pendingPreview={pendingWorkbookPreview}
           onPendingPreviewConsumed={onPendingWorkbookPreviewConsumed}
+          onImportResults={(results) => {
+            setLastImportResults(results);
+            if (results.some((row) => row.kind === "non-financial")) {
+              setTab("documents");
+            }
+          }}
           onAskHalo={(launch) => {
             setHaloLaunch({ ...launch, returnToTab: "workbook" });
             setTab("halo");
@@ -239,7 +249,23 @@ export function ElevationEngagementRoom({
           rows={documents.data ?? []}
           loading={documents.loading}
           error={documents.error}
-          onRefresh={documents.reload}
+          reviews={(() => {
+            const persisted = documentReviews.data ?? [];
+            const fromBatch = lastImportResults.flatMap((row) => row.review ? [row.review] : []);
+            return [...fromBatch, ...persisted.filter((row) => !fromBatch.some((item) => item.id === row.id || item.documentName === row.documentName))];
+          })()}
+          financialResults={lastImportResults.filter((row) => row.kind === "financial")}
+          focusDocumentId={focusDocumentId}
+          onOpenDocument={(review) => {
+            setFocusDocumentId(review.documentId);
+            const row = (documents.data ?? []).find((item) => item.id === review.documentId || item.name === review.documentName);
+            if (row) {
+              setFocusDocumentId(row.id);
+              document.getElementById(`document-row-${row.id}`)?.scrollIntoView({ block: "nearest" });
+            }
+          }}
+          onOpenWorkbook={() => setTab("workbook")}
+          onRefresh={() => { documents.reload(); documentReviews.reload(); }}
           folder={docFolder}
           onFolder={setDocFolder}
           savedFolder={savedFolder}
@@ -594,11 +620,16 @@ export function ElevationEngagementRoom({
 }
 
 function DocumentsTab({
-  rows, loading, error, onRefresh, folder, onFolder, savedFolder, onUploadLocal, onSaveLocal, onGdrive,
+  rows, loading, error, reviews, financialResults, focusDocumentId, onOpenDocument, onOpenWorkbook, onRefresh, folder, onFolder, savedFolder, onUploadLocal, onSaveLocal, onGdrive,
 }: {
   rows: ElevationDocument[];
   loading: boolean;
   error: string | null;
+  reviews: ElevationDocumentReview[];
+  financialResults: ElevationImportFileResult[];
+  focusDocumentId: string | null;
+  onOpenDocument: (review: ElevationDocumentReview) => void;
+  onOpenWorkbook: () => void;
   onRefresh: () => void;
   folder: string;
   onFolder: (value: string) => void;
@@ -616,12 +647,18 @@ function DocumentsTab({
         <input aria-label="Upload folder" value={folder} onChange={(event) => onFolder(event.target.value)} />
       </div>
       <p className="elevation-client-link-copy">Export target · {savedFolder}</p>
+      <ElevationDocumentReviewPanel
+        reviews={reviews}
+        financialResults={financialResults}
+        onOpenDocument={onOpenDocument}
+        onOpenWorkbook={onOpenWorkbook}
+      />
       {error ? <ErrorPanel message={error} onRetry={onRefresh} /> : loading ? <p className="elevation-client-link-copy">Loading documents…</p> : (
         <table className="elevation-table">
           <thead><tr><th>Name</th><th>Folder</th><th>Size</th><th></th></tr></thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id}>
+              <tr key={row.id} id={`document-row-${row.id}`} className={focusDocumentId === row.id ? "elevation-document-row-focus" : undefined}>
                 <td>{row.name}</td>
                 <td>{row.folder}</td>
                 <td>{row.byteSize ? `${Math.round(row.byteSize / 1024)} KB` : "—"}</td>

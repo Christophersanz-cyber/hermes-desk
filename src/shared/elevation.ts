@@ -169,6 +169,39 @@ export type ElevationDocument = {
   storagePath: string;
 };
 
+export type ElevationDocumentReviewFact = {
+  label: string;
+  value: string;
+};
+
+export type ElevationDocumentReviewIssue = {
+  label: string;
+  detail: string;
+};
+
+export type ElevationDocumentReview = {
+  id: string;
+  engagementId: string;
+  documentId: string | null;
+  documentName: string;
+  folder: string;
+  documentType: string;
+  summary: string;
+  facts: ElevationDocumentReviewFact[];
+  issues: ElevationDocumentReviewIssue[];
+  brain: string;
+  createdAt: string;
+};
+
+export type ElevationImportFileResult = {
+  sourceName: string;
+  kind: "financial" | "non-financial";
+  review?: ElevationDocumentReview;
+  appliedCount?: number;
+  periods?: string[];
+  brain?: string;
+};
+
 export type ElevationContact = {
   id: string;
   entityId: string;

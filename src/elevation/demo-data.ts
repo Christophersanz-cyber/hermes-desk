@@ -10,6 +10,7 @@ import type {
   ElevationDataResult,
   ElevationDealPackage,
   ElevationDocument,
+  ElevationDocumentReview,
   ElevationEngagement,
   ElevationEngagementDetail,
   ElevationHaloActionResult,
@@ -368,8 +369,20 @@ export function demoHaloRun(request: ElevationHaloRunRequest): ElevationHaloRunR
           "```halo-spread",
           JSON.stringify({
             rows: [],
-            skipped: [{ label: sourceName, reason: "Appraisal, not a financial statement." }],
+            skipped: [],
             documentKind: "non-financial",
+            documentType: "Appraisal",
+            summary: "Example commercial appraisal for 100 Example Street. Halo recorded the key facts for review and did not write them into the financial workbook.",
+            facts: [
+              { label: "Property", value: "Example commercial building, 100 Example Street" },
+              { label: "Appraised value", value: "$1,250,000" },
+              { label: "Effective date", value: "15 November 2026" },
+              { label: "Notable findings", value: "Roof replacement noted in 2024. No environmental report was attached." },
+            ],
+            issues: [
+              { label: "Missing environmental report", detail: "The appraisal mentions site conditions but does not attach an environmental assessment." },
+              { label: "Workbook", detail: "Keep the appraised value in this review. Do not copy it into the financial workbook." },
+            ],
             message: "This document is an appraisal. Halo did not write workbook figures.",
           }),
           "```",
@@ -477,6 +490,7 @@ let demoListing: ElevationListingDraft = {
 
 let demoFaqAnswers: Record<string, string> = {};
 let demoDealDocs: ElevationDocument[] = demoDocuments();
+let demoDocumentReviews: ElevationDocumentReview[] = [];
 let demoDealChecklist: ElevationChecklistItem[] = demoChecklist();
 let demoNote = "";
 let demoWorkbookCache: ElevationWorkbookBundle | null = null;
@@ -652,6 +666,11 @@ export const elevationDemo = {
     return ok({ thread: { ...thread, messages: thread.messages.map((message) => ({ ...message })) }, emailed: true });
   },
   documents: () => ok(demoDealDocs.map((row) => ({ ...row }))),
+  documentReviews: (engagementId: string) => ok(demoDocumentReviews.filter((row) => row.engagementId === engagementId).map((row) => ({ ...row, facts: [...row.facts], issues: [...row.issues] }))),
+  saveDocumentReview: (review: ElevationDocumentReview) => {
+    demoDocumentReviews = [review, ...demoDocumentReviews.filter((row) => row.id !== review.id && !(row.engagementId === review.engagementId && row.documentName === review.documentName))];
+    return ok(review);
+  },
   portalState: (): ElevationDataResult<ElevationPortalState> => ok({
     liveUrl: CLIENT_LINK_ORIGIN,
     access: demoPortalAccess.map((row) => ({ ...row })),

@@ -33,6 +33,8 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:gdrive-status", wrap(() => service.gdriveStatus()));
   ipcMain.handle("elevation:gdrive-list", wrap((query) => service.listGdriveFiles(String(query ?? ""))));
   ipcMain.handle("elevation:documents", wrap((engagementId) => service.listDocuments(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:document-reviews", wrap((engagementId) => service.listDocumentReviews(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:document-review-save", wrap((engagementId, review) => service.saveDocumentReview(String(engagementId ?? ""), review as never)));
   ipcMain.handle("elevation:documents-upload-local", wrap((engagementId, folder) => service.uploadFromLocal(String(engagementId ?? ""), String(folder ?? ""))));
   ipcMain.handle("elevation:documents-save-local", wrap((engagementId, documentId) => service.saveDocumentToLocal(String(engagementId ?? ""), String(documentId ?? ""))));
   ipcMain.handle("elevation:documents-import-gdrive", wrap((engagementId, folder, fileId) => service.importFromGdrive(String(engagementId ?? ""), String(folder ?? ""), String(fileId ?? ""))));

@@ -67,6 +67,7 @@ import type {
   ElevationClosingPatch,
   ElevationContact,
   ElevationDocument,
+  ElevationDocumentReview,
   ElevationFilePickResult,
   ElevationLocalImportResult,
   ElevationGdriveStatus,
@@ -133,6 +134,8 @@ export type ElevationDeskApi = {
   gdriveStatus: () => Promise<ElevationGdriveStatus>;
   listGdriveFiles: (query?: string) => Promise<ElevationDataResult<Array<{ id: string; name: string; mimeType?: string }>>>;
   documents: (engagementId: string) => Promise<ElevationDataResult<ElevationDocument[]>>;
+  documentReviews: (engagementId: string) => Promise<ElevationDataResult<ElevationDocumentReview[]>>;
+  saveDocumentReview: (engagementId: string, review: ElevationDocumentReview) => Promise<ElevationDataResult<ElevationDocumentReview>>;
   uploadDocumentsFromLocal: (engagementId: string, folder: string) => Promise<ElevationDataResult<ElevationDocument[]>>;
   saveDocumentToLocal: (engagementId: string, documentId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
   importDocumentFromGdrive: (engagementId: string, folder: string, fileId?: string) => Promise<ElevationDataResult<ElevationDocument>>;

@@ -72,9 +72,9 @@ const BUILTIN_HALO_SKILLS: ElevationHaloSkill[] = [
     enabled: true,
     draftOnlyEmail: false,
     systemPrompt:
-      "You are Halo, Elevation HFC's advisor for sell-side M&A. Normalize messy financial extracts into structured line items. Never invent numbers; label uncertain mappings and suggest review steps. When spreading a document, return a fenced halo-spread JSON block with rows that include statement, lineKey, label, period, value, confidence (high|medium|low), and optional note.",
+      "You are Halo, Elevation HFC's advisor for sell-side M&A. Normalize messy financial extracts into structured line items. Never invent numbers; label uncertain mappings and suggest review steps. When spreading a financial document, return a fenced halo-spread JSON block with rows that include statement, lineKey, label, period, value, confidence (high|medium|low), and optional note. When the file is an appraisal or other non-financial document, do not write workbook figures; return empty rows, documentKind non-financial, a useful summary, facts, and issues to review.",
     userPromptTemplate:
-      "Using the engagement context below, map imported labels into income, balance, cashflow, debt, and sde/add-back lines. Preserve detected periods. Return a fenced halo-spread JSON payload. If importHint mentions a scanned PDF or needs_ocr, explain OCR and extraction steps before mapping.\n\nContext:\n{{context}}",
+      "Using the engagement context below, map imported labels into income, balance, cashflow, debt, and sde/add-back lines. Preserve detected periods. Return a fenced halo-spread JSON payload. If the document is non-financial, summarize the key facts and issues instead of mapping workbook rows. If importHint mentions a scanned PDF or needs_ocr, explain OCR and extraction steps before mapping.\n\nContext:\n{{context}}",
   },
   {
     id: "sde-ebitda-review",

@@ -1949,7 +1949,7 @@ async function captureShots(contents: WebContents): Promise<void> {
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01626") {
     try {
       if (mainWindow) {
-        mainWindow.setSize(1440, 980);
+        mainWindow.setSize(1440, 1200);
         mainWindow.center();
       }
       if (contents.isLoading()) {
@@ -1977,13 +1977,26 @@ async function captureShots(contents: WebContents): Promise<void> {
       await clickText(".elevation-command-head .text-btn", "Elevation Google Drive");
       await new Promise((resolve) => setTimeout(resolve, 800));
       await save(`02-drive-picker-${theme}.png`);
-      await clickText(".elevation-drive-file-list .text-btn", "Example Appraisal Review.pdf");
+      await clickText(".elevation-drive-file-row", "Example Appraisal Review.pdf");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save(`02b-drive-picker-selected-${theme}.png`);
       await clickText(".elevation-drive-picker .text-btn", "Use selected files");
       await new Promise((resolve) => setTimeout(resolve, 700));
       await save(`03-destination-confirm-${theme}.png`);
       await clickText(".elevation-destination-confirm .text-btn", "Confirm destination");
-      await new Promise((resolve) => setTimeout(resolve, 1600));
+      await new Promise((resolve) => setTimeout(resolve, 2200));
       await save(`04-appraisal-halo-${theme}.png`);
+      await clickText(".elevation-home-reset", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText(".elevation-command-head .text-btn", "Elevation Google Drive");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await clickText(".elevation-drive-file-row", "Example Appraisal Review.pdf");
+      await clickText(".elevation-drive-file-row", "Example_PL_2024.pdf");
+      await clickText(".elevation-drive-picker .text-btn", "Use selected files");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText(".elevation-destination-confirm .text-btn", "Confirm destination");
+      await new Promise((resolve) => setTimeout(resolve, 2800));
+      await save(`04b-mixed-import-reviews-${theme}.png`);
       await clickText(".elevation-home-reset", "Elevation HFC");
       await new Promise((resolve) => setTimeout(resolve, 700));
       await clickText(".elevation-command-head .text-btn", "Import from C:\\");

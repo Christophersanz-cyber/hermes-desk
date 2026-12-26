@@ -19,6 +19,7 @@ import {
   type ElevationBuyerFaq,
   type ElevationDealPackage,
   type ElevationDocument,
+  type ElevationDocumentReview,
   type ElevationEngagementDetail,
   type ElevationHaloActionResult,
   type ElevationLibraryItem,
@@ -158,6 +159,7 @@ import { ENGAGEMENT_TABLES } from "./tables";
 import { resolveWorkspaceId } from "./workspace";
 import { loadFinancialWorkbook, loadCimSections, saveCimSections, saveFinancialWorkbook } from "./data-workbook";
 import { WorkbookCacheStore, mergeCachedWorkbook } from "./workbook-cache";
+import { DocumentReviewCacheStore } from "./document-review-cache";
 import { CimCacheStore, mergeCimSections } from "./cim-cache";
 import {
   applyHaloSpreadToWorkbook,
@@ -271,6 +273,7 @@ export class ElevationService {
   private readonly tableCache: Record<string, string> = {};
   private readonly sessions: ElevationSessionStore;
   private readonly workbookCache: WorkbookCacheStore;
+  private readonly documentReviewCache: DocumentReviewCacheStore;
   private readonly cimCache: CimCacheStore;
   private readonly importUndo = new Map<string, FinancialWorkbook>();
 
@@ -284,6 +287,7 @@ export class ElevationService {
   ) {
     this.sessions = new ElevationSessionStore(dataDir, cipher);
     this.workbookCache = new WorkbookCacheStore(dataDir, cipher);
+    this.documentReviewCache = new DocumentReviewCacheStore(dataDir, cipher);
     this.cimCache = new CimCacheStore(dataDir, cipher);
     this.scheduleRestore();
   }
@@ -1850,19 +1854,18 @@ export class ElevationService {
 
   fileImportedDocument(engagementId: string, preview: ElevationImportPreview, folder = "Halo filed documents") {
     if (elevationDemoActive()) {
-      return Promise.resolve({
-        ok: true as const,
-        data: {
-          id: `demo-filed-${Date.now()}`,
-          name: preview.sourceName,
-          folder,
-          mimeType: preview.sourceName.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/octet-stream",
-          byteSize: 0,
-          version: 1,
-          createdAt: new Date().toISOString(),
-          storagePath: "",
-        },
-      });
+      const document = {
+        id: `demo-filed-${Date.now()}`,
+        name: preview.sourceName,
+        folder,
+        mimeType: preview.sourceName.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/octet-stream",
+        byteSize: 0,
+        version: 1,
+        createdAt: new Date().toISOString(),
+        storagePath: `demo/${engagementId}/${preview.sourceName}`,
+      };
+      demoAddDocument(engagementId, document);
+      return Promise.resolve({ ok: true as const, data: document });
     }
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
@@ -1888,6 +1891,32 @@ export class ElevationService {
         bytes,
       });
     });
+  }
+
+  listDocumentReviews(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.documentReviews(engagementId));
+    return Promise.resolve({ ok: true as const, data: this.documentReviewCache.read(engagementId) });
+  }
+
+  saveDocumentReview(engagementId: string, review: ElevationDocumentReview) {
+    const next: ElevationDocumentReview = {
+      ...review,
+      id: review.id || `review-${Date.now().toString(36)}`,
+      engagementId,
+      documentName: String(review.documentName ?? "").trim().slice(0, 240) || "Imported document",
+      folder: String(review.folder ?? "").trim().slice(0, 200),
+      documentType: String(review.documentType ?? "").trim().slice(0, 120) || "Non-financial document",
+      summary: String(review.summary ?? "").trim().slice(0, 1200),
+      facts: Array.isArray(review.facts) ? review.facts.slice(0, 24) : [],
+      issues: Array.isArray(review.issues) ? review.issues.slice(0, 24) : [],
+      brain: String(review.brain ?? "").trim().slice(0, 80),
+      createdAt: review.createdAt || new Date().toISOString(),
+      documentId: review.documentId ?? null,
+    };
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.saveDocumentReview(next));
+    const current = this.documentReviewCache.read(engagementId).filter((row) => row.id !== next.id && row.documentName !== next.documentName);
+    this.documentReviewCache.write(engagementId, [next, ...current]);
+    return Promise.resolve({ ok: true as const, data: next });
   }
 
   workbookImportGdriveFolderFiles(engagementId: string) {
@@ -1919,9 +1948,9 @@ export class ElevationService {
             sourceName: "Example Appraisal Review.pdf",
             sourceKind: "pdf" as const,
             periodLabels: [],
-            rows: [{ rowIndex: 1, label: "Market value", values: [8_400_000] }],
+            rows: [{ rowIndex: 1, label: "Appraised value", values: [1_250_000] }],
             mappings: [],
-            rawText: "Appraisal Review. Market value 8400000.",
+            rawText: "Appraisal Review. Property: Example commercial building, 100 Example Street. Appraised value: 1250000. Effective date: 15 November 2026. Roof replacement noted in 2024. No environmental report attached.",
             pdfStatus: "text" as const,
             driveFileId: chosen,
           },

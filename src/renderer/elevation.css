@@ -426,7 +426,83 @@
 }
 .elevation-drive-picker { margin: 0 0 12px; }
 .elevation-drive-file-list { max-height: 240px; overflow: auto; }
-.elevation-drive-file-list .text-btn { width: 100%; text-align: left; }
+.elevation-drive-file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--text-soft);
+  border-radius: 10px;
+  background: var(--elevated);
+  color: var(--text);
+  cursor: pointer;
+}
+.elevation-drive-file-row.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.elevation-drive-file-row span { color: var(--text); }
+.elevation-drive-file-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: 0 0 auto;
+  border: 2px solid var(--text);
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--text);
+}
+.elevation-drive-file-row input[type="checkbox"]:checked {
+  background: var(--accent-fill);
+  border-color: var(--text);
+}
+.elevation-drive-file-row input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 5px;
+  height: 10px;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.elevation-drive-file-row input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.elevation-document-reviews {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.elevation-document-review {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--elevated);
+  color: var(--text);
+}
+.elevation-document-review h4,
+.elevation-document-review h5 { margin: 0 0 8px; color: var(--text); }
+.elevation-document-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.elevation-document-facts div {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) 1fr;
+  gap: 8px;
+}
+.elevation-document-facts dt { color: var(--text-soft); }
+.elevation-document-facts dd { margin: 0; color: var(--text); }
+.elevation-document-row-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .elevation-template-upload,
 .elevation-dialog {
