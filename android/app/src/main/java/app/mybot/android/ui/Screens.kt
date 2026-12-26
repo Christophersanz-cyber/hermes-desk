@@ -1167,7 +1167,7 @@ private fun MessageRow(
         )
         "tool" -> ToolLine(message.text)
         "status" -> if (message.fallback) FallbackNote(message.text)
-            else Text(message.text, color = Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
+            else Text(message.text, color = FgSoft, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
         else -> Column(Modifier.fillMaxWidth()) {
             // In a group, each reply wears its writer's colour and name (the same look as the laptop).
             val speaker = message.speaker
@@ -1358,7 +1358,7 @@ private fun ToolLine(text: String) {
     ) {
         Icon(Icons.Filled.Build, contentDescription = null, tint = FgFaint, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(6.dp))
-        Text(text.ifBlank { "Used a tool" }, color = FgSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(toolLineLabel(text), color = FgSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

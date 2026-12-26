@@ -226,7 +226,8 @@ button { cursor: pointer; }
 .reply blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--soft); }
 .reply a { color: var(--link); }
 .tool-line { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; background: var(--raised); color: var(--soft); font-size: 13px; }
-.status-line { color: var(--danger); font-size: 14px; }
+.status-line { color: var(--soft); font-size: 14px; }
+.status-line.error { color: var(--danger); }
 .approval { background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 14px; font-size: 15px; line-height: 22px; }
 .approval.pending { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
 .approval strong { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); margin-bottom: 8px; }

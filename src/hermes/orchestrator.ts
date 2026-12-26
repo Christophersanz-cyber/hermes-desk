@@ -83,10 +83,12 @@ export async function orchestrate(options: {
   }
   if (!notes.length && plan.direct) return { text: redact(plan.direct), model };
   const facts = notes.join("\n") || plan.direct || "No tool returned a result.";
+  const answerFacts = userFacingFacts(notes) || plan.direct || "No tool returned a result.";
   const summaryPrompt = [
     "Write the final answer for the user.",
     "Use only the step results below. If a step was denied, say that. If a step is still running, say that and that the result will appear in this chat. Do not invent results.",
     "If the results list calendar events, mail, or files, put those facts in the answer with readable times. Never reply with only a promise to follow up when the results are already here.",
+    "Write the answer in plain language. Do not start with the tool name.",
     `User: ${options.text}`,
     facts,
   ].join("\n");
@@ -94,12 +96,39 @@ export async function orchestrate(options: {
     const reply = await options.ask(brain, summaryPrompt, "summary");
     if (!reply.ok && reply.stop) throw new Error(reply.error);
     if (reply.ok && reply.text.trim()) {
-      const text = redact(reply.text);
+      const text = stripToolPrefix(redact(reply.text), notes);
       if (looksLikeUnansweredFollowUp(text) && notes.some((note) => !/started in Tasks|denied/i.test(note))) {
-        return { text: redact(facts), model: reply.model };
+        return { text: redact(answerFacts), model: reply.model };
       }
       return { text, model: reply.model };
     }
   }
-  return { text: redact(facts), model };
+  return { text: redact(answerFacts), model };
+}
+
+/** Step notes are stored as "Tool: result". The chat answer should be the result itself. */
+export function userFacingFacts(notes: string[]): string {
+  return notes.map((note) => {
+    const at = note.indexOf(": ");
+    if (at <= 0) return note.trim();
+    const result = note.slice(at + 2).trim();
+    if (/^(denied|started in Tasks)$/i.test(result)) return note.trim();
+    return result;
+  }).filter(Boolean).join("\n\n");
+}
+
+/** Drop a leading "Google Calendar:" when the rest of the reply is already the result. */
+export function stripToolPrefix(text: string, notes: string[]): string {
+  let clean = text.trim();
+  for (const note of notes) {
+    const at = note.indexOf(": ");
+    if (at <= 0) continue;
+    const name = note.slice(0, at).trim();
+    if (!name) continue;
+    const prefix = `${name}:`;
+    if (clean.toLowerCase().startsWith(prefix.toLowerCase())) {
+      clean = clean.slice(prefix.length).trim();
+    }
+  }
+  return clean;
 }

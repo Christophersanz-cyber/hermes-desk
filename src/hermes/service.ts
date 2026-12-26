@@ -2339,7 +2339,7 @@ export function createDesk(options: {
         remember,
       };
       const executeTool = (step: PlanStep, signal: AbortSignal) => {
-        notices.get(slug)?.(`${step.name} is working. ${summarizeInput(step.input)}`);
+        // Progress stays on the live line. Saving "X is working" left a stale notice after the answer.
         activities.get(slug)?.(toolActivity(step.name, step.input));
         return runTool(step, signal, gate, slug);
       };
@@ -2868,7 +2868,7 @@ export function createDesk(options: {
                 remember({
                   id: randomUUID(),
                   role: "tool",
-                  text: `${step.tool}: ${step.result}`,
+                  text: step.tool,
                   createdAt: new Date().toISOString(),
                   parentId: userMessage.id,
                   attachments: [],
@@ -3042,7 +3042,6 @@ export function createDesk(options: {
                 }
                 if (event.type === "delta") assistant = event.text;
                 if (event.type === "tool") {
-                  notices.get(slug)?.(`Working on ${event.name}.`);
                   remember({
                     id: randomUUID(),
                     role: "tool",

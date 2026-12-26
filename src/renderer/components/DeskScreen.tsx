@@ -180,6 +180,14 @@ function SecretCard({ slug, message, onDone }: { slug: string; message: DeskMess
   );
 }
 
+/** Finished tool cards keep a short outcome. The chat reply holds the full result. */
+function timelineCardResult(step: { result: string; state: "running" | "done" | "denied" }): string {
+  if (step.state !== "done") return step.result;
+  const text = step.result.trim();
+  if (!text || text.includes("\n") || text.length > 96) return "Finished.";
+  return text;
+}
+
 function castLabel(cast: string): string {
   const names = cast.split(",").map((name) => name.trim()).filter(Boolean);
   if (names.length < 2) return names[0] || "";
@@ -852,7 +860,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
       setMessages((current) => [...current, {
         id: crypto.randomUUID(),
         role: "tool",
-        text: `${event.tool}: ${event.result}`,
+        text: event.tool,
         createdAt: new Date().toISOString(),
         parentId: null,
         attachments: [],
@@ -1461,7 +1469,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
                     <div className="timeline-card">
                       <strong>{message.step.tool}</strong>
                       <p>{message.step.input}</p>
-                      <p>{message.step.result}</p>
+                      <p>{timelineCardResult(message.step)}</p>
                     </div>
                   )}
                   {message.role === "tool" && !message.step && <div className="banner">Tool · {message.text}</div>}

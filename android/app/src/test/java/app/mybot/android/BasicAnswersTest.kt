@@ -24,7 +24,25 @@ class BasicAnswersTest {
         assertEquals(calendarAnswer, done.messages.last().text)
         assertEquals("assistant", done.messages.last().role)
         assertFalse(done.messages.last().text.contains("currently running", ignoreCase = true))
+        assertFalse(done.messages.last().text.startsWith("Google Calendar: Google Calendar"))
         assertEquals("", done.streaming)
+    }
+
+    @Test
+    fun finishedCalendarChatFoldsTheLookupAndKeepsOneAnswer() {
+        val messages = listOf(
+            ChatMessage("u", "user", "What's on my calendar for today"),
+            ChatMessage("t", "tool", "Google Calendar"),
+            ChatMessage("a", "assistant", calendarAnswer),
+        )
+        val rows = app.mybot.android.ui.chatRows(messages, streaming = "", sending = false)
+        val steps = rows.filterIsInstance<app.mybot.android.ui.ChatRow.Steps>().single()
+        assertEquals("Used Google Calendar", app.mybot.android.ui.stepsLabel(steps.names, steps.active))
+        val answers = rows.filterIsInstance<app.mybot.android.ui.ChatRow.Message>().map { it.message }.filter { it.role == "assistant" }
+        assertEquals(1, answers.size)
+        assertEquals(calendarAnswer, answers.single().text)
+        assertFalse(answers.single().text.startsWith("Google Calendar: Google Calendar"))
+        assertTrue(rows.none { it is app.mybot.android.ui.ChatRow.Live })
     }
 
     @Test

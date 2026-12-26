@@ -168,11 +168,18 @@ describe("Elevate OS basic questions", () => {
     });
     const events = await collect(desk, "What's on my calendar for today");
     const done = events.find((event) => event.type === "done");
-    expect(done && done.type === "done" ? done.text : "").toContain("Site walk");
-    expect(done && done.type === "done" ? done.text : "").toContain("9:00 AM");
-    expect(done && done.type === "done" ? done.text : "").not.toMatch(/currently running|give it a moment/i);
+    const answer = done && done.type === "done" ? done.text : "";
+    expect(answer).toContain("Site walk");
+    expect(answer).toContain("9:00 AM");
+    expect(answer).not.toMatch(/currently running|give it a moment/i);
+    expect(answer).not.toMatch(/^Google Calendar:\s*Google Calendar/i);
     expect(assistantText(desk)).toContain("Budget review");
-    expect(desk.messages("my-bot").some((message) => /Running in Tasks/i.test(message.text))).toBe(false);
+    expect(assistantText(desk)).not.toMatch(/^Google Calendar:\s*Google Calendar/im);
+    const saved = desk.messages("my-bot");
+    expect(saved.some((message) => /Running in Tasks/i.test(message.text))).toBe(false);
+    expect(saved.some((message) => /is working/i.test(message.text))).toBe(false);
+    expect(saved.filter((message) => message.role === "tool").every((message) => !message.text.includes("Site walk"))).toBe(true);
+    expect(saved.filter((message) => message.role === "assistant" && message.text.includes("Site walk"))).toHaveLength(1);
 
     const emptyDesk = deskWith(async () => json({ items: [] }), (input) => {
       if (input.includes("Choose tools") || input.includes("JSON only")) return planFor("gcalendar", "list", "today");
@@ -362,6 +369,10 @@ describe("phone companion gets the same chat answer", () => {
     });
     const payload = await listed.json() as { messages: { role: string; text: string }[] };
     expect(payload.messages.some((message) => message.role === "assistant" && message.text.includes("Budget review"))).toBe(true);
+    expect(payload.messages.some((message) => /is working/i.test(message.text))).toBe(false);
+    expect(payload.messages.filter((message) => message.role === "assistant" && message.text.includes("Site walk"))).toHaveLength(1);
+    expect(payload.messages.some((message) => message.role === "assistant" && /^Google Calendar:\s*Google Calendar/i.test(message.text))).toBe(false);
+    expect(payload.messages.filter((message) => message.role === "tool").every((message) => !message.text.includes("Site walk"))).toBe(true);
     await companion.shutdown();
   });
 });
