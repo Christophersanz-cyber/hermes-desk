@@ -11,6 +11,7 @@ import { ElevationDataRoom } from "./ElevationDataRoom";
 import { ElevationCreditPolicy, ElevationLoanBoard, ElevationReviewQueue, ElevationUseOfFunds } from "./ElevationLoanSuite";
 import { ElevationCitedFacts, ElevationSpreads } from "./ElevationHaloAnalysis";
 import { ElevationRelationships } from "./ElevationRelationships";
+import { ElevationPartners } from "./ElevationPartners";
 import { clientGroups } from "../../shared/client-groups";
 import { ElevationClientQuestions } from "./ElevationClientQuestions";
 import { ElevationClientDashboard } from "./ElevationClientDashboard";
@@ -727,6 +728,9 @@ export function ElevationWorkspace({
     }
     if (tab === "relationships") {
       return <ElevationRelationships onOpenDeal={(id) => openEngagement(id, "ownership")} />;
+    }
+    if (tab === "partners") {
+      return <ElevationPartners />;
     }
     if (tab === "pipeline") {
       if (pipelineLoad.error) return <ErrorPanel state={pipelineLoad.error} onRetry={pipelineLoad.reload} />;

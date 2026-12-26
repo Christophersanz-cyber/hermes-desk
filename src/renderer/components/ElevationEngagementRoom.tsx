@@ -25,6 +25,7 @@ import { ElevationDealLoans } from "./ElevationLoanSuite";
 import { ElevationCitedFacts, ElevationDealAnalysis, ElevationDealSpread } from "./ElevationHaloAnalysis";
 import { ElevationOwnership } from "./ElevationOwnership";
 import { ElevationBuyers } from "./ElevationBuyers";
+import { ElevationCollaborators } from "./ElevationCollaborators";
 import {
   CLIENT_LINK_COPY,
   SEND_RESEND_HOLD_MS,
@@ -198,6 +199,9 @@ export function ElevationEngagementRoom({
     }
     if (tab === "ownership") {
       return <ElevationOwnership dealId={detail.id} />;
+    }
+    if (tab === "collaborators") {
+      return <ElevationCollaborators dealId={detail.id} />;
     }
     if (tab === "buyers") {
       return <ElevationBuyers dealId={detail.id} />;

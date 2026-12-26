@@ -1861,6 +1861,52 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01640") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1100);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      desk.updateSettings({ theme: "dark", themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+      const save = async (name: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").trim() === ${JSON.stringify(text)} || (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await clickText("button", "Limited partners");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("limited-partners.png");
+      await clickText("button", "Engagements");
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await clickText("tr.elevation-click-row", "Acme HVAC Services");
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await clickText("button", "Contacts & Q&A");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await clickText("button", "Collaborators");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("deal-collaborators.png");
+    } catch (error) {
+      writeFileSync(path.join(out, "capture-error.txt"), error instanceof Error ? (error.stack || error.message) : String(error));
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01639") {
     try {
       if (mainWindow) {

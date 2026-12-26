@@ -91,6 +91,8 @@ import {
 } from "./clients-pipeline";
 import { fetchBuyersBoard, postBuyersAction } from "./buyers-portal";
 import { fetchWorkspaceSettings, postWorkspaceSettings } from "./workspace-settings";
+import { fetchCollaborators, fetchLimitedPartners, postCollaborator, postLimitedPartner } from "./remaining-workflow";
+import type { DeskCollaboratorBoard, DeskLimitedPartner } from "../shared/remaining-workflow";
 import type { DeskWorkspaceSettings } from "../shared/workspace-settings";
 import type { DeskBuyersBoard } from "../shared/buyers-portal";
 import type { HaloDeskAnalysis } from "../shared/halo-analysis";
@@ -1444,6 +1446,90 @@ export class ElevationService {
     const sent = await client.auth.resetPasswordForEmail(trimmed);
     if (sent.error) return { ok: false as const, code: "error" as const, message: sent.error.message.slice(0, 180), retryable: false };
     return { ok: true as const, data: "Password reset email requested." };
+  }
+
+  async limitedPartners() {
+    if (elevationDemoActive()) {
+      return { ok: true as const, data: [{ email: "partner@examplelp.test", access: "read-only" as const }] satisfies DeskLimitedPartner[] };
+    }
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchLimitedPartners({ token: token.token });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async limitedPartnerAction(body: Record<string, unknown>) {
+    if (elevationDemoActive()) {
+      if (body.action === "remove" && body.confirmEmail !== body.email) {
+        return { ok: false as const, code: "error" as const, message: "Type the limited partner email to remove it.", retryable: false };
+      }
+      const current = await this.limitedPartners();
+      if (!current.ok) return current;
+      const rows = current.data as DeskLimitedPartner[];
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const next = body.action === "remove"
+        ? rows.filter((row) => row.email !== email)
+        : [...rows.filter((row) => row.email !== email), { email, access: "read-only" as const }];
+      return { ok: true as const, data: next };
+    }
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await postLimitedPartner({ token: token.token, body });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async dealCollaborators(dealId: string) {
+    if (elevationDemoActive()) {
+      return {
+        ok: true as const,
+        data: {
+          dealId,
+          collaborators: [{ id: "demo-collab-1", role: "Accountant / CPA", name: "Casey Nguyen", firm: "Example Tax LLC", email: "casey@examplecpa.test", phone: "", status: "Active", permission: "view" as const }],
+          roles: ["Accountant / CPA", "Attorney", "Co-Broker", "Insurance Agent", "Bank BDO"],
+          statuses: ["Active", "Invited", "Verified"],
+          permissions: ["view", "edit"],
+        } satisfies DeskCollaboratorBoard,
+      };
+    }
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchCollaborators({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async collaboratorAction(dealId: string, body: Record<string, unknown>) {
+    if (elevationDemoActive()) {
+      const board = await this.dealCollaborators(dealId);
+      if (!board.ok) return board;
+      const current = board.data as DeskCollaboratorBoard;
+      if (body.action === "remove") {
+        const row = current.collaborators.find((item) => item.id === body.id);
+        if (!row || body.confirmName !== row.name) return { ok: false as const, code: "error" as const, message: "Type the collaborator name to remove them.", retryable: false };
+        return { ok: true as const, data: { ...current, collaborators: current.collaborators.filter((item) => item.id !== row.id) } };
+      }
+      const name = String(body.name ?? "").trim();
+      if (!name) return { ok: false as const, code: "error" as const, message: "Enter the collaborator name.", retryable: false };
+      return {
+        ok: true as const,
+        data: {
+          ...current,
+          collaborators: [...current.collaborators, {
+            id: "demo-collab-new",
+            role: String(body.role ?? "Accountant / CPA"),
+            name,
+            firm: String(body.firm ?? ""),
+            email: String(body.email ?? ""),
+            phone: String(body.phone ?? ""),
+            status: String(body.status ?? "Invited"),
+            permission: body.permission === "edit" ? "edit" as const : "view" as const,
+          }],
+        },
+      };
+    }
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await postCollaborator({ token: token.token, body: { ...body, dealId } });
+    return result.ok ? result : this.desktopFail(result);
   }
 
   async buyersBoard(dealId: string) {

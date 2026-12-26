@@ -48,6 +48,10 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:deal-ownership-save", wrap((engagementId, rows) => service.saveDealOwnership(String(engagementId ?? ""), Array.isArray(rows) ? rows as { name: string; percent: number | null; guarantor: boolean }[] : [])));
   ipcMain.handle("elevation:relationships", wrap(() => service.relationships()));
   ipcMain.handle("elevation:client-pipeline", wrap(() => service.clientPipeline()));
+  ipcMain.handle("elevation:partners", wrap(() => service.limitedPartners()));
+  ipcMain.handle("elevation:partners-action", wrap((body) => service.limitedPartnerAction(body && typeof body === "object" ? body as Record<string, unknown> : {})));
+  ipcMain.handle("elevation:collaborators", wrap((engagementId) => service.dealCollaborators(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:collaborators-action", wrap((engagementId, body) => service.collaboratorAction(String(engagementId ?? ""), body && typeof body === "object" ? body as Record<string, unknown> : {})));
   ipcMain.handle("elevation:buyers", wrap((engagementId) => service.buyersBoard(String(engagementId ?? ""))));
   ipcMain.handle("elevation:buyers-action", wrap((engagementId, body) => service.buyersAction(String(engagementId ?? ""), body && typeof body === "object" ? body as Record<string, unknown> : {})));
   ipcMain.handle("elevation:workspace-settings", wrap(() => service.workspaceSettings()));
