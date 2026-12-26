@@ -96,7 +96,7 @@ import type {
 import type { ClientLinkDataResult, ClientLinkDraft, ClientLinkRequest, SendPortalEmailRequest, SendPortalEmailResult } from "./client-link";
 import type {
   WebOsDesktopResult,
-  WebOsEnvelope,
+  WebOsEnvelopePanel,
   WebOsEnvelopeSend,
   WebOsEnvelopeSendResult,
   WebOsIndustryRow,
@@ -180,7 +180,8 @@ export type ElevationDeskApi = {
   openWebOs: (path?: string) => Promise<ElevationDataResult<true>>;
   searchSop: (query: string) => Promise<ElevationDataResult<WebOsSopSearch>>;
   searchIndustry: (query: string) => Promise<ElevationDataResult<WebOsIndustryRow[]>>;
-  listNdaEnvelopes: (dealId: string) => Promise<ElevationDataResult<WebOsEnvelope[]>>;
+  listNdaEnvelopes: (dealId: string) => Promise<ElevationDataResult<WebOsEnvelopePanel>>;
+  sellerIntake: (engagementId: string) => Promise<ElevationDataResult<import("./elevation").ElevationSellerIntake>>;
   sendNdaEnvelope: (input: WebOsEnvelopeSend) => Promise<WebOsDesktopResult<WebOsEnvelopeSendResult>>;
   downloadEnvelopePdf: (dealId: string, envelopeId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
   downloadBlankNda: (dealId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;

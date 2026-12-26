@@ -796,7 +796,13 @@ export function ElevationWorkspace({
     }
     if (tab === "approvals") {
       if (approvalGatesLoad.error) return <ErrorPanel state={approvalGatesLoad.error} onRetry={approvalGatesLoad.reload} />;
-      return <ApprovalGatesView items={approvalGatesLoad.data ?? []} loading={approvalGatesLoad.loading} />;
+      return <ApprovalGatesView items={approvalGatesLoad.data ?? []} loading={approvalGatesLoad.loading} onDecide={(workflowId, gateId, decision) => {
+        void api?.decideApprovalGate(workflowId, gateId, decision, "").then((result) => {
+          if (!result.ok) { setNotice(result.message); return; }
+          approvalGatesLoad.reload();
+          setNotice(`Gate ${decision}.`);
+        });
+      }} />;
     }
     if (tab === "audit") {
       if (auditLoad.error) return <ErrorPanel state={auditLoad.error} onRetry={auditLoad.reload} />;
@@ -1349,13 +1355,22 @@ function InboxView({
   );
 }
 
-function ApprovalGatesView({ items, loading }: { items: ElevationApprovalGate[]; loading: boolean }) {
+function ApprovalGatesView({ items, loading, onDecide }: { items: ElevationApprovalGate[]; loading: boolean; onDecide: (workflowId: string, gateId: string, decision: "approved" | "rejected") => void }) {
   return (
     <section className="elevation-panel">
       <h2>Approvals</h2>
       {loading ? <p className="meta">Loading approval gates…</p> : (
         <ul className="elevation-list">
-          {items.map((row) => <li key={`${row.workflowId}-${row.id}`}><strong>{row.workflowName} · {row.gateName}</strong><p className="meta">{row.stageName}</p><span className="elevation-pill">{row.status}</span></li>)}
+          {items.map((row) => (
+            <li key={`${row.workflowId}-${row.id}`}>
+              <strong>{row.workflowName} · {row.gateName}</strong>
+              <p className="meta">{row.stageName} · {row.status}{row.decidedBy ? ` · ${row.decidedBy}` : ""}</p>
+              <div className="row-actions">
+                <button className="text-btn" type="button" onClick={() => onDecide(row.workflowId, row.id, "approved")}>Approve</button>
+                <button className="text-btn" type="button" onClick={() => onDecide(row.workflowId, row.id, "rejected")}>Reject</button>
+              </div>
+            </li>
+          ))}
           {items.length === 0 && <li className="meta">No workflow gates configured yet.</li>}
         </ul>
       )}
@@ -1408,7 +1423,18 @@ function AuditLogView({
       ) : null}
       {loading ? <p className="meta">Loading audit log…</p> : (
         <ul className="elevation-list">
-          {items.map((row) => <li key={`${row.source}-${row.id}`}><strong>{row.title}</strong><p>{row.detail}</p><span className="meta">{row.kind} · {formatAuditWhen(row.createdAt)}</span></li>)}
+          {items.map((row) => (
+            <li key={`${row.source}-${row.id}`}>
+              <strong>{row.title}</strong>
+              <p>{row.detail}</p>
+              <span className="meta">{row.kind} · {formatAuditWhen(row.createdAt)}</span>
+              {row.steps?.length ? (
+                <ol>
+                  {row.steps.map((step) => <li key={step.id}><strong>{step.title}</strong><p>{step.detail}</p></li>)}
+                </ol>
+              ) : null}
+            </li>
+          ))}
           {items.length === 0 && <li className="meta">No audit events yet.</li>}
         </ul>
       )}

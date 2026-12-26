@@ -420,8 +420,10 @@ function SdePage({ companies, lines, year, periods, locked, onSource, onSaveAmou
                     if (!line) return <td key={company.id}>—</td>;
                     return (
                       <td key={company.id}>
-                        {!locked && line.editable ? <AmountSave line={line} onSave={onSaveAmount} /> : <Figure cents={line.amountCents} onClick={() => onSource(line.id)} />}
-                        <button type="button" className="elevation-web-workbook-source" onClick={() => onSource(line.id)}>Source</button>
+                        <span className="elevation-web-workbook-figure-source">
+                          {!locked && line.editable ? <AmountSave line={line} onSave={onSaveAmount} /> : <Figure cents={line.amountCents} onClick={() => onSource(line.id)} />}
+                          <button type="button" className="elevation-web-workbook-source" onClick={() => onSource(line.id)}>Source</button>
+                        </span>
                       </td>
                     );
                   })}
@@ -700,7 +702,7 @@ function RealEstatePage({ companies, lines, totals, year, locked, onSource, onSa
             <p>{company.name} · {company.included ? "Included" : "Excluded"}</p>
             <ul>
               {rows.map((line) => (
-                <li key={line.id}>
+                <li key={line.id} className="elevation-web-workbook-estate-row">
                   <span>{line.label}</span>
                   {!locked && line.editable ? <AmountSave line={line} onSave={onSaveAmount} /> : <Figure cents={line.amountCents} onClick={() => onSource(line.id)} />}
                 </li>

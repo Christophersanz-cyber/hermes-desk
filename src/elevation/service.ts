@@ -85,6 +85,7 @@ import {
   listLibrary,
   loadChecklist,
   loadPortalState,
+  loadSellerIntake,
   saveChecklistItem,
   saveEngagementContact,
   setPortalRevoked,
@@ -1022,7 +1023,7 @@ export class ElevationService {
       for (const [engagementId, engagementName] of names) {
         const envelopes = await this.listNdaEnvelopes(engagementId);
         if (!envelopes.ok) continue;
-        for (const envelope of envelopes.data) {
+        for (const envelope of envelopes.data.envelopes) {
           const signed = envelope.signers.filter((row) => row.status === "signed");
           if (!signed.length) continue;
           const name = `Signed NDA ${envelope.envelopeId}.pdf`;
@@ -1055,7 +1056,7 @@ export class ElevationService {
       const docs = await listEngagementDocuments(this.client, this.tableCache, workspaceId, engagementId);
       const envelopes = await this.listNdaEnvelopes(engagementId);
       if (!envelopes.ok) return docs;
-      const extra = envelopes.data.flatMap((envelope) => {
+      const extra = envelopes.data.envelopes.flatMap((envelope) => {
         const signed = envelope.signers.filter((row) => row.status === "signed");
         if (!signed.length) return [];
         const name = `Signed NDA ${envelope.envelopeId}.pdf`;
@@ -1403,7 +1404,8 @@ export class ElevationService {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
       const { userId } = await this.actor();
-      const result = await addTemplateToDeal(this.client, this.tableCache, workspaceId, userId, itemId, dealId);
+      const preloaded = await this.shippedTemplatePayload(itemId);
+      const result = await addTemplateToDeal(this.client, this.tableCache, workspaceId, userId, itemId, dealId, preloaded);
       return result.document;
     });
   }
@@ -1414,8 +1416,32 @@ export class ElevationService {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
       const { userId } = await this.actor();
-      return requestTemplateFromClient(this.client, this.tableCache, workspaceId, userId, itemId, dealId, note);
+      const preloaded = await this.shippedTemplatePayload(itemId);
+      return requestTemplateFromClient(this.client, this.tableCache, workspaceId, userId, itemId, dealId, note, preloaded);
     });
+  }
+
+  private async shippedTemplatePayload(itemId: string): Promise<import("./data-templates").TemplateFilePayload | undefined> {
+    if (!itemId.startsWith("shipped:") && !itemId.startsWith("builtin:")) return undefined;
+    const name = itemId.replace(/^(shipped|builtin):/, "");
+    const token = await this.advisorAccessToken();
+    if (!token.ok) throw new Error(token.message);
+    const file = await fetchWebOsLibraryFile({ token: token.token, name });
+    if (!file.ok) throw new Error(file.message);
+    return {
+      fileName: file.data.fileName,
+      bytes: Buffer.from(file.data.bytes),
+      item: {
+        id: itemId,
+        kind: "template",
+        category: "form",
+        title: file.data.fileName,
+        description: "",
+        fileName: file.data.fileName,
+        updatedAt: null,
+        source: "builtin",
+      },
+    };
   }
 
   private async faqFigures(engagementId: string): Promise<ElevationBuyerFaq> {
@@ -1557,7 +1583,8 @@ export class ElevationService {
         ok: true as const,
         data: [
           { id: "demo-audit-1", kind: "Portal", title: "Portal invitation", detail: "Example client portal invitation recorded.", createdAt: "2026-12-22T11:00:00.000Z", engagementId: "demo-acme-hvac", engagementName: "Acme HVAC Services", source: "activity" as const },
-          { id: "demo-audit-2", kind: "Workbook", title: "Workbook edit", detail: "Example revenue figure saved.", createdAt: "2026-12-21T16:00:00.000Z", engagementId: "demo-acme-hvac", engagementName: "Acme HVAC Services", source: "activity" as const },
+          { id: "demo-audit-2", kind: "Workbook audit", title: "Revenue", detail: "Example data · Avery Lang · sde", createdAt: "2026-12-21T16:00:00.000Z", engagementId: "demo-acme-hvac", engagementName: "Acme HVAC Services", source: "workbook" as const },
+          { id: "demo-audit-3", kind: "Agent session", title: "Example SDE review", detail: "Example data · 2 steps", createdAt: "2026-12-21T17:10:00.000Z", engagementId: "demo-acme-hvac", engagementName: "Acme HVAC Services", source: "agent" as const, steps: [{ id: "step-1", title: "Read workbook", detail: "Example data · opened SDE Bridge" }, { id: "step-2", title: "Draft review", detail: "Example data · wrote the SDE note" }] },
         ],
       });
     }
@@ -1625,11 +1652,21 @@ export class ElevationService {
   }
 
   decideGate(workflowId: string, gateId: string, decision: ElevationApprovalAction, note: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.decideGate(workflowId, gateId, decision, note));
     return wrapElevation(async (): Promise<ElevationApprovalGate[]> => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
       const actor = await this.actor();
       return decideApprovalGate(this.client, this.tableCache, workspaceId, actor.userId, actor.email, workflowId, gateId, decision, note);
+    });
+  }
+
+  sellerIntake(engagementId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.sellerIntake(engagementId));
+    return wrapElevation(async () => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      return loadSellerIntake(this.client, this.tableCache, workspaceId, engagementId);
     });
   }
 
@@ -1794,7 +1831,7 @@ export class ElevationService {
     return result.ok ? result : this.desktopFail(result);
   }
 
-  async listNdaEnvelopes(dealId: string): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsEnvelope[]>> {
+  async listNdaEnvelopes(dealId: string): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsEnvelopePanel>> {
     if (elevationDemoActive()) return elevationDemo.listNdaEnvelopes(dealId);
     const token = await this.advisorAccessToken();
     if (!token.ok) return this.desktopFail(token);

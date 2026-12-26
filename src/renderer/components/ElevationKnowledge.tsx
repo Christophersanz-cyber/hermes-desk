@@ -112,17 +112,21 @@ export function ElevationKnowledge({
             </div>
           ) : industryLoading ? <p className="meta">Loading industry benchmarks…</p> : (
             <table className="elevation-table">
-              <thead><tr><th>Industry</th><th>NAICS</th><th>SDE multiple</th><th>Cost structure</th></tr></thead>
+              <thead><tr><th>Industry</th><th>NAICS</th><th>SDE multiple</th><th>SDE %</th><th>EBITDA %</th><th>Net income %</th><th>Cost structure</th><th>Notes</th></tr></thead>
               <tbody>
                 {industry.map((row) => (
                   <tr key={`${row.naics}-${row.industry}`}>
                     <td>{row.industry}</td>
                     <td>{row.naics || "—"}</td>
                     <td>{row.sdeMultipleLow !== null && row.sdeMultipleHigh !== null ? `${row.sdeMultipleLow}–${row.sdeMultipleHigh}` : "—"}</td>
-                    <td>{row.sdeCostPct !== null ? `${row.sdeCostPct}% of sales` : "—"}</td>
+                    <td>{row.sdeCostPct != null ? `${row.sdeCostPct}%` : "—"}</td>
+                    <td>{row.ebitdaPct != null ? `${row.ebitdaPct}%` : "—"}</td>
+                    <td>{row.netIncomePct != null ? `${row.netIncomePct}%` : "—"}</td>
+                    <td>{row.costStructure || "—"}</td>
+                    <td>{row.notes || "—"}</td>
                   </tr>
                 ))}
-                {industry.length === 0 && <tr><td colSpan={4}>{industryQuery.trim() ? "No industry matches that search." : "No industry benchmarks loaded."}</td></tr>}
+                {industry.length === 0 && <tr><td colSpan={8}>{industryQuery.trim() ? "No industry matches that search." : "No industry benchmarks loaded."}</td></tr>}
               </tbody>
             </table>
           )}

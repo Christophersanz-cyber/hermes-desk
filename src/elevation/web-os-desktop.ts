@@ -4,7 +4,7 @@ import {
   WEB_OS_DESKTOP_TIMEOUT_MS,
   allowedWebOsSigningUrl,
   parseWebOsEnvelope,
-  parseWebOsEnvelopes,
+  parseWebOsEnvelopePanel,
   parseWebOsIndustryRows,
   parseWebOsLibraryItems,
   parseWebOsQuestionThread,
@@ -13,7 +13,7 @@ import {
   webOsDesktopUrl,
   type WebOsDesktopErr,
   type WebOsDesktopResult,
-  type WebOsEnvelope,
+  type WebOsEnvelopePanel,
   type WebOsEnvelopeSend,
   type WebOsEnvelopeSendResult,
   type WebOsFilePayload,
@@ -241,7 +241,7 @@ export async function fetchWebOsEnvelopes(options: {
   dealId: string;
   fetchImpl?: FetchLike;
   origin?: string;
-}): Promise<WebOsDesktopResult<WebOsEnvelope[]>> {
+}): Promise<WebOsDesktopResult<WebOsEnvelopePanel>> {
   const result = await requestDesktop({
     token: options.token,
     path: `/api/desktop/deals/${encodeURIComponent(options.dealId)}/envelopes`,
@@ -252,7 +252,7 @@ export async function fetchWebOsEnvelopes(options: {
   if (!result.ok) return result;
   const parsed = parseJson(result.body, result.contentType);
   if (parsed && typeof parsed === "object" && "ok" in parsed && (parsed as WebOsDesktopErr).ok === false) return parsed as WebOsDesktopErr;
-  return { ok: true, data: parseWebOsEnvelopes(parsed) };
+  return { ok: true, data: parseWebOsEnvelopePanel(parsed) };
 }
 
 export async function sendWebOsEnvelope(options: {
@@ -267,16 +267,17 @@ export async function sendWebOsEnvelope(options: {
     method: "POST",
     body: {
       envelopeId: options.request.envelopeId,
-      sendBlank: options.request.sendBlank,
-      sendMode: options.request.sendBlank ? "blank" : "prefill",
-      intent: options.request.intent,
-      signer: options.request.signer,
+      mode: options.request.sendBlank ? "blank" : "prefill",
+      sendEmail: options.request.intent === "send",
       signerName: options.request.signer.name,
       signerEmail: options.request.signer.email,
-      signerTitle: options.request.signer.title,
       signerRole: options.request.signer.role,
-      organization: options.request.signer.organization,
-      prefillFields: options.request.prefillFields,
+      prefill: {
+        effectiveDate: options.request.prefillFields?.effectiveDate ?? "",
+        partyName: options.request.prefillFields?.partyName ?? "",
+        partyLocation: options.request.prefillFields?.partyLocation ?? "",
+        title: options.request.prefillFields?.title ?? options.request.signer.title ?? "",
+      },
     },
     fetchImpl: options.fetchImpl,
     origin: options.origin,
@@ -286,14 +287,29 @@ export async function sendWebOsEnvelope(options: {
   const parsed = parseJson(result.body, result.contentType);
   if (parsed && typeof parsed === "object" && "ok" in parsed && (parsed as WebOsDesktopErr).ok === false) return parsed as WebOsDesktopErr;
   const row = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
-  const url = allowedWebOsSigningUrl(typeof row.url === "string" ? row.url : "", options.origin) ?? "";
+  const rawUrl = typeof row.signingUrl === "string" ? row.signingUrl : typeof row.url === "string" ? row.url : "";
+  const url = allowedWebOsSigningUrl(rawUrl, options.origin) ?? "";
+  const emailSent = typeof row.emailSent === "boolean" ? row.emailSent : row.sent === true;
+  let envelope = parseWebOsEnvelope(row.envelope);
+  if (!envelope) {
+    const listed = await fetchWebOsEnvelopes({
+      token: options.token,
+      dealId: options.request.dealId,
+      fetchImpl: options.fetchImpl,
+      origin: options.origin,
+    });
+    if (listed.ok) {
+      const envelopeId = typeof row.envelopeId === "string" ? row.envelopeId : "";
+      envelope = listed.data.envelopes.find((item) => item.envelopeId === envelopeId) ?? listed.data.envelopes[0] ?? null;
+    }
+  }
   return {
     ok: true,
     data: {
       to: typeof row.to === "string" ? row.to : options.request.signer.email,
       url,
-      sent: row.sent !== false && options.request.intent === "send",
-      envelope: parseWebOsEnvelope(row.envelope),
+      sent: emailSent && options.request.intent === "send",
+      envelope,
     },
   };
 }
@@ -342,12 +358,21 @@ export async function replyWebOsQuestion(options: {
   const parsed = parseJson(result.body, result.contentType);
   if (parsed && typeof parsed === "object" && "ok" in parsed && (parsed as WebOsDesktopErr).ok === false) return parsed as WebOsDesktopErr;
   const root = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
-  const thread = parseWebOsQuestionThread(root.thread ?? root.data ?? parsed);
+  let thread = parseWebOsQuestionThread(root.thread ?? root.data ?? parsed);
+  if (!thread) {
+    const listed = await fetchWebOsQuestions({
+      token: options.token,
+      dealId: options.dealId,
+      fetchImpl: options.fetchImpl,
+      origin: options.origin,
+    });
+    if (listed.ok) thread = listed.data[0] ?? null;
+  }
   return {
     ok: true,
     data: {
       thread,
-      emailed: root.emailed !== false,
+      emailed: root.emailed === true,
     },
   };
 }

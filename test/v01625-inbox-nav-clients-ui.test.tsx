@@ -98,7 +98,7 @@ describe("v0.16.25 Elevation inbox, clients, and restore", () => {
           },
         }),
         clientLink: async () => ({ ok: true, data: { dealId: "deal-1", link: null, draft: null } }),
-        listNdaEnvelopes: async () => ({ ok: true, data: [] }),
+        listNdaEnvelopes: async () => ({ ok: true, data: { envelopes: [], legacySignedAccesses: [] } }),
         contacts: async () => ({ ok: true, data: [] }),
       }),
     } as never;

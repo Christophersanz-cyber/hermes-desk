@@ -670,10 +670,120 @@ export async function listAuditLog(
       source: "portal" as const,
     };
   });
-  return [...activity, ...portal]
+  const workbook = await listWorkbookAuditEntries(client, workspaceId, engagementId);
+  const agents = await listAgentSessionEntries(client, workspaceId, engagementId);
+  return [...activity, ...portal, ...workbook, ...agents]
     .filter((row) => !engagementId || row.engagementId === engagementId)
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
-    .slice(0, 300);
+    .slice(0, 400);
+}
+
+async function listWorkbookAuditEntries(
+  client: SupabaseClient,
+  workspaceId: string,
+  engagementId: string,
+): Promise<ElevationAuditEntry[]> {
+  let query = client.from("workbook_audit").select("*").eq("workspace_id", workspaceId).order("seq", { ascending: false }).limit(200);
+  if (engagementId) query = query.eq("deal_id", engagementId);
+  const { data, error } = await query;
+  if (error) return [];
+  return (Array.isArray(data) ? data : []).map((row) => {
+    const loose = row as LooseRow;
+    const page = String(loose.page ?? "");
+    const field = String(loose.field_label ?? loose.fieldLabel ?? "Workbook edit");
+    return {
+      id: String(loose.id ?? ""),
+      kind: "Workbook audit",
+      title: field,
+      detail: String(loose.detail ?? `${loose.actor_name ?? "Advisor"} · ${page}`),
+      createdAt: String(loose.created_at ?? "") || null,
+      engagementId: String(loose.deal_id ?? "") || null,
+      engagementName: "",
+      source: "workbook" as const,
+    };
+  });
+}
+
+async function listAgentSessionEntries(
+  client: SupabaseClient,
+  workspaceId: string,
+  engagementId: string,
+): Promise<ElevationAuditEntry[]> {
+  let query = client.from("run_traces").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(80);
+  if (engagementId) query = query.eq("deal_id", engagementId);
+  const { data, error } = await query;
+  if (error) return [];
+  const traces = Array.isArray(data) ? data as LooseRow[] : [];
+  const entries: ElevationAuditEntry[] = [];
+  for (const loose of traces) {
+    const id = String(loose.id ?? "");
+    if (!id) continue;
+    const stepsRes = await client.from("run_trace_steps").select("*").eq("workspace_id", workspaceId).eq("run_trace_id", id).order("position", { ascending: true });
+    const steps = (Array.isArray(stepsRes.data) ? stepsRes.data : []).map((step) => {
+      const row = step as LooseRow;
+      return {
+        id: String(row.id ?? ""),
+        title: String(row.title ?? "Step"),
+        detail: String(row.detail ?? ""),
+      };
+    });
+    entries.push({
+      id,
+      kind: String(loose.kind ?? "agent") === "workflow" ? "Workflow session" : "Agent session",
+      title: String(loose.title ?? "Agent session"),
+      detail: String(loose.summary ?? "") || `${steps.length} step${steps.length === 1 ? "" : "s"}`,
+      createdAt: String(loose.created_at ?? "") || null,
+      engagementId: String(loose.deal_id ?? "") || null,
+      engagementName: "",
+      source: "agent" as const,
+      steps,
+    });
+  }
+  return entries;
+}
+
+export async function loadSellerIntake(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  dealId: string,
+): Promise<import("../shared/elevation").ElevationSellerIntake> {
+  const { emptySellerIntake, parseClientIntakeDetail, parseIntakeDraftRecord, parseSellerIntakeRecord } = await import("../shared/seller-intake");
+  const activityTable = await selectTable(client, cache, "activity", ACTIVITY_TABLES);
+  const { data, error } = await client
+    .from(activityTable)
+    .select("detail,created_at")
+    .eq("workspace_id", workspaceId)
+    .eq("kind", "Client intake")
+    .eq("entity_id", dealId)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  const latest = Array.isArray(data) ? data[0] as LooseRow | undefined : undefined;
+  if (latest?.detail) {
+    const detail = String(latest.detail);
+    return {
+      submittedAt: String(latest.created_at ?? "") || null,
+      source: "client-intake",
+      answers: parseClientIntakeDetail(detail),
+      detail,
+    };
+  }
+  const dealTables = ["deals", "engagements"] as const;
+  for (const table of dealTables) {
+    const deal = await client.from(table).select("*").eq("id", dealId).maybeSingle();
+    if (deal.error || !deal.data) continue;
+    const row = deal.data as LooseRow;
+    const seller = parseSellerIntakeRecord(row.seller_intake);
+    if (seller.length) {
+      return { submittedAt: String(row.updated_at ?? "") || null, source: "seller-intake", answers: seller, detail: "" };
+    }
+    const draft = parseIntakeDraftRecord(row.intake_draft);
+    if (draft.length) {
+      return { submittedAt: String(row.updated_at ?? "") || null, source: "intake-draft", answers: draft, detail: "" };
+    }
+  }
+  return emptySellerIntake();
 }
 
 type GateRow = { id: string; name: string; stageName: string };

@@ -86,6 +86,7 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     searchSop: async () => err("signed-out"),
     searchIndustry: async () => err("signed-out"),
     listNdaEnvelopes: async () => err("signed-out"),
+    sellerIntake: async () => err("signed-out"),
     sendNdaEnvelope: async () => ({ ok: false, code: "signed-out", message: "Not available in test.", retryable: false }),
     downloadEnvelopePdf: async () => err("signed-out"),
     downloadBlankNda: async () => err("signed-out"),

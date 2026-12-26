@@ -75,7 +75,7 @@ describe("desktop Elevate Web OS client", () => {
     expect(sopBrowse.ok && sopBrowse.data.hits).toHaveLength(1);
     expect(industry.ok && industry.data[0]?.industry).toBe("Example HVAC services");
     expect(industry.ok && industry.data[0]?.sdeCostPct).toBe(42);
-    expect(envelopes.ok && envelopes.data[0]?.envelopeId).toBe("env-1");
+    expect(envelopes.ok && envelopes.data.envelopes[0]?.envelopeId).toBe("env-1");
     expect(calls.every((row) => row.auth === "Bearer tok-1")).toBe(true);
     expect(calls.some((row) => row.url.startsWith("https://elevate-web-os.vercel.app/api/desktop/"))).toBe(true);
   });

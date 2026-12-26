@@ -137,7 +137,7 @@ export function ElevationFormsTemplates({
         {demo ? " Example rows are labelled Example data." : ""}
       </p>
       <div className="row-actions">
-        <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/templates")}>Open in Elevate Web OS</button>
+        <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/settings?tab=templates")}>Open in Elevate Web OS</button>
       </div>
       <div className="elevation-toolbar">
         <input className="elevation-search" aria-label="Search templates" placeholder="Search templates" value={search} onChange={(event) => onSearch(event.target.value)} />
@@ -217,7 +217,7 @@ export function ElevationFormsTemplates({
                     : api?.downloadTemplate(row.id);
                   void download?.then((result) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message));
                 }}>Download / Save to C:\</button>
-                <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/templates")}>Open in Elevate Web OS</button>
+                <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/settings?tab=templates")}>Open in Elevate Web OS</button>
                 <button className="text-btn" type="button" onClick={() => { setDealDialog(row); setDealId(deals[0]?.id ?? ""); }}>Add to deal</button>
                 <button className="text-btn" type="button" onClick={() => { setRequestDialog(row); setDealId(deals[0]?.id ?? ""); setNote(""); setClientEmail(""); setEmailEdited(false); setSentTo(""); setSendError(""); setSentHold(false); }}>Request from client</button>
               </div>

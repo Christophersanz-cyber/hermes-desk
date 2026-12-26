@@ -1471,6 +1471,9 @@
 .elevation-web-workbook-source-canvas { display: flex; justify-content: center; overflow: auto; background: #ffffff; border: 2px solid var(--line); border-radius: 8px; min-height: 520px; max-height: 720px; }
 .elevation-web-workbook-source-canvas canvas { display: block; background: #ffffff; }
 .elevation-web-workbook-edit-source { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.elevation-web-workbook-figure-source { display: inline-flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.elevation-web-workbook-estate-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.elevation-web-workbook-estate-row span { color: var(--text); font-weight: 700; }
 .elevation-web-workbook-year { color: var(--link); text-decoration: underline; border: 0; padding: 0 0 0 12px; }
 .elevation-web-workbook .mint { color: var(--ok); }
 .elevation-web-workbook .gold { color: var(--link); }
