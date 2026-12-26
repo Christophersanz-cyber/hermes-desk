@@ -673,6 +673,10 @@
 
 .elevation-click-row { cursor: pointer; }
 .elevation-click-row:hover { background: color-mix(in srgb, var(--accent) 8%, var(--elevated)); }
+.elevation-invitation-focus { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 14%, var(--elevated)); }
+.elevation-client-dashboard { display: flex; flex-direction: column; gap: 12px; }
+.elevation-client-dashboard h2, .elevation-client-dashboard h3 { color: var(--text); }
+.elevation-invitation-table { margin: 8px 0 12px; }
 
 .elevation-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; font-size: 14px; }
 .elevation-field input,

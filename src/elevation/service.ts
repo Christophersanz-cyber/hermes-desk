@@ -27,6 +27,7 @@ import {
   type ElevationFilePickResult,
   type ElevationGdriveStatus,
   type ElevationLocalImportResult,
+  type ElevationClientDashboard,
   type ElevationPortalAccess,
   type ElevationPortalState,
   type ElevationWorkspaceConfig,
@@ -112,7 +113,6 @@ import { applyDealNote, applyWorkbookAdjustment, applyWorkbookCells, applyWorkbo
 import {
   createEngagement,
   loadApprovals,
-  loadClients,
   loadCommandCenter,
   loadEngagementDetail,
   loadEngagements,
@@ -123,6 +123,7 @@ import {
   updateEngagementStage,
   wrapElevation,
 } from "./data";
+import { attachClientQuestions, loadClientDashboard, loadWorkspaceClients } from "./data-clients";
 import { runDealBuild, type DealBuilderHost } from "./deal-builder";
 import {
   archiveEngagementRecord,
@@ -772,9 +773,24 @@ export class ElevationService {
   }
 
   listClients() {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.clients());
     return wrapElevation(async () => {
       if (!await this.signedIn() || !this.client) throw new Error("signed out");
-      return loadClients(this.client, this.tableCache);
+      const workspaceId = await this.workspace();
+      return loadWorkspaceClients(this.client, this.tableCache, workspaceId);
+    });
+  }
+
+  clientDashboard(clientId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.clientDashboard(clientId));
+    return wrapElevation(async (): Promise<ElevationClientDashboard | null> => {
+      if (!await this.signedIn() || !this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const dashboard = await loadClientDashboard(this.client, this.tableCache, workspaceId, clientId);
+      if (!dashboard) return null;
+      const questions = await this.listQuestions();
+      if (!questions.ok) return dashboard;
+      return attachClientQuestions(dashboard, questions.data);
     });
   }
 

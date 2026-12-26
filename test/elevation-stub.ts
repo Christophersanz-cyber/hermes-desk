@@ -31,6 +31,7 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     deleteEngagement: async () => err("signed-out"),
     setEngagementStage: async () => err("signed-out"),
     clients: async () => err("signed-out"),
+    clientDashboard: async () => err("signed-out"),
     pipeline: async () => err("signed-out"),
     inbox: async () => err("signed-out"),
     approvals: async () => err("signed-out"),

@@ -18,7 +18,51 @@ button { cursor: pointer; }
 html[data-platform="win32"] .window-controls { display: none; }
 html[data-platform="win32"] .shell { padding-top: 40px; }
 
-.shell { display: flex; height: 100%; background: var(--chat); overflow: hidden; }
+.shell { display: flex; height: 100%; background: var(--chat); overflow: hidden; position: relative; }
+.desk-nav-buttons {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+  -webkit-app-region: no-drag;
+}
+.icon-btn.desk-nav-btn {
+  width: 36px;
+  height: 36px;
+  background: var(--elevated);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--text) 42%, var(--line));
+}
+.icon-btn.desk-nav-btn svg { stroke-width: 2.4; }
+.icon-btn.desk-nav-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn.desk-nav-btn:disabled {
+  opacity: 1;
+  color: var(--text-faint);
+  background: transparent;
+  border-color: var(--line);
+}
+.shell.compact .desk-nav-buttons {
+  flex-direction: column;
+  margin-right: 0;
+}
+.back-to-top {
+  position: absolute;
+  right: 20px;
+  bottom: 72px;
+  left: auto;
+  z-index: 29;
+  border: 1px solid color-mix(in srgb, var(--text) 35%, var(--line));
+  background: var(--elevated);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-weight: 700;
+  box-shadow: var(--shadow);
+}
+.chat:has(.elevation-shell) .back-to-top {
+  right: 172px;
+  bottom: 22px;
+}
+.back-to-top:hover { background: var(--hover); }
 
 .sidebar {
   width: var(--sidebar-width);

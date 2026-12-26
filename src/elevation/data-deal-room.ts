@@ -11,8 +11,10 @@ import type {
   ElevationDocument,
   ElevationLibraryItem,
   ElevationPortalAccess,
+  ElevationPortalInvitation,
   ElevationPortalState,
 } from "../shared/elevation";
+import { invitationInboxStatus } from "../shared/inbox-nav";
 import { ELEVATION_CLIENT_PORTAL_URL } from "../shared/elevation";
 import {
   applyChecklistPatch,
@@ -750,12 +752,31 @@ export async function decideApprovalGate(
   return listApprovalGates(client, cache, workspaceId);
 }
 
+export function mapPortalInvitation(row: LooseRow, dealId = ""): ElevationPortalInvitation {
+  const consumedAt = pickIso(row, ["consumed_at"]);
+  const expiresAt = pickIso(row, ["expires_at"]);
+  const status = consumedAt ? "consumed" : invitationInboxStatus(expiresAt);
+  return {
+    id: String(row.id ?? ""),
+    dealId: String(row.deal_id ?? dealId),
+    email: String(row.email ?? ""),
+    organization: String(row.organization ?? ""),
+    contactName: String(row.contact_name ?? ""),
+    role: String(row.role ?? "client"),
+    tier: String(row.tier ?? ""),
+    status,
+    expiresAt,
+    createdAt: pickIso(row, ["created_at"]),
+    consumedAt,
+  };
+}
+
 export async function loadPortalState(client: SupabaseClient, cache: TableCache, workspaceId: string, dealId: string): Promise<ElevationPortalState> {
   const accessTable = await selectTable(client, cache, "portal_access", PORTAL_ACCESS_TABLES);
   const inviteTable = await selectTable(client, cache, "portal_invitations", PORTAL_INVITATION_TABLES);
   const [accessRes, inviteRes] = await Promise.all([
     client.from(accessTable).select("*").eq("workspace_id", workspaceId).eq("deal_id", dealId),
-    client.from(inviteTable).select("id,consumed_at").eq("workspace_id", workspaceId).eq("deal_id", dealId),
+    client.from(inviteTable).select("*").eq("workspace_id", workspaceId).eq("deal_id", dealId),
   ]);
   if (accessRes.error) throw accessRes.error;
   if (inviteRes.error) throw inviteRes.error;
@@ -772,8 +793,9 @@ export async function loadPortalState(client: SupabaseClient, cache: TableCache,
       ndaSignedAt: mapped.ndaSignedAt,
     } satisfies ElevationPortalAccess;
   });
-  const pending = (Array.isArray(inviteRes.data) ? inviteRes.data : []).filter((row) => !(row as LooseRow).consumed_at).length;
-  return { liveUrl: ELEVATION_CLIENT_PORTAL_URL, access, invitationsPending: pending };
+  const invitations = (Array.isArray(inviteRes.data) ? inviteRes.data : []).map((row) => mapPortalInvitation(row as LooseRow, dealId));
+  const pending = invitations.filter((row) => row.status === "pending").length;
+  return { liveUrl: ELEVATION_CLIENT_PORTAL_URL, access, invitationsPending: pending, invitations };
 }
 
 export async function setPortalRevoked(

@@ -21,6 +21,7 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:engagement-delete", wrap((id, confirmName) => service.deleteEngagement(String(id ?? ""), String(confirmName ?? ""))));
   ipcMain.handle("elevation:engagement-stage", wrap((id, stage) => service.setEngagementStage(String(id ?? ""), String(stage ?? ""))));
   ipcMain.handle("elevation:clients", wrap(() => service.listClients()));
+  ipcMain.handle("elevation:client-dashboard", wrap((clientId) => service.clientDashboard(String(clientId ?? ""))));
   ipcMain.handle("elevation:pipeline", wrap(() => service.pipeline()));
   ipcMain.handle("elevation:inbox", wrap(() => service.inbox()));
   ipcMain.handle("elevation:approvals", wrap(() => service.approvals()));

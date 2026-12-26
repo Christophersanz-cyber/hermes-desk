@@ -24,6 +24,7 @@ import {
   UPLOAD_TABLES,
 } from "./tables";
 import { loadBusinessNames } from "./workspace";
+import { invitationInboxStatus, invitationInboxTitle } from "../shared/inbox-nav";
 
 type TableCache = Partial<Record<string, string>>;
 
@@ -228,9 +229,12 @@ export async function loadClients(client: SupabaseClient, cache: TableCache, wor
   return rows.map((row) => {
     const mapped = mapClient(row);
     if (table === "entities") {
+      const kind = mapped.kind || String(row.kind ?? "");
       return {
         ...mapped,
-        company: mapped.company || String(row.kind ?? ""),
+        kind,
+        company: mapped.company || (kind === "business" ? mapped.name : kind),
+        businessName: kind === "business" ? mapped.name : mapped.company,
       };
     }
     return mapped;
@@ -337,12 +341,16 @@ async function loadCompositeInbox(client: SupabaseClient, cache: TableCache, wor
       const dealId = String(loose.deal_id ?? "") || null;
       if (dealId) dealIds.push(dealId);
       const email = String(loose.email ?? loose.invitee_email ?? "Client invite");
+      const role = String(loose.role ?? "client");
+      const contact = String(loose.contact_name ?? "").trim();
+      const expiresAt = String(loose.expires_at ?? "") || null;
+      const status = invitationInboxStatus(expiresAt);
       items.push({
         id: `invite:${String(loose.id ?? "")}`,
-        title: "Elevate Web OS invitation pending",
-        subtitle: email,
+        title: invitationInboxTitle(role, status),
+        subtitle: [contact, email, role].filter(Boolean).join(" · "),
         createdAt: String(loose.created_at ?? "") || null,
-        status: "pending",
+        status,
         source: "invitation",
         engagementId: dealId,
         engagementName: "",

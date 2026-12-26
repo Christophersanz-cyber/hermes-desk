@@ -40,6 +40,22 @@ import { SignInNotice } from "./SignInNotice";
 import { signInProvider } from "../../shared/fallback";
 import { useVoice } from "../use-voice";
 import { ElevationWorkspace } from "./ElevationWorkspace";
+import { DeskNavButtons } from "./DeskNavButtons";
+import { BackToTop } from "./BackToTop";
+import { defaultElevationNav, elevationNavEqual, type ElevationNavSnapshot } from "../elevation-nav";
+import {
+  canGoBack,
+  canGoForward,
+  createHistory,
+  currentHistory,
+  goBackHistory,
+  goForwardHistory,
+  isHistoryShortcut,
+  mouseHistoryButton,
+  pushHistory,
+  replaceHistory,
+  type HistoryState,
+} from "../../shared/nav-history";
 import { cleanElevationWorkspaceConfig } from "../../shared/elevation";
 import { SplitPaneDivider } from "./SplitPaneDivider";
 import { LeftRailFooter } from "./LeftRailFooter";
@@ -260,6 +276,20 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     collapsed: sidebarCompact(settings.window),
   }));
   const [elevationHomeNonce, setElevationHomeNonce] = useState(0);
+  const [elevationNav, setElevationNav] = useState<ElevationNavSnapshot>(defaultElevationNav);
+  const [navRestore, setNavRestore] = useState<ElevationNavSnapshot | null>(null);
+  const [navRestoreNonce, setNavRestoreNonce] = useState(0);
+  const [historyTick, setHistoryTick] = useState(0);
+  const historyRef = useRef<HistoryState<DeskNavSnapshot>>(createHistory({
+    mode: "hermes",
+    selected: settings.lastProfile,
+    toolId: null,
+    cursorCloud: false,
+    settingsOpen: false,
+    elevation: defaultElevationNav(),
+    chatScroll: 0,
+  }));
+  const restoringNav = useRef(false);
   const compact = railState.collapsed;
   const leftRailWidth = railState.width;
   const setCompact = (value: boolean | ((current: boolean) => boolean)) => {
@@ -317,6 +347,109 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
   const threadGen = useRef(0);
   const selectedRef = useRef<string | null>(selected);
   selectedRef.current = selected;
+
+  const deskNavEqual = (a: DeskNavSnapshot, b: DeskNavSnapshot) => (
+    a.mode === b.mode
+    && a.selected === b.selected
+    && a.toolId === b.toolId
+    && a.cursorCloud === b.cursorCloud
+    && a.settingsOpen === b.settingsOpen
+    && elevationNavEqual(a.elevation, b.elevation)
+  );
+  useEffect(() => {
+    if (restoringNav.current) return;
+    const messages = document.querySelector<HTMLElement>(".messages");
+    const next: DeskNavSnapshot = {
+      mode,
+      selected,
+      toolId,
+      cursorCloud,
+      settingsOpen,
+      elevation: {
+        ...elevationNav,
+        scrollTop: document.querySelector<HTMLElement>(".elevation-body")?.scrollTop ?? elevationNav.scrollTop,
+      },
+      chatScroll: messages?.scrollTop ?? 0,
+    };
+    const pushed = pushHistory(historyRef.current, next, deskNavEqual);
+    if (pushed !== historyRef.current) {
+      historyRef.current = pushed;
+      setHistoryTick((value) => value + 1);
+    }
+  }, [mode, selected, toolId, cursorCloud, settingsOpen, elevationNav]);
+
+  const applyDeskNav = useCallback((entry: DeskNavSnapshot) => {
+    restoringNav.current = true;
+    setMode(entry.mode);
+    setSelected(entry.selected);
+    setToolId(entry.toolId);
+    setCursorCloud(entry.cursorCloud);
+    if (entry.settingsOpen) window.location.hash = "#/settings";
+    else if (window.location.hash.startsWith("#/settings")) window.location.hash = "";
+    setElevationNav(entry.elevation);
+    setNavRestore(entry.elevation);
+    setNavRestoreNonce((value) => value + 1);
+    window.setTimeout(() => {
+      const body = document.querySelector<HTMLElement>(".elevation-body");
+      if (body) body.scrollTop = entry.elevation.scrollTop;
+      const messages = document.querySelector<HTMLElement>(".messages");
+      if (messages) messages.scrollTop = entry.chatScroll;
+      restoringNav.current = false;
+    }, 80);
+  }, []);
+
+  const goDeskBack = useCallback(() => {
+    if (!canGoBack(historyRef.current)) return;
+    historyRef.current = goBackHistory(historyRef.current);
+    setHistoryTick((value) => value + 1);
+    applyDeskNav(currentHistory(historyRef.current));
+  }, [applyDeskNav]);
+
+  const goDeskForward = useCallback(() => {
+    if (!canGoForward(historyRef.current)) return;
+    historyRef.current = goForwardHistory(historyRef.current);
+    setHistoryTick((value) => value + 1);
+    applyDeskNav(currentHistory(historyRef.current));
+  }, [applyDeskNav]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const action = isHistoryShortcut(event);
+      if (!action) return;
+      event.preventDefault();
+      if (action === "back") goDeskBack();
+      else goDeskForward();
+    };
+    const onMouse = (event: MouseEvent) => {
+      const action = mouseHistoryButton(event.button);
+      if (!action) return;
+      event.preventDefault();
+      if (action === "back") goDeskBack();
+      else goDeskForward();
+    };
+    const onScroll = (event: Event) => {
+      if (restoringNav.current) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const current = currentHistory(historyRef.current);
+      if (target.classList.contains("elevation-body")) {
+        historyRef.current = replaceHistory(historyRef.current, {
+          ...current,
+          elevation: { ...current.elevation, scrollTop: target.scrollTop },
+        });
+      } else if (target.classList.contains("messages")) {
+        historyRef.current = replaceHistory(historyRef.current, { ...current, chatScroll: target.scrollTop });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mouseup", onMouse);
+    document.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mouseup", onMouse);
+      document.removeEventListener("scroll", onScroll, true);
+    };
+  }, [goDeskBack, goDeskForward]);
 
   const refreshBots = useCallback(async () => {
     try {
@@ -1030,6 +1163,12 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     >
       <aside className="sidebar" aria-label="Bots">
         <div className="sidebar-top">
+          <DeskNavButtons
+            canBack={historyTick >= 0 && canGoBack(historyRef.current)}
+            canForward={historyTick >= 0 && canGoForward(historyRef.current)}
+            onBack={goDeskBack}
+            onForward={goDeskForward}
+          />
           <button
             className="rail-collapse"
             type="button"
@@ -1176,6 +1315,7 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
         onReset={() => setRailState({ width: LEFT_RAIL_DEFAULT_PX, collapsed: false })}
       />
       <main className="chat">
+        <BackToTop />
         {launchToast && (
           <button type="button" className="launch-toast" role="status" aria-label="Dismiss notice" onClick={() => setLaunchToast("")}>{launchToast}</button>
         )}
@@ -1196,6 +1336,9 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
             homeNonce={elevationHomeNonce}
             config={cleanElevationWorkspaceConfig(settings.elevation)}
             onOpenSettings={() => { window.location.hash = "#/settings"; }}
+            navRestore={navRestore}
+            navRestoreNonce={navRestoreNonce}
+            onNavChange={setElevationNav}
           />
         ) : mode === "tool" && activeTool?.id === "ollama" ? (
           <OllamaPane />
@@ -1840,6 +1983,16 @@ function NewBot({ onClose, onCreated }: { onClose: () => void; onCreated: (slug:
     </div>
   );
 }
+
+type DeskNavSnapshot = {
+  mode: "hermes" | "tool" | "elevation";
+  selected: string | null;
+  toolId: string | null;
+  cursorCloud: boolean;
+  settingsOpen: boolean;
+  elevation: ElevationNavSnapshot;
+  chatScroll: number;
+};
 
 function beep() {
   const audio = new AudioContext();

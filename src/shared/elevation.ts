@@ -276,10 +276,25 @@ export type ElevationPortalAccess = {
   ndaSignedAt: string | null;
 };
 
+export type ElevationPortalInvitation = {
+  id: string;
+  dealId: string;
+  email: string;
+  organization: string;
+  contactName: string;
+  role: string;
+  tier: string;
+  status: "pending" | "expired" | "consumed";
+  expiresAt: string | null;
+  createdAt: string | null;
+  consumedAt: string | null;
+};
+
 export type ElevationPortalState = {
   liveUrl: string;
   access: ElevationPortalAccess[];
   invitationsPending: number;
+  invitations?: ElevationPortalInvitation[];
 };
 
 export type ElevationGdriveStatus = {
@@ -305,6 +320,28 @@ export type ElevationClient = {
   company: string;
   email: string;
   phone: string;
+  kind?: string;
+  businessName?: string;
+};
+
+export type ElevationClientQuestion = {
+  id: string;
+  dealId: string;
+  businessName: string;
+  contactName: string;
+  needsReply: boolean;
+  updatedAt: string | null;
+  preview: string;
+};
+
+export type ElevationClientDashboard = {
+  client: ElevationClient;
+  engagements: ElevationEngagement[];
+  documents: Array<ElevationDocument & { engagementId: string; engagementName: string }>;
+  invitations: ElevationPortalInvitation[];
+  access: Array<ElevationPortalAccess & { engagementId: string; engagementName: string }>;
+  questions: ElevationClientQuestion[];
+  activity: ElevationAuditEntry[];
 };
 
 export type ElevationPipelineStage = {

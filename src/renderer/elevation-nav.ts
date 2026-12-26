@@ -81,6 +81,34 @@ export type ElevationNavState = {
   dealInitialTab: ElevationDealTab;
 };
 
+export type ElevationNavSnapshot = {
+  tab: ElevationTopTab;
+  engagementId: string | null;
+  dealTab: ElevationDealTab;
+  clientId: string | null;
+  invitationId: string | null;
+  scrollTop: number;
+};
+
+export function elevationNavEqual(a: ElevationNavSnapshot, b: ElevationNavSnapshot): boolean {
+  return a.tab === b.tab
+    && a.engagementId === b.engagementId
+    && a.dealTab === b.dealTab
+    && a.clientId === b.clientId
+    && a.invitationId === b.invitationId;
+}
+
+export function defaultElevationNav(): ElevationNavSnapshot {
+  return {
+    tab: "command",
+    engagementId: null,
+    dealTab: "overview",
+    clientId: null,
+    invitationId: null,
+    scrollTop: 0,
+  };
+}
+
 export function clearEngagementNav(state: ElevationNavState, tab: ElevationTopTab): ElevationNavState {
   void state;
   return {

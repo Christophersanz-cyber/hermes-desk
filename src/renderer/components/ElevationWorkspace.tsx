@@ -8,6 +8,7 @@ import { ElevationKnowledge } from "./ElevationKnowledge";
 import { ElevationDealBuilder } from "./ElevationDealBuilder";
 import { ElevationDeleteModal } from "./ElevationDeleteModal";
 import { ElevationClientQuestions } from "./ElevationClientQuestions";
+import { ElevationClientDashboard } from "./ElevationClientDashboard";
 import { SplitPaneDivider } from "./SplitPaneDivider";
 import {
   BookOpenIcon,
@@ -30,8 +31,11 @@ import {
   haloNavigateClearsEngagement,
   haloTopTab,
   type ElevationDealTab,
+  type ElevationNavSnapshot,
   type ElevationTopTab,
 } from "../elevation-nav";
+import { inboxDestination } from "../../shared/inbox-nav";
+import { filterClients } from "../../shared/client-search";
 import { CLAUDE_SIGN_IN_OPENING } from "../../shared/subscription-login";
 import { awaitingReplyCount, type WebOsIndustryRow, type WebOsLibraryItem, type WebOsQuestionThread, type WebOsSopSearch } from "../../shared/web-os-desktop";
 import {
@@ -50,6 +54,7 @@ import {
   type ElevationAuditEntry,
   type ElevationAuthStatus,
   type ElevationClient,
+  type ElevationClientDashboard as ElevationClientDashboardData,
   type ElevationCommandCenter,
   type ElevationDataResult,
   type ElevationEngagement,
@@ -131,12 +136,18 @@ export function ElevationWorkspace({
   active = true,
   settingsOpen = false,
   homeNonce = 0,
+  navRestore = null,
+  navRestoreNonce = 0,
+  onNavChange,
 }: {
   config: ElevationWorkspaceConfig;
   onOpenSettings: () => void;
   active?: boolean;
   settingsOpen?: boolean;
   homeNonce?: number;
+  navRestore?: ElevationNavSnapshot | null;
+  navRestoreNonce?: number;
+  onNavChange?: (nav: ElevationNavSnapshot) => void;
 }) {
   const api = window.hermesDesk.elevation;
   const [tab, setTab] = useState<Tab>("command");
@@ -151,6 +162,13 @@ export function ElevationWorkspace({
   const [newName, setNewName] = useState("");
   const [notice, setNotice] = useState("");
   const [dealInitialTab, setDealInitialTab] = useState<ElevationDealTab>("overview");
+  const [openClientId, setOpenClientId] = useState<string | null>(null);
+  const [clientSearch, setClientSearch] = useState("");
+  const [clientDashboard, setClientDashboard] = useState<ElevationClientDashboardData | null>(null);
+  const [clientDashboardError, setClientDashboardError] = useState<string | null>(null);
+  const [clientDashboardLoading, setClientDashboardLoading] = useState(false);
+  const [focusInvitationId, setFocusInvitationId] = useState<string | null>(null);
+  const restoringNav = useRef(false);
   const [claudeAuth, setClaudeAuth] = useState<"signed-in" | "signed-out" | "missing" | null>(null);
   const [claudeLoginStatus, setClaudeLoginStatus] = useState("");
   const [sopQuery, setSopQuery] = useState("");
@@ -296,6 +314,9 @@ export function ElevationWorkspace({
     setOpenEngagementId(null);
     setDetail(null);
     setDealInitialTab("overview");
+    setOpenClientId(null);
+    setClientDashboard(null);
+    setFocusInvitationId(null);
     setTab("command");
     setBuilderOpen(false);
     setNotice("");
@@ -316,12 +337,18 @@ export function ElevationWorkspace({
     setOpenEngagementId(cleared.openEngagementId);
     setDetail(null);
     setDealInitialTab(cleared.dealInitialTab);
+    setOpenClientId(null);
+    setClientDashboard(null);
+    setFocusInvitationId(null);
     setTab(cleared.tab);
   }, [dealInitialTab, detail, openEngagementId]);
 
-  const openEngagement = useCallback((id: string, initialTab: ElevationDealTab = "overview") => {
+  const openEngagement = useCallback((id: string, initialTab: ElevationDealTab = "overview", invitationId: string | null = null) => {
     setOpenEngagementId(id);
     setDealInitialTab(initialTab);
+    setOpenClientId(null);
+    setClientDashboard(null);
+    setFocusInvitationId(invitationId);
     setTab("engagements");
     if (!api) return;
     void api.engagement(id).then((result) => {
@@ -330,6 +357,61 @@ export function ElevationWorkspace({
       }
     });
   }, [api]);
+
+  const openClient = useCallback((id: string) => {
+    setOpenClientId(id);
+    setOpenEngagementId(null);
+    setDetail(null);
+    setFocusInvitationId(null);
+    setTab("clients");
+    setClientDashboardLoading(true);
+    setClientDashboardError(null);
+    if (!api?.clientDashboard) {
+      setClientDashboardLoading(false);
+      setClientDashboardError("Client dashboard is unavailable.");
+      return;
+    }
+    void api.clientDashboard(id).then((result) => {
+      setClientDashboardLoading(false);
+      if (!result.ok) {
+        setClientDashboard(null);
+        setClientDashboardError(result.message);
+        return;
+      }
+      setClientDashboard(result.data);
+    });
+  }, [api]);
+
+  useEffect(() => {
+    if (!navRestoreNonce || !navRestore) return;
+    restoringNav.current = true;
+    setTab(navRestore.tab);
+    setDealInitialTab(navRestore.dealTab);
+    setFocusInvitationId(navRestore.invitationId);
+    setOpenClientId(navRestore.clientId);
+    setOpenEngagementId(navRestore.engagementId);
+    if (!navRestore.engagementId) setDetail(null);
+    if (navRestore.clientId && !navRestore.engagementId) openClient(navRestore.clientId);
+    else if (!navRestore.clientId) {
+      setClientDashboard(null);
+    }
+    window.setTimeout(() => {
+      if (bodyRef.current) bodyRef.current.scrollTop = navRestore.scrollTop;
+      restoringNav.current = false;
+    }, 0);
+  }, [navRestore, navRestoreNonce, openClient]);
+
+  useEffect(() => {
+    if (restoringNav.current) return;
+    onNavChange?.({
+      tab,
+      engagementId: openEngagementId,
+      dealTab: dealInitialTab,
+      clientId: openClientId,
+      invitationId: focusInvitationId,
+      scrollTop: bodyRef.current?.scrollTop ?? 0,
+    });
+  }, [dealInitialTab, focusInvitationId, onNavChange, openClientId, openEngagementId, tab]);
 
   useEffect(() => {
     if (!openEngagementId || !api) { if (!openEngagementId) setDetail(null); return; }
@@ -445,12 +527,27 @@ export function ElevationWorkspace({
         </div>
       );
     }
+    if (openClientId && !openEngagementId) {
+      return (
+        <ElevationClientDashboard
+          data={clientDashboard}
+          loading={clientDashboardLoading}
+          error={clientDashboardError}
+          onBack={() => { setOpenClientId(null); setClientDashboard(null); setTab("clients"); }}
+          onOpenEngagement={(id, nextTab) => openEngagement(id, nextTab ?? "overview")}
+          onRetry={() => openClient(openClientId)}
+        />
+      );
+    }
     if (openEngagementId && detail) {
       return (
         <ElevationEngagementRoom
           detail={detail}
           config={config}
           initialTab={dealInitialTab}
+          tab={dealInitialTab}
+          onTabChange={setDealInitialTab}
+          focusInvitationId={focusInvitationId}
           onBack={() => leaveEngagement("engagements")}
           onOpenSettings={openSettings}
           onRefreshDetail={() => {
@@ -541,7 +638,15 @@ export function ElevationWorkspace({
     }
     if (tab === "clients") {
       if (clientsLoad.error) return <ErrorPanel state={clientsLoad.error} onRetry={clientsLoad.reload} />;
-      return <ClientsView rows={clientsLoad.data ?? []} loading={clientsLoad.loading} />;
+      return (
+        <ClientsView
+          rows={filterClients(clientsLoad.data ?? [], clientSearch)}
+          loading={clientsLoad.loading}
+          search={clientSearch}
+          onSearch={setClientSearch}
+          onOpen={openClient}
+        />
+      );
     }
     if (tab === "pipeline") {
       if (pipelineLoad.error) return <ErrorPanel state={pipelineLoad.error} onRetry={pipelineLoad.reload} />;
@@ -565,15 +670,12 @@ export function ElevationWorkspace({
             return { ok: true };
           }}
           onOpen={(item) => {
-            if (item.source === "approval") {
-              setTab("approvals");
+            const destination = inboxDestination(item);
+            if (destination.kind === "workspace") {
+              setTab(destination.tab);
               return;
             }
-            if (item.engagementId) {
-              openEngagement(item.engagementId, item.source === "client_upload" ? "overview" : "overview");
-              return;
-            }
-            setTab("dataroom");
+            openEngagement(destination.engagementId, destination.dealTab, destination.invitationId ?? null);
           }}
         />
       );
@@ -690,7 +792,7 @@ export function ElevationWorkspace({
       <button
         key={item.id}
         type="button"
-        className={tab === item.id && !openEngagementId ? "on" : ""}
+        className={tab === item.id && !openEngagementId && !openClientId ? "on" : ""}
         title={item.label}
         aria-label={item.label}
         onClick={() => leaveEngagement(item.id)}
@@ -989,18 +1091,39 @@ function EngagementsView({
   );
 }
 
-function ClientsView({ rows, loading }: { rows: ElevationClient[]; loading: boolean }) {
+function ClientsView({ rows, loading, search, onSearch, onOpen }: {
+  rows: ElevationClient[];
+  loading: boolean;
+  search: string;
+  onSearch: (value: string) => void;
+  onOpen: (id: string) => void;
+}) {
   return (
     <section className="elevation-panel">
       <h2>Clients</h2>
+      <p className="meta">Search by name, email, phone, or business, then open a client dashboard.</p>
+      <div className="elevation-toolbar">
+        <input
+          aria-label="Search clients"
+          className="elevation-search"
+          placeholder="Search clients"
+          value={search}
+          onChange={(event) => onSearch(event.target.value)}
+        />
+      </div>
       {loading ? <p className="meta">Loading clients…</p> : (
         <table className="elevation-table">
           <thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Phone</th></tr></thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id}><td>{row.name}</td><td>{row.company}</td><td>{row.email}</td><td>{row.phone}</td></tr>
+              <tr key={row.id} className="elevation-click-row" onClick={() => onOpen(row.id)}>
+                <td>{row.name}</td>
+                <td>{row.company || row.businessName || "—"}</td>
+                <td>{row.email || "—"}</td>
+                <td>{row.phone || "—"}</td>
+              </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={4}>No clients yet.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={4}>{search.trim() ? "No clients match that search." : "No clients yet."}</td></tr>}
           </tbody>
         </table>
       )}
