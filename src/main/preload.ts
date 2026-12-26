@@ -357,6 +357,12 @@ const api: DeskApi = {
     dealLoanSuite: (dealId) => ipcRenderer.invoke("elevation:deal-loans", dealId),
     saveDealLoanAction: (dealId, action) => ipcRenderer.invoke("elevation:deal-loans-save", dealId, action),
     downloadDealLoanReport: (dealId, input) => ipcRenderer.invoke("elevation:deal-loans-download", dealId, input),
+    haloAnalysis: (dealId) => ipcRenderer.invoke("elevation:halo-analysis", dealId),
+    haloAnalysisAction: (dealId, action, skillId) => ipcRenderer.invoke("elevation:halo-analysis-action", dealId, action, skillId),
+    haloFacts: (dealId) => ipcRenderer.invoke("elevation:halo-facts", dealId),
+    haloSpreads: () => ipcRenderer.invoke("elevation:halo-spreads"),
+    haloDealSpread: (dealId) => ipcRenderer.invoke("elevation:halo-deal-spread", dealId),
+    haloSpreadAction: (dealId, action, layoutId) => ipcRenderer.invoke("elevation:halo-spread-action", dealId, action, layoutId),
     workbookLoad: (engagementId) => ipcRenderer.invoke("elevation:workbook-load", engagementId),
     workbookSaveCell: (engagementId, statement, lineKey, periodId, value) =>
       ipcRenderer.invoke("elevation:workbook-save-cell", engagementId, statement, lineKey, periodId, value),

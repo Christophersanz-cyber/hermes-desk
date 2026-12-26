@@ -102,6 +102,12 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:deal-loans", wrap((dealId) => service.dealLoanSuite(String(dealId ?? ""))));
   ipcMain.handle("elevation:deal-loans-save", wrap((dealId, action) => service.saveDealLoanAction(String(dealId ?? ""), (action ?? {}) as Record<string, unknown>)));
   ipcMain.handle("elevation:deal-loans-download", wrap((dealId, input) => service.downloadDealLoanReport(String(dealId ?? ""), (input ?? {}) as never)));
+  ipcMain.handle("elevation:halo-analysis", wrap((dealId) => service.haloAnalysis(String(dealId ?? ""))));
+  ipcMain.handle("elevation:halo-analysis-action", wrap((dealId, action, skillId) => service.haloAnalysisAction(String(dealId ?? ""), String(action ?? ""), skillId ? String(skillId) : undefined)));
+  ipcMain.handle("elevation:halo-facts", wrap((dealId) => service.haloFacts(dealId ? String(dealId) : undefined)));
+  ipcMain.handle("elevation:halo-spreads", wrap(() => service.haloSpreads()));
+  ipcMain.handle("elevation:halo-deal-spread", wrap((dealId) => service.haloDealSpread(String(dealId ?? ""))));
+  ipcMain.handle("elevation:halo-spread-action", wrap((dealId, action, layoutId) => service.haloSpreadAction(String(dealId ?? ""), String(action ?? ""), layoutId ? String(layoutId) : undefined)));
   ipcMain.handle("elevation:workbook-load", wrap((engagementId) => service.workbookLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-save-cell", wrap((engagementId, statement, lineKey, periodId, value) =>
     service.workbookSaveCell(String(engagementId ?? ""), String(statement ?? "income") as never, String(lineKey ?? ""), String(periodId ?? ""), value === null || value === undefined ? null : Number(value))));

@@ -22,6 +22,7 @@ import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-ac
 import { ElevationDrivePicker, type ElevationDriveFile } from "./ElevationDrivePicker";
 import { ElevationDocumentReviewPanel } from "./ElevationDocumentReviewPanel";
 import { ElevationDealLoans } from "./ElevationLoanSuite";
+import { ElevationCitedFacts, ElevationDealAnalysis, ElevationDealSpread } from "./ElevationHaloAnalysis";
 import {
   CLIENT_LINK_COPY,
   SEND_RESEND_HOLD_MS,
@@ -183,8 +184,15 @@ export function ElevationEngagementRoom({
           <p className="meta">Closing · {detail.closingDate || "Not set"} ({detail.closingStatus})</p>
           <p className="meta">Next · {detail.nextStep || "—"}</p>
           <SellerIntakeView intake={intake.data} loading={intake.loading} error={intake.error} onRetry={intake.reload} />
+          <ElevationCitedFacts dealId={detail.id} />
         </section>
       );
+    }
+    if (tab === "analysis") {
+      return <ElevationDealAnalysis dealId={detail.id} />;
+    }
+    if (tab === "spread") {
+      return <ElevationDealSpread dealId={detail.id} />;
     }
     if (tab === "loans") {
       return <ElevationDealLoans dealId={detail.id} />;

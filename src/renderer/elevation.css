@@ -413,6 +413,15 @@
 }
 .elevation-panel h2,
 .elevation-panel h3 { margin: 0 0 10px; }
+.elevation-fact-list, .elevation-fact-list li, .elevation-fact-list p, .elevation-fact-list blockquote,
+.elevation-skill-row { color: var(--text); }
+.elevation-fact-list { list-style: none; padding: 0; display: grid; gap: 10px; }
+.elevation-fact-list li { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--bg); }
+.elevation-fact-list blockquote { margin: 6px 0 0; color: var(--text); }
+.elevation-skill-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.elevation-panel table { width: 100%; border-collapse: collapse; }
+.elevation-panel th, .elevation-panel td { color: var(--text); text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.elevation-panel label, .elevation-panel select { color: var(--text); }
 
 .elevation-table {
   width: 100%;
