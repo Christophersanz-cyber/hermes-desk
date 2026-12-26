@@ -1757,7 +1757,7 @@ app.whenReady().then(async () => {
         const filters = [{ name: "Financial files", extensions: ["xlsx", "xls", "csv", "pdf"] }];
         const start = defaultPath?.trim() || cleanDrivesSettings(desk.getSettings().drives).elevationDriveFolder || cleanElevationWorkspaceConfig(desk.getSettings().elevation).localWorkingFolder;
         const dialogOptions = {
-          properties: ["openFile"] as Array<"openFile">,
+          properties: ["openFile", "multiSelections"] as Array<"openFile" | "multiSelections">,
           filters,
           defaultPath: start?.trim() || undefined,
         };
@@ -1941,6 +1941,80 @@ async function captureShots(contents: WebContents): Promise<void> {
       await save(`${theme}-back-to-top.png`);
     } catch (error) {
       writeFileSync(path.join(out, "capture-error.txt"), error instanceof Error ? (error.stack || error.message) : String(error));
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01626") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1200);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      const theme = process.env.HERMES_DESK_HALO_SHOT_THEME === "light" ? "light" : "dark";
+      desk.updateSettings({ theme, themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      const save = async (name: string) => {
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await save(`01-command-center-${theme}.png`);
+      await clickText(".elevation-command-head .text-btn", "Elevation Google Drive");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await save(`02-drive-picker-${theme}.png`);
+      await clickText(".elevation-drive-file-row", "Example Appraisal Review.pdf");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save(`02b-drive-picker-selected-${theme}.png`);
+      await clickText(".elevation-drive-picker .text-btn", "Use selected files");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save(`03-destination-confirm-${theme}.png`);
+      await clickText(".elevation-destination-confirm .text-btn", "Confirm destination");
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      await save(`04-appraisal-halo-${theme}.png`);
+      await clickText(".elevation-home-reset", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText(".elevation-command-head .text-btn", "Elevation Google Drive");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await clickText(".elevation-drive-file-row", "Example Appraisal Review.pdf");
+      await clickText(".elevation-drive-file-row", "Example_PL_2024.pdf");
+      await clickText(".elevation-drive-picker .text-btn", "Use selected files");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText(".elevation-destination-confirm .text-btn", "Confirm destination");
+      await new Promise((resolve) => setTimeout(resolve, 2800));
+      await save(`04b-mixed-import-reviews-${theme}.png`);
+      await clickText(".elevation-home-reset", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText(".elevation-command-head .text-btn", "Import from C:\\");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await save(`05-local-import-destination-${theme}.png`);
+      await clickText(".elevation-destination-confirm .text-btn", "Confirm destination");
+      await new Promise((resolve) => setTimeout(resolve, 1600));
+      await save(`06-local-pl-halo-${theme}.png`);
+      await clickText(".elevation-home-reset", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText(".elevation-sidebar-nav button", "Workbook");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await save(`07-workbook-chooser-${theme}.png`);
+      await clickText(".elevation-table .text-btn", "Open Workbook & CIM");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save(`08-workbook-${theme}.png`);
+    } catch (error) {
+      console.error(error);
     }
     quitting = true;
     app.quit();
