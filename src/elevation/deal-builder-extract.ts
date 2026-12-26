@@ -9,7 +9,7 @@ import type {
   ElevationMissingItem,
   ElevationScannedDocument,
 } from "../shared/deal-builder";
-import { extractPdfFinancialPreview } from "./pdf-extract";
+import { extractImageFinancialPreview, extractPdfFinancialPreview } from "./pdf-extract";
 import { readFinancialFileBytes } from "./spreadsheet-read";
 import { parsePdfFinancialText, type ImportStagingPreview } from "./workbook-parse";
 
@@ -289,7 +289,7 @@ export async function scanDealFile(name: string, filePath: string, bytes: Buffer
 
   if (ext === "pdf") {
     preview = await extractPdfFinancialPreview(name, bytes);
-    text = await extractText(name, bytes);
+    text = preview.rawText || await extractText(name, bytes);
     if (preview.pdfStatus === "needs_ocr" || !isReadableExtract(text)) {
       needsOcr = true;
     }
@@ -300,8 +300,11 @@ export async function scanDealFile(name: string, filePath: string, bytes: Buffer
       text = preview.rows.map((row) => `${row.label} ${row.values.join(" ")}`).join("\n");
     }
   } else if (["png", "jpg", "jpeg", "gif", "webp", "heic", "heif"].includes(ext)) {
-    needsOcr = true;
-    text = "";
+    preview = await extractImageFinancialPreview(name, bytes);
+    text = preview.rawText || "";
+    if (preview.pdfStatus === "needs_ocr" || !isReadableExtract(text) || preview.handwritten) {
+      needsOcr = preview.pdfStatus === "needs_ocr" || !isReadableExtract(text);
+    }
   } else {
     text = await extractText(name, bytes);
     if (ext === "docx" && !isReadableExtract(text) && text.trim().length < 8) needsOcr = false;

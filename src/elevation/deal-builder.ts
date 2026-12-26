@@ -81,7 +81,7 @@ export async function runDealBuild(
       scanned.push(result.scanned);
       texts.push({ name: file.name, text: result.text, classification: result.scanned.classification });
       if (result.scanned.needsOcr) {
-        think(`${file.name} needs OCR. Halo will file it and flag it instead of skipping it.`);
+        think(`${file.name} is still unclear after OCR. Halo will file it and hold uncertain figures.`);
       } else {
         think(`${file.name} classified as ${result.scanned.classificationLabel}.`);
       }

@@ -604,11 +604,16 @@ export type ElevationImportPreview = {
   periodLabels: string[];
   rows: ElevationImportStagingRow[];
   mappings: Array<{ rowIndex: number; lineKey: string; enabled: boolean; statement?: ElevationStatementType }>;
-  pdfStatus?: "text" | "needs_ocr";
+  pdfStatus?: "text" | "ocr" | "needs_ocr";
   pdfTextSample?: string;
   rawText?: string;
   sourcePath?: string;
   driveFileId?: string;
+  ocrConfidence?: number | null;
+  ocrPages?: number[];
+  handwritten?: boolean;
+  heldFigures?: Array<{ label: string; amount: number; reason: string; confidence: "low" | "medium" }>;
+  reviewNote?: string;
 };
 
 export type ElevationHaloSpreadApplyResult = {

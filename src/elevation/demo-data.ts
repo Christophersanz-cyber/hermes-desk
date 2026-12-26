@@ -853,7 +853,7 @@ export const elevationDemo = {
     }
     if (demoPages().load().lock.locked) return { ok: false, code: "error", message: "This page is locked. Turn on editing to change amounts, statuses, file assignments, or company switches.", retryable: false };
     demoWorkbookUndo = bundle;
-    const workbook = applyHaloSpreadToWorkbook(bundle.workbook, parsed.payload.rows);
+    const workbook = applyHaloSpreadToWorkbook(bundle.workbook, parsed.payload.rows.filter((row) => row.confidence !== "low"));
     demoPages().applyImportedWorkbook(workbook, "Avery Lang", "demo-user");
     demoWorkbookCache = withDemoPages({ workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) });
     return ok({ bundle: demoWorkbookCache, summary: summarizeHaloSpread(parsed.payload, brain) });
