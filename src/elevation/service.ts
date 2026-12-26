@@ -83,6 +83,12 @@ import {
   postHaloSpread,
 } from "./halo-analysis";
 import { haloAnalysisDemo } from "./halo-analysis-demo";
+import {
+  fetchClientGroups,
+  fetchDealOwnership,
+  fetchRelationships,
+  saveDealOwnershipRemote,
+} from "./clients-pipeline";
 import type { HaloDeskAnalysis } from "../shared/halo-analysis";
 import {
   allowedWebOsDesktopUrl,
@@ -103,6 +109,7 @@ import {
   listApprovalGates,
   listAuditLog,
   listEngagementContacts,
+  type ElevationOwnerRow,
   listEngagementDocuments,
   listWorkspaceDocuments,
   listLibrary,
@@ -170,6 +177,9 @@ import {
   demoCreateEngagement,
   demoDealChecklist,
   demoDealContacts,
+  demoOwnership,
+  demoRelationships,
+  saveDemoOwnership,
   demoAllDealDocuments,
   demoDealDocuments,
   demoDeleteEngagement,
@@ -1296,6 +1306,65 @@ export class ElevationService {
         storagePath: "",
       };
     });
+  }
+
+  async dealOwnership(engagementId: string) {
+    if (elevationDemoActive()) return { ok: true as const, data: demoOwnership(engagementId) };
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchDealOwnership({ token: token.token, dealId: engagementId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async saveDealOwnership(engagementId: string, rows: ElevationOwnerRow[]) {
+    if (elevationDemoActive()) return { ok: true as const, data: saveDemoOwnership(engagementId, rows) };
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await saveDealOwnershipRemote({ token: token.token, dealId: engagementId, rows });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async relationships() {
+    if (elevationDemoActive()) {
+      return {
+        ok: true as const,
+        data: demoRelationships().map((group) => ({
+          dealId: group.dealId,
+          businessName: group.businessName,
+          people: group.people.map((person) => ({ id: person.id, name: person.name, role: person.role, kind: "owner", email: person.email })),
+        })),
+      };
+    }
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchRelationships({ token: token.token });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async clientPipeline() {
+    if (elevationDemoActive()) {
+      const deals = demoRelationships();
+      return {
+        ok: true as const,
+        data: {
+          groups: deals.map((group) => ({
+            key: group.dealId,
+            email: group.people[0]?.email ?? "",
+            deals: [{ id: group.dealId, businessName: group.businessName, contactName: group.people[0]?.name ?? "", stage: "Intake" }],
+          })),
+          stillNeeded: deals.map((group) => ({
+            dealId: group.dealId,
+            businessName: group.businessName,
+            stage: group.dealId === "demo-summit-plumbing" ? "Marketing" : group.dealId === "demo-river-retail" ? "LOI" : "Diligence",
+            stillNeeded: group.dealId === "demo-acme-hvac" ? 2 : 1,
+          })),
+        },
+      };
+    }
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchClientGroups({ token: token.token });
+    return result.ok ? result : this.desktopFail(result);
   }
 
   listContacts(engagementId: string) {

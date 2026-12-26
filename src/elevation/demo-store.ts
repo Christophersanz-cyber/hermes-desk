@@ -216,6 +216,34 @@ export function demoDealContacts(id: string): ElevationContact[] {
   return (deals.find((row) => row.detail.id === id)?.contacts ?? []).map((row) => ({ ...row }));
 }
 
+const demoOwnershipRows = new Map<string, { name: string; percent: number | null; guarantor: boolean }[]>();
+
+export function demoOwnership(id: string): { name: string; percent: number | null; guarantor: boolean }[] {
+  const saved = demoOwnershipRows.get(id);
+  if (saved) return saved.map((row) => ({ ...row }));
+  if (id === "demo-acme-hvac") {
+    return [
+      { name: "Jordan Hale", percent: 70, guarantor: true },
+      { name: "Morgan Hale", percent: 30, guarantor: true },
+    ];
+  }
+  return demoDealContacts(id).map((person) => ({ name: person.name, percent: null, guarantor: /guarantor/i.test(person.role) }));
+}
+
+export function saveDemoOwnership(id: string, rows: { name: string; percent: number | null; guarantor: boolean }[]) {
+  const clean = rows.filter((row) => row.name.trim()).map((row) => ({ name: row.name.trim(), percent: row.percent, guarantor: row.guarantor }));
+  demoOwnershipRows.set(id, clean);
+  return clean.map((row) => ({ ...row }));
+}
+
+export function demoRelationships() {
+  return deals.filter((row) => !row.archived).map((row) => ({
+    dealId: row.detail.id,
+    businessName: row.detail.name,
+    people: row.contacts.map((person) => ({ ...person })),
+  }));
+}
+
 export function demoSaveContact(id: string, contact: ElevationContact): ElevationContact {
   const deal = deals.find((row) => row.detail.id === id);
   if (!deal) throw new Error("Engagement not found.");

@@ -23,6 +23,7 @@ import { ElevationDrivePicker, type ElevationDriveFile } from "./ElevationDriveP
 import { ElevationDocumentReviewPanel } from "./ElevationDocumentReviewPanel";
 import { ElevationDealLoans } from "./ElevationLoanSuite";
 import { ElevationCitedFacts, ElevationDealAnalysis, ElevationDealSpread } from "./ElevationHaloAnalysis";
+import { ElevationOwnership } from "./ElevationOwnership";
 import {
   CLIENT_LINK_COPY,
   SEND_RESEND_HOLD_MS,
@@ -193,6 +194,9 @@ export function ElevationEngagementRoom({
     }
     if (tab === "spread") {
       return <ElevationDealSpread dealId={detail.id} />;
+    }
+    if (tab === "ownership") {
+      return <ElevationOwnership dealId={detail.id} />;
     }
     if (tab === "loans") {
       return <ElevationDealLoans dealId={detail.id} />;
@@ -1168,10 +1172,11 @@ function SellerIntakeView({
   if (!intake || intake.source === "none" || intake.answers.length === 0) {
     return <p className="meta">No submitted seller intake answers yet.</p>;
   }
+  const draft = intake.source === "intake-draft" || !intake.submittedAt;
   return (
-    <section className="elevation-seller-intake" aria-label="Seller intake answers">
-      <h3>Seller intake answers</h3>
-      <p className="meta">{intake.submittedAt ? `Submitted ${new Date(intake.submittedAt).toLocaleString()}` : "Submitted answers"}</p>
+    <section className="elevation-seller-intake" aria-label={draft ? "Seller intake draft" : "Seller intake answers"}>
+      <h3>{draft ? "Seller intake draft" : "Seller intake answers"}</h3>
+      <p className="meta">{draft ? "Draft, not submitted." : `Submitted ${new Date(intake.submittedAt as string).toLocaleString()}`}</p>
       <dl className="elevation-web-workbook-dl">
         {intake.answers.map((row) => (
           <div key={`${row.label}-${row.value}`}>
