@@ -10,6 +10,8 @@ import { ElevationDeleteModal } from "./ElevationDeleteModal";
 import { ElevationDataRoom } from "./ElevationDataRoom";
 import { ElevationCreditPolicy, ElevationLoanBoard, ElevationReviewQueue, ElevationUseOfFunds } from "./ElevationLoanSuite";
 import { ElevationCitedFacts, ElevationSpreads } from "./ElevationHaloAnalysis";
+import { ElevationRelationships } from "./ElevationRelationships";
+import { clientGroups } from "../../shared/client-groups";
 import { ElevationClientQuestions } from "./ElevationClientQuestions";
 import { ElevationClientDashboard } from "./ElevationClientDashboard";
 import { SplitPaneDivider } from "./SplitPaneDivider";
@@ -80,7 +82,7 @@ const LIBRARY_TABS = TABS.filter((item) => item.group === "Library");
 const GOVERNANCE_TABS = TABS.filter((item) => item.group === "Governance");
 function ElevationNavIcon({ id }: { id: Tab }) {
   if (id === "command") return <HomeIcon />;
-  if (id === "clients") return <UsersIcon />;
+  if (id === "clients" || id === "relationships") return <UsersIcon />;
   if (id === "engagements") return <BriefcaseIcon />;
   if (id === "pipeline") return <ColumnsIcon />;
   if (id === "inbox") return <InboxIcon />;
@@ -255,6 +257,20 @@ export function ElevationWorkspace({
   const clientsLoad = useLoad(() => api?.clients() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const pipelineLoad = useLoad(() => api?.pipeline() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const inboxLoad = useLoad(() => api?.inbox() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
+  const seenInbox = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const items = inboxLoad.data ?? [];
+    if (!inboxLoad.data) return;
+    const ids = new Set(items.map((item) => item.id));
+    if (seenInbox.current) {
+      const fresh = items.filter((item) => !seenInbox.current?.has(item.id));
+      if (fresh.length && typeof Notification !== "undefined" && Notification.permission !== "denied") {
+        const note = fresh[0]!;
+        try { new Notification("Elevate OS", { body: `${note.title || "New inbox item"} · ${note.engagementName || "Workspace"}` }); } catch { /* Notifications stay optional. */ }
+      }
+    }
+    seenInbox.current = ids;
+  }, [inboxLoad.data]);
   const approvalGatesLoad = useLoad(() => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const dataRoomLoad = useLoad(() => api?.dataRoom?.() ?? Promise.resolve({ ok: true, data: [] }), [tab, auth?.signedIn]);
   const auditAdminLoad = useLoad(() => api?.auditAdminState?.() ?? Promise.resolve({ ok: true, data: { admin: false, locked: false } }), [tab, auth?.signedIn]);
@@ -705,12 +721,22 @@ export function ElevationWorkspace({
           search={clientSearch}
           onSearch={setClientSearch}
           onOpen={openClient}
+          onOpenDeal={(id) => openEngagement(id)}
         />
       );
     }
+    if (tab === "relationships") {
+      return <ElevationRelationships onOpenDeal={(id) => openEngagement(id, "ownership")} />;
+    }
     if (tab === "pipeline") {
       if (pipelineLoad.error) return <ErrorPanel state={pipelineLoad.error} onRetry={pipelineLoad.reload} />;
-      return <PipelineView stages={pipelineLoad.data ?? []} engagements={engagementsLoad.data ?? []} loading={pipelineLoad.loading} onOpen={openEngagement} />;
+      return <PipelineView stages={pipelineLoad.data ?? []} engagements={engagementsLoad.data ?? []} loading={pipelineLoad.loading} onOpen={openEngagement} onStage={(id, stage) => {
+        void api?.setEngagementStage(id, stage).then((result) => {
+          if (!result.ok) { setNotice(result.message); return; }
+          pipelineLoad.reload();
+          engagementsLoad.reload();
+        });
+      }} />;
     }
     if (tab === "inbox") {
       return (
@@ -1093,7 +1119,7 @@ function CommandCenterView({ data, onNew, onNewDealWithHalo, onOpenEngagement, o
   data: ElevationCommandCenter;
   onNew: () => void;
   onNewDealWithHalo: () => void;
-  onOpenEngagement: (id: string) => void;
+  onOpenEngagement: (id: string, tab?: "checklist") => void;
   onImportFromLocal: () => void;
   onElevationGoogleDrive: () => void;
 }) {
@@ -1121,6 +1147,7 @@ function CommandCenterView({ data, onNew, onNewDealWithHalo, onOpenEngagement, o
         <KpiCard title="New Elevate Web OS Uploads" value={String(kpis.newPortalUploads)} note="Recent client files" />
         <KpiCard title="Awaiting Approval" value={String(kpis.awaitingApproval)} note="Client documents" />
       </div>
+      <BusinessDashboard rows={data.engagements} onOpen={onOpenEngagement} />
       <div className="elevation-split">
         <EngagementTable title="Active engagements" rows={data.engagements} onOpen={onOpenEngagement} />
         <UploadList uploads={data.uploads} />
@@ -1241,12 +1268,52 @@ function EngagementsView({
   );
 }
 
-function ClientsView({ rows, loading, search, onSearch, onOpen }: {
+function BusinessDashboard({ rows, onOpen }: { rows: ElevationEngagement[]; onOpen: (id: string, tab?: "checklist") => void }) {
+  const groups = new Map<string, ElevationEngagement[]>();
+  for (const row of rows) {
+    const key = row.name;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const [needed, setNeeded] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    const load = window.hermesDesk.elevation?.clientPipeline;
+    if (!load) return;
+    void load().then((result) => {
+      if (!live || !result?.ok) return;
+      setNeeded(Object.fromEntries(result.data.stillNeeded.map((row) => [row.dealId, row.stillNeeded])));
+    });
+    return () => { live = false; };
+  }, [rows]);
+  return (
+    <section className="elevation-panel">
+      <h2>Businesses</h2>
+      <p>Each business shows how many checklist items are still needed. Request opens that checklist.</p>
+      {[...groups.entries()].map(([name, deals]) => (
+        <div key={name}>
+          <h3>{name}</h3>
+          <ul>
+            {deals.map((deal) => (
+              <li key={deal.id}>
+                <button type="button" className="text-btn" onClick={() => onOpen(deal.id)}>{deal.name}</button>
+                <span> · {deal.stage} · Still needed {needed[deal.id] ?? "…"}</span>
+                <button type="button" className="text-btn" onClick={() => onOpen(deal.id, "checklist")}>Request</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function ClientsView({ rows, loading, search, onSearch, onOpen, onOpenDeal }: {
   rows: ElevationClient[];
   loading: boolean;
   search: string;
   onSearch: (value: string) => void;
   onOpen: (id: string) => void;
+  onOpenDeal: (id: string) => void;
 }) {
   return (
     <section className="elevation-panel">
@@ -1277,29 +1344,77 @@ function ClientsView({ rows, loading, search, onSearch, onOpen }: {
           </tbody>
         </table>
       )}
+      <h3>Client groups</h3>
+      <p>Files stay on each engagement. A group is the same contact email across deals. Nothing here deletes an engagement or a file.</p>
+      <ClientGroupList clients={rows} onOpen={onOpenDeal} />
     </section>
   );
 }
 
-function PipelineView({ stages, engagements, loading, onOpen }: { stages: ElevationPipelineStage[]; engagements: ElevationEngagement[]; loading: boolean; onOpen: (id: string) => void }) {
+function ClientGroupList({ clients, onOpen }: { clients: ElevationClient[]; onOpen: (id: string) => void }) {
+  const [groups, setGroups] = useState<{ key: string; email: string; deals: { id: string; businessName: string; contactName: string }[] }[]>([]);
+  useEffect(() => {
+    const load = window.hermesDesk.elevation?.clientPipeline;
+    if (!load) return;
+    void load().then((result) => {
+      if (result?.ok) setGroups(result.data.groups);
+    });
+  }, []);
+  const shown = groups.length ? groups : clientGroups(clients).map((group) => ({
+    key: group.key,
+    email: group.email,
+    deals: group.clients.map((client) => ({ id: client.id, businessName: client.company || client.businessName || client.name, contactName: client.name })),
+  }));
   return (
-    <div className="elevation-split">
-      <section className="elevation-panel">
-        <h2>Pipeline</h2>
-        {loading ? <p className="meta">Loading pipeline…</p> : (
-          <table className="elevation-table">
-            <thead><tr><th>Stage</th><th>Deals</th><th>Value</th></tr></thead>
-            <tbody>
-              {stages.map((row) => (
-                <tr key={row.stage}><td>{row.stage}</td><td>{row.count}</td><td>{formatMoney(row.value)}</td></tr>
-              ))}
-              {stages.length === 0 && <tr><td colSpan={3}>No pipeline stages yet.</td></tr>}
-            </tbody>
-          </table>
-        )}
-      </section>
-      <EngagementTable title="Open a deal" rows={engagements} onOpen={onOpen} />
-    </div>
+    <ul>
+      {shown.map((group) => (
+        <li key={group.key}>
+          <strong>{group.email || "No email on file"}</strong>
+          <ul>
+            {group.deals.map((deal) => (
+              <li key={deal.id}>
+                <button type="button" className="text-btn" onClick={() => onOpen(deal.id)}>{deal.businessName}</button>
+                <span> · {deal.contactName || "No contact on file"}</span>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PipelineView({ stages, engagements, loading, onOpen, onStage }: { stages: ElevationPipelineStage[]; engagements: ElevationEngagement[]; loading: boolean; onOpen: (id: string) => void; onStage: (id: string, stage: string) => void }) {
+  const columns = [...new Set([...stages.map((row) => row.stage), ...engagements.map((row) => row.stage)])];
+  return (
+    <section className="elevation-panel">
+      <h2>Pipeline</h2>
+      <p>Engagements by stage. Change a stage from the deal card.</p>
+      {loading ? <p className="meta">Loading pipeline…</p> : (
+        <div className="elevation-loan-board">
+          {columns.map((stage) => {
+            const deals = engagements.filter((row) => row.stage === stage);
+            return (
+              <section key={stage}>
+                <h3>{stage} · {deals.length}</h3>
+                {deals.map((deal) => (
+                  <div key={deal.id}>
+                    <button type="button" className="text-btn" onClick={() => onOpen(deal.id)}>{deal.name}</button>
+                    <p>{formatMoney(deal.value)}</p>
+                    <label>Stage
+                      <select value={deal.stage} onChange={(event) => onStage(deal.id, event.target.value)}>
+                        {columns.map((option) => <option key={option} value={option}>{option}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+          {columns.length === 0 ? <p>No pipeline stages yet.</p> : null}
+        </div>
+      )}
+    </section>
   );
 }
 

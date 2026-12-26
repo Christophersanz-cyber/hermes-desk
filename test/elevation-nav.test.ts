@@ -13,6 +13,7 @@ describe("elevation top-tab navigation", () => {
     expect(ELEVATION_TOP_TABS.map((row) => row.label)).toEqual([
       "Home",
       "Clients",
+      "Relationships",
       "Engagements",
       "Pipeline",
       "Inbox",

@@ -1,6 +1,7 @@
 export type ElevationTopTab =
   | "command"
   | "clients"
+  | "relationships"
   | "engagements"
   | "workbook"
   | "pipeline"
@@ -22,6 +23,7 @@ export type ElevationDealTab =
   | "documents"
   | "portal"
   | "contacts"
+  | "ownership"
   | "questions"
   | "checklist"
   | "workbook"
@@ -36,6 +38,7 @@ export type ElevationDealTab =
 export const ELEVATION_TOP_TABS: { id: ElevationTopTab; label: string; group: string }[] = [
   { id: "command", label: "Home", group: "Workspace" },
   { id: "clients", label: "Clients", group: "Workspace" },
+  { id: "relationships", label: "Relationships", group: "Workspace" },
   { id: "engagements", label: "Engagements", group: "Workspace" },
   { id: "pipeline", label: "Pipeline", group: "Workspace" },
   { id: "inbox", label: "Inbox", group: "Workspace" },
@@ -58,6 +61,7 @@ export const ELEVATION_DEAL_TABS: { id: ElevationDealTab; label: string }[] = [
   { id: "documents", label: "Documents" },
   { id: "portal", label: "Portals & NDAs" },
   { id: "contacts", label: "Contacts & Q&A" },
+  { id: "ownership", label: "Ownership" },
   { id: "questions", label: "Client Questions" },
   { id: "checklist", label: "Checklist" },
   { id: "workbook", label: "Workbook & CIM" },
@@ -80,7 +84,7 @@ export const ELEVATION_DEAL_HUBS: {
   { id: "overview", label: "Overview", tabs: [{ id: "overview", label: "Summary" }, { id: "checklist", label: "Checklist" }] },
   { id: "documents", label: "Documents", tabs: [{ id: "documents", label: "Documents" }, { id: "package", label: "Deal Package" }] },
   { id: "portal", label: "Portals & NDAs", tabs: [{ id: "portal", label: "Portals & NDAs" }] },
-  { id: "contacts", label: "Contacts & Q&A", tabs: [{ id: "contacts", label: "Contacts & Closing" }, { id: "questions", label: "Client Questions" }] },
+  { id: "contacts", label: "Contacts & Q&A", tabs: [{ id: "contacts", label: "Contacts & Closing" }, { id: "ownership", label: "Ownership" }, { id: "questions", label: "Client Questions" }] },
   { id: "workbook", label: "Workbook & Halo", tabs: [{ id: "workbook", label: "Workbook & CIM" }, { id: "halo", label: "Halo AI" }, { id: "analysis", label: "Analysis" }, { id: "spread", label: "Spread" }] },
   { id: "loans", label: "Loans & Underwriting", tabs: [{ id: "loans", label: "Loans & Underwriting" }] },
 ];
@@ -141,6 +145,7 @@ export function clearEngagementNav(state: ElevationNavState, tab: ElevationTopTa
 const HALO_TOP_TAB: Record<string, ElevationTopTab> = {
   "command-center": "command",
   clients: "clients",
+  relationships: "relationships",
   engagements: "engagements",
   workbook: "workbook",
   pipeline: "pipeline",
@@ -175,6 +180,7 @@ const HALO_DEAL_TAB: Record<string, ElevationDealTab> = {
   halo: "halo",
   portal: "portal",
   contacts: "contacts",
+  ownership: "ownership",
   questions: "questions",
   "client-questions": "questions",
   package: "package",

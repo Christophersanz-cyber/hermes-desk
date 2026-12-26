@@ -44,6 +44,10 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:documents-delete", wrap((documentId, confirmName) => service.deleteDocument(String(documentId ?? ""), String(confirmName ?? ""))));
   ipcMain.handle("elevation:templates-remove", wrap((itemId, confirmTitle) => service.removeWorkspaceTemplate(String(itemId ?? ""), String(confirmTitle ?? ""))));
   ipcMain.handle("elevation:contacts", wrap((engagementId) => service.listContacts(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:deal-ownership", wrap((engagementId) => service.dealOwnership(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:deal-ownership-save", wrap((engagementId, rows) => service.saveDealOwnership(String(engagementId ?? ""), Array.isArray(rows) ? rows as { name: string; percent: number | null; guarantor: boolean }[] : [])));
+  ipcMain.handle("elevation:relationships", wrap(() => service.relationships()));
+  ipcMain.handle("elevation:client-pipeline", wrap(() => service.clientPipeline()));
   ipcMain.handle("elevation:contact-save", wrap((engagementId, contact) => service.saveContact(String(engagementId ?? ""), contact as never)));
   ipcMain.handle("elevation:contact-delete", wrap((participantId) => service.deleteContact(String(participantId ?? ""))));
   ipcMain.handle("elevation:closing-update", wrap((engagementId, patch) => service.updateClosing(String(engagementId ?? ""), patch as never)));

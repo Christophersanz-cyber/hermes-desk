@@ -780,7 +780,7 @@ export async function loadSellerIntake(
     }
     const draft = parseIntakeDraftRecord(row.intake_draft);
     if (draft.length) {
-      return { submittedAt: String(row.updated_at ?? "") || null, source: "intake-draft", answers: draft, detail: "" };
+      return { submittedAt: null, source: "intake-draft", answers: draft, detail: "" };
     }
   }
   return emptySellerIntake();
@@ -965,4 +965,51 @@ export async function setPortalRevoked(
   if (!dealId) return [];
   const state = await loadPortalState(client, cache, workspaceId, dealId);
   return state.access;
+}
+
+export type ElevationOwnerRow = { name: string; percent: number | null; guarantor: boolean };
+
+export async function loadDealOwnership(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  dealId: string,
+): Promise<ElevationOwnerRow[]> {
+  const saved = await listDealActivity(client, cache, workspaceId, "Ownership", dealId);
+  if (saved[0]) {
+    try {
+      const rows = JSON.parse(saved[0]) as ElevationOwnerRow[];
+      if (Array.isArray(rows)) return rows.filter((row) => row && typeof row.name === "string");
+    } catch {
+      // Fall through to the people already on the engagement.
+    }
+  }
+  const people = await listEngagementContacts(client, cache, workspaceId, dealId);
+  return people.map((person) => ({ name: person.name, percent: null, guarantor: /guarantor/i.test(person.role) }));
+}
+
+export async function saveDealOwnership(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  dealId: string,
+  actorId: string | null,
+  rows: ElevationOwnerRow[],
+): Promise<ElevationOwnerRow[]> {
+  const clean = rows.flatMap((row) => {
+    const name = row.name.trim().slice(0, 120);
+    if (!name) return [];
+    const percent = typeof row.percent === "number" && Number.isFinite(row.percent) ? row.percent : null;
+    return [{ name, percent, guarantor: row.guarantor === true }];
+  });
+  await upsertActivity(client, cache, {
+    workspaceId,
+    actorId,
+    kind: "Ownership",
+    title: "Ownership map saved",
+    detail: JSON.stringify(clean),
+    entityType: "deal",
+    entityId: dealId,
+  });
+  return clean;
 }
