@@ -17,6 +17,15 @@ import app.mybot.android.data.PendingAttachment
 import app.mybot.android.data.ChatModelChoice
 import app.mybot.android.data.ChatModelGroup
 import app.mybot.android.data.ChatModelOption
+import app.mybot.android.data.ElevationApprovalRow
+import app.mybot.android.data.ElevationChecklistRow
+import app.mybot.android.data.ElevationCommandCenter
+import app.mybot.android.data.ElevationDocumentRow
+import app.mybot.android.data.ElevationEngagementDetail
+import app.mybot.android.data.ElevationEngagementRow
+import app.mybot.android.data.ElevationKpis
+import app.mybot.android.data.ElevationQuestionMessage
+import app.mybot.android.data.ElevationQuestionThread
 import app.mybot.android.data.LinkStatus
 
 internal val sampleBots = listOf(
@@ -398,3 +407,76 @@ fun PreviewBackupPaired() = Frame {
         onRemoveBackup = {},
     )
 }
+
+private val sampleElevationDetail = ElevationEngagementDetail(
+    id = "deal-1",
+    name = "Example Engagement",
+    stage = "Diligence",
+    value = "$1.2M",
+    summary = "Sample sell-side file for the phone workspace.",
+    clientName = "Sample Client",
+    closingLine = "Target close next quarter",
+    nextStep = "Collect remaining files",
+)
+
+private val sampleElevationQuestions = listOf(
+    ElevationQuestionThread(
+        id = "q-1",
+        dealId = "deal-1",
+        businessName = "Example Engagement",
+        contactName = "Sample Client",
+        clientEmail = "client@example.test",
+        needsReply = true,
+        messages = listOf(ElevationQuestionMessage("m-1", "client", "Can you confirm the timeline?", "Sample Client")),
+    ),
+)
+
+@Preview(name = "Elevation command", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewElevationCommand() = Frame {
+    ElevationCommandScreen(
+        state = DeskUiState(status = LinkStatus.Connected, elevationWorkspaceEnabled = true),
+        data = ElevationCommandCenter(
+            kpis = ElevationKpis(2, 1_200_000.0, 1, 1, "Live from laptop"),
+            engagements = listOf(ElevationEngagementRow("deal-1", "Example Engagement", "Diligence", "$1.2M", "Collect remaining files")),
+        ),
+        loading = false,
+        error = null,
+        onBack = {},
+        onRefresh = {},
+        onOpenEngagement = {},
+        search = "",
+        onSearch = {},
+        questions = sampleElevationQuestions,
+    )
+}
+
+@Composable
+private fun PreviewElevationDetail(section: String) = Frame {
+    ElevationDetailScreen(
+        detail = sampleElevationDetail,
+        checklist = listOf(ElevationChecklistRow("c-1", "Tax returns", "Financials", "Needed")),
+        documents = listOf(ElevationDocumentRow("d-1", "overview.pdf", "Deal", "120 KB")),
+        approvals = listOf(ElevationApprovalRow("a-1", "NDA", "Intake", "Waiting")),
+        questions = sampleElevationQuestions,
+        haloText = "",
+        haloLoading = false,
+        loading = false,
+        error = null,
+        onBack = {},
+        onRunHalo = {},
+        initialSection = section,
+    )
+}
+
+@Preview(name = "Elevation overview", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewElevationOverview() = PreviewElevationDetail("Overview")
+
+@Preview(name = "Elevation checklist", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewElevationChecklist() = PreviewElevationDetail("Checklist")
+
+@Preview(name = "Elevation questions", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewElevationQuestions() = PreviewElevationDetail("Questions")

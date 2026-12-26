@@ -28,13 +28,21 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,6 +103,8 @@ fun ElevationCommandScreen(
     questions: List<ElevationQuestionThread> = emptyList(),
     onReply: (String, String) -> Unit = { _, _ -> },
 ) {
+    val replyDrafts = remember { mutableStateMapOf<String, String>() }
+    val swipeGuard = remember { ElevationSwipeGuard() }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
@@ -130,7 +140,13 @@ fun ElevationCommandScreen(
                     Text("No client questions waiting.", color = FgSoft, fontSize = 13.sp)
                 } else {
                     questions.forEach { thread ->
-                        QuestionThreadCard(thread, onReply)
+                        QuestionThreadCard(
+                            thread = thread,
+                            draft = replyDrafts[thread.id].orEmpty(),
+                            onDraft = { replyDrafts[thread.id] = it },
+                            onReply = onReply,
+                            swipeGuard = swipeGuard,
+                        )
                         Spacer(Modifier.height(8.dp))
                     }
                 }
@@ -214,8 +230,20 @@ fun ElevationDetailScreen(
     onBack: () -> Unit,
     onRunHalo: () -> Unit,
     onReply: (String, String) -> Unit = { _, _ -> },
+    initialSection: String = ElevationDetailTab.Overview.name,
 ) {
-    var tab by remember { mutableStateOf(ElevationDetailTab.Overview) }
+    var tabName by rememberSaveable { mutableStateOf(initialSection) }
+    val tab = ElevationDetailTab.entries.firstOrNull { it.name == tabName } ?: ElevationDetailTab.Overview
+    val replyDrafts = remember { mutableStateMapOf<String, String>() }
+    val swipeGuard = remember { ElevationSwipeGuard() }
+    fun openSection(next: ElevationDetailTab) {
+        tabName = next.name
+    }
+    fun stepSection(nav: ElevationSwipeNav) {
+        val index = ElevationDetailTab.entries.indexOf(tab)
+        val next = elevationSectionStep(index, ElevationDetailTab.entries.size, nav)
+        openSection(ElevationDetailTab.entries[next])
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Fg) }
@@ -224,7 +252,13 @@ fun ElevationDetailScreen(
                 Text(detail?.stage ?: "", color = FgSoft, fontSize = 13.sp)
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp)
+                .testTag("elevation-section-tabs"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             for (item in ElevationDetailTab.entries) {
                 val on = tab == item
                 Text(
@@ -235,16 +269,24 @@ fun ElevationDetailScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(if (on) Accent.copy(alpha = 0.15f) else Raised)
-                        .clickable { tab = item }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .clickable { openSection(item) }
+                        .semantics {
+                            contentDescription = "Elevation section ${item.name}"
+                            selected = on
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("elevation-tab-${item.name}"),
                 )
             }
         }
         Column(
             Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { swipeGuard.container = it }
+                .elevationSectionSwipe(enabled = !loading && error == null && detail != null, sectionKey = tabName, guard = swipeGuard, onSwipe = ::stepSection)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(16.dp)
+                .testTag("elevation-section-body"),
         ) {
             when {
                 loading -> BoxCenteredProgress()
@@ -275,7 +317,13 @@ fun ElevationDetailScreen(
                 tab == ElevationDetailTab.Questions -> {
                     if (questions.isEmpty()) Text("No client questions for this deal.", color = FgSoft)
                     questions.forEach { thread ->
-                        QuestionThreadCard(thread, onReply)
+                        QuestionThreadCard(
+                            thread = thread,
+                            draft = replyDrafts[thread.id].orEmpty(),
+                            onDraft = { replyDrafts[thread.id] = it },
+                            onReply = onReply,
+                            swipeGuard = swipeGuard,
+                        )
                         Spacer(Modifier.height(8.dp))
                     }
                 }
@@ -304,9 +352,15 @@ fun ElevationDetailScreen(
 @Composable
 private fun QuestionThreadCard(
     thread: ElevationQuestionThread,
+    draft: String,
+    onDraft: (String) -> Unit,
     onReply: (String, String) -> Unit,
+    swipeGuard: ElevationSwipeGuard,
 ) {
-    var draft by remember { mutableStateOf("") }
+    val fieldKey = "reply-${thread.id}"
+    DisposableEffect(fieldKey) {
+        onDispose { swipeGuard.clearBlocked(fieldKey) }
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -323,8 +377,12 @@ private fun QuestionThreadCard(
         }
         OutlinedTextField(
             value = draft,
-            onValueChange = { draft = it },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            onValueChange = onDraft,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .onGloballyPositioned { swipeGuard.setBlocked(fieldKey, it) }
+                .testTag("elevation-reply-${thread.id}"),
             label = { Text("Reply to client", color = FgSoft) },
         )
         TextButton(
@@ -332,7 +390,7 @@ private fun QuestionThreadCard(
                 val text = draft.trim()
                 if (text.isNotEmpty()) {
                     onReply(thread.dealId, text)
-                    draft = ""
+                    onDraft("")
                 }
             },
             enabled = draft.isNotBlank(),

@@ -4,7 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeWithVelocity
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -77,4 +81,25 @@ class PhoneScreenshotsTest {
     @Test fun voiceSpeakingLight() = shoot("voice/speaking-light", 2_000) { PreviewChatSpeakingLight() }
     @Test fun voiceListening() = shoot("voice/listening", 2_000) { PreviewChatListening() }
     @Test fun voiceThinking() = shoot("voice/thinking", 2_000) { PreviewChatThinkingVoice() }
+    @Test fun elevationCommand() = shoot("elevation/command") { PreviewElevationCommand() }
+    @Test fun elevationOverview() = shoot("elevation/overview") { PreviewElevationOverview() }
+    @Test fun elevationChecklist() = shoot("elevation/checklist") { PreviewElevationChecklist() }
+    @Test fun elevationQuestions() = shoot("elevation/questions") { PreviewElevationQuestions() }
+
+    @Test
+    fun elevationSwipeToChecklist() {
+        val dir = System.getProperty("mybot.shots").orEmpty()
+        assumeTrue("set -Pshots=<dir> to render screenshots", dir.isNotBlank())
+        compose.setContent { PreviewElevationOverview() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("elevation-section-body").performTouchInput {
+            swipeWithVelocity(Offset(width * 0.75f, centerY), Offset(width * 0.25f, centerY), 1_200f)
+        }
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        File(dir, "elevation/after-swipe-checklist.png").parentFile?.mkdirs()
+        File(dir, "elevation/after-swipe-checklist.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }
