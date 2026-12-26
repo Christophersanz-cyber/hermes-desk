@@ -186,7 +186,7 @@ import {
 } from "./workbook";
 import { applyImportMapping, suggestImportMappings, type ImportStagingPreview } from "./workbook-parse";
 import { readFinancialFileBytes } from "./spreadsheet-read";
-import { extractPdfFinancialPreview } from "./pdf-extract";
+import { extractImageFinancialPreview, extractPdfFinancialPreview } from "./pdf-extract";
 import {
   buildCimPrintHtml,
   defaultExportFileName,
@@ -2098,7 +2098,9 @@ export class ElevationService {
     const lower = name.toLowerCase();
     const preview = lower.endsWith(".pdf")
       ? this.previewFromStaging(await extractPdfFinancialPreview(name, bytes))
-      : this.previewFromStaging(readFinancialFileBytes(name, bytes));
+      : /\.(png|jpe?g|gif|webp|heic|heif)$/.test(lower)
+        ? this.previewFromStaging(await extractImageFinancialPreview(name, bytes))
+        : this.previewFromStaging(readFinancialFileBytes(name, bytes));
     return { ...preview, sourcePath: local };
   }
 
@@ -2278,7 +2280,9 @@ export class ElevationService {
       const lower = downloaded.name.toLowerCase();
       const preview = lower.endsWith(".pdf")
         ? this.previewFromStaging(await extractPdfFinancialPreview(downloaded.name, downloaded.bytes))
-        : this.previewFromStaging(readFinancialFileBytes(downloaded.name, downloaded.bytes));
+        : /\.(png|jpe?g|gif|webp|heic|heif)$/.test(lower)
+          ? this.previewFromStaging(await extractImageFinancialPreview(downloaded.name, downloaded.bytes))
+          : this.previewFromStaging(readFinancialFileBytes(downloaded.name, downloaded.bytes));
       return { ...preview, driveFileId: chosenId };
     });
   }
@@ -2314,7 +2318,8 @@ export class ElevationService {
       }
       await this.assertWorkbookEditable(engagementId);
       const before = new Set(Object.keys(current.lineBaselines ?? {}));
-      const updated = applyHaloSpreadToWorkbook(current, parsed.payload.rows);
+      const ready = parsed.payload.rows.filter((row) => row.confidence !== "low");
+      const updated = applyHaloSpreadToWorkbook(current, ready);
       const saved = await this.persistWorkbook({
         ...updated,
         engagementId,

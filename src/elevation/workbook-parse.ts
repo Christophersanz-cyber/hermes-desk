@@ -11,9 +11,14 @@ export type ImportStagingPreview = {
   sourceKind: "csv" | "xlsx" | "xls" | "pdf" | "unknown";
   periodLabels: string[];
   rows: ImportStagingRow[];
-  pdfStatus?: "text" | "needs_ocr";
+  pdfStatus?: "text" | "ocr" | "needs_ocr";
   pdfTextSample?: string;
   rawText?: string;
+  ocrConfidence?: number | null;
+  ocrPages?: number[];
+  handwritten?: boolean;
+  heldFigures?: Array<{ label: string; amount: number; reason: string; confidence: "low" | "medium" }>;
+  reviewNote?: string;
 };
 
 const LABEL_ALIASES: Record<string, string> = {
@@ -118,8 +123,9 @@ export function detectStatementFromLabel(label: string): "income" | "balance" | 
   return "income";
 }
 
-function parseMoneyCell(text: string): number | null {
-  const cleaned = text.trim().replace(/[$,]/g, "").replace(/\(([^)]+)\)/, "-$1");
+function parseMoneyCell(text: string, ocr = false): number | null {
+  let cleaned = text.trim().replace(/[$,]/g, "").replace(/\(([^)]+)\)/, "-$1");
+  if (ocr) cleaned = cleaned.replace(/^(\d{1,3})\.(\d{3})$/, "$1$2");
   if (!cleaned || cleaned === "-" || /^n\/?a$/i.test(cleaned)) return null;
   const value = Number(cleaned);
   return Number.isFinite(value) ? value : null;
@@ -217,13 +223,14 @@ function periodLabelsFromPdfLines(lines: string[]): string[] {
   return [];
 }
 
-/** Heuristic: extract numeric rows from PDF text lines. */
-export function parsePdfFinancialText(text: string, sourceName: string): ImportStagingPreview {
-  const trimmed = text.trim();
+/** Heuristic: extract numeric rows from PDF text lines. OCR text also accepts lost commas and dot leaders. */
+export function parsePdfFinancialText(text: string, sourceName: string, options: { ocr?: boolean } = {}): ImportStagingPreview {
+  const ocr = Boolean(options.ocr);
+  const trimmed = (ocr ? text.replace(/\b(\d{1,3})\.(\d{3})(?![\d.,])/g, "$1,$2") : text).trim();
   if (!trimmed || trimmed.length < 40) {
     return { sourceName, sourceKind: "pdf", periodLabels: [], rows: [], pdfStatus: "needs_ocr", pdfTextSample: trimmed.slice(0, 400), rawText: trimmed };
   }
-  const lines = trimmed.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const lines = trimmed.split(/\r?\n/).map((line) => line.replace(/[.·…]{2,}/g, " ").trim()).filter(Boolean);
   const detectedPeriods = periodLabelsFromPdfLines(lines);
   const rows: ImportStagingRow[] = [];
   let rowIndex = 0;
@@ -233,7 +240,7 @@ export function parsePdfFinancialText(text: string, sourceName: string): ImportS
     const match = line.match(/^(.+?)\s+([\d,$().-]+\s+){1,}[\d,$().-]+$/);
     if (!match) continue;
     const label = match[1]?.trim() ?? "";
-    const numbers = [...line.matchAll(/-?\$?[\d,]+(?:\.\d+)?|\([\d,]+\.?\d*\)/g)].map((m) => parseMoneyCell(m[0] ?? "") ?? 0);
+    const numbers = [...line.matchAll(/-?\$?[\d,]+(?:\.\d+)?|\([\d,]+\.?\d*\)/g)].map((m) => parseMoneyCell(m[0] ?? "", ocr) ?? 0);
     if (label && numbers.length >= 1 && !looksLikePeriodHeader(label)) {
       maxValues = Math.max(maxValues, numbers.length);
       rows.push({ rowIndex: rowIndex += 1, label, values: numbers });
@@ -248,7 +255,7 @@ export function parsePdfFinancialText(text: string, sourceName: string): ImportS
     return { ...row, values: values.slice(0, Math.max(periodLabels.length, values.length)) };
   });
   void maxValues;
-  const pdfStatus = aligned.length ? "text" : "needs_ocr";
+  const pdfStatus = aligned.length ? (ocr ? "ocr" : "text") : (ocr && trimmed.length >= 40 ? "ocr" : "needs_ocr");
   return {
     sourceName,
     sourceKind: "pdf",

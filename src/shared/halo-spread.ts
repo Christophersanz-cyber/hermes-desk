@@ -216,7 +216,7 @@ export function summarizeHaloSpread(payload: HaloSpreadPayload, brain: string): 
     flagged: payload.rows.filter((row) => row.confidence !== "high" || Boolean(row.note)),
     skipped: payload.skipped,
     brain,
-    appliedCount: payload.rows.length,
+    appliedCount: payload.rows.filter((row) => row.confidence !== "low").length,
   };
 }
 
@@ -247,6 +247,10 @@ export function buildFinancialExtractionPrompt(input: {
   periodLabels: string[];
   rows: Array<{ label: string; values: number[] }>;
   rawText?: string;
+  reviewNote?: string;
+  heldFigures?: Array<{ label: string; amount: number; reason: string }>;
+  sourcePath?: string;
+  handwritten?: boolean;
   workbook: {
     periods: Array<{ id: string; label: string }>;
     cells: unknown;
@@ -255,6 +259,8 @@ export function buildFinancialExtractionPrompt(input: {
 }): string {
   return [
     "Spread this imported document into the live workbook only when it is a financial statement.",
+    "Use Halo's built-in skills, knowledge, and memory. Switching the brain should still produce the same figures from this extract.",
+    "Never invent a figure. If a scan, OCR line, or handwritten amount is uncertain, mark confidence low and hold it for review.",
     "If the file is an appraisal, inspection, contract, NDA, or any other non-financial document, do not invent or copy figures into the workbook.",
     "For a non-financial document return empty rows and documentKind non-financial.",
     "If the file is a financial statement, or you cannot tell, and you cannot map figures, return empty rows with documentKind financial or unknown and explain what the advisor should review. Do not mark an unread financial or unknown document as non-financial.",
@@ -270,10 +276,14 @@ export function buildFinancialExtractionPrompt(input: {
     "```",
     "",
     `Source file: ${input.sourceName}`,
+    input.sourcePath ? `Saved on this computer: ${input.sourcePath}` : "",
+    input.handwritten ? "This document looks handwritten. Re-read the page image with the current subscription brain if needed, and flag every uncertain figure." : "",
+    input.reviewNote ? `Reader note: ${input.reviewNote}` : "",
     `Detected periods: ${input.periodLabels.join(", ") || "none"}`,
     "Extracted rows:",
     JSON.stringify(input.rows.slice(0, 80), null, 2),
     "",
+    input.heldFigures?.length ? `Held figures:\n${JSON.stringify(input.heldFigures.slice(0, 40), null, 2)}` : "",
     "Raw extracted text:",
     (input.rawText ?? "").slice(0, 8000) || "(no raw text)",
     "",
