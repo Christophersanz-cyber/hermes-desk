@@ -59,6 +59,9 @@ describe("v0.16.8 Forms and Deal Package UI", () => {
     expect(host.textContent).toContain("Example buyer NDA");
     expect(host.textContent).toContain("Upload");
     expect(host.textContent).not.toContain("Upload from laptop");
+    expect(host.textContent).not.toContain("Leave the title blank on a single upload to use the file name.");
+    const upload = [...host.querySelectorAll("button")].find((node) => node.textContent === "Upload");
+    await act(async () => { upload?.click(); });
     expect(host.textContent).toContain("Leave the title blank on a single upload to use the file name.");
     expect(host.textContent).not.toContain("Example rows are labelled Example data");
     expect(host.textContent).not.toContain("hosted schema");

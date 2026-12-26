@@ -1891,8 +1891,17 @@ async function captureShots(contents: WebContents): Promise<void> {
       await clickText(".elevation-tabs button", "Forms & Templates");
       await new Promise((resolve) => setTimeout(resolve, 900));
       await save("forms-templates.png");
+      await clickText(".elevation-toolbar button", "Upload");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await contents.executeJavaScript(`document.querySelector(".elevation-template-upload")?.scrollIntoView({ block: "nearest" })`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save("forms-templates-upload.png");
       await clickText(".elevation-tabs button", "Knowledge");
       await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("knowledge-sop.png");
+      await clickText("button", "Industry Benchmarks");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("knowledge-industry.png");
       await clickText("button", "Resources Library");
       await new Promise((resolve) => setTimeout(resolve, 700));
       await save("resources.png");

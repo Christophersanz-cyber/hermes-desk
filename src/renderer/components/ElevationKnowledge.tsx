@@ -142,27 +142,26 @@ export function ElevationKnowledge({
               {resourcesError.retryable ? <button className="text-btn primary" type="button" onClick={onRetryResources}>Retry</button> : null}
             </div>
           ) : resourcesLoading ? <p className="meta">Loading resources…</p> : (
-            <table className="elevation-table">
-              <thead><tr><th>Title</th><th>Category</th><th>Source</th><th></th></tr></thead>
-              <tbody>
-                {resources.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <strong>{row.title}</strong>
-                      <div className="meta">{row.fileName}</div>
-                    </td>
-                    <td>{row.category}</td>
-                    <td>{row.source === "builtin" ? "Web OS built-in" : "Workspace"}</td>
-                    <td className="elevation-row-actions">
-                      <button className="text-btn" type="button" onClick={() => void api?.openTemplate(row.id).then((result) => onNotice(result.ok ? `Opened ${result.data.file}` : result.message))}>Open</button>
-                      <button className="text-btn" type="button" onClick={() => void api?.downloadWebOsLibraryFile(webOsLibraryFileQuery(row)).then((result: ElevationDataResult<{ file: string }>) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message))}>Download / Save to C:\</button>
-                      <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/settings?tab=resources")}>Open in Elevate Web OS</button>
-                    </td>
-                  </tr>
-                ))}
-                {resources.length === 0 && <tr><td colSpan={4}>No resources yet.</td></tr>}
-              </tbody>
-            </table>
+            <ul className="elevation-library-list">
+              {resources.map((row) => (
+                <li key={row.id}>
+                  <div className="elevation-library-copy">
+                    <strong>{row.title}</strong>
+                    <div className="meta">{row.fileName}</div>
+                    <p className="elevation-library-meta">
+                      <span>{row.category}</span>
+                      <span>{row.source === "builtin" ? "Web OS built-in" : "Workspace"}</span>
+                    </p>
+                  </div>
+                  <div className="elevation-row-actions">
+                    <button className="text-btn" type="button" onClick={() => void api?.openTemplate(row.id).then((result) => onNotice(result.ok ? `Opened ${result.data.file}` : result.message))}>Open</button>
+                    <button className="text-btn" type="button" onClick={() => void api?.downloadWebOsLibraryFile(webOsLibraryFileQuery(row)).then((result: ElevationDataResult<{ file: string }>) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message))}>Download / Save to C:\</button>
+                    <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/settings?tab=resources")}>Open in Elevate Web OS</button>
+                  </div>
+                </li>
+              ))}
+              {resources.length === 0 && <li className="meta">No resources yet.</li>}
+            </ul>
           )}
         </div>
       ) : null}
