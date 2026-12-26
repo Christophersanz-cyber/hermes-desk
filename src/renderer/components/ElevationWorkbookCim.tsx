@@ -420,7 +420,7 @@ export function ElevationWorkbookCim({
     if (routed.route === "needs-review") {
       return flagUnreadDocument(preview, routed.reason, brain);
     }
-    const applied = await api.workbookApplyHaloSpread(detail.id, parsed.payload, brain);
+    const applied = await api.workbookApplyHaloSpread(detail.id, parsed.payload, brain, preview.sourceName);
     if (!applied.ok) {
       setSpreadSummaries((current) => [...current, {
         countsByStatement: {},
@@ -491,13 +491,21 @@ export function ElevationWorkbookCim({
           }}>{bundle.workbook.locked === false ? "Lock workbook" : "Unlock workbook"}</button>
           {bundle.workbook.syncConflict && (
             <>
-              <button className="text-btn primary" type="button" onClick={() => {
-                void api?.workbookKeepDeskFigures(detail.id).then((result) => {
-                  if (!result.ok) { onNotice(result.message); return; }
-                  setBundle(result.data);
-                  onNotice(workbookSaveNotice(result.data.workbook, "Desk figures kept"));
-                });
-              }}>Keep desk figures</button>
+              {bundle.workbook.locked !== false && (
+                <p className="elevation-workbook-status">Unlock the workbook before keeping desk figures.</p>
+              )}
+              <button
+                className="text-btn primary"
+                type="button"
+                disabled={bundle.workbook.locked !== false}
+                onClick={() => {
+                  void api?.workbookKeepDeskFigures(detail.id).then((result) => {
+                    if (!result.ok) { onNotice(result.message); return; }
+                    setBundle(result.data);
+                    onNotice(workbookSaveNotice(result.data.workbook, "Desk figures kept"));
+                  });
+                }}
+              >Keep desk figures</button>
               <button className="text-btn" type="button" onClick={() => {
                 void api?.workbookUseWebFigures(detail.id).then((result) => {
                   if (!result.ok) { onNotice(result.message); return; }
@@ -506,6 +514,25 @@ export function ElevationWorkbookCim({
                 });
               }}>Use web figures</button>
             </>
+          )}
+          {bundle.workbook.needsCompanyChoice && (
+            <div className="elevation-workbook-companies" role="group" aria-label="Import company">
+              <p className="elevation-workbook-status">Choose the company this document belongs to. A combined total is not written onto one company.</p>
+              {(bundle.workbook.companies ?? []).filter((row) => row.included && row.kind !== "real_estate").map((row) => (
+                <button
+                  key={row.id}
+                  className="text-btn"
+                  type="button"
+                  onClick={() => {
+                    void api?.workbookChooseImportCompany(detail.id, row.id).then((result) => {
+                      if (!result.ok) { onNotice(result.message); return; }
+                      setBundle(result.data);
+                      onNotice(workbookSaveNotice(result.data.workbook, "Company figures saved"));
+                    });
+                  }}
+                >{row.name}</button>
+              ))}
+            </div>
           )}
         </div>
       )}

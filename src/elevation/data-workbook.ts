@@ -42,6 +42,7 @@ export type WorkbookSaveOptions = {
   overwriteConflicts?: boolean;
   clearLineIds?: string[];
   companyName?: string;
+  companyId?: string;
 };
 
 function mapLineStatementType(raw: string): StatementType {
@@ -151,8 +152,7 @@ export function applyWorkbookLines(workbook: FinancialWorkbook, lines: LooseRow[
     if (!statement) continue;
     const lineKey = pickString(line, ["line_key", "key", "account_key"], "");
     const periodId = canonicalPeriod(pickString(line, ["period_id", "period_label", "period"], next.periods[0]?.id ?? ""));
-    const cents = pickNumber(line, ["amount_cents"]);
-    const amount = cents != null ? cents / 100 : pickNumber(line, ["amount", "value"]);
+    const amount = lineAmountDollars(line);
     if (!lineKey || !periodId) continue;
     next.cells[statement] ??= {};
     next.cells[statement]![lineKey] ??= {};
@@ -164,7 +164,12 @@ export function applyWorkbookLines(workbook: FinancialWorkbook, lines: LooseRow[
 function lineAmountDollars(line: LooseRow): number | null {
   const cents = pickNumber(line, ["amount_cents"]);
   if (cents != null) return cents / 100;
-  return pickNumber(line, ["amount", "value"]);
+  const amount = pickNumber(line, ["amount", "value"]);
+  if (amount != null) return amount;
+  const text = pickString(line, ["text_value"], "").replace(/,/g, "").trim();
+  if (!text || text === "—") return null;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function aggregateLoadedLines(lines: LooseRow[], companies: LooseRow[]): LooseRow[] {
@@ -219,7 +224,7 @@ async function loadWorkbookFromCompanies(
   const lock = await readWorkbookLock(client, cache, workspaceId, engagementId);
   const base = emptyWorkbook(engagementId);
   if (!companyRows.length) {
-    return { ...base, workbookId: null, updatedAt: null, syncPending: false, locked: lock.locked };
+    return { ...base, workbookId: null, updatedAt: null, syncPending: false, locked: lock.locked, companies: [] };
   }
   const lead = companyRows[0]!;
   let workbook: FinancialWorkbook = {
@@ -228,6 +233,7 @@ async function loadWorkbookFromCompanies(
     updatedAt: pickIso(lead, ["updated_at", "created_at"]),
     syncPending: false,
     locked: lock.locked,
+    companies: companyChoices(companyRows),
   };
   const lineTable = await selectTable(client, cache, "workbook_line", WORKBOOK_LINE_TABLES);
   if (!lineTable) return workbook;
@@ -246,11 +252,38 @@ async function loadWorkbookFromCompanies(
   }
   return {
     ...workbook,
+    companies: companyChoices(companyRows),
     lineBaselines: baselinesFromLines(lineRows),
     textBaselines: textBaselinesFromLines(lineRows),
     sharedWorkbookSynced: true,
     locked: lock.locked,
   };
+}
+
+function companyChoices(companies: LooseRow[]): NonNullable<FinancialWorkbook["companies"]> {
+  return companies.map((row) => ({
+    id: pickString(row, ["id"], ""),
+    code: pickString(row, ["code"], ""),
+    name: pickString(row, ["name"], ""),
+    kind: pickString(row, ["kind"], "operating"),
+    included: row.included !== false,
+  })).filter((row) => row.id);
+}
+
+export function matchImportCompany(
+  companies: Array<{ id: string; code: string; name: string; kind: string; included: boolean }>,
+  hints: string[],
+): string | null {
+  const operating = companies.filter((row) => row.included && row.kind !== "real_estate");
+  if (operating.length === 1) return operating[0]!.id;
+  const hay = hints.join(" ").toLowerCase();
+  if (!hay.trim()) return null;
+  const hits = operating.filter((row) => {
+    const name = row.name.trim().toLowerCase();
+    const code = row.code.trim().toLowerCase();
+    return (name.length >= 2 && hay.includes(name)) || (code.length >= 2 && hay.includes(code));
+  });
+  return hits.length === 1 ? hits[0]!.id : null;
 }
 
 function applySharedMeta(workbook: FinancialWorkbook, lines: LooseRow[]): FinancialWorkbook {
@@ -337,6 +370,9 @@ function lineLabel(statement: StatementType, lineKey: string): string {
 function webLineShape(statement: StatementType, lineKey: string, bridgePresent: boolean): { page: string; bucket: string; label: string } | null {
   if (statement === "addbacks") return { page: "addbacks", bucket: "addback", label: lineLabel(statement, lineKey) };
   if (statement === "debt" && lineKey === "principal") return { page: "debt", bucket: "debt", label: lineLabel(statement, lineKey) };
+  if (statement === "debt" && lineKey === "interest") return { page: "debt", bucket: "debt", label: lineLabel(statement, lineKey) };
+  // Listed on the web Debt Schedule (bucket debt) but amount_cents stays empty so the page total does not add principal + interest + total.
+  if (statement === "debt" && lineKey === "total_debt_service") return { page: "debt", bucket: "debt", label: lineLabel(statement, lineKey) };
   if (statement === "debt") return { page: "debt", bucket: "display", label: lineLabel(statement, lineKey) };
   if (statement === "balance") return { page: "balance", bucket: "display", label: lineLabel(statement, lineKey) };
   if (statement === "cashflow") return { page: "cashflow", bucket: "display", label: lineLabel(statement, lineKey) };
@@ -561,16 +597,40 @@ export async function saveFinancialWorkbook(
     }
   }
 
-  let existing = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
+  const existing = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
   const included = includedOperatingIds(companies);
   const operating = companies.filter((row) => included.has(pickString(row, ["id"], "")));
   const baselines = workbook.lineBaselines ?? {};
   const textBaselines = workbook.textBaselines ?? {};
   const problems: string[] = [];
-  const updates: Array<{ line: LooseRow; nextCents: number | null; page: string; label: string }> = [];
+  let conflict = false;
+  const updates: Array<{ line: LooseRow; nextCents: number | null; page: string; label: string; clearText?: boolean; bucket?: string; textValue?: string | null }> = [];
   const inserts: Array<LooseRow> = [];
+  const auditRepairs: Array<{ page: string; label: string; oldValue: string; newValue: string }> = [];
+  let needsCompanyChoice = false;
+  const choices = companyChoices(companies);
+  const hintedCompany = options.companyId
+    || workbook.importCompanyId
+    || (workbook.importSourceName
+      ? matchImportCompany(choices, [workbook.importSourceName, options.companyName ?? ""])
+      : null);
+  const targetCompany = hintedCompany && operating.some((row) => pickString(row, ["id"], "") === hintedCompany)
+    ? hintedCompany
+    : operating.length === 1
+      ? pickString(operating[0]!, ["id"], "")
+      : "";
   const bridgePresent = cellsToSync(workbook).some((cell) => cell.statement === "income" && BRIDGE_KEYS.has(cell.lineKey) && cell.amount !== null)
     || existing.some((line) => pickString(line, ["bucket"], "") === "ebitda" && pickString(line, ["line_key"], "") !== "ebitda");
+  const audits = await loadAllRows(client, auditTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
+  const auditHas = (label: string, newValue: string) => audits.some((row) => (
+    pickString(row, ["field_label"], "") === label && pickString(row, ["new_value"], "") === newValue
+  ));
+
+  const storedCents = (line: LooseRow): number | null => {
+    const cents = pickNumber(line, ["amount_cents"]);
+    if (cents != null) return cents;
+    return dollarsToCents(lineAmountDollars(line));
+  };
 
   for (const cell of cellsToSync(workbook)) {
     const shape = webLineShape(cell.statement, cell.lineKey, bridgePresent);
@@ -582,14 +642,22 @@ export async function saveFinancialWorkbook(
     const sameKey = existing.filter((line) => lineMatchesCell(line, shape.page, cell.lineKey, period, cell.label));
     const matches = sameKey.filter((line) => lineOnIncludedCompany(line, included));
     const nextCents = dollarsToCents(cell.amount);
-    if (matches.length > 1) {
-      const combined = matches.reduce((sum, line) => sum + (pickNumber(line, ["amount_cents"]) ?? 0), 0);
-      if (nextCents !== null && combined === nextCents) continue;
+    const textOnlyTotal = cell.statement === "debt" && cell.lineKey === "total_debt_service";
+    const combined = matches.reduce((sum, line) => sum + (storedCents(line) ?? 0), 0);
+    if (matches.length > 1 && nextCents !== null && combined === nextCents) continue;
+    if (matches.length > 1 && !targetCompany) {
       problems.push(`${cell.label} for ${period} is a combined figure across companies, so those company lines were left unchanged.`);
       continue;
     }
-    if (matches.length === 1) {
-      const line = matches[0]!;
+    const writable = targetCompany
+      ? sameKey.filter((line) => pickString(line, ["company_id"], "") === targetCompany)
+      : matches;
+    if (writable.length > 1) {
+      problems.push(`${cell.label} for ${period} matches more than one line on the same company, so those lines were left unchanged.`);
+      continue;
+    }
+    if (writable.length === 1) {
+      const line = writable[0]!;
       const id = pickString(line, ["id"], "");
       const companyId = pickString(line, ["company_id"], "");
       if (!id) {
@@ -600,53 +668,74 @@ export async function saveFinancialWorkbook(
         problems.push(`${cell.label} for ${period} belongs to another workbook company, so it was not updated.`);
         continue;
       }
-      if (line.editable === false) {
-        if (pickNumber(line, ["amount_cents"]) !== nextCents) {
+      const current = storedCents(line);
+      const label = pickString(line, ["label"], shape.label);
+      const bucketChanged = pickString(line, ["bucket"], "") !== shape.bucket;
+      if (line.editable === false && !textOnlyTotal) {
+        if (current !== nextCents) {
           problems.push(`${cell.label} for ${period} is calculated on the web workbook, so it was not updated.`);
         }
         continue;
       }
-      const current = pickNumber(line, ["amount_cents"]);
-      if (current === nextCents) continue;
+      if (current === nextCents && !bucketChanged) {
+        const shown = textOnlyTotal ? (cell.amount == null ? "" : String(cell.amount)) : formatPlainCents(nextCents);
+        if (nextCents !== null && !auditHas(label, shown) && !auditHas(label, formatPlainCents(nextCents))) {
+          auditRepairs.push({
+            page: shape.page,
+            label,
+            oldValue: formatPlainCents(current),
+            newValue: shown || formatPlainCents(nextCents),
+          });
+        }
+        continue;
+      }
       const hasBaseline = Object.prototype.hasOwnProperty.call(baselines, id);
-      const baseline = hasBaseline ? baselines[id] ?? null : null;
-      if (!options.overwriteConflicts && (!hasBaseline || (current !== baseline && current !== nextCents))) {
+      const baseline = hasBaseline ? baselines[id] ?? dollarsToCents(Number(textBaselines[id] ?? "")) : null;
+      if (!options.overwriteConflicts && current !== nextCents && (!hasBaseline || (current !== baseline && current !== nextCents))) {
+        conflict = true;
         problems.push(`${cell.label} for ${period} changed on the web workbook, so the newer web edit was kept.`);
         continue;
       }
-      updates.push({ line, nextCents, page: shape.page, label: pickString(line, ["label"], shape.label) });
+      updates.push({
+        line,
+        nextCents: textOnlyTotal ? null : nextCents,
+        page: shape.page,
+        label,
+        bucket: shape.bucket,
+        textValue: textOnlyTotal ? (cell.amount == null ? null : String(cell.amount)) : undefined,
+      });
       continue;
     }
     if (cell.amount === null) continue;
-    if (sameKey.length > 0) {
+    if (!targetCompany && sameKey.length > 0) {
       problems.push(`${cell.label} for ${period} is on a company this desk view does not edit, so the web workbook was left unchanged for that figure.`);
       continue;
     }
-    if (operating.length !== 1) {
-      problems.push(`${cell.label} for ${period} has no exact web line, and this workbook does not have a single operating company to attach it to.`);
+    if (!targetCompany) {
+      needsCompanyChoice = true;
+      problems.push(`${cell.label} for ${period} needs a company. Choose the company this document belongs to.`);
       continue;
     }
-    const companyId = pickString(operating[0]!, ["id"], "") || null;
     inserts.push({
       workspace_id: workspaceId,
       deal_id: engagementId,
-      company_id: companyId,
+      company_id: targetCompany,
       page: shape.page,
       line_key: cell.lineKey,
       period,
       label: cell.label || shape.label,
-      amount_cents: nextCents,
-      text_value: null,
+      amount_cents: textOnlyTotal ? null : nextCents,
+      text_value: textOnlyTotal ? String(cell.amount) : null,
       status: shape.bucket === "addback" ? "suggested" : null,
-      source_label: "Elevate OS",
+      source_label: textOnlyTotal ? String(cell.amount) : "Elevate OS",
       source_page: null,
       source_line: "",
-      highlight: formatPlainCents(nextCents),
+      highlight: textOnlyTotal ? String(cell.amount) : formatPlainCents(nextCents),
       source_text: "",
       document_id: null,
       bucket: shape.bucket,
       sign: cell.lineKey === "other_income" ? -1 : 1,
-      editable: true,
+      editable: cell.lineKey !== "total_debt_service",
       position: existing.length + inserts.length,
     });
   }
@@ -660,11 +749,13 @@ export async function saveFinancialWorkbook(
       nextCents: null,
       page: pickString(line, ["page"], ""),
       label: pickString(line, ["label"], pickString(line, ["line_key"], "Line")),
+      clearText: true,
+      textValue: null,
     });
   }
 
   const textWrites: Array<{ page: string; lineKey: string; label: string; text: string; amountCents: number | null; bucket: string }> = [];
-  if (workbook.advisorNote !== undefined) {
+  if (typeof workbook.advisorNote === "string") {
     textWrites.push({
       page: "cover",
       lineKey: "advisor_note",
@@ -675,7 +766,7 @@ export async function saveFinancialWorkbook(
     });
   }
   const storedAssumption = (key: string) => existing.some((line) => pickString(line, ["page"], "") === "assumptions" && pickString(line, ["line_key"], "") === key);
-  if (workbook.assumptions.annualDebtService != null) {
+  if (workbook.assumptions.annualDebtService != null || storedAssumption("annual_debt_service")) {
     textWrites.push({
       page: "assumptions",
       lineKey: "annual_debt_service",
@@ -694,6 +785,15 @@ export async function saveFinancialWorkbook(
       amountCents: null,
       bucket: "assumption",
     });
+  } else if (workbook.assumptions.valuationMultipleLow == null && storedAssumption("valuation_multiple_low")) {
+    textWrites.push({
+      page: "assumptions",
+      lineKey: "valuation_multiple_low",
+      label: "Valuation multiple low",
+      text: "",
+      amountCents: null,
+      bucket: "assumption",
+    });
   }
   if (workbook.assumptions.valuationMultipleHigh != null && (storedAssumption("valuation_multiple_high") || workbook.assumptions.valuationMultipleHigh !== 6)) {
     textWrites.push({
@@ -704,7 +804,78 @@ export async function saveFinancialWorkbook(
       amountCents: null,
       bucket: "assumption",
     });
+  } else if (workbook.assumptions.valuationMultipleHigh == null && storedAssumption("valuation_multiple_high")) {
+    textWrites.push({
+      page: "assumptions",
+      lineKey: "valuation_multiple_high",
+      label: "Valuation multiple high",
+      text: "",
+      amountCents: null,
+      bucket: "assumption",
+    });
   }
+
+  const textPlans: Array<{ item: (typeof textWrites)[number]; match: LooseRow | null; repairAudit: boolean }> = [];
+  for (const item of textWrites) {
+    const match = existing.find((line) => pickString(line, ["page"], "") === item.page && pickString(line, ["line_key"], "") === item.lineKey) ?? null;
+    if (!match) {
+      if (!item.text && item.amountCents == null) continue;
+      textPlans.push({ item, match: null, repairAudit: false });
+      continue;
+    }
+    const id = pickString(match, ["id"], "");
+    const currentText = pickString(match, ["text_value"], "");
+    const currentCents = pickNumber(match, ["amount_cents"]);
+    const shown = item.text || formatPlainCents(item.amountCents);
+    if (currentText === item.text && currentCents === item.amountCents) {
+      const missingAudit = Boolean(item.text || item.amountCents != null) && !auditHas(item.label, shown);
+      if (missingAudit) auditRepairs.push({
+        page: item.page,
+        label: item.label,
+        oldValue: currentText || formatPlainCents(currentCents),
+        newValue: shown,
+      });
+      continue;
+    }
+    const hasAmountBaseline = Object.prototype.hasOwnProperty.call(baselines, id);
+    const amountBaseline = hasAmountBaseline ? baselines[id] ?? null : null;
+    const amountChangedOnWeb = currentCents !== item.amountCents
+      && (!hasAmountBaseline || (currentCents !== amountBaseline && currentCents !== item.amountCents));
+    const hasTextBaseline = Object.prototype.hasOwnProperty.call(textBaselines, id);
+    const baselineText = hasTextBaseline ? textBaselines[id] ?? "" : "";
+    const textChangedOnWeb = Boolean(currentText) && currentText !== item.text
+      && (!hasTextBaseline || currentText !== baselineText);
+    if (!options.overwriteConflicts && (amountChangedOnWeb || textChangedOnWeb)) {
+      conflict = true;
+      problems.push(`${item.label} changed on the web workbook, so the newer web edit was kept.`);
+      continue;
+    }
+    textPlans.push({ item, match, repairAudit: false });
+  }
+
+  const keptBaselines = {
+    lineBaselines: workbook.lineBaselines,
+    textBaselines: workbook.textBaselines,
+  };
+  const unfinished = (message: string, wroteCount: number): FinancialWorkbook => ({
+    ...workbook,
+    engagementId,
+    companies: choices,
+    importCompanyId: targetCompany || workbook.importCompanyId || null,
+    needsCompanyChoice,
+    locked: lock.locked,
+    updatedAt,
+    lineBaselines: keptBaselines.lineBaselines,
+    textBaselines: keptBaselines.textBaselines,
+    syncPending: true,
+    sharedWorkbookSynced: false,
+    syncConflict: conflict,
+    syncMessage: wroteCount
+      ? `Saved on this desk. ${message} Some figures were written to the shared workbook.`
+      : `Saved on this desk. ${message} The web workbook was left unchanged.`,
+  });
+
+  if (problems.length) return unfinished(problems.join(" "), 0);
 
   let wrote = 0;
   const writeFailures: string[] = [];
@@ -712,10 +883,14 @@ export async function saveFinancialWorkbook(
   for (const update of updates) {
     const id = pickString(update.line, ["id"], "");
     const current = pickNumber(update.line, ["amount_cents"]);
-    const query = client.from(lineTable).update({
+    const patch: LooseRow = {
       amount_cents: update.nextCents,
-      highlight: formatPlainCents(update.nextCents),
-    })
+      highlight: update.textValue !== undefined ? (update.textValue || "—") : formatPlainCents(update.nextCents),
+    };
+    if (update.textValue) patch.source_label = update.textValue;
+    if (update.bucket) patch.bucket = update.bucket;
+    if (update.clearText || update.textValue !== undefined) patch.text_value = update.textValue ?? null;
+    const query = client.from(lineTable).update(patch)
       .eq("id", id)
       .eq("workspace_id", workspaceId)
       .eq("deal_id", engagementId);
@@ -728,9 +903,11 @@ export async function saveFinancialWorkbook(
       continue;
     }
     if (queryFailed(data)) {
+      conflict = true;
       writeFailures.push(`${update.label} changed before this save finished, so the newer web edit was kept.`);
       continue;
     }
+    const newValue = update.textValue !== undefined ? (update.textValue || "—") : formatPlainCents(update.nextCents);
     try {
       await writeAudit(client, auditTable, {
         workspace_id: workspaceId,
@@ -741,8 +918,8 @@ export async function saveFinancialWorkbook(
         field_label: update.label,
         action: "edited",
         old_value: formatPlainCents(current),
-        new_value: formatPlainCents(update.nextCents),
-        detail: `${update.label} changed from ${formatPlainCents(current)} to ${formatPlainCents(update.nextCents)}.`,
+        new_value: newValue,
+        detail: `${update.label} changed from ${formatPlainCents(current)} to ${newValue}.`,
         created_at: updatedAt,
       });
       wrote += 1;
@@ -759,6 +936,7 @@ export async function saveFinancialWorkbook(
     }
     const label = pickString(insert, ["label"], "");
     const nextCents = pickNumber(insert, ["amount_cents"]);
+    const shown = pickString(insert, ["text_value"], "") || formatPlainCents(nextCents);
     try {
       await writeAudit(client, auditTable, {
         workspace_id: workspaceId,
@@ -769,8 +947,8 @@ export async function saveFinancialWorkbook(
         field_label: label,
         action: "edited",
         old_value: "—",
-        new_value: formatPlainCents(nextCents),
-        detail: `${label} changed from — to ${formatPlainCents(nextCents)}.`,
+        new_value: shown,
+        detail: `${label} changed from — to ${shown}.`,
         created_at: updatedAt,
       });
       wrote += 1;
@@ -779,27 +957,20 @@ export async function saveFinancialWorkbook(
     }
   }
 
-  existing = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
-  for (const item of textWrites) {
-    const match = existing.find((line) => pickString(line, ["page"], "") === item.page && pickString(line, ["line_key"], "") === item.lineKey);
-    if (match) {
-      const id = pickString(match, ["id"], "");
-      const currentText = pickString(match, ["text_value"], "");
-      const currentCents = pickNumber(match, ["amount_cents"]);
-      if (currentText === item.text && currentCents === item.amountCents) continue;
-      const hasTextBaseline = Object.prototype.hasOwnProperty.call(textBaselines, id);
-      const baselineText = hasTextBaseline ? textBaselines[id] ?? "" : "";
-      if (!options.overwriteConflicts && item.text && currentText && currentText !== item.text && (!hasTextBaseline || currentText !== baselineText)) {
-        problems.push(`${item.label} changed on the web workbook, so the newer web edit was kept.`);
-        continue;
-      }
+  for (const plan of textPlans) {
+    const item = plan.item;
+    if (plan.match) {
+      const id = pickString(plan.match, ["id"], "");
+      const currentText = pickString(plan.match, ["text_value"], "");
+      const currentCents = pickNumber(plan.match, ["amount_cents"]);
       const { data, error } = await client.from(lineTable).update({
         text_value: item.text || null,
         amount_cents: item.amountCents,
         highlight: item.text || formatPlainCents(item.amountCents),
       }).eq("id", id).eq("workspace_id", workspaceId).eq("deal_id", engagementId).select("id");
       if (error || queryFailed(data)) {
-        writeFailures.push(`${item.label} was not updated.`);
+        if (!error) conflict = true;
+        writeFailures.push(error ? `${item.label} was not updated.` : `${item.label} changed before this save finished, so the newer web edit was kept.`);
         continue;
       }
       try {
@@ -822,7 +993,6 @@ export async function saveFinancialWorkbook(
       }
       continue;
     }
-    if (!item.text && item.amountCents == null) continue;
     const { data, error } = await client.from(lineTable).insert({
       workspace_id: workspaceId,
       deal_id: engagementId,
@@ -869,33 +1039,52 @@ export async function saveFinancialWorkbook(
     }
   }
 
-  const refreshed = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
+  for (const repair of auditRepairs) {
+    try {
+      await writeAudit(client, auditTable, {
+        workspace_id: workspaceId,
+        deal_id: engagementId,
+        actor_id: userId,
+        actor_name: displayName,
+        page: repair.page,
+        field_label: repair.label,
+        action: "edited",
+        old_value: repair.oldValue,
+        new_value: repair.newValue,
+        detail: `${repair.label} changed from ${repair.oldValue} to ${repair.newValue}.`,
+        created_at: updatedAt,
+      });
+      wrote += 1;
+    } catch {
+      writeFailures.push(`${repair.label} was saved, but the audit row was not written.`);
+    }
+  }
+
   const loaded = await loadWorkbookFromCompanies(client, cache, workspaceId, engagementId, companyTable);
-  const incomplete = [...problems, ...writeFailures];
-  if (workbook.advisorNote && loaded?.advisorNote !== workbook.advisorNote) {
+  const incomplete = [...writeFailures];
+  if (typeof workbook.advisorNote === "string" && (loaded?.advisorNote ?? "") !== workbook.advisorNote) {
     incomplete.push("The advisor note was not saved to the shared workbook.");
   }
   if (workbook.assumptions.annualDebtService != null && loaded?.assumptions.annualDebtService !== workbook.assumptions.annualDebtService) {
     incomplete.push("Annual debt service was not saved to the shared workbook.");
   }
-  const next: FinancialWorkbook = {
-    ...(incomplete.length ? workbook : (loaded ?? workbook)),
+  if (incomplete.length) return unfinished(incomplete.join(" "), wrote);
+  return {
+    ...(loaded ?? workbook),
     engagementId,
-    advisorNote: incomplete.length ? workbook.advisorNote : loaded?.advisorNote,
-    assumptions: incomplete.length ? workbook.assumptions : (loaded?.assumptions ?? workbook.assumptions),
+    advisorNote: loaded?.advisorNote,
+    assumptions: loaded?.assumptions ?? workbook.assumptions,
+    companies: loaded?.companies ?? choices,
+    importCompanyId: null,
+    needsCompanyChoice: false,
+    importSourceName: undefined,
     updatedAt,
-    lineBaselines: baselinesFromLines(refreshed),
-    textBaselines: textBaselinesFromLines(refreshed),
-    locked: false,
-    syncPending: incomplete.length > 0,
-    sharedWorkbookSynced: incomplete.length === 0,
-    syncConflict: incomplete.some((row) => /newer web edit was kept/.test(row)),
-    syncMessage: incomplete.length
-      ? `Saved on this desk. ${incomplete[0]}${wrote ? " Some figures were written to the shared workbook." : ""}`
-      : "Saved to the shared workbook.",
+    locked: lock.locked,
+    syncPending: false,
+    sharedWorkbookSynced: true,
+    syncConflict: false,
+    syncMessage: "Saved to the shared workbook.",
   };
-  if (incomplete.length) throw new Error(next.syncMessage);
-  return next;
 }
 
 export async function setWorkbookLock(

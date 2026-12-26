@@ -755,6 +755,10 @@ export const elevationDemo = {
     demoWorkbookUndo = null;
     return ok(demoWorkbookCache);
   },
+  workbookChooseImportCompany: (): ElevationDataResult<ElevationWorkbookBundle> => {
+    const bundle = demoWorkbookCache ?? buildDemoWorkbook();
+    return ok(bundle);
+  },
   cimLoad: () => ok(demoCimSections()),
   haloSkills: () => ok(demoHaloSkills()),
   haloRun: demoHaloRun,

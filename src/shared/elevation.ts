@@ -533,6 +533,10 @@ export type ElevationFinancialWorkbook = {
   syncConflict?: boolean;
   locked?: boolean;
   textBaselines?: Record<string, string | null>;
+  companies?: Array<{ id: string; code: string; name: string; kind: string; included: boolean }>;
+  importCompanyId?: string | null;
+  needsCompanyChoice?: boolean;
+  importSourceName?: string;
   source: "supabase" | "cache" | "default";
 };
 

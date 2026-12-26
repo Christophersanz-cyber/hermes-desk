@@ -263,13 +263,16 @@ describe.skipIf(!ready)("v0.16.29 workbook save against the Elevate-OS schema", 
     const client = pgClient();
     const loaded = await loadFinancialWorkbook(client, {}, WS, DEAL);
     psql(`update workbook_lines set amount_cents = 25000, highlight = '250' where id = '${LINE}'`);
-    await expect(saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+    const blocked = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
       ...emptyWorkbook(DEAL),
       periods: [{ id: "FY2024", label: "FY2024", kind: "historical", sortOrder: 0 }],
       cells: { income: { revenue: { FY2024: 500 } } },
       lineBaselines: loaded?.lineBaselines,
       syncPending: false,
-    })).rejects.toThrow(/newer web edit was kept/);
+    });
+    expect(blocked.syncConflict).toBe(true);
+    expect(blocked.syncMessage).toMatch(/newer web edit was kept/);
+    expect(blocked.lineBaselines?.[LINE]).toBe(10000);
     expect(psql(`select amount_cents from workbook_lines where id = '${LINE}'`)).toBe("25000");
     expect(psql(`select count(*) from workbook_audit`)).toBe("0");
   });
@@ -416,5 +419,75 @@ describe.skipIf(!ready)("v0.16.29 workbook save against the Elevate-OS schema", 
     `);
     const loaded = await loadFinancialWorkbook(pgClient(), {}, WS, DEAL);
     expect(loaded?.cells.income?.revenue?.FY2024 ?? null).toBe(null);
+  });
+
+  it("saves a matched company import, keeps annual debt service conflicts, and lists debt service without double-counting", async () => {
+    ensureSchema();
+    seed(false);
+    psql(`
+      insert into workbook_companies (id, workspace_id, deal_id, code, name, kind, included, sample, position)
+        values ('99999999-9999-4999-8999-999999999999', '${WS}', '${DEAL}', 'EAST', 'Example operating east', 'operating', true, false, 1);
+      insert into workbook_lines (
+        id, workspace_id, deal_id, company_id, page, line_key, period, label, amount_cents, bucket, sign, editable, position, highlight
+      ) values (
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab', '${WS}', '${DEAL}', '99999999-9999-4999-8999-999999999999',
+        'sde', 'revenue', 'FY2024', 'Revenue', 20000, 'revenue', 1, true, 2, '200'
+      );
+    `);
+    const client = pgClient();
+    const loaded = await loadFinancialWorkbook(client, {}, WS, DEAL);
+    const imported = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...loaded!,
+      cells: { ...loaded!.cells, balance: { cash: { FY2024: 90 } } },
+      importSourceName: "Example operating east balance.pdf",
+      syncPending: false,
+    }, "Example Advisor");
+    expect(imported.sharedWorkbookSynced).toBe(true);
+    expect(psql("select amount_cents from workbook_lines where company_id = '99999999-9999-4999-8999-999999999999' and line_key = 'cash'")).toBe("9000");
+    expect(psql(`select count(*) from workbook_lines where company_id = '${COMPANY}' and line_key = 'cash'`)).toBe("0");
+
+    const ambiguous = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...imported,
+      cells: { ...imported.cells, cashflow: { cfo: { FY2024: 40 } } },
+      importSourceName: "statements.pdf",
+      syncPending: false,
+    }, "Example Advisor");
+    expect(ambiguous.needsCompanyChoice).toBe(true);
+    expect(psql("select count(*) from workbook_lines where line_key = 'cfo'")).toBe("0");
+
+    const debt = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...imported,
+      cells: {
+        ...imported.cells,
+        debt: { principal: { FY2024: 40 }, interest: { FY2024: 8 }, total_debt_service: { FY2024: 48 } },
+      },
+      importCompanyId: "99999999-9999-4999-8999-999999999999",
+      syncPending: false,
+    }, "Example Advisor", { companyId: "99999999-9999-4999-8999-999999999999" });
+    expect(debt.sharedWorkbookSynced).toBe(true);
+    expect(psql("select bucket from workbook_lines where line_key = 'interest'")).toBe("debt");
+    expect(psql("select amount_cents from workbook_lines where line_key = 'interest'")).toBe("800");
+    expect(psql("select bucket from workbook_lines where line_key = 'total_debt_service'")).toBe("debt");
+    expect(psql("select coalesce(amount_cents::text, '') from workbook_lines where line_key = 'total_debt_service'")).toBe("");
+    expect(psql("select text_value from workbook_lines where line_key = 'total_debt_service'")).toBe("48");
+    expect(psql("select source_label from workbook_lines where line_key = 'total_debt_service'")).toBe("48");
+    expect(psql("select coalesce(sum(amount_cents), 0) from workbook_lines where bucket = 'debt'")).toBe("4800");
+    const reloaded = await loadFinancialWorkbook(pgClient(), {}, WS, DEAL);
+    expect(reloaded?.cells.debt?.total_debt_service?.FY2024).toBe(48);
+
+    const withAssumption = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...reloaded!,
+      assumptions: { ...reloaded!.assumptions, annualDebtService: 48 },
+      syncPending: false,
+    }, "Example Advisor");
+    expect(withAssumption.assumptions.annualDebtService).toBe(48);
+    psql("update workbook_lines set amount_cents = 6000, highlight = '60' where line_key = 'annual_debt_service'");
+    const conflicted = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...withAssumption,
+      assumptions: { ...withAssumption.assumptions, annualDebtService: 48 },
+      syncPending: false,
+    }, "Example Advisor");
+    expect(conflicted.syncConflict).toBe(true);
+    expect(psql("select amount_cents from workbook_lines where line_key = 'annual_debt_service'")).toBe("6000");
   });
 });

@@ -103,6 +103,7 @@ export function elevationDeskStub(overrides: Partial<ElevationDeskApi> = {}): El
     workbookImportGdriveFolderFiles: async () => err("signed-out"),
     workbookApplyImport: async () => err("signed-out"),
     workbookApplyHaloSpread: async () => err("signed-out"),
+    workbookChooseImportCompany: async () => err("signed-out"),
     workbookUndoImport: async () => err("signed-out"),
     workbookSetLock: async () => err("signed-out"),
     workbookKeepDeskFigures: async () => err("signed-out"),

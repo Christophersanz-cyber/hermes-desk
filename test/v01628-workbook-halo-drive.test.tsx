@@ -341,11 +341,15 @@ describe("v0.16.29 shared workbook save", () => {
     };
     const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
     store.tables.workbook_lines![0]!.amount_cents = 25000;
-    await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+    const blocked = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
       ...savedWorkbook(),
       lineBaselines: loaded?.lineBaselines,
       cells: { income: { revenue: { fy24: 500 } } },
-    })).rejects.toThrow(/newer web edit was kept/);
+    });
+    expect(blocked.syncConflict).toBe(true);
+    expect(blocked.sharedWorkbookSynced).toBe(false);
+    expect(blocked.syncMessage).toMatch(/newer web edit was kept/);
+    expect(blocked.lineBaselines?.["line-rev"]).toBe(10000);
     expect(store.tables.workbook_lines?.[0]?.amount_cents).toBe(25000);
     expect(store.tables.workbook_audit).toHaveLength(0);
   });
@@ -401,11 +405,12 @@ describe("v0.16.29 shared workbook save", () => {
     };
     const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
     expect(loaded?.cells.income?.revenue?.FY2024).toBe(300);
-    await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+    const blocked = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
       ...savedWorkbook(),
       lineBaselines: loaded?.lineBaselines,
-    }))
-      .rejects.toThrow(/combined figure across companies/);
+    });
+    expect(blocked.sharedWorkbookSynced).toBe(false);
+    expect(blocked.syncMessage).toMatch(/combined figure across companies/);
     expect(store.tables.workbook_lines?.find((row) => row.id === "line-a")?.amount_cents).toBe(10000);
     expect(store.tables.workbook_lines?.find((row) => row.id === "line-b")?.amount_cents).toBe(20000);
   });
@@ -462,11 +467,279 @@ describe("v0.16.29 shared workbook save", () => {
         workbook_audit: [],
       },
     };
-    await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+    const blocked = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
       ...savedWorkbook(),
       cells: { income: { revenue: { fy24: 500 } } },
-    })).rejects.toThrow(/newer web edit was kept/);
+    });
+    expect(blocked.syncConflict).toBe(true);
+    expect(blocked.syncMessage).toMatch(/newer web edit was kept/);
     expect(store.tables.workbook_lines?.[0]?.amount_cents).toBe(10000);
+  });
+
+  it("writes a matched import onto one company and asks when the company is ambiguous", async () => {
+    const store: Store = {
+      tables: {
+        workbook_companies: [
+          { id: "co-a", workspace_id: "ws-1", deal_id: "deal-1", code: "AAA", name: "Example operating A", kind: "operating", included: true },
+          { id: "co-b", workspace_id: "ws-1", deal_id: "deal-1", code: "BBB", name: "Example operating B", kind: "operating", included: true },
+        ],
+        workbook_lines: [
+          webLine({ id: "line-a", company_id: "co-a", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+          webLine({ id: "line-b", company_id: "co-b", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 20000 }),
+        ],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+    };
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    const matched = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...emptyWorkbook("deal-1"),
+      periods: loaded?.periods ?? [],
+      cells: { ...(loaded?.cells ?? {}), balance: { cash: { FY2024: 90 } } },
+      assumptions: loaded?.assumptions ?? emptyWorkbook("deal-1").assumptions,
+      lineBaselines: loaded?.lineBaselines,
+      textBaselines: loaded?.textBaselines,
+      importSourceName: "Example operating B cash.pdf",
+      syncPending: false,
+    });
+    expect(matched.sharedWorkbookSynced).toBe(true);
+    expect(store.tables.workbook_lines?.some((row) => row.company_id === "co-b" && row.line_key === "cash" && row.amount_cents === 9000 && row.page === "balance" && row.bucket === "display")).toBe(true);
+    expect(store.tables.workbook_lines?.some((row) => row.company_id === "co-a" && row.line_key === "cash")).toBe(false);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-a")?.amount_cents).toBe(10000);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-b")?.amount_cents).toBe(20000);
+
+    const ambiguous = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...emptyWorkbook("deal-1"),
+      periods: loaded?.periods ?? [],
+      cells: { ...(loaded?.cells ?? {}), cashflow: { cfo: { FY2024: 40 } } },
+      assumptions: loaded?.assumptions ?? emptyWorkbook("deal-1").assumptions,
+      lineBaselines: loaded?.lineBaselines,
+      importSourceName: "statements.pdf",
+      syncPending: false,
+    });
+    expect(ambiguous.needsCompanyChoice).toBe(true);
+    expect(ambiguous.sharedWorkbookSynced).toBe(false);
+    expect(store.tables.workbook_lines?.some((row) => row.line_key === "cfo")).toBe(false);
+
+    const chosen = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...ambiguous,
+      cells: { ...(loaded?.cells ?? {}), cashflow: { cfo: { FY2024: 40 } } },
+      importCompanyId: "co-a",
+      syncPending: false,
+    }, "Example Advisor", { companyId: "co-a" });
+    expect(chosen.sharedWorkbookSynced).toBe(true);
+    expect(store.tables.workbook_lines?.some((row) => row.company_id === "co-a" && row.line_key === "cfo" && row.amount_cents === 4000 && row.page === "cashflow")).toBe(true);
+    expect(store.tables.workbook_lines?.some((row) => row.company_id === "co-b" && row.line_key === "cfo")).toBe(false);
+  });
+
+  it("clears an imported advisor note on undo without deleting the row", async () => {
+    const store: Store = {
+      tables: {
+        workbook_companies: [{
+          id: "co-1",
+          workspace_id: "ws-1",
+          deal_id: "deal-1",
+          code: "MAIN",
+          name: "Operating company",
+          kind: "operating",
+          included: true,
+        }],
+        workbook_lines: [],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+    };
+    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...savedWorkbook(),
+      advisorNote: "Confirm the add-back.",
+      assumptions: { annualDebtService: 48, valuationMultipleLow: 4, valuationMultipleHigh: 6 },
+    });
+    const note = store.tables.workbook_lines?.find((row) => row.line_key === "advisor_note");
+    expect(note?.text_value).toBe("Confirm the add-back.");
+    const undone = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...emptyWorkbook("deal-1"),
+      advisorNote: "",
+      assumptions: { annualDebtService: null, valuationMultipleLow: 4, valuationMultipleHigh: 6 },
+      lineBaselines: saved.lineBaselines,
+      textBaselines: saved.textBaselines,
+      syncPending: false,
+    }, "Example Advisor", { clearLineIds: Object.keys(saved.lineBaselines ?? {}) });
+    expect(undone.sharedWorkbookSynced).toBe(true);
+    expect(store.tables.workbook_lines?.some((row) => row.line_key === "advisor_note")).toBe(true);
+    expect(store.tables.workbook_lines?.find((row) => row.line_key === "advisor_note")?.text_value ?? "").toBe("");
+    expect(store.tables.workbook_lines?.find((row) => row.line_key === "revenue")?.amount_cents ?? null).toBe(null);
+    expect(store.tables.workbook_lines?.find((row) => row.line_key === "annual_debt_service")?.amount_cents ?? null).toBe(null);
+  });
+
+  it("keeps a newer annual debt service amount and does not refresh away a later conflict", async () => {
+    const store: Store = {
+      tables: {
+        workbook_companies: [{
+          id: "co-1",
+          workspace_id: "ws-1",
+          deal_id: "deal-1",
+          code: "MAIN",
+          name: "Operating company",
+          kind: "operating",
+          included: true,
+        }],
+        workbook_lines: [
+          webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+          webLine({ id: "line-ads", company_id: null, page: "assumptions", line_key: "annual_debt_service", label: "Annual debt service", bucket: "assumption", amount_cents: 4800, text_value: null, period: "" }),
+        ],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+    };
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    store.tables.workbook_lines![0]!.amount_cents = 25000;
+    store.tables.workbook_lines![1]!.amount_cents = 6000;
+    const blocked = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...savedWorkbook(),
+      assumptions: { annualDebtService: 48, valuationMultipleLow: 4, valuationMultipleHigh: 6 },
+      lineBaselines: loaded?.lineBaselines,
+      textBaselines: loaded?.textBaselines,
+      cells: { income: { revenue: { fy24: 500 } } },
+    });
+    expect(blocked.syncConflict).toBe(true);
+    expect(blocked.syncMessage).toMatch(/Revenue/);
+    expect(blocked.syncMessage).toMatch(/Annual debt service/);
+    expect(store.tables.workbook_lines?.[0]?.amount_cents).toBe(25000);
+    expect(store.tables.workbook_lines?.[1]?.amount_cents).toBe(6000);
+    expect(store.tables.workbook_audit).toHaveLength(0);
+    const again = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...blocked,
+      assumptions: { annualDebtService: 48, valuationMultipleLow: 4, valuationMultipleHigh: 6 },
+      cells: { income: { revenue: { fy24: 500 } } },
+    });
+    expect(again.syncConflict).toBe(true);
+    expect(store.tables.workbook_lines?.[0]?.amount_cents).toBe(25000);
+    expect(store.tables.workbook_lines?.[1]?.amount_cents).toBe(6000);
+  });
+
+  it("stops before writing when a known problem is found, and writes a missing audit row on retry", async () => {
+    const store: Store = {
+      tables: {
+        workbook_companies: [
+          { id: "co-a", workspace_id: "ws-1", deal_id: "deal-1", code: "AAA", name: "Example operating A", kind: "operating", included: true },
+          { id: "co-b", workspace_id: "ws-1", deal_id: "deal-1", code: "BBB", name: "Example operating B", kind: "operating", included: true },
+        ],
+        workbook_lines: [
+          webLine({ id: "line-a", company_id: "co-a", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+          webLine({ id: "line-b", company_id: "co-b", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 20000 }),
+        ],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+    };
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    const blocked = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...emptyWorkbook("deal-1"),
+      periods: loaded?.periods ?? [],
+      cells: loaded?.cells ?? {},
+      assumptions: loaded?.assumptions ?? emptyWorkbook("deal-1").assumptions,
+      advisorNote: "Need the consolidating schedule",
+      lineBaselines: loaded?.lineBaselines,
+      importSourceName: "statements.pdf",
+      syncPending: false,
+    });
+    expect(blocked.sharedWorkbookSynced).toBe(true);
+    store.tables.workbook_lines = [
+      ...(store.tables.workbook_lines ?? []),
+    ];
+    const before = store.tables.workbook_lines?.length ?? 0;
+    const needsCompany = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...blocked,
+      cells: { ...(blocked.cells ?? {}), balance: { cash: { FY2024: 15 } } },
+      advisorNote: "Need the consolidating schedule",
+      importSourceName: "statements.pdf",
+      syncPending: false,
+    });
+    expect(needsCompany.needsCompanyChoice).toBe(true);
+    expect(store.tables.workbook_lines).toHaveLength(before);
+    expect(store.tables.workbook_lines?.some((row) => row.line_key === "cash")).toBe(false);
+
+    const single: Store = {
+      tables: {
+        workbook_companies: [{
+          id: "co-1",
+          workspace_id: "ws-1",
+          deal_id: "deal-1",
+          code: "MAIN",
+          name: "Operating company",
+          kind: "operating",
+          included: true,
+        }],
+        workbook_lines: [
+          webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+        ],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+      failInsert: (table) => table === "workbook_audit",
+    };
+    const beforeSave = await loadFinancialWorkbook(memoryClient(single), {}, "ws-1", "deal-1");
+    const partial = await saveFinancialWorkbook(memoryClient(single), {}, "ws-1", "deal-1", "user-1", {
+      ...savedWorkbook(),
+      lineBaselines: beforeSave?.lineBaselines,
+      cells: { income: { revenue: { fy24: 500 } } },
+    });
+    expect(partial.sharedWorkbookSynced).toBe(false);
+    expect(partial.syncMessage).toMatch(/audit row was not written/);
+    expect(single.tables.workbook_lines?.[0]?.amount_cents).toBe(50000);
+    expect(single.tables.workbook_audit).toHaveLength(0);
+    single.failInsert = undefined;
+    const retried = await saveFinancialWorkbook(memoryClient(single), {}, "ws-1", "deal-1", "user-1", {
+      ...partial,
+      lineBaselines: beforeSave?.lineBaselines,
+      cells: { income: { revenue: { fy24: 500 } } },
+    });
+    expect(retried.sharedWorkbookSynced).toBe(true);
+    expect(single.tables.workbook_audit?.some((row) => row.field_label === "Revenue")).toBe(true);
+  });
+
+  it("lists scheduled interest and total debt service without adding the total twice", async () => {
+    const store: Store = {
+      tables: {
+        workbook_companies: [{
+          id: "co-1",
+          workspace_id: "ws-1",
+          deal_id: "deal-1",
+          code: "MAIN",
+          name: "Operating company",
+          kind: "operating",
+          included: true,
+        }],
+        workbook_lines: [],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+    };
+    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...emptyWorkbook("deal-1"),
+      periods: [{ id: "fy24", label: "FY2024", kind: "historical", sortOrder: 0 }],
+      cells: { debt: { principal: { fy24: 40 }, interest: { fy24: 8 }, total_debt_service: { fy24: 48 } } },
+      syncPending: false,
+    });
+    expect(saved.sharedWorkbookSynced).toBe(true);
+    const principal = store.tables.workbook_lines?.find((row) => row.line_key === "principal");
+    const interest = store.tables.workbook_lines?.find((row) => row.line_key === "interest");
+    const total = store.tables.workbook_lines?.find((row) => row.line_key === "total_debt_service");
+    expect(principal?.bucket).toBe("debt");
+    expect(interest?.bucket).toBe("debt");
+    expect(interest?.amount_cents).toBe(800);
+    expect(total?.bucket).toBe("debt");
+    expect(total?.amount_cents ?? null).toBe(null);
+    expect(total?.text_value).toBe("48");
+    expect(total?.source_label).toBe("48");
+    expect(total?.highlight).toBe("48");
+    const debtTotal = (store.tables.workbook_lines ?? [])
+      .filter((row) => row.bucket === "debt")
+      .reduce((sum, row) => sum + (typeof row.amount_cents === "number" ? row.amount_cents : 0), 0);
+    expect(debtTotal).toBe(4800);
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    expect(loaded?.cells.debt?.interest?.FY2024).toBe(8);
+    expect(loaded?.cells.debt?.total_debt_service?.FY2024).toBe(48);
   });
 
   it("reads every line when the table has more than 1000 rows", async () => {
@@ -756,12 +1029,57 @@ describe("v0.16.28 workbook Drive folder import", () => {
     const button = (label: string) => [...document.querySelectorAll("button")].find((row) => row.textContent === label);
     expect(button("Unlock workbook")).toBeTruthy();
     expect(button("Keep desk figures")).toBeTruthy();
+    expect(button("Keep desk figures")?.disabled).toBe(true);
+    expect(document.body.textContent).toContain("Unlock the workbook before keeping desk figures.");
     expect(button("Use web figures")).toBeTruthy();
+    await act(async () => { button("Keep desk figures")?.click(); await Promise.resolve(); });
+    expect(keep).not.toHaveBeenCalled();
     await act(async () => { button("Unlock workbook")?.click(); await Promise.resolve(); });
     expect(unlock).toHaveBeenCalledWith("deal-1", false);
+    expect(button("Keep desk figures")?.disabled).toBe(false);
     await act(async () => { button("Keep desk figures")?.click(); await Promise.resolve(); });
     expect(keep).toHaveBeenCalledWith("deal-1");
     await act(async () => { button("Use web figures")?.click(); await Promise.resolve(); });
     expect(useWeb).toHaveBeenCalledWith("deal-1");
+  });
+
+  it("asks which company should receive an ambiguous multi-company import", async () => {
+    const choiceBundle = {
+      ...emptyBundle(),
+      workbook: {
+        ...emptyBundle().workbook,
+        locked: false,
+        syncPending: true,
+        needsCompanyChoice: true,
+        sharedWorkbookSynced: false,
+        syncMessage: "Saved on this desk. Cash for FY2024 needs a company. Choose the company this document belongs to.",
+        companies: [
+          { id: "co-a", code: "AAA", name: "Example operating A", kind: "operating", included: true },
+          { id: "co-b", code: "BBB", name: "Example operating B", kind: "operating", included: true },
+        ],
+      },
+    };
+    const choose = vi.fn(async () => ({ ok: true as const, data: { ...choiceBundle, workbook: { ...choiceBundle.workbook, needsCompanyChoice: false, syncPending: false } } }));
+    window.hermesDesk = {
+      elevation: elevationDeskStub({
+        workbookLoad: async () => ({ ok: true, data: choiceBundle }),
+        cimLoad: async () => ({ ok: true, data: [] }),
+        workbookChooseImportCompany: choose,
+      }),
+      openSettings: async () => undefined,
+    } as never;
+    await mount(
+      <ElevationWorkbookCim
+        detail={detail}
+        config={{ supabaseUrl: "https://example.supabase.co", supabaseAnonKey: "anon", localWorkingFolder: "C:\\Elevation HFC\\Deals", haloEngine: "default" }}
+        onNotice={() => undefined}
+        onOpenSettings={() => undefined}
+      />,
+    );
+    await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).toContain("Choose the company this document belongs to.");
+    const company = [...document.querySelectorAll("button")].find((row) => row.textContent === "Example operating B");
+    await act(async () => { company?.click(); await Promise.resolve(); });
+    expect(choose).toHaveBeenCalledWith("deal-1", "co-b");
   });
 });

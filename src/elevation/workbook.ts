@@ -44,6 +44,14 @@ export type FinancialWorkbook = {
   locked?: boolean;
   /** Last web text_value by workbook_lines.id, used for notes and assumptions. */
   textBaselines?: Record<string, string | null>;
+  /** Included operating companies on the shared workbook, used when an import needs a company. */
+  companies?: Array<{ id: string; code: string; name: string; kind: string; included: boolean }>;
+  /** Company that new imported lines should be written to. */
+  importCompanyId?: string | null;
+  /** True when more than one operating company could receive a new imported line. */
+  needsCompanyChoice?: boolean;
+  /** Document name or other hint used to match an import to a company. */
+  importSourceName?: string;
 };
 
 export type PeriodMetrics = {
