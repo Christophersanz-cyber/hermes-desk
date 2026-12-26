@@ -273,9 +273,9 @@ export function demoPipeline(): ElevationPipelineStage[] {
 
 export function demoDocuments(): ElevationDocument[] {
   return [
-    { id: "doc-1", name: "T12 Profit and Loss.pdf", folder: "Financial", mimeType: "application/pdf", byteSize: 842_112, version: 1, createdAt: "2026-12-18T19:00:00.000Z", storagePath: "demo/t12.pdf" },
-    { id: "doc-2", name: "2024 Tax Return.pdf", folder: "Financial", mimeType: "application/pdf", byteSize: 1_204_880, version: 1, createdAt: "2026-12-17T15:40:00.000Z", storagePath: "demo/tax.pdf" },
-    { id: "doc-3", name: "Service contract summary.docx", folder: "Commercial", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", byteSize: 88_040, version: 2, createdAt: "2026-12-16T10:12:00.000Z", storagePath: "demo/contracts.docx" },
+    { id: "doc-1", name: "T12 Profit and Loss.pdf", folder: "Financials", mimeType: "application/pdf", byteSize: 842_112, version: 1, createdAt: "2026-12-18T19:00:00.000Z", storagePath: "demo/t12.pdf" },
+    { id: "doc-2", name: "2024 Tax Return.pdf", folder: "Tax", mimeType: "application/pdf", byteSize: 1_204_880, version: 1, createdAt: "2026-12-17T15:40:00.000Z", storagePath: "demo/tax.pdf" },
+    { id: "doc-3", name: "Service contract summary.docx", folder: "Legal", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", byteSize: 88_040, version: 2, createdAt: "2026-12-16T10:12:00.000Z", storagePath: "demo/contracts.docx" },
     { id: "nda-envelope-demo-env-1", name: "Signed NDA demo-env-1.pdf", folder: "NDA", mimeType: "application/pdf", byteSize: 48_120, version: 1, createdAt: "2026-12-21T16:10:00.000Z", storagePath: "webos-envelope:demo-env-1" },
   ];
 }

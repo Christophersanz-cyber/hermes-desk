@@ -273,6 +273,11 @@ export type ElevationHaloActionResult = {
   message: string;
 };
 
+export type ElevationAuditAdminState = {
+  admin: boolean;
+  locked: boolean;
+};
+
 export type ElevationAuditEntry = {
   id: string;
   kind: string;
