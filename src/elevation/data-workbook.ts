@@ -240,7 +240,12 @@ async function saveWorkbookLines(
     }
   }
   if (!lineTable) return Boolean(companyTable);
-  await client.from(lineTable).delete().eq("workspace_id", workspaceId).eq("deal_id", engagementId);
+  const rows = workbookLineRows(workspaceId, engagementId, workbook);
+  await replaceWorkbookLines(client, lineTable, workspaceId, engagementId, rows);
+  return true;
+}
+
+function workbookLineRows(workspaceId: string, engagementId: string, workbook: FinancialWorkbook): LooseRow[] {
   const rows: LooseRow[] = [];
   for (const [statement, lines] of Object.entries(workbook.cells)) {
     for (const [lineKey, periods] of Object.entries(lines ?? {})) {
@@ -259,11 +264,121 @@ async function saveWorkbookLines(
       }
     }
   }
-  if (rows.length) {
-    const { error } = await client.from(lineTable).insert(rows);
-    if (error && !isMissingTableError(error)) throw error;
+  return rows;
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  const message = error && typeof error === "object" && "message" in error
+    ? String((error as { message: unknown }).message)
+    : error instanceof Error ? error.message : String(error ?? "");
+  const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "";
+  const text = `${code} ${message}`.toLowerCase();
+  return code === "23505" || text.includes("duplicate key") || text.includes("unique constraint") || text.includes("already exists");
+}
+
+async function loadExistingWorkbookLines(
+  client: SupabaseClient,
+  lineTable: string,
+  workspaceId: string,
+  engagementId: string,
+): Promise<LooseRow[]> {
+  const { data, error } = await client
+    .from(lineTable)
+    .select("*")
+    .eq("workspace_id", workspaceId)
+    .eq("deal_id", engagementId)
+    .limit(5000);
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
   }
-  return true;
+  return Array.isArray(data) ? (data as LooseRow[]) : [];
+}
+
+async function insertWorkbookLines(client: SupabaseClient, lineTable: string, rows: LooseRow[]): Promise<void> {
+  if (!rows.length) return;
+  const { error } = await client.from(lineTable).insert(rows);
+  if (error && !isMissingTableError(error)) throw error;
+}
+
+async function deleteWorkbookLineIds(
+  client: SupabaseClient,
+  lineTable: string,
+  workspaceId: string,
+  engagementId: string,
+  ids: string[],
+): Promise<void> {
+  if (!ids.length) return;
+  const { error } = await client
+    .from(lineTable)
+    .delete()
+    .eq("workspace_id", workspaceId)
+    .eq("deal_id", engagementId)
+    .in("id", ids);
+  if (error && !isMissingTableError(error)) throw error;
+}
+
+async function deleteWorkbookLinesForDeal(
+  client: SupabaseClient,
+  lineTable: string,
+  workspaceId: string,
+  engagementId: string,
+): Promise<void> {
+  const { error } = await client.from(lineTable).delete().eq("workspace_id", workspaceId).eq("deal_id", engagementId);
+  if (error && !isMissingTableError(error)) throw error;
+}
+
+async function restoreWorkbookLines(client: SupabaseClient, lineTable: string, snapshot: LooseRow[]): Promise<void> {
+  if (!snapshot.length) return;
+  const { error } = await client.from(lineTable).insert(snapshot.map((row) => ({ ...row })));
+  if (error && !isMissingTableError(error)) throw error;
+}
+
+async function replaceWorkbookLines(
+  client: SupabaseClient,
+  lineTable: string,
+  workspaceId: string,
+  engagementId: string,
+  rows: LooseRow[],
+): Promise<void> {
+  const snapshot = await loadExistingWorkbookLines(client, lineTable, workspaceId, engagementId);
+  const existingIds = snapshot.map((row) => pickString(row, ["id"], "")).filter(Boolean);
+  const canInsertBesideExisting = snapshot.length === 0 || existingIds.length === snapshot.length;
+
+  if (canInsertBesideExisting) {
+    try {
+      await insertWorkbookLines(client, lineTable, rows);
+    } catch (error) {
+      if (!isUniqueViolation(error) || !snapshot.length) throw error;
+      await replaceWorkbookLinesAfterClear(client, lineTable, workspaceId, engagementId, rows, snapshot);
+      return;
+    }
+    await deleteWorkbookLineIds(client, lineTable, workspaceId, engagementId, existingIds);
+    return;
+  }
+
+  await replaceWorkbookLinesAfterClear(client, lineTable, workspaceId, engagementId, rows, snapshot);
+}
+
+async function replaceWorkbookLinesAfterClear(
+  client: SupabaseClient,
+  lineTable: string,
+  workspaceId: string,
+  engagementId: string,
+  rows: LooseRow[],
+  snapshot: LooseRow[],
+): Promise<void> {
+  await deleteWorkbookLinesForDeal(client, lineTable, workspaceId, engagementId);
+  try {
+    await insertWorkbookLines(client, lineTable, rows);
+  } catch (error) {
+    try {
+      await restoreWorkbookLines(client, lineTable, snapshot);
+    } catch {
+      throw error;
+    }
+    throw error;
+  }
 }
 
 export async function saveFinancialWorkbook(
@@ -304,12 +419,7 @@ export async function saveFinancialWorkbook(
       };
     }
   }
-  let savedLines = false;
-  try {
-    savedLines = await saveWorkbookLines(client, cache, workspaceId, engagementId, savedJson ?? next);
-  } catch (error) {
-    if (!savedJson) throw error;
-  }
+  const savedLines = await saveWorkbookLines(client, cache, workspaceId, engagementId, savedJson ?? next);
   if (!savedJson && !savedLines) throw new Error("missing-table");
   return savedJson ?? next;
 }

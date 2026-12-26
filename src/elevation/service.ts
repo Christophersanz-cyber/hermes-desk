@@ -1977,9 +1977,7 @@ export class ElevationService {
       void engagementId;
       const live = await this.gdriveStatus();
       if (live.driveFolder?.connected && !fileId.trim()) {
-        const paths = await this.files.pickFinancialFiles(live.driveFolder?.path);
-        if (!paths.length) throw new Error("No file was selected.");
-        return this.parseFinancialPath(paths[0]!);
+        throw new Error("Choose one or more files from the Elevation Google Drive folder.");
       }
       if (!live.oauthConnected) throw new Error(live.reason || "Choose your Elevation Google Drive folder in Settings → Drives");
       const token = await this.files.gdriveToken();

@@ -257,6 +257,7 @@ export function buildFinancialExtractionPrompt(input: {
     "Spread this imported document into the live workbook only when it is a financial statement.",
     "If the file is an appraisal, inspection, contract, NDA, or any other non-financial document, do not invent or copy figures into the workbook.",
     "For a non-financial document return empty rows and documentKind non-financial.",
+    "If the file is a financial statement, or you cannot tell, and you cannot map figures, return empty rows with documentKind financial or unknown and explain what the advisor should review. Do not mark an unread financial or unknown document as non-financial.",
     "Also return documentType, a useful summary of the key facts in that document, facts as [{label,value}], and issues as [{label,detail}] for anything the advisor should review.",
     "For an appraisal, facts must include the property, appraised value, effective date, and notable findings when those items appear in the document.",
     "Do not write non-financial figures into the workbook. Quote values only as review facts.",

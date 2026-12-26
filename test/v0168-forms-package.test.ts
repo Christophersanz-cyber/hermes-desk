@@ -66,6 +66,8 @@ function memoryClient(store: Store): SupabaseClient {
         const result = runSelect();
         return Promise.resolve({ data: Array.isArray(result.data) ? result.data[0] ?? null : null, error: result.error });
       };
+      let deleting = false;
+      let inFilter: { key: string; values: unknown[] } | null = null;
       chain.insert = (value: LooseRow | LooseRow[]) => {
         const preview = (Array.isArray(value) ? value : [value])[0] ?? {};
         if (store.missing?.has(table) || store.failInsert?.(table, preview)) {
@@ -89,7 +91,24 @@ function memoryClient(store: Store): SupabaseClient {
         inserted = rows;
         return chain;
       };
-      chain.then = (resolve: (value: unknown) => void) => resolve(inserted ? { data: inserted, error: null } : runSelect());
+      chain.delete = () => { deleting = true; return chain; };
+      chain.in = (key: string, values: unknown[]) => { inFilter = { key, values }; return chain; };
+      chain.then = (resolve: (value: unknown) => void) => {
+        if (deleting) {
+          if (store.missing?.has(table)) {
+            resolve({ data: null, error: missingTable(table) });
+            return;
+          }
+          store.tables[table] = (store.tables[table] ?? []).filter((row) => {
+            if (!matches(row, filters)) return true;
+            if (inFilter && !inFilter.values.map(String).includes(String(row[inFilter.key] ?? ""))) return true;
+            return false;
+          });
+          resolve({ data: null, error: null });
+          return;
+        }
+        resolve(inserted ? { data: inserted, error: null } : runSelect());
+      };
       chain.update = () => chain;
       chain.upsert = () => chain;
       return chain;

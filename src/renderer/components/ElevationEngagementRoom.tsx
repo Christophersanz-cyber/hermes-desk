@@ -254,7 +254,7 @@ export function ElevationEngagementRoom({
             const fromBatch = lastImportResults.flatMap((row) => row.review ? [row.review] : []);
             return [...fromBatch, ...persisted.filter((row) => !fromBatch.some((item) => item.id === row.id || item.documentName === row.documentName))];
           })()}
-          financialResults={lastImportResults.filter((row) => row.kind === "financial")}
+          financialResults={lastImportResults.filter((row) => row.kind === "financial" || row.kind === "needs-review")}
           focusDocumentId={focusDocumentId}
           onOpenDocument={(review) => {
             setFocusDocumentId(review.documentId);

@@ -16,7 +16,7 @@ import {
 import type { ElevationHaloLaunch } from "./ElevationHaloPanel";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 import { ElevationDrivePicker, type ElevationDriveFile } from "./ElevationDrivePicker";
-import { classifyImportedDocument, isGenericPeriodLabel } from "../../elevation/financial-document";
+import { classifyImportedDocument, isGenericPeriodLabel, routeHaloImport } from "../../elevation/financial-document";
 import {
   WORKBOOK_LINE_TARGETS,
   buildFinancialExtractionPrompt,
@@ -165,9 +165,12 @@ export function ElevationWorkbookCim({
         return;
       }
       if (action.kind === "folder") {
-        void api?.workbookImportFromGdrive(detail.id).then((result) => {
-          if (!result.ok) { onNotice(result.message); return; }
-          void processImportQueue([result.data]);
+        void api?.workbookImportGdriveFolderFiles(detail.id).then(async (result) => {
+          if (!result.ok) {
+            onNotice(result.message === "No file was selected." ? "Cancelled" : result.message);
+            return;
+          }
+          await processImportQueue(result.data);
         });
         return;
       }
@@ -284,11 +287,31 @@ export function ElevationWorkbookCim({
     if (results.length) onImportResults?.(results);
     const nonFinancial = results.filter((row) => row.kind === "non-financial").length;
     const financial = results.filter((row) => row.kind === "financial").length;
-    if (nonFinancial && financial) {
+    const needsReview = results.filter((row) => row.kind === "needs-review").length;
+    if (needsReview) {
+      onNotice(`Halo could not map ${needsReview} file${needsReview === 1 ? "" : "s"}. Review ${needsReview === 1 ? "it" : "them"} in the workbook and map the rows.`);
+    } else if (nonFinancial && financial) {
       onNotice(`Halo reviewed ${results.length} files. Open Documents for each non-financial summary, and the workbook for the financial spreads.`);
     } else if (nonFinancial) {
       onNotice(`Halo reviewed ${nonFinancial} non-financial document${nonFinancial === 1 ? "" : "s"}. Open Documents to review the summaries.`);
     }
+  }
+
+  function flagUnreadDocument(preview: ElevationImportPreview, reason: string, brain: string): ElevationImportFileResult {
+    setSpreadSummaries((current) => [...current, {
+      countsByStatement: {},
+      periods: preview.periodLabels,
+      flagged: [],
+      skipped: [],
+      brain,
+      appliedCount: 0,
+      haloFailed: reason,
+      manualFallback: false,
+    }]);
+    setManualOpen(true);
+    setImportPreview(preview);
+    onNotice(reason);
+    return { sourceName: preview.sourceName, kind: "needs-review", appliedCount: 0, periods: preview.periodLabels, brain };
   }
 
   async function spreadImportedDocument(preview: ElevationImportPreview): Promise<ElevationImportFileResult | null> {
@@ -334,19 +357,7 @@ export function ElevationWorkbookCim({
         setImportPreview(null);
         return { sourceName: preview.sourceName, kind: "non-financial", review };
       }
-      setSpreadSummaries((current) => [...current, {
-        countsByStatement: {},
-        periods: preview.periodLabels,
-        flagged: [],
-        skipped: [],
-        brain: "",
-        appliedCount: 0,
-        haloFailed: result.message,
-        manualFallback: false,
-      }]);
-      setManualOpen(true);
-      onNotice(result.message);
-      return { sourceName: preview.sourceName, kind: "financial", appliedCount: 0, periods: preview.periodLabels, brain };
+      return flagUnreadDocument(preview, result.message, brain);
     }
     const parsed = parseHaloSpreadJson(result.text);
     if (!parsed.ok) {
@@ -362,21 +373,14 @@ export function ElevationWorkbookCim({
         setImportPreview(null);
         return { sourceName: preview.sourceName, kind: "non-financial", review };
       }
-      setSpreadSummaries((current) => [...current, {
-        countsByStatement: {},
-        periods: preview.periodLabels,
-        flagged: [],
-        skipped: [],
-        brain,
-        appliedCount: 0,
-        haloFailed: parsed.message,
-        manualFallback: false,
-      }]);
-      setManualOpen(true);
-      onNotice(parsed.message);
-      return { sourceName: preview.sourceName, kind: "financial", appliedCount: 0, periods: preview.periodLabels, brain };
+      return flagUnreadDocument(preview, parsed.message, brain);
     }
-    if (classified.kind === "non-financial" || parsed.payload.documentKind === "non-financial" || parsed.payload.rows.length === 0) {
+    const routed = routeHaloImport({
+      classifiedKind: classified.kind,
+      documentKind: parsed.payload.documentKind,
+      rowCount: parsed.payload.rows.length,
+    });
+    if (routed.route === "non-financial") {
       const filed = await fileNonFinancialDocument(preview);
       const review = await saveNonFinancialReview(
         preview,
@@ -389,6 +393,9 @@ export function ElevationWorkbookCim({
       setManualOpen(false);
       onNotice(filed ? `Halo summarized ${preview.sourceName} and filed it in ${filed.folder}.` : `Halo summarized ${preview.sourceName}.`);
       return { sourceName: preview.sourceName, kind: "non-financial", review };
+    }
+    if (routed.route === "needs-review") {
+      return flagUnreadDocument(preview, routed.reason, brain);
     }
     const applied = await api.workbookApplyHaloSpread(detail.id, parsed.payload, brain);
     if (!applied.ok) {

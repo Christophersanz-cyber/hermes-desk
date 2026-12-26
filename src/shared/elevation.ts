@@ -195,7 +195,7 @@ export type ElevationDocumentReview = {
 
 export type ElevationImportFileResult = {
   sourceName: string;
-  kind: "financial" | "non-financial";
+  kind: "financial" | "non-financial" | "needs-review";
   review?: ElevationDocumentReview;
   appliedCount?: number;
   periods?: string[];
