@@ -5,7 +5,6 @@ import {
   emptyWorkbook,
   parseWorkbookJson,
   serializeWorkbook,
-  statementLineDefs,
   type FinancialWorkbook,
   type StatementType,
 } from "./workbook";
@@ -302,195 +301,47 @@ export async function loadFinancialWorkbook(
   const companyWorkbook = companyTable
     ? await loadWorkbookFromCompanies(client, cache, workspaceId, engagementId, companyTable)
     : null;
-  return newerWorkbook(jsonWorkbook, companyWorkbook);
-}
-
-async function saveWorkbookLines(
-  client: SupabaseClient,
-  cache: TableCache,
-  workspaceId: string,
-  engagementId: string,
-  workbook: FinancialWorkbook,
-): Promise<boolean> {
-  const companyTable = await selectTable(client, cache, "workbook_company", WORKBOOK_COMPANY_TABLES);
-  const lineTable = await selectTable(client, cache, "workbook_line", WORKBOOK_LINE_TABLES);
-  if (!companyTable && !lineTable) return false;
-  const companies = companyTable
-    ? await loadAllRows(client, companyTable, [["workspace_id", workspaceId], ["deal_id", engagementId]])
-    : [];
-  if (!lineTable) return Boolean(companyTable);
-  await syncWebWorkbookLines(client, companyTable, lineTable, workspaceId, engagementId, workbook, companies);
-  return true;
-}
-
-function lineLabel(statement: StatementType, lineKey: string): string {
-  return statementLineDefs(statement).find((row) => row.key === lineKey)?.label ?? lineKey;
-}
-
-function webLineShape(statement: StatementType, lineKey: string): { page: string; bucket: string; label: string } {
-  if (statement === "addbacks") return { page: "addbacks", bucket: "addback", label: lineLabel(statement, lineKey) };
-  if (statement === "debt") return { page: "debt", bucket: "debt", label: lineLabel(statement, lineKey) };
-  if (statement === "income" && lineKey === "revenue") return { page: "sde", bucket: "revenue", label: "Revenue" };
-  if (statement === "income" && ["ebitda", "net_income", "taxes", "interest", "depreciation"].includes(lineKey)) {
-    return { page: "sde", bucket: "ebitda", label: lineLabel(statement, lineKey) };
+  const loaded = newerWorkbook(jsonWorkbook, companyWorkbook);
+  if (!loaded) return null;
+  const sharedPresent = await sharedWebWorkbookPresent(client, cache);
+  if (sharedPresent && jsonWorkbook && loaded === jsonWorkbook) {
+    return { ...loaded, sharedWorkbookSynced: false };
   }
-  return { page: "summary", bucket: "display", label: lineLabel(statement, lineKey) };
+  return loaded;
 }
 
-function periodLabelFor(workbook: FinancialWorkbook, periodId: string): string {
-  return workbook.periods.find((row) => row.id === periodId)?.label ?? periodId;
-}
-
-function lineMatchesCell(
-  line: LooseRow,
-  lineKey: string,
-  periodId: string,
-  periodLabel: string,
-  statement?: StatementType,
-): boolean {
-  const period = pickString(line, ["period", "period_id", "period_label"], "");
-  if (period !== periodLabel && period !== periodId) return false;
-  if (pickString(line, ["line_key", "key"], "") === lineKey) return true;
-  return statement === "addbacks" && pickString(line, ["label"], "") === lineKey;
-}
-
-function webBucketAlreadyUsed(
-  existing: LooseRow[],
-  page: string,
-  bucket: string,
-  lineKey: string,
-  periodId: string,
-  periodLabel: string,
-): boolean {
-  if (bucket === "display") return false;
-  return existing.some((line) => {
-    if (pickString(line, ["page"], "") !== page) return false;
-    if (pickString(line, ["bucket"], "") !== bucket) return false;
-    const period = pickString(line, ["period", "period_id", "period_label"], "");
-    if (period !== periodLabel && period !== periodId) return false;
-    return pickString(line, ["line_key", "key"], "") !== lineKey;
-  });
-}
-
-function dollarsToCents(amount: number | null): number | null {
-  if (amount === null || !Number.isFinite(amount)) return null;
-  return Math.round(amount * 100);
-}
-
-async function ensureOperatingCompany(
+async function findJsonWorkbookId(
   client: SupabaseClient,
-  companyTable: string | null,
+  table: string,
   workspaceId: string,
   engagementId: string,
-  companies: LooseRow[],
 ): Promise<string | null> {
-  const operating = companies.find((row) => row.included !== false && pickString(row, ["kind"], "operating") !== "real_estate");
-  if (operating) return pickString(operating, ["id"], "") || null;
-  if (companies[0]) return pickString(companies[0], ["id"], "") || null;
-  if (!companyTable) return null;
-  const payload = {
-    workspace_id: workspaceId,
-    deal_id: engagementId,
-    code: "MAIN",
-    name: "Operating company",
-    kind: "operating",
-    included: true,
-    sample: false,
-    position: 0,
-  };
-  const { data, error } = await client.from(companyTable).insert(payload).select("id").limit(1);
-  if (error && !isMissingTableError(error)) throw error;
-  const row = Array.isArray(data) && data[0] ? (data[0] as LooseRow) : null;
-  const insertedId = row ? pickString(row, ["id"], "") : "";
-  if (insertedId) return insertedId;
-  const created = await loadAllRows(client, companyTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
-  return created[0] ? pickString(created[0], ["id"], "") || null : null;
-}
-
-async function syncWebWorkbookLines(
-  client: SupabaseClient,
-  companyTable: string | null,
-  lineTable: string,
-  workspaceId: string,
-  engagementId: string,
-  workbook: FinancialWorkbook,
-  companies: LooseRow[],
-): Promise<void> {
-  const existing = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
-  const operating = companies.filter((row) => row.included !== false && pickString(row, ["kind"], "operating") !== "real_estate");
-  const operatingCount = operating.length;
-  const multiCompany = operatingCount > 1;
-  const companyId = multiCompany ? null : await ensureOperatingCompany(client, companyTable, workspaceId, engagementId, companies);
-  const operatingIds = new Set(operating.map((row) => pickString(row, ["id"], "")).filter(Boolean));
-  const inserts: LooseRow[] = [];
-
-  const cells: Array<{ statement: StatementType; lineKey: string; periodId: string; amount: number | null }> = [];
-  for (const [statement, lines] of Object.entries(workbook.cells)) {
-    for (const [lineKey, periods] of Object.entries(lines ?? {})) {
-      for (const [periodId, amount] of Object.entries(periods ?? {})) {
-        cells.push({
-          statement: statement as StatementType,
-          lineKey,
-          periodId,
-          amount: amount === undefined ? null : amount,
-        });
-      }
-    }
-  }
-  for (const addBack of workbook.addBacks) {
-    for (const [periodId, amount] of Object.entries(addBack.values ?? {})) {
-      cells.push({
-        statement: "addbacks",
-        lineKey: addBack.label,
-        periodId,
-        amount: amount === undefined ? null : amount,
-      });
-    }
-  }
-
-  for (const cell of cells) {
-    const periodLabel = periodLabelFor(workbook, cell.periodId);
-    const matches = existing.filter((line) => lineMatchesCell(line, cell.lineKey, cell.periodId, periodLabel, cell.statement));
-    const writable = multiCompany
-      ? matches.filter((line) => !pickString(line, ["company_id"], ""))
-      : matches.filter((line) => {
-        const lineCompany = pickString(line, ["company_id"], "");
-        return !lineCompany || operatingIds.size === 0 || operatingIds.has(lineCompany);
-      });
-    if (writable.length === 1) {
-      const id = pickString(writable[0]!, ["id"], "");
-      if (!id) continue;
-      const { error } = await client.from(lineTable).update({ amount_cents: dollarsToCents(cell.amount) }).eq("id", id);
-      if (error && !isMissingTableError(error)) throw error;
+  for (const column of ["engagement_id", "deal_id"] as const) {
+    const { data, error } = await client
+      .from(table)
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq(column, engagementId)
+      .limit(1);
+    if (error) {
+      if (isMissingTableError(error)) return null;
       continue;
     }
-    if (writable.length > 1 || matches.length > 0) continue;
-    if (cell.amount === null || multiCompany) continue;
-    let shape = webLineShape(cell.statement, cell.lineKey);
-    if (webBucketAlreadyUsed(existing, shape.page, shape.bucket, cell.lineKey, cell.periodId, periodLabel)) {
-      shape = { page: "summary", bucket: "display", label: shape.label };
-    }
-    inserts.push({
-      workspace_id: workspaceId,
-      deal_id: engagementId,
-      company_id: companyId,
-      page: shape.page,
-      line_key: cell.lineKey,
-      period: periodLabel,
-      label: shape.label,
-      amount_cents: dollarsToCents(cell.amount),
-      bucket: shape.bucket,
-      sign: 1,
-      editable: true,
-      position: inserts.length,
-    });
+    const row = Array.isArray(data) && data[0] ? (data[0] as LooseRow) : null;
+    const id = row ? pickString(row, ["id"], "") : "";
+    if (id) return id;
   }
-
-  if (inserts.length) {
-    const { error } = await client.from(lineTable).insert(inserts);
-    if (error && !isMissingTableError(error)) throw error;
-  }
+  return null;
 }
+
+async function sharedWebWorkbookPresent(client: SupabaseClient, cache: TableCache): Promise<boolean> {
+  const companyTable = await selectTable(client, cache, "workbook_company", WORKBOOK_COMPANY_TABLES);
+  const lineTable = await selectTable(client, cache, "workbook_line", WORKBOOK_LINE_TABLES);
+  return Boolean(companyTable || lineTable);
+}
+
+export const WEB_WORKBOOK_UNCHANGED =
+  "Saved on this desk. The web workbook was not updated.";
 
 export async function saveFinancialWorkbook(
   client: SupabaseClient,
@@ -501,7 +352,13 @@ export async function saveFinancialWorkbook(
   workbook: FinancialWorkbook,
 ): Promise<FinancialWorkbook> {
   const updatedAt = new Date().toISOString();
-  const next = { ...workbook, syncPending: false, updatedAt };
+  const sharedPresent = await sharedWebWorkbookPresent(client, cache);
+  const next = {
+    ...workbook,
+    syncPending: false,
+    updatedAt,
+    sharedWorkbookSynced: sharedPresent ? false : true,
+  };
   let savedJson: FinancialWorkbook | null = null;
   const table = await selectTable(client, cache, "financial_workbook", FINANCIAL_WORKBOOK_TABLES);
   if (table) {
@@ -515,10 +372,11 @@ export async function saveFinancialWorkbook(
       updated_at: updatedAt,
       updated_by: userId,
     };
-    if (workbook.workbookId) {
-      const { error } = await client.from(table).update(base).eq("id", workbook.workbookId);
+    const existingId = await findJsonWorkbookId(client, table, workspaceId, engagementId);
+    if (existingId) {
+      const { error } = await client.from(table).update(base).eq("id", existingId);
       if (error) throw error;
-      savedJson = { ...next, workbookId: workbook.workbookId };
+      savedJson = { ...next, workbookId: existingId };
     } else {
       const { data, error } = await client.from(table).insert({ ...base, created_by: userId }).select("id,updated_at").limit(1);
       if (error) throw error;
@@ -530,14 +388,12 @@ export async function saveFinancialWorkbook(
       };
     }
   }
-  let savedLines = false;
-  try {
-    savedLines = await saveWorkbookLines(client, cache, workspaceId, engagementId, savedJson ?? next);
-  } catch (error) {
-    if (!savedJson) throw error;
+  if (!savedJson) {
+    throw new Error(sharedPresent
+      ? "The desk workbook could not be saved remotely, and the web workbook was left unchanged."
+      : "missing-table");
   }
-  if (!savedJson && !savedLines) throw new Error("missing-table");
-  return savedJson ?? next;
+  return savedJson;
 }
 
 export async function loadCimSections(

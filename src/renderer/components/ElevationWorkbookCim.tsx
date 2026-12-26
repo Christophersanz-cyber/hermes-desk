@@ -30,6 +30,20 @@ type SpreadSummaryView = ElevationHaloSpreadApplyResult["summary"] & { haloFaile
 
 type SubView = "workbook" | "cim";
 
+function workbookSaveNotice(workbook: ElevationWorkbookBundle["workbook"], action = "Saved"): string {
+  if (workbook.syncPending) {
+    return action === "Saved"
+      ? "Desk copy saved locally. Remote save is pending, and the web workbook was not updated."
+      : `${action} on this desk. Remote save is pending, and the web workbook was not updated.`;
+  }
+  if (workbook.sharedWorkbookSynced === false) {
+    return action === "Saved"
+      ? "Saved on this desk. The web workbook was not updated."
+      : `${action} on this desk. The web workbook was not updated.`;
+  }
+  return action === "Saved" ? "Saved to workbook." : `${action} to workbook.`;
+}
+
 function formatPct(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "—";
   return `${value.toFixed(1)}%`;
@@ -222,11 +236,11 @@ export function ElevationWorkbookCim({
     if (!api || !bundle) return;
     const cleaned = raw.trim().replace(/[$,]/g, "");
     const value = cleaned === "" ? null : Number(cleaned);
-  if (cleaned !== "" && !Number.isFinite(value)) return;
+    if (cleaned !== "" && !Number.isFinite(value)) return;
     void api.workbookSaveCell(detail.id, statement, lineKey, periodId, value).then((result) => {
       if (!result.ok) { onNotice(result.message); return; }
       setBundle(result.data);
-      onNotice("Saved to workbook.");
+      onNotice(workbookSaveNotice(result.data.workbook));
     });
   }
 
@@ -415,7 +429,11 @@ export function ElevationWorkbookCim({
     setBundle(applied.data.bundle);
     setSpreadSummaries((current) => [...current, applied.data.summary]);
     setImportPreview(preview);
-    onNotice("Halo spread the document into the workbook. Review the summary above the grid.");
+    onNotice(applied.data.bundle.workbook.syncPending
+      ? "Halo spread the document into the desk workbook for review. Remote save is pending, and the web workbook was not updated."
+      : applied.data.bundle.workbook.sharedWorkbookSynced === false
+        ? "Halo spread the document into the desk workbook for review. The web workbook was not updated."
+        : "Halo spread the document into the workbook. Review the summary above the grid.");
     return {
       sourceName: preview.sourceName,
       kind: "financial",
@@ -441,7 +459,10 @@ export function ElevationWorkbookCim({
         <button type="button" className={subView === "workbook" ? "on" : ""} onClick={() => setSubView("workbook")}>Financial Workbook</button>
         <button type="button" className={subView === "cim" ? "on" : ""} onClick={() => setSubView("cim")}>CIM Builder</button>
       </nav>
-      {bundle?.workbook.syncPending && <p className="meta">Offline / pending sync · cached under %APPDATA%\\My Bot\\elevation\\workbooks</p>}
+      {bundle?.workbook.syncPending && <p className="meta">Desk copy saved locally. Remote save is pending, and the web workbook was not updated. Cached under %APPDATA%\\My Bot\\elevation\\workbooks</p>}
+      {!bundle?.workbook.syncPending && bundle?.workbook.sharedWorkbookSynced === false && (
+        <p className="meta">Saved on this desk. The web workbook was not updated.</p>
+      )}
       {periods.some((period) => isGenericPeriodLabel(period.label)) && (
         <p className="meta">These columns still use generic names from an older import. Import the financial statement again so Halo can place the real years.</p>
       )}
@@ -530,7 +551,9 @@ export function ElevationWorkbookCim({
                   setBundle(result.data);
                   setSpreadSummaries([]);
                   setImportPreview(null);
-                  onNotice("Import undone. The workbook is restored.");
+                  onNotice(result.data.workbook.sharedWorkbookSynced === false
+                    ? "Import undone on this desk. The web workbook was not updated."
+                    : "Import undone. The workbook is restored.");
                 });
               }}
             />
@@ -609,7 +632,7 @@ export function ElevationWorkbookCim({
                     if (!result.ok) { onNotice(result.message); return; }
                     setBundle(result.data);
                     setImportPreview(null);
-                    onNotice("Import applied to workbook.");
+                    onNotice(workbookSaveNotice(result.data.workbook, "Import applied"));
                   });
                 }}
               />

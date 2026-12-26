@@ -526,6 +526,8 @@ export type ElevationFinancialWorkbook = {
   };
   advisorNote?: string;
   syncPending: boolean;
+  /** False when this desk save did not update the shared web workbook. */
+  sharedWorkbookSynced?: boolean;
   source: "supabase" | "cache" | "default";
 };
 

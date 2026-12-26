@@ -32,6 +32,8 @@ export type FinancialWorkbook = {
   };
   advisorNote?: string;
   syncPending: boolean;
+  /** False when this desk save did not update the shared web workbook. */
+  sharedWorkbookSynced?: boolean;
 };
 
 export type PeriodMetrics = {

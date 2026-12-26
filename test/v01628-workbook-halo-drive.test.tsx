@@ -222,10 +222,10 @@ function webLine(partial: LooseRow): LooseRow {
 }
 
 describe("v0.16.28 workbook line save safety", () => {
-  it("updates shared web lines in place and keeps monthly, loan, and assumption rows", async () => {
+  it("saves the desk workbook and leaves shared web rows unchanged", async () => {
     const store: Store = {
-      missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
       tables: {
+        financial_workbooks: [],
         workbook_companies: [{
           id: "co-1",
           workspace_id: "ws-1",
@@ -236,28 +236,38 @@ describe("v0.16.28 workbook line save safety", () => {
           included: true,
         }],
         workbook_lines: [
-          webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+          webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000, status: "accepted" }),
+          webLine({ id: "line-interest-debt", page: "debt", line_key: "interest", label: "Interest", bucket: "debt", amount_cents: 220000 }),
           webLine({ id: "line-month", page: "monthly", line_key: "Jan", label: "Jan", bucket: "monthly", amount_cents: 250000 }),
           webLine({ id: "line-loan", company_id: null, page: "loan", line_key: "request", label: "Requested amount", bucket: "loan", amount_cents: 120000000 }),
           webLine({ id: "line-assume", company_id: null, page: "assumptions", line_key: "sde_multiple", label: "SDE multiple", bucket: "assumption", amount_cents: null, text_value: "2.4 to 3.1" }),
           webLine({ id: "line-re", page: "real-estate", line_key: "normalized_cash_flow", label: "Normalized cash flow", bucket: "display", amount_cents: 17700000 }),
+          webLine({ id: "line-rejected", page: "addbacks", line_key: "officers", label: "Officer compensation", bucket: "addback", amount_cents: 1800000, status: "rejected" }),
         ],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: true }],
+        workbook_audit: [],
       },
     };
-    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
+    const before = JSON.stringify(store.tables.workbook_lines);
+    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...savedWorkbook(),
+      cells: { income: { revenue: { fy24: 500 }, interest: { fy24: 40 }, cogs: { fy24: 200 } } },
+    });
     expect(saved.cells.income?.revenue?.fy24).toBe(500);
-    expect(store.tables.workbook_lines?.find((row) => row.id === "line-rev")?.amount_cents).toBe(50000);
-    expect(store.tables.workbook_lines?.find((row) => row.id === "line-month")?.amount_cents).toBe(250000);
-    expect(store.tables.workbook_lines?.find((row) => row.id === "line-loan")?.amount_cents).toBe(120000000);
-    expect(store.tables.workbook_lines?.find((row) => row.id === "line-assume")?.text_value).toBe("2.4 to 3.1");
-    expect(store.tables.workbook_lines?.find((row) => row.id === "line-re")?.amount_cents).toBe(17700000);
-    expect(store.tables.workbook_lines?.some((row) => row.line_key === "cogs" && row.bucket === "display")).toBe(true);
-    expect(store.tables.workbook_lines?.every((row) => row.page && row.line_key && row.label && row.bucket)).toBe(true);
+    expect(saved.syncPending).toBe(false);
+    expect(saved.sharedWorkbookSynced).toBe(false);
+    expect(store.tables.financial_workbooks).toHaveLength(1);
+    expect(JSON.stringify(store.tables.workbook_lines)).toBe(before);
+    expect(store.tables.workbook_companies).toHaveLength(1);
+    expect(store.tables.workbook_audit).toHaveLength(0);
+    expect(store.tables.workbook_locks?.[0]?.locked).toBe(true);
     const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
-    expect(loaded?.cells.income?.revenue?.FY2024).toBe(500);
+    expect(loaded?.cells.income?.revenue?.fy24).toBe(500);
+    expect(loaded?.sharedWorkbookSynced).toBe(false);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-rev")?.amount_cents).toBe(10000);
   });
 
-  it("keeps existing web rows when a new line insert fails", async () => {
+  it("does not write web rows when the desk JSON tables are missing", async () => {
     const store: Store = {
       missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
       tables: {
@@ -273,33 +283,32 @@ describe("v0.16.28 workbook line save safety", () => {
           webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
         ],
       },
-      failInsert: (table) => table === "workbook_lines",
     };
-    await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook())).rejects.toThrow(/insert failed/);
+    await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook()))
+      .rejects.toThrow(/web workbook was left unchanged/);
     expect(store.tables.workbook_lines).toHaveLength(1);
-    expect(store.tables.workbook_lines?.[0]?.id).toBe("line-rev");
-    expect(store.tables.workbook_lines?.[0]?.line_key).toBe("revenue");
+    expect(store.tables.workbook_lines?.[0]?.amount_cents).toBe(10000);
+    expect(store.tables.workbook_companies).toHaveLength(1);
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    expect(loaded?.cells.income?.revenue?.FY2024).toBe(100);
   });
 
-  it("creates a company with code, name, and kind when the deal has none", async () => {
+  it("does not create web companies or lines from a desk save", async () => {
     const store: Store = {
-      missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
       tables: {
+        financial_workbooks: [],
         workbook_companies: [],
         workbook_lines: [],
       },
     };
-    await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
-    expect(store.tables.workbook_companies?.[0]).toMatchObject({
-      code: "MAIN",
-      name: "Operating company",
-      kind: "operating",
-    });
-    expect(store.tables.workbook_companies?.[0]?.updated_at).toBeUndefined();
-    expect(store.tables.workbook_lines?.some((row) => row.line_key === "revenue" && row.amount_cents === 50000 && row.page === "sde")).toBe(true);
+    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
+    expect(saved.sharedWorkbookSynced).toBe(false);
+    expect(store.tables.workbook_companies).toHaveLength(0);
+    expect(store.tables.workbook_lines).toHaveLength(0);
+    expect(store.tables.financial_workbooks).toHaveLength(1);
   });
 
-  it("does not overwrite per-company web figures when more than one operating company exists", async () => {
+  it("keeps per-company web figures when more than one operating company exists", async () => {
     const store: Store = {
       missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
       tables: {
@@ -313,11 +322,12 @@ describe("v0.16.28 workbook line save safety", () => {
         ],
       },
     };
-    await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
-    expect(store.tables.workbook_lines?.find((row) => row.id === "line-a")?.amount_cents).toBe(10000);
-    expect(store.tables.workbook_lines?.find((row) => row.id === "line-b")?.amount_cents).toBe(20000);
     const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
     expect(loaded?.cells.income?.revenue?.FY2024).toBe(300);
+    await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook()))
+      .rejects.toThrow(/web workbook was left unchanged/);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-a")?.amount_cents).toBe(10000);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-b")?.amount_cents).toBe(20000);
   });
 
   it("reads every line when the table has more than 1000 rows", async () => {
@@ -353,34 +363,7 @@ describe("v0.16.28 workbook line save safety", () => {
     };
     const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
     expect(loaded?.cells.income?.revenue?.FY2024).toBe(100);
-    await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
-    expect(store.tables.workbook_lines).toHaveLength(1002);
-    expect(store.tables.workbook_lines?.find((row) => row.id === "line-1000")?.amount_cents).toBe(50000);
-  });
-
-  it("keeps a successful JSON save when line sync fails", async () => {
-    const store: Store = {
-      tables: {
-        financial_workbooks: [],
-        workbook_companies: [{
-          id: "co-1",
-          workspace_id: "ws-1",
-          deal_id: "deal-1",
-          code: "MAIN",
-          name: "Operating company",
-          kind: "operating",
-        }],
-        workbook_lines: [
-          webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
-        ],
-      },
-      failUpdate: (table) => table === "workbook_lines",
-    };
-    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
-    expect(saved.syncPending).toBe(false);
-    expect(saved.cells.income?.revenue?.fy24).toBe(500);
-    expect(store.tables.financial_workbooks).toHaveLength(1);
-    expect(store.tables.workbook_lines?.[0]?.amount_cents).toBe(10000);
+    expect(store.tables.workbook_lines).toHaveLength(1001);
   });
 });
 
