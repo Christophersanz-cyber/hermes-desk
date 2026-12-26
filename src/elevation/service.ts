@@ -147,9 +147,14 @@ import {
   restoreEngagementRecord,
 } from "./engagement-lifecycle";
 import { dataRoomShareLabels, type ElevationDataRoomDocument } from "../shared/data-room";
+import { postManagedDocument } from "./document-manage";
 import type { ElevationAuditAdminState } from "../shared/elevation";
 import {
   demoAddDocument,
+  demoClassifyName,
+  demoDeleteDocument,
+  demoMoveDocument,
+  demoRenameDocument,
   demoArchiveEngagement,
   demoCommandEngagements,
   demoCreateEngagement,
@@ -1101,8 +1106,10 @@ export class ElevationService {
         createdAt: new Date().toISOString(),
         storagePath: "demo/upload.pdf",
       };
-      demoAddDocument(engagementId, document);
-      return Promise.resolve({ ok: true as const, data: [document] });
+      const filed = demoClassifyName(document.name);
+      const placed = { ...document, name: filed.folder ? filed.name : document.name, folder: filed.folder || document.folder };
+      demoAddDocument(engagementId, placed);
+      return Promise.resolve({ ok: true as const, data: [placed] });
     }
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
@@ -1114,12 +1121,13 @@ export class ElevationService {
         const local = elevationLocalFilePath(filePath);
         const bytes = await this.files.readFile(local);
         const name = path.basename(local);
-        uploaded.push(await uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
+        const saved = await uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
           name,
           folder: folder.trim().slice(0, 200) || "Advisor uploads",
           mimeType: this.guessMime(name),
           bytes,
-        }));
+        });
+        uploaded.push(await this.classifyUploadedDocument(saved));
       }
       return uploaded;
     });
@@ -1182,12 +1190,96 @@ export class ElevationService {
       const { userId } = await this.actor();
       const downloaded = await this.files.gdriveDownload(chosenId);
       if (!downloaded) throw new Error("Could not download the Drive file.");
-      return uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
+      const saved = await uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
         name: downloaded.name,
         folder: folder.trim().slice(0, 200) || "Google Drive",
         mimeType: downloaded.mimeType,
         bytes: downloaded.bytes,
       });
+      return this.classifyUploadedDocument(saved);
+    });
+  }
+
+  private async classifyUploadedDocument(document: ElevationDocument): Promise<ElevationDocument> {
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return document;
+    const classified = await postManagedDocument({
+      token: token.token,
+      body: { action: "classify", documentId: document.id },
+    });
+    if (!classified.ok || !("folder" in classified.data)) return document;
+    return { ...document, name: classified.data.name, folder: classified.data.folder };
+  }
+
+  renameDocument(documentId: string, name: string) {
+    if (elevationDemoActive()) {
+      try {
+        return Promise.resolve({ ok: true as const, data: demoRenameDocument(documentId, name) });
+      } catch (error) {
+        return Promise.resolve({ ok: false as const, code: "error" as const, message: error instanceof Error ? error.message : "The document could not be renamed.", retryable: false });
+      }
+    }
+    return this.mutateDocument({ action: "rename", documentId, name });
+  }
+
+  moveDocument(documentId: string, folder: string) {
+    if (elevationDemoActive()) {
+      try {
+        return Promise.resolve({ ok: true as const, data: demoMoveDocument(documentId, folder) });
+      } catch (error) {
+        return Promise.resolve({ ok: false as const, code: "error" as const, message: error instanceof Error ? error.message : "The document could not be moved.", retryable: false });
+      }
+    }
+    return this.mutateDocument({ action: "move", documentId, folder });
+  }
+
+  deleteDocument(documentId: string, confirmName: string) {
+    if (elevationDemoActive()) {
+      try {
+        demoDeleteDocument(documentId, confirmName);
+        return Promise.resolve({ ok: true as const, data: true as const });
+      } catch (error) {
+        return Promise.resolve({ ok: false as const, code: "error" as const, message: error instanceof Error ? error.message : "The document could not be deleted.", retryable: false });
+      }
+    }
+    return wrapElevation(async () => {
+      const token = await this.advisorAccessToken();
+      if (!token.ok) throw new Error(token.message);
+      const result = await postManagedDocument({ token: token.token, body: { action: "delete", documentId, confirmName } });
+      if (!result.ok) throw new Error(result.message);
+      return true as const;
+    });
+  }
+
+  removeWorkspaceTemplate(itemId: string, confirmTitle: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.removeTemplate(itemId, confirmTitle));
+    return wrapElevation(async () => {
+      if (itemId.startsWith("builtin:") || itemId.startsWith("shipped:")) throw new Error("Built-in templates stay in the library.");
+      const token = await this.advisorAccessToken();
+      if (!token.ok) throw new Error(token.message);
+      const result = await postManagedDocument({ token: token.token, body: { action: "remove-template", itemId, confirmTitle } });
+      if (!result.ok) throw new Error(result.message);
+      return true as const;
+    });
+  }
+
+  private mutateDocument(body: Record<string, unknown>) {
+    return wrapElevation(async () => {
+      const token = await this.advisorAccessToken();
+      if (!token.ok) throw new Error(token.message);
+      const result = await postManagedDocument({ token: token.token, body });
+      if (!result.ok) throw new Error(result.message);
+      if (!("folder" in result.data)) throw new Error("The document could not be updated.");
+      return {
+        id: result.data.id,
+        name: result.data.name,
+        folder: result.data.folder,
+        mimeType: "application/octet-stream",
+        byteSize: 0,
+        version: 1,
+        createdAt: null,
+        storagePath: "",
+      };
     });
   }
 

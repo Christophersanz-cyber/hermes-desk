@@ -1861,6 +1861,70 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01635") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1100);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      desk.updateSettings({ theme: "dark", themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+      const save = async (name: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").trim() === ${JSON.stringify(text)} || (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Data Room");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("data-room.png");
+      await clickText("button", "Rename");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await save("data-room-rename.png");
+      await clickText("button", "Cancel");
+      await clickText("button", "Delete");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await save("data-room-delete-confirm.png");
+      await clickText("button", "Cancel");
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Forms & Templates");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await contents.executeJavaScript(`(() => {
+        const buttons = [...document.querySelectorAll("button")].filter((item) => (item.textContent || "").trim() === "Remove");
+        const target = buttons[0];
+        if (target) { target.scrollIntoView({ block: "center" }); target.click(); }
+        return Boolean(target);
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await contents.executeJavaScript(`document.querySelector(".elevation-main, .elevation-workspace, main")?.scrollTo?.(0, 0); window.scrollTo(0, 0); document.querySelector('[aria-label="Confirm template title"]')?.scrollIntoView({ block: "center" });`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save("templates-remove-confirm.png");
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Engagements");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText("tbody tr, button", "Acme HVAC");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await clickText("button", "Documents");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("deal-documents-manage.png");
+    } catch (error) {
+      writeFileSync(path.join(out, "capture-error.txt"), error instanceof Error ? (error.stack || error.message) : String(error));
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01634") {
     try {
       if (mainWindow) {

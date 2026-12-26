@@ -39,6 +39,10 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:documents-upload-local", wrap((engagementId, folder) => service.uploadFromLocal(String(engagementId ?? ""), String(folder ?? ""))));
   ipcMain.handle("elevation:documents-save-local", wrap((engagementId, documentId) => service.saveDocumentToLocal(String(engagementId ?? ""), String(documentId ?? ""))));
   ipcMain.handle("elevation:documents-import-gdrive", wrap((engagementId, folder, fileId) => service.importFromGdrive(String(engagementId ?? ""), String(folder ?? ""), String(fileId ?? ""))));
+  ipcMain.handle("elevation:documents-rename", wrap((documentId, name) => service.renameDocument(String(documentId ?? ""), String(name ?? ""))));
+  ipcMain.handle("elevation:documents-move", wrap((documentId, folder) => service.moveDocument(String(documentId ?? ""), String(folder ?? ""))));
+  ipcMain.handle("elevation:documents-delete", wrap((documentId, confirmName) => service.deleteDocument(String(documentId ?? ""), String(confirmName ?? ""))));
+  ipcMain.handle("elevation:templates-remove", wrap((itemId, confirmTitle) => service.removeWorkspaceTemplate(String(itemId ?? ""), String(confirmTitle ?? ""))));
   ipcMain.handle("elevation:contacts", wrap((engagementId) => service.listContacts(String(engagementId ?? ""))));
   ipcMain.handle("elevation:contact-save", wrap((engagementId, contact) => service.saveContact(String(engagementId ?? ""), contact as never)));
   ipcMain.handle("elevation:contact-delete", wrap((participantId) => service.deleteContact(String(participantId ?? ""))));

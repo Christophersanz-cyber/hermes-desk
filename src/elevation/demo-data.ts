@@ -990,6 +990,19 @@ export const elevationDemo = {
     void WEB_OS_DESKTOP_COPY;
     return ok({ folder: "C:\\Elevation HFC\\Deals\\NDA", file: `C:\\Elevation HFC\\Deals\\NDA\\${fileName}` });
   },
+  removeTemplate: (itemId: string, confirmTitle: string) => {
+    if (elevationDemoMissingLibrary()) return missingLibrary<true>();
+    if (itemId.startsWith("builtin:") || itemId.startsWith("shipped:")) {
+      return { ok: false as const, code: "error" as const, message: "Built-in templates stay in the library.", retryable: false };
+    }
+    const item = demoTemplates.find((row) => row.id === itemId);
+    if (!item) return { ok: false as const, code: "error" as const, message: "Template not found.", retryable: false };
+    if (confirmTitle.trim() !== item.title.trim()) {
+      return { ok: false as const, code: "error" as const, message: "Type the exact template title to confirm removal.", retryable: false };
+    }
+    demoTemplates = demoTemplates.filter((row) => row.id !== itemId);
+    return ok(true as const);
+  },
   uploadTemplates: (input: ElevationTemplateUpload) => {
     if (elevationDemoMissingLibrary()) return missingLibrary<ElevationLibraryItem[]>();
     const item: ElevationLibraryItem = {

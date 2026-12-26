@@ -171,6 +171,47 @@ export function demoAddDocument(id: string, doc: ElevationDocument): void {
   deal.documents = [doc, ...deal.documents];
 }
 
+export function demoClassifyName(name: string): { name: string; folder: string } {
+  const lower = name.toLowerCase();
+  if (lower.includes("tax") || lower.includes("1120") || lower.includes("1065")) {
+    return { name: name.replace(/\.[^.]+$/, "") + " filed tax return" + (name.includes(".") ? name.slice(name.lastIndexOf(".")) : ""), folder: "Tax" };
+  }
+  if (lower.includes("lease")) return { name, folder: "Legal" };
+  if (lower.includes("p&l") || lower.includes("profit") || lower.includes("balance")) return { name, folder: "Financials" };
+  return { name, folder: "" };
+}
+
+export function demoRenameDocument(documentId: string, name: string): ElevationDocument {
+  for (const deal of deals) {
+    const row = deal.documents.find((item) => item.id === documentId);
+    if (!row) continue;
+    row.name = name.trim();
+    return { ...row };
+  }
+  throw new Error("Document not found.");
+}
+
+export function demoMoveDocument(documentId: string, folder: string): ElevationDocument {
+  for (const deal of deals) {
+    const row = deal.documents.find((item) => item.id === documentId);
+    if (!row) continue;
+    row.folder = folder;
+    return { ...row };
+  }
+  throw new Error("Document not found.");
+}
+
+export function demoDeleteDocument(documentId: string, confirmName: string): void {
+  for (const deal of deals) {
+    const row = deal.documents.find((item) => item.id === documentId);
+    if (!row) continue;
+    if (confirmName.trim() !== row.name.trim()) throw new Error("Type the exact document name to confirm delete.");
+    deal.documents = deal.documents.filter((item) => item.id !== documentId);
+    return;
+  }
+  throw new Error("Document not found.");
+}
+
 export function demoDealContacts(id: string): ElevationContact[] {
   return (deals.find((row) => row.detail.id === id)?.contacts ?? []).map((row) => ({ ...row }));
 }
