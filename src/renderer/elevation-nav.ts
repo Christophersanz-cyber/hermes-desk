@@ -22,6 +22,7 @@ export type ElevationDealTab =
   | "overview"
   | "documents"
   | "portal"
+  | "buyers"
   | "contacts"
   | "ownership"
   | "questions"
@@ -60,6 +61,7 @@ export const ELEVATION_DEAL_TABS: { id: ElevationDealTab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "documents", label: "Documents" },
   { id: "portal", label: "Portals & NDAs" },
+  { id: "buyers", label: "Buyers" },
   { id: "contacts", label: "Contacts & Q&A" },
   { id: "ownership", label: "Ownership" },
   { id: "questions", label: "Client Questions" },
@@ -83,7 +85,7 @@ export const ELEVATION_DEAL_HUBS: {
 }[] = [
   { id: "overview", label: "Overview", tabs: [{ id: "overview", label: "Summary" }, { id: "checklist", label: "Checklist" }] },
   { id: "documents", label: "Documents", tabs: [{ id: "documents", label: "Documents" }, { id: "package", label: "Deal Package" }] },
-  { id: "portal", label: "Portals & NDAs", tabs: [{ id: "portal", label: "Portals & NDAs" }] },
+  { id: "portal", label: "Portals & NDAs", tabs: [{ id: "portal", label: "Portals & NDAs" }, { id: "buyers", label: "Buyers" }] },
   { id: "contacts", label: "Contacts & Q&A", tabs: [{ id: "contacts", label: "Contacts & Closing" }, { id: "ownership", label: "Ownership" }, { id: "questions", label: "Client Questions" }] },
   { id: "workbook", label: "Workbook & Halo", tabs: [{ id: "workbook", label: "Workbook & CIM" }, { id: "halo", label: "Halo AI" }, { id: "analysis", label: "Analysis" }, { id: "spread", label: "Spread" }] },
   { id: "loans", label: "Loans & Underwriting", tabs: [{ id: "loans", label: "Loans & Underwriting" }] },

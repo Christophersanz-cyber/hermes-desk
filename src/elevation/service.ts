@@ -89,6 +89,8 @@ import {
   fetchRelationships,
   saveDealOwnershipRemote,
 } from "./clients-pipeline";
+import { fetchBuyersBoard, postBuyersAction } from "./buyers-portal";
+import type { DeskBuyersBoard } from "../shared/buyers-portal";
 import type { HaloDeskAnalysis } from "../shared/halo-analysis";
 import {
   allowedWebOsDesktopUrl,
@@ -1338,6 +1340,39 @@ export class ElevationService {
     const token = await this.advisorAccessToken();
     if (!token.ok) return this.desktopFail(token);
     const result = await fetchRelationships({ token: token.token });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async buyersBoard(dealId: string) {
+    if (elevationDemoActive()) {
+      return {
+        ok: true as const,
+        data: {
+          buyers: [{ id: "demo-buyer-1", organization: "Example Buyer LLC", contactName: "Riley Chen", email: "buyer@examplehvac.test", tier: "teaser", ndaSigned: false, revoked: false }],
+          pendingInvites: [{ id: "demo-buyer-invite", organization: "Summit Plumbing Group", contactName: "Sam Ortiz", email: "sam@examplebuyer.test", tier: "teaser", expiresAt: "2027-01-09T12:00:00.000Z" }],
+          qualifications: [{ id: "demo-buyer-qual", title: "Buyer qualification", detail: "Example Buyer LLC · funds confirmed for the asking range.", createdAt: "2026-12-20T12:00:00.000Z" }],
+          questions: [{ id: "demo-buyer-q", title: "Buyer question", detail: "Is the service fleet included?", createdAt: "2026-12-20T12:00:00.000Z" }],
+          tours: [],
+          cpaLinks: [],
+        } satisfies DeskBuyersBoard,
+      };
+    }
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchBuyersBoard({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async buyersAction(dealId: string, body: Record<string, unknown>) {
+    if (elevationDemoActive()) {
+      if (body.action === "cpa") return { ok: true as const, data: { url: "https://elevate-web-os.vercel.app/portal/cpa/example-accountant-link", expiresAt: "2027-01-02T20:00:00.000Z" } };
+      if (body.action === "invite") return { ok: true as const, data: { url: "https://elevate-web-os.vercel.app/portal/example-buyer-invite", expiresAt: "2027-01-09T12:00:00.000Z" } };
+      const board = await this.buyersBoard(dealId);
+      return board;
+    }
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await postBuyersAction({ token: token.token, body: { ...body, dealId } });
     return result.ok ? result : this.desktopFail(result);
   }
 

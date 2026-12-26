@@ -31,6 +31,7 @@ describe("elevation top-tab navigation", () => {
       "Audit Log",
     ]);
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Portals & NDAs");
+    expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Buyers");
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Client Questions");
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Loans & Underwriting");
   });
