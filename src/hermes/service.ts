@@ -75,6 +75,7 @@ import { botContextBlock, contextSinceOwnReply, HISTORY_CHAR_BUDGET, PLANNER_HIS
 import { createClaudeWarm } from "./claude-warm";
 import { MEMORY_CAP, trimMemoryLines } from "./memory-trim";
 import { callConnector } from "./connector-api";
+import { looksLikeUnansweredFollowUp } from "../shared/calendar-answer";
 import { callRemoteMcp, callX } from "./mcp-client";
 import { cleanImagination } from "../shared/imagination";
 import { cleanT3Settings, T3_ONLY_ON_ELEVATION, T3Fallback, unsupportedT3Status, type T3Job, type T3Status } from "../shared/t3";
@@ -213,6 +214,23 @@ function forgetGatewaySessions(dataDir: string, slug: string): void {
 
 export type Desk = ReturnType<typeof createDesk>;
 
+function missingConnectorAnswer(text: string, catalog: { id: string }[]): string {
+  const ids = new Set(catalog.map((tool) => tool.id));
+  if (/\bcalendar\b/i.test(text) && !/\boutlook\b/i.test(text) && !ids.has("gcalendar")) {
+    return "Google Calendar is not connected. Open Settings, Connectors, and connect Google Calendar.";
+  }
+  if (/\boutlook calendar\b/i.test(text) && !ids.has("outlook-calendar")) {
+    return "Outlook Calendar is not connected. Open Settings, Connectors, and connect Outlook Calendar.";
+  }
+  if (/\b(gmail|google mail|inbox|e-?mails?|mail)\b/i.test(text) && !/\boutlook\b/i.test(text) && !ids.has("gmail") && !ids.has("outlook")) {
+    return "Mail is not connected. Open Settings, Connectors, and connect Gmail or Outlook.";
+  }
+  if (/\b(google drive|my drive)\b/i.test(text) && !ids.has("gdrive")) {
+    return "Google Drive is not connected. Open Settings, Connectors, and connect Google Drive.";
+  }
+  return "";
+}
+
 function newestMessageAt(dataDir: string, slug: string): string {
   let newest = "";
   for (const message of loadMessages(dataDir, slug)) {
@@ -237,6 +255,8 @@ export function createDesk(options: {
   onCursorStarted?: (watch: CursorWatch) => void;
   onTaskDone?: (text: string) => void;
   onInbox?: (slug: string, preview: string) => void;
+  /** A follow-up reply landed after the chat turn already closed. */
+  onChatChanged?: (slug: string) => void;
   ensureImagination?: () => Promise<void>;
   prepareImagination?: (names: string[]) => Promise<void> | void;
   settleImagination?: () => Promise<void> | void;
@@ -784,7 +804,14 @@ export function createDesk(options: {
       if (resolved.startsWith("ask:")) return resolved.slice(4);
       const secret = options.readConnectorSecret ? await options.readConnectorSecret(resolved) : "";
       const action = step.action === "ask" ? "search" : step.action;
-      return callConnector({ connectorId: tool.id, action, input: picked.text || step.input, token: secret });
+      return callConnector({
+        connectorId: tool.id,
+        action,
+        input: picked.text || step.input,
+        token: secret,
+        fetchImpl: options.fetchImpl,
+        timezone: settings.timezone,
+      });
     }
     if (tool.invoke === "http" || tool.invoke === "mcp") {
       const secret = options.readConnectorSecret ? await options.readConnectorSecret(tool.id) : "";
@@ -2215,13 +2242,18 @@ export function createDesk(options: {
       const liveTurn = {};
       let deltaTimer: ReturnType<typeof setTimeout> | null = null;
       let lastDeltaAt = 0;
+      let holdLive = false;
       const finishQueue = () => {
         notices.delete(slug);
         deltas.delete(slug);
         if (deltaTimer) clearTimeout(deltaTimer);
         if (liveActivity.get(slug)?.turn === liveTurn) {
-          liveActivity.delete(slug);
-          activities.delete(slug);
+          if (holdLive) {
+            liveActivity.set(slug, { text: "Finishing the task…", at: Date.now(), turn: liveTurn, startedAt });
+          } else {
+            liveActivity.delete(slug);
+            activities.delete(slug);
+          }
         }
         ended = true;
         if (waiting) {
@@ -2307,7 +2339,7 @@ export function createDesk(options: {
         remember,
       };
       const executeTool = (step: PlanStep, signal: AbortSignal) => {
-        notices.get(slug)?.(`${step.name} is working. ${summarizeInput(step.input)}`);
+        // Progress stays on the live line. Saving "X is working" left a stale notice after the answer.
         activities.get(slug)?.(toolActivity(step.name, step.input));
         return runTool(step, signal, gate, slug);
       };
@@ -2699,6 +2731,23 @@ export function createDesk(options: {
               : trimMemoryLines(savedLines, body, MEMORY_CAP);
             const digest = otherChatDigest(options.dataDir, settings, { query: body, all: settings.sendAllMemory === true });
             const memory = [saved, digest ? `Other chats:\n${digest}` : ""].filter(Boolean).join("\n");
+            const missing = missingConnectorAnswer(body, catalog);
+            if (missing) {
+              remember({
+                id: assistantId,
+                role: "assistant",
+                text: missing,
+                createdAt: new Date().toISOString(),
+                parentId: userMessage.id,
+                attachments: [],
+                reactions: [],
+                model: decision.label,
+                modelReason: decision.reason,
+              });
+              push({ type: "done", text: missing });
+              finishQueue();
+              return;
+            }
             const fast = settings.fastMyBot !== false && !needsPlanner(body, catalog, matched.map((item) => item.match));
             if (fast) {
               const directPrompt = memory ? `${modelNote}\n\nMemory:\n${memory}` : modelNote;
@@ -2722,6 +2771,50 @@ export function createDesk(options: {
               finishQueue();
               return;
             }
+            type BackgroundJob = {
+              name: string;
+              done: boolean;
+              text: string;
+              failed: boolean;
+              promise: Promise<string>;
+            };
+            const backgroundJobs: BackgroundJob[] = [];
+            let replyClosed = false;
+            const appendFollowUp = (text: string, role: "assistant" | "error" = "assistant") => {
+              const clean = redact(text).trim();
+              if (!clean) return;
+              const stored = loadMessages(options.dataDir, slug);
+              stored.push({
+                id: randomUUID(),
+                role,
+                text: clean,
+                createdAt: new Date().toISOString(),
+                parentId: userMessage.id,
+                attachments: [],
+                reactions: [],
+                ...(role === "assistant" ? { model: decision.label, modelReason: decision.reason } : {}),
+              });
+              saveMessages(options.dataDir, slug, stored);
+              options.onChatChanged?.(slug);
+            };
+            const delivered = new Set<BackgroundJob>();
+            const settleBackground = () => {
+              if (backgroundJobs.some((job) => !job.done)) {
+                holdLive = true;
+                liveActivity.set(slug, { text: "Finishing the task…", at: Date.now(), turn: liveTurn, startedAt });
+                return;
+              }
+              holdLive = false;
+              if (liveActivity.get(slug)?.turn === liveTurn) {
+                liveActivity.delete(slug);
+                activities.delete(slug);
+              }
+            };
+            const deliverJob = (job: BackgroundJob) => {
+              if (!job.done || delivered.has(job)) return;
+              delivered.add(job);
+              appendFollowUp(job.text || `${job.name} finished with no result.`, job.failed ? "error" : "assistant");
+            };
             const result = await orchestrate({
               text: modelNote,
               memory,
@@ -2775,7 +2868,7 @@ export function createDesk(options: {
                 remember({
                   id: randomUUID(),
                   role: "tool",
-                  text: `${step.tool}: ${step.result}`,
+                  text: step.tool,
                   createdAt: new Date().toISOString(),
                   parentId: userMessage.id,
                   attachments: [],
@@ -2798,28 +2891,82 @@ export function createDesk(options: {
                 writeTasks(options.dataDir, [task, ...readTasks(options.dataDir)]);
                 const abort = new AbortController();
                 taskStops.set(id, abort);
-                void executeTool(step, abort.signal).then((output) => {
+                const job: BackgroundJob = {
+                  name: step.name,
+                  done: false,
+                  text: "",
+                  failed: false,
+                  promise: Promise.resolve(""),
+                };
+                job.promise = executeTool(step, abort.signal).then((output) => {
+                  const clean = redact(output);
                   const logs = [redactLog(output)];
                   const tasks = readTasks(options.dataDir).map((item) => item.id === id ? { ...item, status: "done" as const, logs, finishedAt: new Date().toISOString() } : item);
                   writeTasks(options.dataDir, tasks);
-                  remember({
-                    id: randomUUID(),
-                    role: "status",
-                    text: `${step.name} finished. ${summarizeInput(output)}`,
-                    createdAt: new Date().toISOString(),
-                    parentId: userMessage.id,
-                    attachments: [],
-                    reactions: [],
-                  });
+                  job.done = true;
+                  job.text = clean;
+                  if (replyClosed) {
+                    deliverJob(job);
+                    settleBackground();
+                  } else {
+                    remember({
+                      id: randomUUID(),
+                      role: "status",
+                      text: `${step.name} finished. ${summarizeInput(clean)}`,
+                      createdAt: new Date().toISOString(),
+                      parentId: userMessage.id,
+                      attachments: [],
+                      reactions: [],
+                    });
+                  }
                   options.onTaskDone?.(`${step.name} finished.`);
+                  return clean;
                 }).catch((error: Error) => {
+                  const message = abort.signal.aborted
+                    ? `${step.name} was stopped before it finished.`
+                    : `${step.name} could not finish. ${error.message || "Try again."}`;
                   const tasks = readTasks(options.dataDir).map((item) => item.id === id ? { ...item, status: abort.signal.aborted ? "cancelled" as const : "failed" as const, logs: [error.message], finishedAt: new Date().toISOString() } : item);
                   writeTasks(options.dataDir, tasks);
+                  job.done = true;
+                  job.failed = true;
+                  job.text = message;
+                  if (replyClosed) {
+                    deliverJob(job);
+                    settleBackground();
+                  } else {
+                    remember({
+                      id: randomUUID(),
+                      role: "error",
+                      text: message,
+                      createdAt: new Date().toISOString(),
+                      parentId: userMessage.id,
+                      attachments: [],
+                      reactions: [],
+                    });
+                  }
+                  return message;
                 }).finally(() => taskStops.delete(id));
+                backgroundJobs.push(job);
+                return job.promise;
               },
             });
             logTurn(slug, decision.provider || "hermes", result.model || decision.label, null, null);
-            const pageReply = saveStructuredPage(slug, body, result.text);
+            const finishedJobs = backgroundJobs.filter((job) => job.done);
+            const pendingJobs = backgroundJobs.filter((job) => !job.done);
+            let answer = result.text;
+            if (finishedJobs.length && !pendingJobs.length) {
+              const facts = finishedJobs.map((job) => job.text).filter(Boolean).join("\n\n");
+              if (facts && (looksLikeUnansweredFollowUp(answer) || finishedJobs.some((job) => job.failed))) {
+                answer = facts;
+              } else if (facts && !answer.includes(facts.slice(0, 40))) {
+                answer = `${answer.trim()}\n\n${facts}`.trim();
+              }
+            } else if (pendingJobs.length && looksLikeUnansweredFollowUp(answer)) {
+              answer = `${pendingJobs.map((job) => job.name).join(" and ")} ${pendingJobs.length === 1 ? "is" : "are"} still working. The result will appear in this chat.`;
+            } else if (finishedJobs.some((job) => job.failed) && looksLikeUnansweredFollowUp(answer)) {
+              answer = finishedJobs.map((job) => job.text).join("\n");
+            }
+            const pageReply = saveStructuredPage(slug, body, answer);
             remember({
               id: assistantId,
               role: "assistant",
@@ -2833,6 +2980,20 @@ export function createDesk(options: {
               ...(pageReply.page ? { page: pageReply.page } : {}),
             });
             push({ type: "done", text: pageReply.text, ...(pageReply.page ? { page: pageReply.page } : {}) });
+            replyClosed = true;
+            for (const job of backgroundJobs) {
+              if (!job.done) continue;
+              if (!job.failed && pageReply.text.includes(job.text.slice(0, Math.min(40, job.text.length)))) {
+                delivered.add(job);
+                continue;
+              }
+              if (job.failed && pageReply.text.includes(job.text.slice(0, Math.min(40, job.text.length)))) {
+                delivered.add(job);
+                continue;
+              }
+              deliverJob(job);
+            }
+            if (backgroundJobs.some((job) => !job.done)) settleBackground();
           } catch (error) {
             const message = error instanceof Error ? readableHermesError(redact(error.message)) : "Elevate OS could not answer. Try again.";
             remember({
@@ -2881,7 +3042,6 @@ export function createDesk(options: {
                 }
                 if (event.type === "delta") assistant = event.text;
                 if (event.type === "tool") {
-                  notices.get(slug)?.(`Working on ${event.name}.`);
                   remember({
                     id: randomUUID(),
                     role: "tool",

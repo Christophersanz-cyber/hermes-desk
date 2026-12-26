@@ -110,6 +110,24 @@ fun PreviewChatApproval() = Chat(
 @Composable
 fun PreviewChatEmpty() = Chat(true, sampleChat.copy(selected = sampleBots[2], messages = emptyList(), modelLabel = "Auto"))
 
+internal val sampleCalendarChat = sampleChat.copy(
+    messages = listOf(
+        ChatMessage("1", "user", "What's on my calendar for today"),
+        ChatMessage("2", "tool", "Google Calendar"),
+        ChatMessage(
+            "3",
+            "assistant",
+            "Google Calendar for today (Saturday, December 26): 2 events.\n- 9:00 AM – 10:00 AM  Site walk\n- 2:30 PM – 3:00 PM  Budget review",
+        ),
+    ),
+    sending = false,
+    modelLabel = "Auto",
+)
+
+@Preview(name = "Calendar chat", showBackground = true, widthDp = 360, heightDp = 780, backgroundColor = 0xFF0B0B0C)
+@Composable
+fun PreviewChatCalendar() = Chat(true, sampleCalendarChat)
+
 @Preview(name = "Drawer", showBackground = true, widthDp = 304, heightDp = 780, backgroundColor = 0xFF111113)
 @Composable
 fun PreviewDrawer() = MyBotTheme(darkTheme = true) {

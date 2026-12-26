@@ -2,6 +2,13 @@ import { connectorById } from "../shared/connectors";
 import { endpointAllowed } from "../shared/registry";
 import { defaultDeskCalendarWindow } from "../shared/desk-calendar-window";
 import {
+  calendarAskWindow,
+  eventOverlapsWindow,
+  formatCalendarAgenda,
+  resolveAnswerTimeZone,
+  type CalendarAnswerEvent,
+} from "../shared/calendar-answer";
+import {
   calendarReadTestSummary,
   fetchGoogleCalendarResult,
   fetchOutlookCalendarResult,
@@ -186,15 +193,36 @@ function textOf(value: unknown): string {
   return "";
 }
 
+function inboxAsk(query: string): boolean {
+  const text = query.trim();
+  if (!text) return true;
+  if (/\b(from:|subject:|label:|in:)\b/i.test(text)) return false;
+  return /\b(inbox|new mail|unread|any mail|my mail|e-?mails?|mailbox)\b/i.test(text);
+}
+
 async function gmail(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike): Promise<string> {
   const base = "https://gmail.googleapis.com/gmail/v1/users/me";
   if (action === "test" || action === "search") {
-    const query = encodeURIComponent(fields.query || "");
+    const raw = fields.query || "";
+    const query = encodeURIComponent(inboxAsk(raw) ? "in:inbox" : raw);
     const limit = action === "test" ? 1 : 5;
     const listed = await callJson(`${base}/messages?maxResults=${limit}&q=${query}`, token, fetchImpl);
     if (!listed.ok) return failed(listed.status);
     const messages = (listed.body as { messages?: { id?: string }[] } | null)?.messages ?? [];
-    if (!messages.length) return "No messages matched.";
+    if (!messages.length) return inboxAsk(raw) ? "There are no messages in the inbox." : "No messages matched.";
+    if (action === "search" && messages.length > 1) {
+      const lines: string[] = [];
+      for (const row of messages.slice(0, 5)) {
+        if (!row.id) continue;
+        const one = await callJson(`${base}/messages/${row.id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From`, token, fetchImpl);
+        if (!one.ok) continue;
+        const headers = ((one.body as { payload?: { headers?: { name?: string; value?: string }[] } } | null)?.payload?.headers) ?? [];
+        const subject = headers.find((item) => item.name === "Subject")?.value || "No subject";
+        const from = headers.find((item) => item.name === "From")?.value || "";
+        lines.push(`- ${subject}${from ? ` from ${from}` : ""}`);
+      }
+      if (lines.length) return `${inboxAsk(raw) ? "Inbox" : "Mail"} (${lines.length}):\n${lines.join("\n")}`;
+    }
     const id = messages[0]?.id || "";
     const one = id ? await callJson(`${base}/messages/${id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From`, token, fetchImpl) : listed;
     const headers = ((one.body as { payload?: { headers?: { name?: string; value?: string }[] } } | null)?.payload?.headers) ?? [];
@@ -260,19 +288,35 @@ async function gmail(action: string, fields: ConnectorFields, token: string, fet
   return "That Gmail action is not available.";
 }
 
-async function gcalendar(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike): Promise<string> {
+type CalendarCall = { timeZone: string; now: Date; question: string };
+
+async function gcalendar(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike, call: CalendarCall): Promise<string> {
   const base = "https://www.googleapis.com/calendar/v3";
   if (action === "test") {
     const result = await fetchGoogleCalendarResult(token, defaultDeskCalendarWindow(), fetchImpl);
     return calendarReadTestSummary("gcalendar", result);
   }
   if (action === "list" || action === "search" || action === "ask") {
-    const listed = await callJson(`${base}/calendars/primary/events?maxResults=5&singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(new Date().toISOString())}`, token, fetchImpl);
+    const window = calendarAskWindow(call.question || fields.query || "", call.now, call.timeZone);
+    const listed = await callJson(
+      `${base}/calendars/primary/events?maxResults=50&singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(window.startIso)}&timeMax=${encodeURIComponent(window.endIso)}&timeZone=${encodeURIComponent(call.timeZone)}`,
+      token,
+      fetchImpl,
+    );
     if (!listed.ok) return failed(listed.status);
-    const items = ((listed.body as { items?: { summary?: string; start?: { dateTime?: string; date?: string } }[] } | null)?.items) ?? [];
-    if (!items.length) return "No upcoming events.";
-    const first = items[0];
-    return `${items.length} upcoming event(s). Next: ${first.summary || "Untitled"} ${first.start?.dateTime || first.start?.date || ""}.`;
+    const items = ((listed.body as { items?: { summary?: string; status?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] } | null)?.items) ?? [];
+    const events: CalendarAnswerEvent[] = items.flatMap((item) => {
+      if (item.status === "cancelled") return [];
+      const start = item.start?.dateTime || item.start?.date || "";
+      if (!start) return [];
+      return [{
+        title: item.summary || "Untitled",
+        start,
+        end: item.end?.dateTime || item.end?.date,
+        allDay: Boolean(item.start?.date && !item.start?.dateTime),
+      }];
+    }).filter((event) => eventOverlapsWindow(event, window, call.timeZone));
+    return formatCalendarAgenda(events, window, call.timeZone, "Google Calendar");
   }
   if (action === "free") {
     const start = fields.start || new Date().toISOString();
@@ -298,15 +342,25 @@ async function gcalendar(action: string, fields: ConnectorFields, token: string,
   return "That calendar action is not available.";
 }
 
+function recentDriveAsk(query: string): boolean {
+  const text = query.trim();
+  if (!text) return true;
+  return /\b(what|which|list|show|any|recent|my)\b/i.test(text) && /\b(drive|files?|documents?)\b/i.test(text);
+}
+
 async function gdrive(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike): Promise<string> {
   const base = "https://www.googleapis.com/drive/v3";
   if (action === "test" || action === "search" || action === "ask") {
-    const q = fields.query ? `name contains '${fields.query.replace(/'/g, "")}'` : "";
-    const listed = await callJson(`${base}/files?pageSize=5&fields=files(id,name)&q=${encodeURIComponent(q)}`, token, fetchImpl);
+    const query = fields.query || "";
+    const recent = recentDriveAsk(query);
+    const q = !recent && query ? `name contains '${query.replace(/'/g, "")}'` : "";
+    const order = recent ? "&orderBy=modifiedTime desc" : "";
+    const listed = await callJson(`${base}/files?pageSize=8&fields=files(id,name)&q=${encodeURIComponent(q)}${order}`, token, fetchImpl);
     if (!listed.ok) return failed(listed.status);
     const files = ((listed.body as { files?: { id?: string; name?: string }[] } | null)?.files) ?? [];
-    if (!files.length) return "No files matched.";
-    return files.slice(0, 5).map((file) => file.name).filter(Boolean).join(", ");
+    if (!files.length) return recent ? "There are no files in Google Drive to show." : "No files matched.";
+    const names = files.slice(0, 8).map((file) => file.name).filter(Boolean);
+    return recent ? `Recent Google Drive files:\n${names.map((name) => `- ${name}`).join("\n")}` : names.join(", ");
   }
   if (action === "download" || action === "read") {
     const id = fields.id || "";
@@ -388,18 +442,27 @@ async function outlook(action: string, fields: ConnectorFields, token: string, f
   return "That Outlook action is not available.";
 }
 
-async function outlookCalendar(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike): Promise<string> {
+async function outlookCalendar(action: string, fields: ConnectorFields, token: string, fetchImpl: FetchLike, call: CalendarCall): Promise<string> {
   const base = "https://graph.microsoft.com/v1.0/me";
   if (action === "test") {
     const result = await fetchOutlookCalendarResult(token, defaultDeskCalendarWindow(), fetchImpl);
     return calendarReadTestSummary("outlook-calendar", result);
   }
   if (action === "list" || action === "search" || action === "ask") {
-    const listed = await callJson(`${base}/events?$top=5&$orderby=start/dateTime&$select=subject,start`, token, fetchImpl);
+    const window = calendarAskWindow(call.question || fields.query || "", call.now, call.timeZone);
+    const listed = await callJson(
+      `${base}/calendarView?startDateTime=${encodeURIComponent(window.startIso)}&endDateTime=${encodeURIComponent(window.endIso)}&$top=50&$orderby=start/dateTime&$select=subject,start,end,isAllDay`,
+      token,
+      fetchImpl,
+    );
     if (!listed.ok) return failed(listed.status);
-    const items = ((listed.body as { value?: { subject?: string; start?: { dateTime?: string } }[] } | null)?.value) ?? [];
-    if (!items.length) return "No upcoming events.";
-    return `${items.length} event(s). Next: ${items[0].subject || "Untitled"} ${items[0].start?.dateTime || ""}.`;
+    const items = ((listed.body as { value?: { subject?: string; isAllDay?: boolean; start?: { dateTime?: string }; end?: { dateTime?: string } }[] } | null)?.value) ?? [];
+    const events: CalendarAnswerEvent[] = items.flatMap((item) => {
+      const start = item.start?.dateTime || "";
+      if (!start) return [];
+      return [{ title: item.subject || "Untitled", start, end: item.end?.dateTime, allDay: item.isAllDay === true }];
+    }).filter((event) => eventOverlapsWindow(event, window, call.timeZone));
+    return formatCalendarAgenda(events, window, call.timeZone, "Outlook Calendar");
   }
   if (action === "free") {
     const start = fields.start || new Date().toISOString();
@@ -543,6 +606,8 @@ export async function callConnector(options: {
   input: string;
   token: string;
   fetchImpl?: FetchLike;
+  timezone?: string;
+  now?: Date;
 }): Promise<string> {
   const token = options.token.trim();
   if (!token) return "Connect that account in Settings, on the Connectors page.";
@@ -551,12 +616,17 @@ export async function callConnector(options: {
   const fetchImpl = options.fetchImpl ?? fetch;
   const fields = connectorFields(options.input);
   const action = options.action.trim().toLowerCase() || "test";
+  const call: CalendarCall = {
+    timeZone: resolveAnswerTimeZone(options.timezone),
+    now: options.now ?? new Date(),
+    question: options.input,
+  };
   try {
     if (def.id === "gmail") return await gmail(action, fields, token, fetchImpl);
-    if (def.id === "gcalendar") return await gcalendar(action, fields, token, fetchImpl);
+    if (def.id === "gcalendar") return await gcalendar(action, fields, token, fetchImpl, call);
     if (def.id === "gdrive") return await gdrive(action, fields, token, fetchImpl);
     if (def.id === "outlook") return await outlook(action, fields, token, fetchImpl);
-    if (def.id === "outlook-calendar") return await outlookCalendar(action, fields, token, fetchImpl);
+    if (def.id === "outlook-calendar") return await outlookCalendar(action, fields, token, fetchImpl, call);
     if (def.id === "onedrive") return await onedrive(action, fields, token, fetchImpl);
     if (def.id === "github") return await github(action, fields, token, fetchImpl);
     if (def.id === "vercel") return await vercel(action, token, fetchImpl);

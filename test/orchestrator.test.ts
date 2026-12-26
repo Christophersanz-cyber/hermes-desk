@@ -4,7 +4,7 @@ import { BRAIN_ORDER, DEFAULT_CLAUDE_MODEL, DEFAULT_SONNET_MODEL, fallbackOrder,
 import { mayRun, needsPlanner, parsePlan, routeRequest, summarizeInput, wantsConnector } from "../src/shared/planner";
 import { BUILTIN_CAPABILITIES, assembleRegistry, connectionFor, customCapability, emptyProbe } from "../src/shared/registry";
 import { connectorById, connectorCapability } from "../src/shared/connectors";
-import { orchestrate } from "../src/hermes/orchestrator";
+import { orchestrate, stripToolPrefix, userFacingFacts } from "../src/hermes/orchestrator";
 
 const tools = assembleRegistry({});
 
@@ -222,6 +222,45 @@ describe("planner routing", () => {
   it("keeps secrets out of the timeline summary", () => {
     expect(summarizeInput("token sk-ant-api03-supersecretvalue")).not.toContain("supersecretvalue");
     expect(summarizeInput("token sk-ant-api03-supersecretvalue")).toContain("[redacted]");
+  });
+
+  it("answers calendar, mail, and Drive reads in the same turn", () => {
+    const gcalendar = connectorCapability(connectorById("gcalendar")!, true)!;
+    const gdrive = connectorCapability(connectorById("gdrive")!, true)!;
+    const gmail = connectorCapability(connectorById("gmail")!, true)!;
+    const catalog = [...tools, gcalendar, gdrive, gmail];
+    expect(routeRequest("What's on my calendar for today", catalog).steps[0]).toMatchObject({ toolId: "gcalendar", action: "list", background: false });
+    expect(routeRequest("What's in my inbox", catalog).steps[0]).toMatchObject({ toolId: "gmail", background: false });
+    expect(routeRequest("Summarize my new mail", catalog).steps[0]).toMatchObject({ toolId: "gmail", background: false });
+    expect(routeRequest("What's in my Google Drive", catalog).steps[0]).toMatchObject({ toolId: "gdrive", background: false });
+    expect(needsPlanner("Summarize my new mail", catalog)).toBe(true);
+  });
+
+  it("answers with the tool result and does not prefix the tool name twice", async () => {
+    const gcalendar = connectorCapability(connectorById("gcalendar")!, true)!;
+    const catalog = [...tools, gcalendar];
+    const agenda = "Google Calendar for today (Saturday, December 26): 2 events.\n- 9:00 AM – 10:00 AM  Site walk";
+    const result = await orchestrate({
+      text: "What's on my calendar for today",
+      memory: "",
+      tools: catalog,
+      order: ["claude"],
+      ask: async (_brain, prompt) => {
+        if (prompt.includes("Choose tools") || prompt.includes("JSON only")) {
+          return { ok: true, text: JSON.stringify({ steps: [{ tool: "gcalendar", action: "list", input: "today" }], direct: "" }), model: "claude" };
+        }
+        return { ok: true, text: "I've started fetching your Google Calendar information. The task is currently running.", model: "claude" };
+      },
+      invoke: async () => agenda,
+      approve: async () => true,
+      onStep: () => undefined,
+      onBackground: () => undefined,
+    });
+    expect(result.text).toBe(agenda);
+    expect(result.text).not.toMatch(/^Google Calendar:\s*Google Calendar/);
+    expect(userFacingFacts([`Google Calendar: ${agenda}`])).toBe(agenda);
+    expect(stripToolPrefix(`Google Calendar: ${agenda}`, [`Google Calendar: ${agenda}`])).toBe(agenda);
+    expect(userFacingFacts(["Google Calendar: denied"])).toBe("Google Calendar: denied");
   });
 
   it("routes Gmail on any planner brain and waits for Approve before send", async () => {

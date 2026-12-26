@@ -1577,6 +1577,9 @@ app.whenReady().then(async () => {
       const note = new Notification({ title: "Elevate OS", body: text });
       note.show();
     },
+    onChatChanged: (slug) => {
+      sendToApp("chat:changed", { slug });
+    },
     onInbox: (slug, preview) => {
       sendToApp("inbox:changed", { slug });
       const focused = mainWindow?.isFocused() ?? false;

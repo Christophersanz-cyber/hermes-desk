@@ -26,9 +26,22 @@ sealed interface ChatRow {
 private val WORKING_ON = Regex("^Working on (.+?)\\.?$")
 private val IS_WORKING = Regex("^(.{1,60}?) is working\\.(?:\\s|$)")
 
+/** Tool rows store the tool name. Older chats stored "Name: full result". */
+fun toolStepName(text: String): String {
+    val clean = text.trim()
+    if (clean.isBlank()) return "a tool"
+    val cut = clean.indexOf(": ")
+    return if (cut in 1..60) clean.substring(0, cut).trim().ifBlank { "a tool" } else clean
+}
+
+fun toolLineLabel(text: String): String {
+    val name = toolStepName(text)
+    return if (name.startsWith("Used ", ignoreCase = true)) name else "Used $name"
+}
+
 /** The tool a progress message is about, or null when the message is something else. */
 fun stepName(message: ChatMessage): String? = when {
-    message.role == "tool" -> message.text.trim().ifBlank { "a tool" }
+    message.role == "tool" -> toolStepName(message.text)
     message.role == "status" && !message.fallback -> {
         val text = message.text.trim()
         WORKING_ON.find(text)?.groupValues?.get(1)?.trim()?.ifBlank { null }

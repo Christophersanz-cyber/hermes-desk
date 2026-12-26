@@ -37,6 +37,13 @@ function haloHtml(color, size, haloState, inner = "") {
 function ringFace(bot, size) {
   return `<span class="bot-face" style="width:${size}px;height:${size}px">${haloHtml(botColor(bot), size, "idle", face(bot))}</span>`;
 }
+function toolLineLabel(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return "Used a tool";
+  const cut = clean.indexOf(": ");
+  const name = (cut > 0 && cut <= 60 ? clean.slice(0, cut) : clean).trim() || "a tool";
+  return name.toLowerCase().startsWith("used ") ? name : `Used ${name}`;
+}
 function chatHaloState() {
   if (state.streaming) return "speaking";
   if (state.working || (state.remote && state.remote.busy)) return "thinking";
@@ -282,9 +289,9 @@ function draw() {
         return `<div class="approval${pending ? " pending" : ""}"><strong>${icons.shield}${head}</strong><div>${esc(message.text)}</div>${pending ? `<div class="row-actions"><button class="text-btn primary" data-once="${esc(message.id)}">Once</button><button class="text-btn danger" data-deny="${esc(message.id)}">Deny</button></div>` : ""}</div>`;
       }
       if (message.role === "user") return `<div class="bubble user">${esc(message.text)}</div>`;
-      if (message.role === "tool") return `<div class="tool-line">${icons.tool}<span>${esc(message.text || "Used a tool")}</span></div>`;
+      if (message.role === "tool") return `<div class="tool-line">${icons.tool}<span>${esc(toolLineLabel(message.text))}</span></div>`;
       if (message.role === "status") return `<div class="status-line${message.fallback ? " fallback" : ""}">${message.fallback ? "↪ " : ""}${esc(message.text)}</div>`;
-      if (state.group && message.role === "error") return `<div class="status-line">${esc(message.text)}</div>`;
+      if (state.group && message.role === "error") return `<div class="status-line error">${esc(message.text)}</div>`;
       if (state.group && !message.clarify) return `${groupReply(message)}${cardHtml(message)}${workedHtml(message.worked)}`;
       return `${message.clarify ? "" : `<div class="reply bot-bubble">${md(message.text)}</div>`}${cardHtml(message)}${workedHtml(message.worked)}`;
     }).join("");
@@ -885,6 +892,7 @@ async function sendChat() {
           });
         }
         if (event.type === "tool") state.messages.push({ id: `tool-${Date.now()}`, role: "tool", text: event.name, approvalState: null });
+        if (event.type === "step") state.messages.push({ id: `step-${Date.now()}-${state.messages.length}`, role: "tool", text: event.tool || "a tool", approvalState: null });
         // The timer counts from the start time the laptop reports.
         if (event.type === "start" && event.startedAt) state.workStart = event.startedAt;
         if (event.type === "done" && state.group) {
@@ -898,6 +906,8 @@ async function sendChat() {
           if (event.bot) void refreshBotList();
           state.streaming = "";
           notifyReply(slug, reply);
+          const fresh = await fetchHistory(slug);
+          if (fresh && fresh.length && state.slug === slug) state.messages = fresh;
         }
         if (event.type === "status" && event.notice) state.messages.push({ id: `note-${Date.now()}-${state.messages.length}`, role: "status", text: event.text, approvalState: null, fallback: event.fallback === true });
         if (event.type === "error") state.messages.push({ id: `err-${Date.now()}`, role: "status", text: event.text, approvalState: null });
