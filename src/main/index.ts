@@ -1861,6 +1861,82 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01630") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1100);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      desk.updateSettings({ theme: "dark", themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+      const save = async (name: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await clickText(".elevation-tabs button", "Forms & Templates");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("forms-templates.png");
+      await clickText(".elevation-toolbar button", "Upload");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await contents.executeJavaScript(`document.querySelector(".elevation-template-upload")?.scrollIntoView({ block: "nearest" })`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save("forms-templates-upload.png");
+      await clickText(".elevation-tabs button", "Knowledge");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("knowledge-sop.png");
+      await clickText("button", "Industry Benchmarks");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("knowledge-industry.png");
+      await clickText("button", "Resources Library");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("resources.png");
+      await clickText(".elevation-tabs button", "Data Room");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("dataroom.png");
+      await contents.executeJavaScript(`(() => {
+        const panel = document.querySelector(".elevation-panel");
+        const scroller = panel?.closest(".elevation-main, .elevation-shell, main") || panel?.parentElement;
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        const note = [...document.querySelectorAll("td")].find((item) => (item.textContent || "").includes("Unlinked intake note"));
+        note?.scrollIntoView({ block: "center" });
+        return Boolean(note);
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save("dataroom-unlinked.png");
+      await clickText(".elevation-tabs button", "Audit Log");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("audit-log.png");
+      await clickText(".elevation-tabs button", "Engagements");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await clickText("tbody tr", "Acme HVAC");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await contents.executeJavaScript(`document.querySelector("[aria-label='Deal actions']")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await clickText("button", "Delete engagement");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await save("delete-confirmation.png");
+    } catch (error) {
+      writeFileSync(path.join(out, "capture-error.txt"), error instanceof Error ? (error.stack || error.message) : String(error));
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01625") {
     try {
       if (mainWindow) {

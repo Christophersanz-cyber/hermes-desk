@@ -118,9 +118,9 @@ describe("v0.16.20 Elevation navigation and Web OS parity UI", () => {
       subscriptionStatus: async () => ({ claude: "signed-in", chatgpt: "signed-in", grok: "missing" }),
       elevation: elevationDeskStub({
         authStatus: async () => signedIn,
-        searchSop: async () => ({ ok: true, data: { query: "eligibility", summary: "Example data summary", hits: [{ citation: "Example SOP · A", sectionId: "A", heading: "Example", excerpt: "Example data excerpt" }] } }),
+        searchSop: async (query) => ({ ok: true, data: { query: query ?? "", summary: query ? "Example data summary" : "Example browse summary", hits: [{ citation: "Example SOP · A", sectionId: "A", heading: "Example", excerpt: "Example data excerpt" }] } }),
         searchIndustry: async () => ({ ok: true, data: [{ industry: "Example HVAC services", naics: "000001", sdeMultipleLow: 2.1, sdeMultipleHigh: 3.4, sdeCostPct: 42, edition: "Example data" }] }),
-        webOsLibrary: async () => ({ ok: true, data: [] }),
+        webOsLibrary: async () => ({ ok: true, data: [{ id: "res-1", kind: "resource", category: "valuation", title: "Example valuation notes", description: "Example data", fileName: "valuation.md", updatedAt: null, source: "builtin" }] }),
         commandCenter: async () => ({ ok: true, data: { kpis: { activeEngagements: 0, activeEngagementsNote: "", pipelineValue: 0, pipelineOpportunities: 0, newPortalUploads: 0, awaitingApproval: 0 }, engagements: [], uploads: [] } }),
       }),
     } as never;
@@ -132,11 +132,17 @@ describe("v0.16.20 Elevation navigation and Web OS parity UI", () => {
     await flush();
     await flush();
     expect(host.textContent).toContain("Example SOP · A");
+    expect(host.textContent).toContain("Example browse summary");
     const industry = [...host.querySelectorAll(".elevation-view-toggle button")].find((node) => node.textContent === "Industry Benchmarks");
     await act(async () => { (industry as HTMLButtonElement).click(); });
     await flush();
     expect(host.textContent).toContain("Example HVAC services");
     expect(host.textContent).toContain("000001");
+    const resources = [...host.querySelectorAll(".elevation-view-toggle button")].find((node) => node.textContent === "Resources Library");
+    await act(async () => { (resources as HTMLButtonElement).click(); });
+    await flush();
+    expect(host.textContent).toContain("Example valuation notes");
+    expect(host.textContent).toContain("Open");
   });
 
   it("renders the live NDA envelope tracker with next-signer and signed PDF actions", async () => {

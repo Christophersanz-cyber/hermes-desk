@@ -3,6 +3,7 @@ import type { ElevationEngagement, ElevationLibraryItem } from "../../shared/ele
 import { ADD_TO_DEAL_COPY, REQUEST_FROM_CLIENT_COPY } from "../../shared/elevation-portal-copy";
 import { TEMPLATE_CATEGORIES, templateCategoryLabel } from "../../shared/elevation-templates";
 import { CLIENT_LINK_COPY, SEND_RESEND_HOLD_MS, looksLikeEmail, sendButtonLabel, sendFailureMessage, sendingToCopy, sentToCopy } from "../../shared/client-link";
+import { webOsLibraryFileQuery } from "../../shared/web-os-desktop";
 
 export function ElevationFormsTemplates({
   rows,
@@ -35,6 +36,7 @@ export function ElevationFormsTemplates({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [uploadCategory, setUploadCategory] = useState("form");
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [dealDialog, setDealDialog] = useState<ElevationLibraryItem | null>(null);
   const [requestDialog, setRequestDialog] = useState<ElevationLibraryItem | null>(null);
   const [dealId, setDealId] = useState(deals[0]?.id ?? "");
@@ -142,6 +144,7 @@ export function ElevationFormsTemplates({
         <select aria-label="Template category" value={category} onChange={(event) => onCategory(event.target.value)}>
           {categories.map((item) => <option key={item} value={item}>{item === "all" ? "All categories" : templateCategoryLabel(item)}</option>)}
         </select>
+        <button className="text-btn primary" type="button" aria-expanded={uploadOpen} onClick={() => setUploadOpen((open) => !open)}>{uploadOpen ? "Cancel upload" : "Upload"}</button>
       </div>
       {dealDialog && (
         <div className="elevation-dialog" role="dialog" aria-label="Add to deal">
@@ -193,56 +196,58 @@ export function ElevationFormsTemplates({
           </div>
         </div>
       )}
-      <div className="elevation-template-upload">
-        <label className="elevation-field">Title<input aria-label="Template title" maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-        <p className="meta">Leave the title blank on a single upload to use the file name.</p>
-        <label className="elevation-field">Description<input aria-label="Template description" maxLength={400} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
-        <label className="elevation-field">Category
-          <select aria-label="Upload category" value={uploadCategory} onChange={(event) => setUploadCategory(event.target.value)}>
-            {TEMPLATE_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-        </label>
-        <button className="text-btn primary" type="button" onClick={() => {
-          void api?.uploadTemplatesFromLocal({ title, description, category: uploadCategory }).then((result) => {
-            if (!result.ok) { onNotice(result.message); return; }
-            onNotice(`Uploaded ${result.data.length} template(s).`);
-            setTitle("");
-            setDescription("");
-            onReload();
-          });
-        }}>Upload from laptop</button>
-      </div>
       {loading ? <p className="meta">Loading templates…</p> : (
-        <table className="elevation-table">
-          <thead><tr><th>Title</th><th>Category</th><th>Source</th><th>Description</th><th></th></tr></thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>
-                  <strong>{row.title}</strong>
-                  <div className="meta">{row.fileName}</div>
-                </td>
-                <td>{templateCategoryLabel(row.category)}</td>
-                <td>{row.source === "builtin" ? "Web OS built-in" : "Workspace"}</td>
-                <td>{row.description || "—"}</td>
-                <td className="elevation-row-actions">
-                  <button className="text-btn" type="button" onClick={() => void api?.openTemplate(row.id).then((result) => onNotice(result.ok ? `Opened ${result.data.file}` : result.message))}>Open</button>
-                  <button className="text-btn" type="button" onClick={() => {
-                    const download = row.source === "builtin" || row.id.startsWith("builtin:")
-                      ? api?.downloadWebOsLibraryFile({ name: row.fileName })
-                      : api?.downloadTemplate(row.id);
-                    void download?.then((result) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message));
-                  }}>Download / Save to C:\</button>
-                  <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/templates")}>Open in Elevate Web OS</button>
-                  <button className="text-btn" type="button" onClick={() => { setDealDialog(row); setDealId(deals[0]?.id ?? ""); }}>Add to deal</button>
-                  <button className="text-btn" type="button" onClick={() => { setRequestDialog(row); setDealId(deals[0]?.id ?? ""); setNote(""); setClientEmail(""); setEmailEdited(false); setSentTo(""); setSendError(""); setSentHold(false); }}>Request from client</button>
-                </td>
-              </tr>
-            ))}
-            {rows.length === 0 && <tr><td colSpan={5}>No templates yet. Upload a checklist, form, guide, or workbook.</td></tr>}
-          </tbody>
-        </table>
+        <ul className="elevation-library-list">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <div className="elevation-library-copy">
+                <strong>{row.title}</strong>
+                <div className="meta">{row.fileName}</div>
+                <p className="elevation-library-meta">
+                  <span>{templateCategoryLabel(row.category)}</span>
+                  <span>{row.source === "builtin" ? "Web OS built-in" : "Workspace"}</span>
+                  <span>{row.description || "No description"}</span>
+                </p>
+              </div>
+              <div className="elevation-row-actions">
+                <button className="text-btn" type="button" onClick={() => void api?.openTemplate(row.id).then((result) => onNotice(result.ok ? `Opened ${result.data.file}` : result.message))}>Open</button>
+                <button className="text-btn" type="button" onClick={() => {
+                  const download = row.source === "builtin" || row.id.startsWith("builtin:") || row.id.startsWith("shipped:")
+                    ? api?.downloadWebOsLibraryFile(webOsLibraryFileQuery({ id: row.id, fileName: row.fileName, kind: row.kind, source: row.source === "builtin" ? "builtin" : "workspace" }))
+                    : api?.downloadTemplate(row.id);
+                  void download?.then((result) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message));
+                }}>Download / Save to C:\</button>
+                <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/templates")}>Open in Elevate Web OS</button>
+                <button className="text-btn" type="button" onClick={() => { setDealDialog(row); setDealId(deals[0]?.id ?? ""); }}>Add to deal</button>
+                <button className="text-btn" type="button" onClick={() => { setRequestDialog(row); setDealId(deals[0]?.id ?? ""); setNote(""); setClientEmail(""); setEmailEdited(false); setSentTo(""); setSendError(""); setSentHold(false); }}>Request from client</button>
+              </div>
+            </li>
+          ))}
+          {rows.length === 0 && <li className="meta">No templates yet. Upload a checklist, form, guide, or workbook.</li>}
+        </ul>
       )}
+      {uploadOpen ? (
+        <div className="elevation-template-upload">
+          <label className="elevation-field">Title<input aria-label="Template title" maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+          <p className="meta">Leave the title blank on a single upload to use the file name.</p>
+          <label className="elevation-field">Description<input aria-label="Template description" maxLength={400} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+          <label className="elevation-field">Category
+            <select aria-label="Upload category" value={uploadCategory} onChange={(event) => setUploadCategory(event.target.value)}>
+              {TEMPLATE_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+          <button className="text-btn primary" type="button" onClick={() => {
+            void api?.uploadTemplatesFromLocal({ title, description, category: uploadCategory }).then((result) => {
+              if (!result.ok) { onNotice(result.message); return; }
+              onNotice(`Uploaded ${result.data.length} template(s).`);
+              setTitle("");
+              setDescription("");
+              setUploadOpen(false);
+              onReload();
+            });
+          }}>Upload templates</button>
+        </div>
+      ) : null}
     </section>
   );
 }

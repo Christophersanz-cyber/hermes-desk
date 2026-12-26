@@ -25,22 +25,28 @@ describe("desktop Elevate Web OS client", () => {
       calls.push({ url, auth: new Headers(init?.headers).get("Authorization") });
       if (url.includes("/api/desktop/library")) {
         return jsonResponse(200, {
-          items: [
-            { id: "builtin:nda", title: "Example Florida NDA Blank Form", fileName: "nda.pdf", category: "form", source: "builtin" },
-            { id: "ws-1", title: "Example workspace checklist", fileName: "check.md", category: "checklist", source: "workspace" },
+          templates: [
+            { id: "shipped:nda.pdf", title: "Example Florida NDA Blank Form", fileName: "nda.pdf", category: "form", kind: "template", source: "shipped", downloadPath: "/api/desktop/library/file?name=nda.pdf" },
+            { id: "ws-1", title: "Example workspace checklist", fileName: "check.md", category: "checklist", kind: "template", source: "workspace", downloadPath: "/api/desktop/library/file?id=ws-1" },
+          ],
+          resources: [
+            { id: "res-1", title: "Example valuation notes", fileName: "valuation.md", category: "valuation", kind: "resource", source: "shipped", downloadPath: "/api/desktop/library/file?id=res-1" },
           ],
         });
       }
       if (url.includes("/api/desktop/sop")) {
         return jsonResponse(200, {
-          query: "eligibility",
-          summary: "Example data summary",
-          hits: [{ citation: "Example SOP · A", sectionId: "A", heading: "Example", excerpt: "Example data excerpt" }],
+          source: "SBA SOP 50 10 8.1",
+          query: url.includes("q=eligibility") ? "eligibility" : "",
+          summary: url.includes("q=eligibility") ? "Example data summary" : "",
+          matches: [{ id: "A", section: "A", title: "Example", excerpt: "Example data excerpt", score: 1 }],
         });
       }
       if (url.includes("/api/desktop/industry")) {
         return jsonResponse(200, {
-          rows: [{ industry: "Example HVAC services", naics: "000001", sdeMultipleLow: 2.1, sdeMultipleHigh: 3.4, sdeCostPct: 42 }],
+          edition: "2026-10",
+          total: 1,
+          rows: [{ industry: "Example HVAC services", naics: "000001", sdeMultipleLow: 2.1, sdeMultipleHigh: 3.4, sdeMultipleText: "2.1–3.4", costStructure: "SDE 42% of sales · EBITDA 30%", notes: null }],
         });
       }
       return jsonResponse(200, {
@@ -55,13 +61,20 @@ describe("desktop Elevate Web OS client", () => {
     };
 
     const library = await fetchWebOsLibrary({ token: "tok-1", fetchImpl });
+    const templates = await fetchWebOsLibrary({ token: "tok-1", kind: "template", fetchImpl });
+    const resources = await fetchWebOsLibrary({ token: "tok-1", kind: "resource", fetchImpl });
     const sop = await fetchWebOsSop({ token: "tok-1", query: "eligibility", fetchImpl });
-    const industry = await fetchWebOsIndustry({ token: "tok-1", query: "hvac", fetchImpl });
+    const sopBrowse = await fetchWebOsSop({ token: "tok-1", query: "", fetchImpl });
+    const industry = await fetchWebOsIndustry({ token: "tok-1", query: "", fetchImpl });
     const envelopes = await fetchWebOsEnvelopes({ token: "tok-1", dealId: "deal-1", fetchImpl });
 
-    expect(library.ok && library.data.map((row) => row.source)).toEqual(["builtin", "workspace"]);
-    expect(sop.ok && sop.data.hits[0]?.citation).toBe("Example SOP · A");
+    expect(library.ok && library.data.map((row) => row.source)).toEqual(["builtin", "workspace", "builtin"]);
+    expect(templates.ok && templates.data.map((row) => row.kind)).toEqual(["template", "template"]);
+    expect(resources.ok && resources.data.map((row) => row.title)).toEqual(["Example valuation notes"]);
+    expect(sop.ok && sop.data.hits[0]?.citation).toBe("A · Example");
+    expect(sopBrowse.ok && sopBrowse.data.hits).toHaveLength(1);
     expect(industry.ok && industry.data[0]?.industry).toBe("Example HVAC services");
+    expect(industry.ok && industry.data[0]?.sdeCostPct).toBe(42);
     expect(envelopes.ok && envelopes.data[0]?.envelopeId).toBe("env-1");
     expect(calls.every((row) => row.auth === "Bearer tok-1")).toBe(true);
     expect(calls.some((row) => row.url.startsWith("https://elevate-web-os.vercel.app/api/desktop/"))).toBe(true);

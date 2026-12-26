@@ -106,6 +106,6 @@ describe("v0.16.16 Halo deal builder and archive UI", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(document.body.textContent).toContain("contacts, checklist, workbook, and links");
+    expect(document.body.textContent).toContain("Portal links for this engagement stop working");
   });
 });

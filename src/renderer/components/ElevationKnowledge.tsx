@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ElevationDataResult } from "../../shared/elevation";
 import type { WebOsIndustryRow, WebOsLibraryItem, WebOsSopSearch } from "../../shared/web-os-desktop";
-import { WEB_OS_DESKTOP_COPY } from "../../shared/web-os-desktop";
+import { WEB_OS_DESKTOP_COPY, webOsLibraryFileQuery } from "../../shared/web-os-desktop";
 
 type KnowledgeView = "sop" | "industry" | "resources";
 
@@ -81,7 +81,7 @@ export function ElevationKnowledge({
             </div>
           ) : sopLoading ? <p className="meta">Searching SOP 50 10 8.1…</p> : (
             <>
-              {sop?.summary ? <p className="elevation-knowledge-summary">{sop.summary}</p> : <p className="meta">Enter a keyword or section id to search the loaded SOP excerpts.</p>}
+              {sop?.summary ? <p className="elevation-knowledge-summary">{sop.summary}</p> : <p className="meta">{sopQuery.trim() ? "No SOP excerpts matched that search." : "Loaded SOP 50 10 8.1 excerpts. Search by keyword or section id to narrow the list."}</p>}
               <ul className="elevation-list">
                 {(sop?.hits ?? []).map((hit) => (
                   <li key={`${hit.citation}-${hit.sectionId}`}>
@@ -122,7 +122,7 @@ export function ElevationKnowledge({
                     <td>{row.sdeCostPct !== null ? `${row.sdeCostPct}% of sales` : "—"}</td>
                   </tr>
                 ))}
-                {industry.length === 0 && <tr><td colSpan={4}>No industry matches that search.</td></tr>}
+                {industry.length === 0 && <tr><td colSpan={4}>{industryQuery.trim() ? "No industry matches that search." : "No industry benchmarks loaded."}</td></tr>}
               </tbody>
             </table>
           )}
@@ -142,26 +142,26 @@ export function ElevationKnowledge({
               {resourcesError.retryable ? <button className="text-btn primary" type="button" onClick={onRetryResources}>Retry</button> : null}
             </div>
           ) : resourcesLoading ? <p className="meta">Loading resources…</p> : (
-            <table className="elevation-table">
-              <thead><tr><th>Title</th><th>Category</th><th>Source</th><th></th></tr></thead>
-              <tbody>
-                {resources.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <strong>{row.title}</strong>
-                      <div className="meta">{row.fileName}</div>
-                    </td>
-                    <td>{row.category}</td>
-                    <td>{row.source === "builtin" ? "Web OS built-in" : "Workspace"}</td>
-                    <td className="elevation-row-actions">
-                      <button className="text-btn" type="button" onClick={() => void api?.downloadWebOsLibraryFile({ id: row.source === "workspace" ? row.id : undefined, name: row.source === "builtin" ? row.fileName : undefined }).then((result: ElevationDataResult<{ file: string }>) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message))}>Download / Save to C:\</button>
-                      <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/templates")}>Open in Elevate Web OS</button>
-                    </td>
-                  </tr>
-                ))}
-                {resources.length === 0 && <tr><td colSpan={4}>No resources yet.</td></tr>}
-              </tbody>
-            </table>
+            <ul className="elevation-library-list">
+              {resources.map((row) => (
+                <li key={row.id}>
+                  <div className="elevation-library-copy">
+                    <strong>{row.title}</strong>
+                    <div className="meta">{row.fileName}</div>
+                    <p className="elevation-library-meta">
+                      <span>{row.category}</span>
+                      <span>{row.source === "builtin" ? "Web OS built-in" : "Workspace"}</span>
+                    </p>
+                  </div>
+                  <div className="elevation-row-actions">
+                    <button className="text-btn" type="button" onClick={() => void api?.openTemplate(row.id).then((result) => onNotice(result.ok ? `Opened ${result.data.file}` : result.message))}>Open</button>
+                    <button className="text-btn" type="button" onClick={() => void api?.downloadWebOsLibraryFile(webOsLibraryFileQuery(row)).then((result: ElevationDataResult<{ file: string }>) => onNotice(result.ok ? `Saved to ${result.data.file}` : result.message))}>Download / Save to C:\</button>
+                    <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/settings?tab=resources")}>Open in Elevate Web OS</button>
+                  </div>
+                </li>
+              ))}
+              {resources.length === 0 && <li className="meta">No resources yet.</li>}
+            </ul>
           )}
         </div>
       ) : null}

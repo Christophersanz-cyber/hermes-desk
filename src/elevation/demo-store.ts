@@ -25,7 +25,12 @@ const seed = (): DemoDeal[] => {
   return rows.map((detail, index) => ({
     detail: { ...detail },
     archived: false,
-    documents: index === 0 ? demoDocuments() : [],
+    documents: index === 0 ? demoDocuments() : index === 1 ? [
+      { id: "doc-summit-1", name: "Summit buyer teaser.pdf", folder: "Outreach", mimeType: "application/pdf", byteSize: 120_400, version: 1, createdAt: "2026-12-19T12:00:00.000Z", storagePath: "demo/summit-teaser.pdf" },
+      { id: "doc-summit-2", name: "Summit equipment list.xlsx", folder: "Financials", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", byteSize: 44_200, version: 1, createdAt: "2026-12-18T12:00:00.000Z", storagePath: "demo/summit-equipment.xlsx" },
+    ] : [
+      { id: "doc-river-1", name: "River Retail LOI.pdf", folder: "Legal", mimeType: "application/pdf", byteSize: 96_000, version: 1, createdAt: "2026-12-20T12:00:00.000Z", storagePath: "demo/river-loi.pdf" },
+    ],
     contacts: index === 0 ? [{
       id: "demo-contact-1",
       entityId: "demo-entity-1",
@@ -135,6 +140,29 @@ export function demoDeleteEngagement(id: string, confirmName: string): void {
 
 export function demoDealDocuments(id: string): ElevationDocument[] {
   return (deals.find((row) => row.detail.id === id)?.documents ?? []).map((row) => ({ ...row }));
+}
+
+export function demoAllDealDocuments(): Array<ElevationDocument & { engagementId: string; engagementName: string }> {
+  const linked = deals.flatMap((deal) => deal.documents.map((row) => ({
+    ...row,
+    engagementId: deal.detail.id,
+    engagementName: deal.detail.name,
+  })));
+  return [
+    ...linked,
+    {
+      id: "doc-unlinked-1",
+      name: "Unlinked intake note.pdf",
+      folder: "Legal",
+      mimeType: "application/pdf",
+      byteSize: 18_400,
+      version: 1,
+      createdAt: "2026-12-20T12:00:00.000Z",
+      storagePath: "demo/unlinked-intake.pdf",
+      engagementId: "",
+      engagementName: "No linked deal",
+    },
+  ];
 }
 
 export function demoAddDocument(id: string, doc: ElevationDocument): void {

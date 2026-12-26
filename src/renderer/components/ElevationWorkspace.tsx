@@ -7,6 +7,7 @@ import { ElevationFormsTemplates } from "./ElevationFormsTemplates";
 import { ElevationKnowledge } from "./ElevationKnowledge";
 import { ElevationDealBuilder } from "./ElevationDealBuilder";
 import { ElevationDeleteModal } from "./ElevationDeleteModal";
+import { ElevationDataRoom } from "./ElevationDataRoom";
 import { ElevationClientQuestions } from "./ElevationClientQuestions";
 import { ElevationClientDashboard } from "./ElevationClientDashboard";
 import { SplitPaneDivider } from "./SplitPaneDivider";
@@ -34,6 +35,7 @@ import {
   type ElevationNavSnapshot,
   type ElevationTopTab,
 } from "../elevation-nav";
+import { formatAuditWhen } from "../../shared/audit-time";
 import { inboxDestination } from "../../shared/inbox-nav";
 import { filterClients } from "../../shared/client-search";
 import { CLAUDE_SIGN_IN_OPENING } from "../../shared/subscription-login";
@@ -62,7 +64,6 @@ import {
   type ElevationImportPreview,
   type ElevationInboxItem,
   type ElevationInboxSource,
-  type ElevationLibraryItem,
   type ElevationPipelineStage,
   type ElevationWorkspaceConfig,
 } from "../../shared/elevation";
@@ -167,8 +168,6 @@ export function ElevationWorkspace({
   const [destinationConfirm, setDestinationConfirm] = useState<null | { previews: ElevationImportPreview[]; driveFiles: ElevationDriveFile[] }>(null);
   const [destinationId, setDestinationId] = useState("");
   const [detail, setDetail] = useState<ElevationEngagementDetail | null>(null);
-  const [librarySearch, setLibrarySearch] = useState("");
-  const [libraryCategory, setLibraryCategory] = useState("all");
   const [templateSearch, setTemplateSearch] = useState("");
   const [templateCategory, setTemplateCategory] = useState("all");
   const [newName, setNewName] = useState("");
@@ -254,7 +253,8 @@ export function ElevationWorkspace({
   const pipelineLoad = useLoad(() => api?.pipeline() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const inboxLoad = useLoad(() => api?.inbox() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
   const approvalGatesLoad = useLoad(() => api?.approvalGates() ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, auth?.signedIn]);
-  const libraryLoad = useLoad(() => api?.library(librarySearch, libraryCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, librarySearch, libraryCategory, auth?.signedIn]);
+  const dataRoomLoad = useLoad(() => api?.dataRoom?.() ?? Promise.resolve({ ok: true, data: [] }), [tab, auth?.signedIn]);
+  const auditAdminLoad = useLoad(() => api?.auditAdminState?.() ?? Promise.resolve({ ok: true, data: { admin: false, locked: false } }), [tab, auth?.signedIn]);
   const templatesLoad = useLoad(() => api?.templates(templateSearch, templateCategory) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, templateSearch, templateCategory, auth?.signedIn]);
   const sopLoad = useLoad(() => api?.searchSop(sopQuery) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, sopQuery, auth?.signedIn]);
   const industryLoad = useLoad(() => api?.searchIndustry(industryQuery) ?? Promise.resolve({ ok: false, code: "error", message: "Elevation is unavailable.", retryable: false }), [tab, industryQuery, auth?.signedIn]);
@@ -738,15 +738,14 @@ export function ElevationWorkspace({
       );
     }
     if (tab === "dataroom") {
-      if (libraryLoad.error) return <ErrorPanel state={libraryLoad.error} onRetry={libraryLoad.reload} />;
+      if (dataRoomLoad.error) return <ErrorPanel state={dataRoomLoad.error} onRetry={dataRoomLoad.reload} />;
       return (
-        <LibraryView
-          rows={libraryLoad.data ?? []}
-          loading={libraryLoad.loading}
-          search={librarySearch}
-          category={libraryCategory}
-          onSearch={setLibrarySearch}
-          onCategory={setLibraryCategory}
+        <ElevationDataRoom
+          rows={dataRoomLoad.data ?? []}
+          loading={dataRoomLoad.loading}
+          engagements={(engagementsLoad.data ?? []).map((row) => ({ id: row.id, name: row.name }))}
+          onReload={dataRoomLoad.reload}
+          onNotice={setNotice}
         />
       );
     }
@@ -801,7 +800,15 @@ export function ElevationWorkspace({
     }
     if (tab === "audit") {
       if (auditLoad.error) return <ErrorPanel state={auditLoad.error} onRetry={auditLoad.reload} />;
-      return <AuditLogView items={auditLoad.data ?? []} loading={auditLoad.loading} />;
+      return (
+        <AuditLogView
+          items={auditLoad.data ?? []}
+          loading={auditLoad.loading}
+          admin={auditAdminLoad.data ?? null}
+          onReload={() => { auditLoad.reload(); auditAdminLoad.reload(); }}
+          onNotice={setNotice}
+        />
+      );
     }
     if (tab === "workbook") {
       if (engagementsLoad.error) return <ErrorPanel state={engagementsLoad.error} onRetry={engagementsLoad.reload} />;
@@ -1342,48 +1349,6 @@ function InboxView({
   );
 }
 
-function LibraryView({
-  rows, loading, search, category, onSearch, onCategory,
-}: {
-  rows: ElevationLibraryItem[];
-  loading: boolean;
-  search: string;
-  category: string;
-  onSearch: (value: string) => void;
-  onCategory: (value: string) => void;
-}) {
-  const api = window.hermesDesk.elevation;
-  const categories = ["all", ...new Set(rows.map((row) => row.category))];
-  return (
-    <section className="elevation-panel">
-      <h2>Data Room / Library</h2>
-      <div className="elevation-toolbar">
-        <input className="elevation-search" placeholder="Search library" value={search} onChange={(event) => onSearch(event.target.value)} />
-        <select value={category} onChange={(event) => onCategory(event.target.value)}>
-          {categories.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <button className="text-btn primary" type="button" onClick={() => void api?.uploadLibraryFromLocal(category === "all" ? "General" : category, "")}>Add from C:\</button>
-      </div>
-      {loading ? <p className="meta">Loading library…</p> : (
-        <table className="elevation-table">
-          <thead><tr><th>Title</th><th>Category</th><th>Kind</th><th></th></tr></thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>{row.title}</td>
-                <td>{row.category}</td>
-                <td>{row.kind}</td>
-                <td><button className="text-btn" type="button" onClick={() => void api?.saveLibraryToLocal(row.id)}>Save to C:\</button></td>
-              </tr>
-            ))}
-            {rows.length === 0 && <tr><td colSpan={4}>No library items yet.</td></tr>}
-          </tbody>
-        </table>
-      )}
-    </section>
-  );
-}
-
 function ApprovalGatesView({ items, loading }: { items: ElevationApprovalGate[]; loading: boolean }) {
   return (
     <section className="elevation-panel">
@@ -1398,13 +1363,52 @@ function ApprovalGatesView({ items, loading }: { items: ElevationApprovalGate[];
   );
 }
 
-function AuditLogView({ items, loading }: { items: ElevationAuditEntry[]; loading: boolean }) {
+function AuditLogView({
+  items, loading, admin, onReload, onNotice,
+}: {
+  items: ElevationAuditEntry[];
+  loading: boolean;
+  admin: { admin: boolean; locked: boolean } | null;
+  onReload: () => void;
+  onNotice: (message: string) => void;
+}) {
+  const api = window.hermesDesk.elevation;
+  const [confirm, setConfirm] = useState("");
+  const locked = Boolean(admin?.locked);
   return (
     <section className="elevation-panel">
       <h2>Audit Log</h2>
+      <p className="meta">
+        {locked
+          ? "The audit log is locked."
+          : "Internal testing mode. The workspace admin can clear this log. Lock it before outside users are invited."}
+      </p>
+      {admin?.admin ? (
+        <div className="elevation-toolbar">
+          <button className="text-btn" type="button" onClick={() => void api?.setAuditLock(!locked).then((result) => {
+            if (!result.ok) { onNotice(result.message); return; }
+            onNotice(locked ? "Audit log unlocked." : "Audit log locked.");
+            onReload();
+          })}>{locked ? "Unlock audit log" : "Lock audit log"}</button>
+          {locked ? null : (
+            <>
+              <input aria-label="Type CLEAR AUDIT LOG to confirm" placeholder="Type CLEAR AUDIT LOG to confirm" value={confirm} onChange={(event) => setConfirm(event.target.value)} />
+              <button className="text-btn danger fill" type="button" disabled={confirm.trim() !== "CLEAR AUDIT LOG"} onClick={() => void api?.clearAuditLog(confirm).then((result) => {
+                if (!result.ok) { onNotice(result.message); return; }
+                setConfirm("");
+                onNotice("Audit log cleared.");
+                onReload();
+              })}>Clear audit log</button>
+            </>
+          )}
+        </div>
+      ) : null}
+      {admin?.admin && !locked ? (
+        <p className="meta">Clear audit log removes the activity and portal rows shown here for this workspace. Engagements, documents, forms, templates, resources, skills, and settings stay.</p>
+      ) : null}
       {loading ? <p className="meta">Loading audit log…</p> : (
         <ul className="elevation-list">
-          {items.map((row) => <li key={`${row.source}-${row.id}`}><strong>{row.title}</strong><p>{row.detail}</p><span className="meta">{row.kind} · {row.createdAt ?? ""}</span></li>)}
+          {items.map((row) => <li key={`${row.source}-${row.id}`}><strong>{row.title}</strong><p>{row.detail}</p><span className="meta">{row.kind} · {formatAuditWhen(row.createdAt)}</span></li>)}
           {items.length === 0 && <li className="meta">No audit events yet.</li>}
         </ul>
       )}

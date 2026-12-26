@@ -2,19 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ElevationEngagement, ElevationEngagementDetail } from "../shared/elevation";
 import { isMissingTableError } from "./errors";
 import { pickIso, pickString, type LooseRow } from "./row-map";
-import {
-  ACTIVITY_TABLES,
-  CIM_TABLES,
-  DOCUMENT_TABLES,
-  ENGAGEMENT_TABLES,
-  FINANCIAL_WORKBOOK_TABLES,
-  PARTICIPANT_TABLES,
-  PORTAL_ACCESS_TABLES,
-  PORTAL_INVITATION_TABLES,
-  WORKBOOK_COMPANY_TABLES,
-  WORKBOOK_FILE_TABLES,
-  WORKBOOK_LINE_TABLES,
-} from "./tables";
+import { ENGAGEMENT_TABLES } from "./tables";
 import { loadEngagementDetail } from "./data";
 
 type TableCache = Partial<Record<string, string>>;
@@ -33,15 +21,6 @@ async function selectTable(client: SupabaseClient, cache: TableCache, key: strin
     if (!isMissingTableError(error)) throw error;
   }
   throw lastError ?? new Error("No table found");
-}
-
-async function trySelectTable(client: SupabaseClient, cache: TableCache, key: string, names: readonly string[]): Promise<string | null> {
-  try {
-    return await selectTable(client, cache, key, names);
-  } catch (error) {
-    if (error && typeof error === "object" && isMissingTableError(error)) return null;
-    throw error;
-  }
 }
 
 export function rowIsArchived(row: LooseRow): boolean {
@@ -151,18 +130,6 @@ export async function restoreEngagementRecord(
   throw new Error(`Could not restore this engagement. ${last}`.slice(0, 280));
 }
 
-async function deleteWhere(
-  client: SupabaseClient,
-  table: string | null,
-  column: string,
-  value: string,
-  label: string,
-): Promise<void> {
-  if (!table) return;
-  const { error } = await client.from(table).delete().eq(column, value);
-  if (error) throw new Error(`Could not delete ${label}: ${error.message}`.slice(0, 280));
-}
-
 export async function deleteEngagementRecord(
   client: SupabaseClient,
   cache: TableCache,
@@ -174,33 +141,23 @@ export async function deleteEngagementRecord(
   if (confirmName.trim() !== detail.name.trim()) {
     throw new Error("Type the exact engagement name to confirm delete.");
   }
-  const table = await selectTable(client, cache, "engagements", ENGAGEMENT_TABLES);
-  const documentsTable = await trySelectTable(client, cache, "documents", DOCUMENT_TABLES);
-  if (documentsTable) {
-    const { data, error } = await client.from(documentsTable).select("id,storage_path").eq("deal_id", id);
-    if (error) throw new Error(`Could not read documents before delete: ${error.message}`.slice(0, 280));
-    const paths = (Array.isArray(data) ? data : [])
-      .map((row) => String((row as LooseRow).storage_path ?? ""))
-      .filter(Boolean);
-    if (paths.length) {
-      const removed = await client.storage.from("documents").remove(paths);
-      if (removed.error) {
-        throw new Error(`Could not remove stored files: ${removed.error.message}`.slice(0, 280));
-      }
-    }
-    await deleteWhere(client, documentsTable, "deal_id", id, "documents");
+  const { data, error } = await client.rpc("admin_delete_engagement", {
+    p_deal_id: id,
+    p_confirm_name: confirmName.trim(),
+  });
+  if (error) {
+    throw new Error(`Could not delete the engagement. ${error.message}`.slice(0, 280));
   }
-  await deleteWhere(client, await trySelectTable(client, cache, "participants", PARTICIPANT_TABLES), "deal_id", id, "contacts");
-  await deleteWhere(client, await trySelectTable(client, cache, "workbook_lines", WORKBOOK_LINE_TABLES), "deal_id", id, "workbook lines");
-  await deleteWhere(client, await trySelectTable(client, cache, "workbook_files", WORKBOOK_FILE_TABLES), "deal_id", id, "workbook files");
-  await deleteWhere(client, await trySelectTable(client, cache, "workbook_companies", WORKBOOK_COMPANY_TABLES), "deal_id", id, "workbook companies");
-  await deleteWhere(client, await trySelectTable(client, cache, "financial_workbooks", FINANCIAL_WORKBOOK_TABLES), "deal_id", id, "financial workbook");
-  await deleteWhere(client, await trySelectTable(client, cache, "cim", CIM_TABLES), "deal_id", id, "CIM sections");
-  await deleteWhere(client, await trySelectTable(client, cache, "portal_access", PORTAL_ACCESS_TABLES), "deal_id", id, "portal access");
-  await deleteWhere(client, await trySelectTable(client, cache, "portal_invitations", PORTAL_INVITATION_TABLES), "deal_id", id, "portal invitations");
-  await deleteWhere(client, await trySelectTable(client, cache, "activity", ACTIVITY_TABLES), "entity_id", id, "activity links");
-  const { error } = await client.from(table).delete().eq("id", id);
-  if (error) throw new Error(`Could not delete the engagement record: ${error.message}`.slice(0, 280));
+  const payload = data && typeof data === "object" ? data as { storagePaths?: unknown } : {};
+  const paths = Array.isArray(payload.storagePaths)
+    ? payload.storagePaths.filter((path): path is string => typeof path === "string" && path.length > 0)
+    : [];
+  if (paths.length) {
+    const removed = await client.storage.from("documents").remove(paths);
+    if (removed.error) {
+      throw new Error(`Engagement deleted, but stored copies could not be removed: ${removed.error.message}`.slice(0, 280));
+    }
+  }
 }
 
 export async function loadEngagementRowFlags(

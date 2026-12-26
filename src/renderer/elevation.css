@@ -619,6 +619,62 @@
   padding: 8px 12px;
   font: inherit;
 }
+.elevation-search::placeholder,
+.elevation-toolbar input::placeholder,
+.elevation-panel input::placeholder,
+.elevation-knowledge input::placeholder {
+  color: var(--text);
+  -webkit-text-fill-color: var(--text);
+  opacity: 1;
+}
+.elevation-library-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.elevation-library-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.elevation-library-copy {
+  min-width: 0;
+}
+.elevation-library-copy strong {
+  display: block;
+  color: var(--text);
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.elevation-library-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 4px 0 0;
+  color: var(--text);
+}
+.elevation-library-meta span {
+  white-space: nowrap;
+}
+.elevation-forms-panel .elevation-row-actions,
+.elevation-knowledge .elevation-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+.elevation-forms-panel .elevation-row-actions .text-btn,
+.elevation-knowledge .elevation-row-actions .text-btn {
+  white-space: nowrap;
+  flex: none;
+}
 
 .sidebar .workspace-row {
   width: 100%;
@@ -1191,11 +1247,18 @@
 }
 .elevation-view-toggle button.on { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
 .elevation-row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.elevation-forms-panel .elevation-row-actions {
-  display: grid;
-  grid-template-columns: repeat(2, max-content);
-  gap: 4px 10px;
-  justify-content: start;
+.elevation-forms-panel .elevation-template-upload {
+  margin-top: 12px;
+}
+.elevation-forms-panel .elevation-toolbar select,
+.elevation-knowledge .elevation-toolbar select {
+  width: auto;
+  flex: 0 1 180px;
+  min-width: 140px;
+}
+.elevation-forms-panel .elevation-toolbar .text-btn {
+  flex: none;
+  white-space: nowrap;
 }
 .elevation-deal-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; position: relative; }
 .elevation-deal-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
@@ -1253,7 +1316,13 @@
 }
 .text-btn.danger.fill:hover,
 .elevation-delete-modal .text-btn.danger.fill:hover { background: #b71c1c; color: #ffffff; }
-.text-btn.danger.fill:disabled { opacity: 0.55; }
+.text-btn.danger.fill:disabled {
+  opacity: 1;
+  background: #c62828;
+  border-color: #c62828;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+}
 .elevation-workbook-status {
   margin: 8px 0;
   color: var(--text);

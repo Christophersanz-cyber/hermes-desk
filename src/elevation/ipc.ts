@@ -32,6 +32,7 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:import-local-files", wrap((engagementId) => service.importLocalFilesToDataRoom(String(engagementId ?? ""))));
   ipcMain.handle("elevation:gdrive-status", wrap(() => service.gdriveStatus()));
   ipcMain.handle("elevation:gdrive-list", wrap((query) => service.listGdriveFiles(String(query ?? ""))));
+  ipcMain.handle("elevation:data-room", wrap(() => service.listDataRoom()));
   ipcMain.handle("elevation:documents", wrap((engagementId) => service.listDocuments(String(engagementId ?? ""))));
   ipcMain.handle("elevation:document-reviews", wrap((engagementId) => service.listDocumentReviews(String(engagementId ?? ""))));
   ipcMain.handle("elevation:document-review-save", wrap((engagementId, review) => service.saveDocumentReview(String(engagementId ?? ""), review as never)));
@@ -61,6 +62,9 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:faq-export", wrap((engagementId) => service.exportBuyerFaq(String(engagementId ?? ""))));
   ipcMain.handle("elevation:halo-apply-action", wrap((action) => service.applyHaloAction(action)));
   ipcMain.handle("elevation:audit-log", wrap((engagementId) => service.auditLog(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:audit-admin", wrap(() => service.auditAdminState()));
+  ipcMain.handle("elevation:audit-clear", wrap((confirm) => service.clearAuditLog(String(confirm ?? ""))));
+  ipcMain.handle("elevation:audit-lock", wrap((locked) => service.setAuditLock(Boolean(locked))));
   ipcMain.handle("elevation:approval-gates", wrap(() => service.approvalGates()));
   ipcMain.handle("elevation:approval-decide", wrap((workflowId, gateId, decision, note) => service.decideGate(String(workflowId ?? ""), String(gateId ?? ""), String(decision ?? "") as never, String(note ?? ""))));
   ipcMain.handle("elevation:portal-state", wrap((engagementId) => service.portalState(String(engagementId ?? ""))));

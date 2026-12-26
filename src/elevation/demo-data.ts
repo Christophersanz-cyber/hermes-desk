@@ -273,9 +273,9 @@ export function demoPipeline(): ElevationPipelineStage[] {
 
 export function demoDocuments(): ElevationDocument[] {
   return [
-    { id: "doc-1", name: "T12 Profit and Loss.pdf", folder: "Financial", mimeType: "application/pdf", byteSize: 842_112, version: 1, createdAt: "2026-12-18T19:00:00.000Z", storagePath: "demo/t12.pdf" },
-    { id: "doc-2", name: "2024 Tax Return.pdf", folder: "Financial", mimeType: "application/pdf", byteSize: 1_204_880, version: 1, createdAt: "2026-12-17T15:40:00.000Z", storagePath: "demo/tax.pdf" },
-    { id: "doc-3", name: "Service contract summary.docx", folder: "Commercial", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", byteSize: 88_040, version: 2, createdAt: "2026-12-16T10:12:00.000Z", storagePath: "demo/contracts.docx" },
+    { id: "doc-1", name: "T12 Profit and Loss.pdf", folder: "Financials", mimeType: "application/pdf", byteSize: 842_112, version: 1, createdAt: "2026-12-18T19:00:00.000Z", storagePath: "demo/t12.pdf" },
+    { id: "doc-2", name: "2024 Tax Return.pdf", folder: "Tax", mimeType: "application/pdf", byteSize: 1_204_880, version: 1, createdAt: "2026-12-17T15:40:00.000Z", storagePath: "demo/tax.pdf" },
+    { id: "doc-3", name: "Service contract summary.docx", folder: "Legal", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", byteSize: 88_040, version: 2, createdAt: "2026-12-16T10:12:00.000Z", storagePath: "demo/contracts.docx" },
     { id: "nda-envelope-demo-env-1", name: "Signed NDA demo-env-1.pdf", folder: "NDA", mimeType: "application/pdf", byteSize: 48_120, version: 1, createdAt: "2026-12-21T16:10:00.000Z", storagePath: "webos-envelope:demo-env-1" },
   ];
 }
@@ -455,6 +455,13 @@ let demoTemplates: ElevationLibraryItem[] = [
 const demoSopHits = [
   { citation: "Example SOP 50 10 8.1 · Section A", sectionId: "A", heading: "Example eligibility", excerpt: `${EXAMPLE_NOTE} · invented SOP excerpt for capture. Live SOP text is loaded from Elevate Web OS at runtime.` },
   { citation: "Example SOP 50 10 8.1 · Section B", sectionId: "B", heading: "Example equity injection", excerpt: `${EXAMPLE_NOTE} · invented equity-injection excerpt. No live SOP language is stored in this repository.` },
+];
+
+const demoResources: WebOsLibraryItem[] = [
+  { id: "demo-resource-sop", kind: "resource", category: "sop", title: "Example SOP resource", description: `${EXAMPLE_NOTE} · shipped SOP excerpts`, fileName: "Example_SOP.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "demo-resource-valuation", kind: "resource", category: "valuation", title: "Example valuation notes", description: `${EXAMPLE_NOTE} · shipped valuation notes`, fileName: "Example_Valuation.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "demo-resource-industry", kind: "resource", category: "industry", title: "Example industry notes", description: `${EXAMPLE_NOTE} · shipped industry notes`, fileName: "Example_Industry.md", updatedAt: "2026-12-20T12:00:00.000Z", source: "builtin" },
+  { id: "demo-resource-workspace", kind: "resource", category: "note", title: "Example workspace note", description: `${EXAMPLE_NOTE} · advisor resource`, fileName: "Example_Workspace_Note.md", updatedAt: "2026-12-19T12:00:00.000Z", source: "workspace" },
 ];
 
 const demoIndustryRows: WebOsIndustryRow[] = [
@@ -773,18 +780,14 @@ export const elevationDemo = {
     return ok(rows);
   },
   webOsLibrary: (search = "", category = "all"): ElevationDataResult<WebOsLibraryItem[]> => {
-    const listed = elevationDemo.templates(search, category);
-    if (!listed.ok) return listed;
-    return ok(listed.data.map((row) => ({
-      id: row.id,
-      kind: row.kind,
-      category: row.category,
-      title: row.title,
-      description: row.description,
-      fileName: row.fileName,
-      updatedAt: row.updatedAt,
-      source: row.source === "builtin" ? "builtin" as const : "workspace" as const,
-    })));
+    if (elevationDemoMissingLibrary()) return missingLibrary<WebOsLibraryItem[]>();
+    const q = search.trim().toLowerCase();
+    const rows = demoResources.filter((row) => {
+      if (category && category !== "all" && row.category !== category) return false;
+      if (!q) return true;
+      return `${row.title} ${row.description} ${row.fileName}`.toLowerCase().includes(q);
+    });
+    return ok(rows);
   },
   downloadWebOsLibraryFile: (input: { id?: string; name?: string }): ElevationDataResult<{ folder: string; file: string }> => {
     const fileName = input.name || `${input.id || "template"}.pdf`;
@@ -795,7 +798,7 @@ export const elevationDemo = {
     const hits = demoSopHits.filter((hit) => !q || `${hit.citation} ${hit.heading} ${hit.excerpt}`.toLowerCase().includes(q));
     return ok({
       query,
-      summary: hits[0]?.excerpt || `${EXAMPLE_NOTE} · no matching invented SOP excerpt.`,
+      summary: q ? (hits[0]?.excerpt || `${EXAMPLE_NOTE} · no matching invented SOP excerpt.`) : `${EXAMPLE_NOTE} · SOP excerpts load when Knowledge opens.`,
       hits,
     });
   },

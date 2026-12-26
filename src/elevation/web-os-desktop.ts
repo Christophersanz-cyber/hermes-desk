@@ -136,6 +136,7 @@ export async function fetchWebOsLibrary(options: {
   token: string;
   search?: string;
   category?: string;
+  kind?: "template" | "resource";
   fetchImpl?: FetchLike;
   origin?: string;
 }): Promise<WebOsDesktopResult<WebOsLibraryItem[]>> {
@@ -153,7 +154,14 @@ export async function fetchWebOsLibrary(options: {
   if (!result.ok) return result;
   const parsed = parseJson(result.body, result.contentType);
   if (parsed && typeof parsed === "object" && "ok" in parsed && (parsed as WebOsDesktopErr).ok === false) return parsed as WebOsDesktopErr;
-  return { ok: true, data: parseWebOsLibraryItems(parsed) };
+  const search = options.search?.trim().toLowerCase() ?? "";
+  const category = options.category && options.category !== "all" ? options.category.toLowerCase() : "";
+  const rows = parseWebOsLibraryItems(parsed, options.kind).filter((row) => {
+    if (category && row.category.toLowerCase() !== category) return false;
+    if (!search) return true;
+    return `${row.title} ${row.description} ${row.fileName} ${row.category}`.toLowerCase().includes(search);
+  });
+  return { ok: true, data: rows };
 }
 
 export async function fetchWebOsLibraryFile(options: {
@@ -197,7 +205,7 @@ export async function fetchWebOsSop(options: {
   const q = options.query.trim();
   const result = await requestDesktop({
     token: options.token,
-    path: `/api/desktop/sop?q=${encodeURIComponent(q)}`,
+    path: `/api/desktop/sop?q=${encodeURIComponent(q)}&limit=20`,
     fetchImpl: options.fetchImpl,
     origin: options.origin,
     missingMessage: WEB_OS_DESKTOP_COPY.sopMissing,

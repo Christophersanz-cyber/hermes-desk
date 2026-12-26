@@ -31,6 +31,7 @@ import {
   mapLibraryItem,
   mapPortalAccess,
   pickIso,
+  pickString,
   type LooseRow,
 } from "./row-map";
 import {
@@ -148,6 +149,31 @@ async function upsertActivity(client: SupabaseClient, cache: TableCache, input: 
     entity_id: input.entityId,
   });
   if (error) throw error;
+}
+
+export async function listWorkspaceDocuments(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+): Promise<Array<ElevationDocument & { dealId: string | null }>> {
+  const table = await selectTable(client, cache, "documents", DOCUMENT_TABLES);
+  const { data, error } = await client.from(table).select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false });
+  if (error) throw error;
+  return (Array.isArray(data) ? data : []).map((row) => {
+    const mapped = mapDocument(row as LooseRow);
+    const dealId = pickString(row as LooseRow, ["deal_id", "dealId"], "");
+    return {
+      id: mapped.id,
+      name: mapped.name,
+      folder: mapped.folder,
+      mimeType: mapped.mimeType,
+      byteSize: mapped.byteSize,
+      version: mapped.version,
+      createdAt: mapped.createdAt,
+      storagePath: mapped.storagePath,
+      dealId: dealId || null,
+    };
+  });
 }
 
 export async function listEngagementDocuments(

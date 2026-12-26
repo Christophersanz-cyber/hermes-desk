@@ -81,6 +81,7 @@ import {
   listAuditLog,
   listEngagementContacts,
   listEngagementDocuments,
+  listWorkspaceDocuments,
   listLibrary,
   loadChecklist,
   loadPortalState,
@@ -131,6 +132,8 @@ import {
   deleteEngagementRecord,
   restoreEngagementRecord,
 } from "./engagement-lifecycle";
+import { dataRoomShareLabels, type ElevationDataRoomDocument } from "../shared/data-room";
+import type { ElevationAuditAdminState } from "../shared/elevation";
 import {
   demoAddDocument,
   demoArchiveEngagement,
@@ -138,6 +141,7 @@ import {
   demoCreateEngagement,
   demoDealChecklist,
   demoDealContacts,
+  demoAllDealDocuments,
   demoDealDocuments,
   demoDeleteEngagement,
   demoGetEngagement,
@@ -230,6 +234,9 @@ import { DEMO_WORKSPACE_ID, demoEngagementDetail, elevationDemo, elevationDemoAc
 function demoEngagementDetailSafe(id: string) {
   return demoEngagementDetail(id);
 }
+
+let demoAuditCleared = false;
+let demoAuditLocked = false;
 import { inspectElevationDriveFolder } from "./drive-folder";
 import { verifyElevationGdriveToken } from "./gdrive";
 
@@ -962,6 +969,74 @@ export class ElevationService {
     return { connected, detail, oauthConnected, account, reason, driveFolder: folderStatus };
   }
 
+  listDataRoom() {
+    if (elevationDemoActive()) {
+      const access = [{ role: "owner", tier: "client", ndaSignedAt: "2026-12-01T00:00:00.000Z", revoked: false }];
+      const rows: ElevationDataRoomDocument[] = demoAllDealDocuments().map((row) => {
+        const share = dataRoomShareLabels(row, row.engagementId === "demo-acme-hvac" ? access : []);
+        return { ...row, ...share };
+      });
+      return Promise.resolve({ ok: true as const, data: rows });
+    }
+    return wrapElevation(async () => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const [documents, engagements] = await Promise.all([
+        listWorkspaceDocuments(this.client, this.tableCache, workspaceId),
+        this.listEngagements("", "all"),
+      ]);
+      const names = new Map((engagements.ok ? engagements.data : []).map((row) => [row.id, row.name]));
+      const accessByDeal = new Map<string, Array<{ role: string; tier: string; ndaSignedAt: string | null; revoked: boolean }>>();
+      const rows: ElevationDataRoomDocument[] = [];
+      for (const document of documents) {
+        const engagementId = document.dealId ?? "";
+        if (engagementId && !accessByDeal.has(engagementId)) {
+          const portal = await loadPortalState(this.client, this.tableCache, workspaceId, engagementId).catch(() => null);
+          accessByDeal.set(engagementId, portal?.access ?? []);
+        }
+        const share = dataRoomShareLabels(document, accessByDeal.get(engagementId) ?? []);
+        rows.push({
+          id: document.id,
+          engagementId,
+          engagementName: names.get(engagementId) || "No linked deal",
+          name: document.name,
+          folder: document.folder,
+          mimeType: document.mimeType,
+          byteSize: document.byteSize,
+          version: document.version,
+          createdAt: document.createdAt,
+          storagePath: document.storagePath,
+          ...share,
+        });
+      }
+      for (const [engagementId, engagementName] of names) {
+        const envelopes = await this.listNdaEnvelopes(engagementId);
+        if (!envelopes.ok) continue;
+        for (const envelope of envelopes.data) {
+          const signed = envelope.signers.filter((row) => row.status === "signed");
+          if (!signed.length) continue;
+          const name = `Signed NDA ${envelope.envelopeId}.pdf`;
+          if (rows.some((row) => row.engagementId === engagementId && (row.name === name || /signed nda/i.test(row.name)))) continue;
+          const share = dataRoomShareLabels({ folder: "NDA", name }, accessByDeal.get(engagementId) ?? []);
+          rows.push({
+            id: `nda-envelope-${envelope.envelopeId}`,
+            engagementId,
+            engagementName,
+            name,
+            folder: "NDA",
+            mimeType: "application/pdf",
+            byteSize: 0,
+            version: 1,
+            createdAt: envelope.updatedAt,
+            storagePath: `webos-envelope:${envelope.envelopeId}`,
+            ...share,
+          });
+        }
+      }
+      return rows;
+    });
+  }
+
   listDocuments(engagementId: string) {
     if (elevationDemoActive()) return Promise.resolve({ ok: true as const, data: demoDealDocuments(engagementId) });
     return wrapElevation(async () => {
@@ -991,6 +1066,20 @@ export class ElevationService {
   }
 
   uploadFromLocal(engagementId: string, folder: string) {
+    if (elevationDemoActive()) {
+      const document = {
+        id: `demo-upload-${Date.now().toString(16)}`,
+        name: "Uploaded example.pdf",
+        folder: folder.trim() || "Financials",
+        mimeType: "application/pdf",
+        byteSize: 12_000,
+        version: 1,
+        createdAt: new Date().toISOString(),
+        storagePath: "demo/upload.pdf",
+      };
+      demoAddDocument(engagementId, document);
+      return Promise.resolve({ ok: true as const, data: [document] });
+    }
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
@@ -1013,17 +1102,21 @@ export class ElevationService {
   }
 
   saveDocumentToLocal(engagementId: string, documentId: string) {
+    if (elevationDemoActive()) {
+      return Promise.resolve({ ok: true as const, data: { folder: "C:\\Elevation HFC\\Deals", file: `C:\\Elevation HFC\\Deals\\${documentId}.pdf` } });
+    }
     if (documentId.startsWith("nda-envelope-")) {
       return this.downloadEnvelopePdf(engagementId, documentId.slice("nda-envelope-".length));
     }
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
-      const detail = await loadEngagementDetail(this.client, this.tableCache, engagementId);
-      if (!detail) throw new Error("Engagement not found.");
+      const linkedId = engagementId.trim();
+      const detail = linkedId ? await loadEngagementDetail(this.client, this.tableCache, linkedId) : null;
+      if (linkedId && !detail) throw new Error("Engagement not found.");
       const file = await downloadDocumentBytes(this.client, this.tableCache, workspaceId, documentId);
       if (!file) throw new Error("Document could not be downloaded.");
-      const folder = engagementDealFolder(this.config().localWorkingFolder, detail.name);
+      const folder = engagementDealFolder(this.config().localWorkingFolder, detail?.name || "Data Room");
       await mkdir(folder, { recursive: true });
       const target = path.win32.join(folder, file.name);
       rejectJDrive(target);
@@ -1208,7 +1301,7 @@ export class ElevationService {
       } catch {
         local = [];
       }
-      const remote = await this.webOsLibrary(search, category);
+      const remote = await this.webOsLibraryItems(search, category, "template");
       const web = remote.ok ? remote.data.map((row) => ({
         id: row.id,
         kind: row.kind,
@@ -1254,10 +1347,12 @@ export class ElevationService {
   }
 
   private async writeTemplateLocal(itemId: string): Promise<{ folder: string; file: string; fileName: string }> {
-    const remote = await this.downloadWebOsLibraryFile({
-      id: itemId.startsWith("builtin:") ? undefined : itemId,
-      name: itemId.startsWith("builtin:") ? itemId.slice("builtin:".length) : undefined,
-    });
+    const shippedName = itemId.startsWith("shipped:")
+      ? itemId.slice("shipped:".length)
+      : itemId.startsWith("builtin:")
+        ? itemId.slice("builtin:".length)
+        : "";
+    const remote = await this.downloadWebOsLibraryFile(shippedName ? { name: shippedName } : { id: itemId });
     if (remote.ok) return { folder: remote.data.folder, file: remote.data.file, fileName: remote.data.file.split(/[\\/]/).pop() || "template.bin" };
     if (!this.client) throw new Error("signed out");
     const workspaceId = await this.workspace();
@@ -1446,10 +1541,67 @@ export class ElevationService {
   }
 
   auditLog(engagementId = "") {
+    if (elevationDemoActive()) {
+      if (demoAuditCleared) return Promise.resolve({ ok: true as const, data: [] });
+      return Promise.resolve({
+        ok: true as const,
+        data: [
+          { id: "demo-audit-1", kind: "Portal", title: "Portal invitation", detail: "Example client portal invitation recorded.", createdAt: "2026-12-22T11:00:00.000Z", engagementId: "demo-acme-hvac", engagementName: "Acme HVAC Services", source: "activity" as const },
+          { id: "demo-audit-2", kind: "Workbook", title: "Workbook edit", detail: "Example revenue figure saved.", createdAt: "2026-12-21T16:00:00.000Z", engagementId: "demo-acme-hvac", engagementName: "Acme HVAC Services", source: "activity" as const },
+        ],
+      });
+    }
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
       return listAuditLog(this.client, this.tableCache, workspaceId, engagementId);
+    });
+  }
+
+  auditAdminState() {
+    if (elevationDemoActive()) return Promise.resolve({ ok: true as const, data: { admin: true, locked: demoAuditLocked } });
+    return wrapElevation(async (): Promise<ElevationAuditAdminState> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { userId } = await this.actor();
+      const member = await this.client.from("workspace_members").select("role").eq("workspace_id", workspaceId).eq("user_id", userId ?? "").maybeSingle();
+      const locked = await this.client.rpc("workspace_audit_is_locked", { target_workspace: workspaceId });
+      return {
+        admin: String((member.data as { role?: string } | null)?.role ?? "") === "admin",
+        locked: locked.data === true,
+      };
+    });
+  }
+
+  clearAuditLog(confirm: string) {
+    if (confirm.trim() !== "CLEAR AUDIT LOG") {
+      return Promise.resolve({ ok: false as const, code: "error" as const, message: "Type CLEAR AUDIT LOG to confirm.", retryable: false });
+    }
+    if (elevationDemoActive()) {
+      if (demoAuditLocked) return Promise.resolve({ ok: false as const, code: "error" as const, message: "The audit log is locked.", retryable: false });
+      demoAuditCleared = true;
+      return Promise.resolve({ ok: true as const, data: true as const });
+    }
+    return wrapElevation(async (): Promise<true> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { error } = await this.client.rpc("admin_clear_workspace_audit", { p_workspace_id: workspaceId });
+      if (error) throw new Error(error.message);
+      return true;
+    });
+  }
+
+  setAuditLock(locked: boolean) {
+    if (elevationDemoActive()) {
+      demoAuditLocked = locked;
+      return Promise.resolve({ ok: true as const, data: { admin: true, locked } });
+    }
+    return wrapElevation(async (): Promise<ElevationAuditAdminState> => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { error } = await this.client.rpc("admin_set_audit_lock", { p_workspace_id: workspaceId, p_locked: locked });
+      if (error) throw new Error(error.message);
+      return { admin: true, locked };
     });
   }
 
@@ -1550,14 +1702,44 @@ export class ElevationService {
   }
 
   async webOsLibrary(search = "", category = "all"): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsLibraryItem[]>> {
-    if (elevationDemoActive()) return elevationDemo.webOsLibrary(search, category);
+    return this.webOsLibraryItems(search, category, "resource");
+  }
+
+  private async webOsLibraryItems(
+    search = "",
+    category = "all",
+    kind?: "template" | "resource",
+  ): Promise<ElevationDataResult<import("../shared/web-os-desktop").WebOsLibraryItem[]>> {
+    if (elevationDemoActive()) {
+      if (kind === "template") {
+        const listed = elevationDemo.templates(search, category);
+        if (!listed.ok) return listed;
+        return {
+          ok: true,
+          data: listed.data.map((row) => ({
+            ...row,
+            source: row.source === "builtin" ? "builtin" as const : "workspace" as const,
+          })),
+        };
+      }
+      return elevationDemo.webOsLibrary(search, category);
+    }
     const token = await this.advisorAccessToken();
     if (!token.ok) return this.desktopFail(token);
-    const remote = await fetchWebOsLibrary({ token: token.token, search, category });
+    const remote = await fetchWebOsLibrary({ token: token.token, search, category, kind });
     if (remote.ok) return remote;
     if (!this.client) return this.desktopFail(remote);
     try {
       const workspaceId = await this.workspace();
+      if (kind === "resource") {
+        const local = await listLibrary(this.client, this.tableCache, workspaceId, search, category);
+        return {
+          ok: true,
+          data: local
+            .filter((row) => row.kind === "resource")
+            .map((row) => ({ ...row, source: "workspace" as const })),
+        };
+      }
       const local = await listTemplates(this.client, this.tableCache, workspaceId, search, category);
       return {
         ok: true,
