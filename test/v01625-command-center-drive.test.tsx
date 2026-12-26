@@ -299,6 +299,7 @@ describe("v0.16.25 workbook persistence and non-financial imports", () => {
           select: () => chain,
           eq: () => chain,
           order: () => chain,
+          range: () => chain.limit(),
           limit: () => {
             if (table === "financial_workbooks") {
               return Promise.resolve({ data: [{ id: "wb-1", payload: JSON.stringify(payload), updated_at: payload.updatedAt }], error: null });

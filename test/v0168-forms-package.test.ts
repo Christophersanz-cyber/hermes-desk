@@ -58,6 +58,11 @@ function memoryClient(store: Store): SupabaseClient {
         if (Array.isArray(result.data) && typeof count === "number") result.data = result.data.slice(0, count);
         return Promise.resolve(result);
       };
+      chain.range = (from: number, to: number) => {
+        const result = runSelect();
+        if (Array.isArray(result.data)) result.data = result.data.slice(from, to + 1);
+        return Promise.resolve(result);
+      };
       chain.maybeSingle = () => {
         const result = runSelect();
         return Promise.resolve({ data: Array.isArray(result.data) ? result.data[0] ?? null : null, error: result.error });
@@ -68,6 +73,7 @@ function memoryClient(store: Store): SupabaseClient {
       };
       let deleting = false;
       let inFilter: { key: string; values: unknown[] } | null = null;
+      let pendingUpdate: LooseRow | null = null;
       chain.insert = (value: LooseRow | LooseRow[]) => {
         const preview = (Array.isArray(value) ? value : [value])[0] ?? {};
         if (store.missing?.has(table) || store.failInsert?.(table, preview)) {
@@ -94,6 +100,11 @@ function memoryClient(store: Store): SupabaseClient {
       chain.delete = () => { deleting = true; return chain; };
       chain.in = (key: string, values: unknown[]) => { inFilter = { key, values }; return chain; };
       chain.then = (resolve: (value: unknown) => void) => {
+        if (pendingUpdate) {
+          store.tables[table] = (store.tables[table] ?? []).map((row) => (matches(row, filters) ? { ...row, ...pendingUpdate } : row));
+          resolve({ data: null, error: null });
+          return;
+        }
         if (deleting) {
           if (store.missing?.has(table)) {
             resolve({ data: null, error: missingTable(table) });
@@ -109,7 +120,10 @@ function memoryClient(store: Store): SupabaseClient {
         }
         resolve(inserted ? { data: inserted, error: null } : runSelect());
       };
-      chain.update = () => chain;
+      chain.update = (patch: LooseRow) => {
+        pendingUpdate = patch;
+        return chain;
+      };
       chain.upsert = () => chain;
       return chain;
     },

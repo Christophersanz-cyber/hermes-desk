@@ -63,12 +63,46 @@ function missingTable(name: string) {
   return { message: `PGRST205: Could not find the table 'public.${name}' in the schema cache` };
 }
 
+const LINE_COLUMNS = new Set([
+  "id", "workspace_id", "deal_id", "company_id", "page", "line_key", "period", "label",
+  "amount_cents", "text_value", "status", "source_label", "source_page", "source_line",
+  "highlight", "source_text", "document_id", "bucket", "sign", "editable", "position",
+]);
+const COMPANY_COLUMNS = new Set([
+  "id", "workspace_id", "deal_id", "code", "name", "kind", "included", "sample", "position", "created_at",
+]);
+const LINE_BUCKETS = new Set(["revenue", "ebitda", "addback", "elimination", "debt", "assumption", "monthly", "loan", "display"]);
+const MAX_ROWS = 1000;
+
 type Store = {
   missing?: Set<string>;
   tables: Record<string, LooseRow[]>;
   failInsert?: (table: string, row: LooseRow) => boolean;
-  uniqueLines?: boolean;
+  failUpdate?: (table: string, patch: LooseRow) => boolean;
 };
+
+function schemaError(table: string, row: LooseRow): { message: string } | null {
+  const allowed = table === "workbook_lines" ? LINE_COLUMNS : table === "workbook_companies" ? COMPANY_COLUMNS : null;
+  if (!allowed) return null;
+  for (const key of Object.keys(row)) {
+    if (!allowed.has(key)) return { message: `column "${key}" of relation "${table}" does not exist` };
+  }
+  if (table === "workbook_lines") {
+    if (!row.page || !row.line_key || !row.label || !row.bucket) {
+      return { message: "null value in column \"page\" of relation \"workbook_lines\" violates not-null constraint" };
+    }
+    if (!LINE_BUCKETS.has(String(row.bucket))) return { message: "new row for relation \"workbook_lines\" violates check constraint" };
+  }
+  if (table === "workbook_companies") {
+    if (!row.code || !row.name || !row.kind) {
+      return { message: "null value in column \"code\" of relation \"workbook_companies\" violates not-null constraint" };
+    }
+    if (row.kind !== "operating" && row.kind !== "real_estate") {
+      return { message: "new row for relation \"workbook_companies\" violates check constraint" };
+    }
+  }
+  return null;
+}
 
 function memoryClient(store: Store): SupabaseClient {
   const matches = (row: LooseRow, filters: Array<[string, unknown]>) => filters.every(([key, value]) => String(row[key] ?? "") === String(value ?? ""));
@@ -76,38 +110,37 @@ function memoryClient(store: Store): SupabaseClient {
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
       let inserted: LooseRow[] | null = null;
-      let deleting = false;
-      let inFilter: { key: string; values: unknown[] } | null = null;
+      let pendingUpdate: LooseRow | null = null;
+      let orderKey = "";
       const chain: Record<string, unknown> = {};
       const runSelect = () => {
         if (store.missing?.has(table)) return { data: null, error: missingTable(table) };
         if (!store.tables[table]) store.tables[table] = [];
         const source = inserted ?? store.tables[table] ?? [];
-        return { data: source.filter((row) => matches(row, filters)), error: null };
+        const rows = source.filter((row) => matches(row, filters));
+        if (orderKey) rows.sort((left, right) => String(left[orderKey] ?? "").localeCompare(String(right[orderKey] ?? "")));
+        return { data: rows, error: null };
       };
+      const cap = (rows: LooseRow[], from = 0, to = rows.length - 1) => rows.slice(from, to + 1).slice(0, MAX_ROWS);
       chain.select = () => chain;
       chain.eq = (key: string, value: unknown) => { filters.push([key, value]); return chain; };
-      chain.order = () => chain;
+      chain.order = (key: string) => { orderKey = key; return chain; };
       chain.limit = (count?: number) => {
         const result = runSelect();
-        if (Array.isArray(result.data) && typeof count === "number") result.data = result.data.slice(0, count);
+        if (Array.isArray(result.data)) result.data = cap(result.data, 0, typeof count === "number" ? count - 1 : result.data.length - 1);
+        return Promise.resolve(result);
+      };
+      chain.range = (from: number, to: number) => {
+        const result = runSelect();
+        if (Array.isArray(result.data)) result.data = cap(result.data, from, to);
         return Promise.resolve(result);
       };
       chain.insert = (value: LooseRow | LooseRow[]) => {
         const rows = Array.isArray(value) ? value : [value];
         const preview = rows[0] ?? {};
-        const duplicate = store.uniqueLines && table === "workbook_lines" && (store.tables[table] ?? []).some((existing) => (
-          String(existing.deal_id ?? "") === String(preview.deal_id ?? "")
-          && String(existing.statement_type ?? "") === String(preview.statement_type ?? "")
-          && String(existing.line_key ?? "") === String(preview.line_key ?? "")
-          && String(existing.period_id ?? "") === String(preview.period_id ?? "")
-        ));
-        if (store.missing?.has(table) || duplicate || store.failInsert?.(table, preview)) {
-          const error = store.missing?.has(table)
-            ? missingTable(table)
-            : duplicate
-              ? { message: "duplicate key value violates unique constraint", code: "23505" }
-              : { message: "insert failed" };
+        const invalid = rows.map((row) => schemaError(table, row)).find(Boolean) ?? null;
+        if (store.missing?.has(table) || invalid || store.failInsert?.(table, preview)) {
+          const error = store.missing?.has(table) ? missingTable(table) : invalid ?? { message: "insert failed" };
           const failed = {
             select: () => failed,
             limit: () => Promise.resolve({ data: null, error }),
@@ -123,20 +156,32 @@ function memoryClient(store: Store): SupabaseClient {
         inserted = saved;
         return chain;
       };
-      chain.delete = () => { deleting = true; return chain; };
-      chain.in = (key: string, values: unknown[]) => { inFilter = { key, values }; return chain; };
-      chain.update = () => chain;
+      chain.delete = () => {
+        const denied = {
+          eq: () => denied,
+          in: () => denied,
+          then: (resolve: (value: unknown) => void) => resolve({ data: null, error: { message: "permission denied for table workbook_lines" } }),
+        };
+        return denied;
+      };
+      chain.in = () => chain;
+      chain.update = (patch: LooseRow) => {
+        pendingUpdate = patch;
+        return chain;
+      };
       chain.then = (resolve: (value: unknown) => void) => {
-        if (deleting) {
-          if (store.missing?.has(table)) {
-            resolve({ data: null, error: missingTable(table) });
+        if (pendingUpdate) {
+          if (store.failUpdate?.(table, pendingUpdate)) {
+            resolve({ data: null, error: { message: "update failed" } });
             return;
           }
-          store.tables[table] = (store.tables[table] ?? []).filter((row) => {
-            if (!matches(row, filters)) return true;
-            if (inFilter && !inFilter.values.map(String).includes(String(row[inFilter.key] ?? ""))) return true;
-            return false;
-          });
+          const allowed = table === "workbook_lines" ? LINE_COLUMNS : table === "workbook_companies" ? COMPANY_COLUMNS : null;
+          const unknown = allowed ? Object.keys(pendingUpdate).find((key) => !allowed.has(key)) : undefined;
+          if (unknown) {
+            resolve({ data: null, error: { message: `column "${unknown}" of relation "${table}" does not exist` } });
+            return;
+          }
+          store.tables[table] = (store.tables[table] ?? []).map((row) => (matches(row, filters) ? { ...row, ...pendingUpdate } : row));
           resolve({ data: null, error: null });
           return;
         }
@@ -156,76 +201,186 @@ function savedWorkbook() {
   };
 }
 
+function webLine(partial: LooseRow): LooseRow {
+  return {
+    workspace_id: "ws-1",
+    deal_id: "deal-1",
+    company_id: "co-1",
+    period: "FY2024",
+    amount_cents: 0,
+    text_value: null,
+    status: null,
+    source_label: "",
+    source_line: "",
+    highlight: "",
+    source_text: "",
+    sign: 1,
+    editable: true,
+    position: 0,
+    ...partial,
+  };
+}
+
 describe("v0.16.28 workbook line save safety", () => {
-  it("keeps existing line rows when the rewrite insert fails", async () => {
+  it("updates shared web lines in place and keeps monthly, loan, and assumption rows", async () => {
     const store: Store = {
       missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
       tables: {
-        workbook_companies: [{ id: "co-1", workspace_id: "ws-1", deal_id: "deal-1" }],
-        workbook_lines: [{
-          id: "line-1",
+        workbook_companies: [{
+          id: "co-1",
           workspace_id: "ws-1",
           deal_id: "deal-1",
-          statement_type: "income",
-          line_key: "revenue",
-          period_id: "fy24",
-          period_label: "FY2024",
-          amount: 100,
+          code: "MAIN",
+          name: "Operating company",
+          kind: "operating",
+          included: true,
         }],
+        workbook_lines: [
+          webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+          webLine({ id: "line-month", page: "monthly", line_key: "Jan", label: "Jan", bucket: "monthly", amount_cents: 250000 }),
+          webLine({ id: "line-loan", company_id: null, page: "loan", line_key: "request", label: "Requested amount", bucket: "loan", amount_cents: 120000000 }),
+          webLine({ id: "line-assume", company_id: null, page: "assumptions", line_key: "sde_multiple", label: "SDE multiple", bucket: "assumption", amount_cents: null, text_value: "2.4 to 3.1" }),
+          webLine({ id: "line-re", page: "real-estate", line_key: "normalized_cash_flow", label: "Normalized cash flow", bucket: "display", amount_cents: 17700000 }),
+        ],
+      },
+    };
+    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
+    expect(saved.cells.income?.revenue?.fy24).toBe(500);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-rev")?.amount_cents).toBe(50000);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-month")?.amount_cents).toBe(250000);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-loan")?.amount_cents).toBe(120000000);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-assume")?.text_value).toBe("2.4 to 3.1");
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-re")?.amount_cents).toBe(17700000);
+    expect(store.tables.workbook_lines?.some((row) => row.line_key === "cogs" && row.bucket === "display")).toBe(true);
+    expect(store.tables.workbook_lines?.every((row) => row.page && row.line_key && row.label && row.bucket)).toBe(true);
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    expect(loaded?.cells.income?.revenue?.FY2024).toBe(500);
+  });
+
+  it("keeps existing web rows when a new line insert fails", async () => {
+    const store: Store = {
+      missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
+      tables: {
+        workbook_companies: [{
+          id: "co-1",
+          workspace_id: "ws-1",
+          deal_id: "deal-1",
+          code: "MAIN",
+          name: "Operating company",
+          kind: "operating",
+        }],
+        workbook_lines: [
+          webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+        ],
       },
       failInsert: (table) => table === "workbook_lines",
     };
     await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook())).rejects.toThrow(/insert failed/);
     expect(store.tables.workbook_lines).toHaveLength(1);
-    expect(store.tables.workbook_lines?.[0]?.amount).toBe(100);
-    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
-    expect(loaded?.cells.income?.revenue?.fy24).toBe(100);
+    expect(store.tables.workbook_lines?.[0]?.id).toBe("line-rev");
+    expect(store.tables.workbook_lines?.[0]?.line_key).toBe("revenue");
   });
 
-  it("restores line rows when a unique-key rewrite fails after the clear", async () => {
+  it("creates a company with code, name, and kind when the deal has none", async () => {
     const store: Store = {
       missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
-      uniqueLines: true,
       tables: {
-        workbook_companies: [{ id: "co-1", workspace_id: "ws-1", deal_id: "deal-1" }],
-        workbook_lines: [{
-          id: "line-1",
-          workspace_id: "ws-1",
-          deal_id: "deal-1",
-          statement_type: "income",
-          line_key: "revenue",
-          period_id: "fy24",
-          period_label: "FY2024",
-          amount: 100,
-        }],
+        workbook_companies: [],
+        workbook_lines: [],
       },
-      failInsert: (table, row) => table === "workbook_lines" && !row.id,
     };
-    await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook())).rejects.toThrow(/insert failed/);
-    expect(store.tables.workbook_lines?.some((row) => row.amount === 100 && row.line_key === "revenue")).toBe(true);
+    await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
+    expect(store.tables.workbook_companies?.[0]).toMatchObject({
+      code: "MAIN",
+      name: "Operating company",
+      kind: "operating",
+    });
+    expect(store.tables.workbook_companies?.[0]?.updated_at).toBeUndefined();
+    expect(store.tables.workbook_lines?.some((row) => row.line_key === "revenue" && row.amount_cents === 50000 && row.page === "sde")).toBe(true);
   });
 
-  it("replaces line rows after a successful save", async () => {
+  it("does not overwrite per-company web figures when more than one operating company exists", async () => {
+    const store: Store = {
+      missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
+      tables: {
+        workbook_companies: [
+          { id: "co-a", workspace_id: "ws-1", deal_id: "deal-1", code: "AAA", name: "Example operating A", kind: "operating", included: true },
+          { id: "co-b", workspace_id: "ws-1", deal_id: "deal-1", code: "BBB", name: "Example operating B", kind: "operating", included: true },
+        ],
+        workbook_lines: [
+          webLine({ id: "line-a", company_id: "co-a", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+          webLine({ id: "line-b", company_id: "co-b", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 20000 }),
+        ],
+      },
+    };
+    await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-a")?.amount_cents).toBe(10000);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-b")?.amount_cents).toBe(20000);
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    expect(loaded?.cells.income?.revenue?.FY2024).toBe(300);
+  });
+
+  it("reads every line when the table has more than 1000 rows", async () => {
+    const lines = Array.from({ length: 1001 }, (_, index) => webLine({
+      id: `line-${String(index).padStart(4, "0")}`,
+      page: "summary",
+      line_key: `display_${index}`,
+      label: `Display ${index}`,
+      bucket: "display",
+      amount_cents: index,
+    }));
+    lines[1000] = webLine({
+      id: "line-1000",
+      page: "sde",
+      line_key: "revenue",
+      label: "Revenue",
+      bucket: "revenue",
+      amount_cents: 10000,
+    });
+    const store: Store = {
+      missing: new Set(["financial_workbooks", "deal_financials", "financial_statements"]),
+      tables: {
+        workbook_companies: [{
+          id: "co-1",
+          workspace_id: "ws-1",
+          deal_id: "deal-1",
+          code: "MAIN",
+          name: "Operating company",
+          kind: "operating",
+        }],
+        workbook_lines: lines,
+      },
+    };
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    expect(loaded?.cells.income?.revenue?.FY2024).toBe(100);
+    await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
+    expect(store.tables.workbook_lines).toHaveLength(1002);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-1000")?.amount_cents).toBe(50000);
+  });
+
+  it("keeps a successful JSON save when line sync fails", async () => {
     const store: Store = {
       tables: {
         financial_workbooks: [],
-        workbook_companies: [{ id: "co-1", workspace_id: "ws-1", deal_id: "deal-1" }],
-        workbook_lines: [{
-          id: "line-old",
+        workbook_companies: [{
+          id: "co-1",
           workspace_id: "ws-1",
           deal_id: "deal-1",
-          statement_type: "income",
-          line_key: "revenue",
-          period_id: "fy24",
-          period_label: "FY2024",
-          amount: 100,
+          code: "MAIN",
+          name: "Operating company",
+          kind: "operating",
         }],
+        workbook_lines: [
+          webLine({ id: "line-rev", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+        ],
       },
+      failUpdate: (table) => table === "workbook_lines",
     };
     const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook());
+    expect(saved.syncPending).toBe(false);
     expect(saved.cells.income?.revenue?.fy24).toBe(500);
-    expect(store.tables.workbook_lines?.map((row) => row.amount).sort()).toEqual([200, 500]);
-    expect(store.tables.workbook_lines?.some((row) => row.id === "line-old")).toBe(false);
+    expect(store.tables.financial_workbooks).toHaveLength(1);
+    expect(store.tables.workbook_lines?.[0]?.amount_cents).toBe(10000);
   });
 });
 
