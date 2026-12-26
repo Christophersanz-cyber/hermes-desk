@@ -224,6 +224,18 @@ describe("planner routing", () => {
     expect(summarizeInput("token sk-ant-api03-supersecretvalue")).toContain("[redacted]");
   });
 
+  it("answers calendar, mail, and Drive reads in the same turn", () => {
+    const gcalendar = connectorCapability(connectorById("gcalendar")!, true)!;
+    const gdrive = connectorCapability(connectorById("gdrive")!, true)!;
+    const gmail = connectorCapability(connectorById("gmail")!, true)!;
+    const catalog = [...tools, gcalendar, gdrive, gmail];
+    expect(routeRequest("What's on my calendar for today", catalog).steps[0]).toMatchObject({ toolId: "gcalendar", action: "list", background: false });
+    expect(routeRequest("What's in my inbox", catalog).steps[0]).toMatchObject({ toolId: "gmail", background: false });
+    expect(routeRequest("Summarize my new mail", catalog).steps[0]).toMatchObject({ toolId: "gmail", background: false });
+    expect(routeRequest("What's in my Google Drive", catalog).steps[0]).toMatchObject({ toolId: "gdrive", background: false });
+    expect(needsPlanner("Summarize my new mail", catalog)).toBe(true);
+  });
+
   it("routes Gmail on any planner brain and waits for Approve before send", async () => {
     const gmail = connectorCapability(connectorById("gmail")!, true)!;
     const catalog = [...tools, gmail];

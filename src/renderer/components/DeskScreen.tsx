@@ -487,6 +487,17 @@ export function DeskScreen({ settings }: { settings: DeskSettings }) {
     }
     void refreshBots();
   }), [refreshBots]);
+  useEffect(() => window.hermesDesk.onChatChanged?.(({ slug }) => {
+    const gen = threadGen.current;
+    if (selectedRef.current === slug) {
+      void window.hermesDesk.messages(slug).then((rows) => {
+        if (threadGen.current !== gen) return;
+        setMessages(rows);
+      }).then(refreshBots);
+      return;
+    }
+    void refreshBots();
+  }), [refreshBots]);
   useEffect(() => {
     if (filterOpen) document.querySelector<HTMLInputElement>(".filter-field")?.focus();
   }, [filterOpen]);

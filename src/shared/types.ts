@@ -12,7 +12,7 @@ import type { ThemeColorsId } from "./theme-colors";
 import type { BackdropId } from "./backdrop";
 import type { ToolSpec } from "./tools";
 
-export const APP_VERSION = "0.16.25";
+export const APP_VERSION = "0.16.27";
 
 export type HeaderIconChoice = "logo" | "bell" | "mic";
 

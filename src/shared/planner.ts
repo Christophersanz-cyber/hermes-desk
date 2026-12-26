@@ -50,6 +50,9 @@ export function mayRun(step: PlanStep, approved: boolean): boolean {
 
 function backgroundFor(tool: RegistryTool, action: string): boolean {
   if (tool.id === "imagine") return action === "film";
+  // Connected services answer in the same turn. Sending a read to Tasks left the
+  // chat with a promise and no result.
+  if (connectorById(tool.id)) return false;
   if (!tool.runnable || tool.invoke === "webview" || tool.invoke === "hermes") return false;
   if (action === "delete" || action === "push" || action === "send" || action === "deploy") return false;
   return tool.kind === "code" || tool.kind === "task" || tool.kind === "deploy";
@@ -160,7 +163,7 @@ export function routeRequest(text: string, tools: readonly RegistryTool[]): Plan
   if (!handoff && wants(text, /\bcodex\b/i)) add(find("codex"), "edit", text);
   if (wants(text, /\bchatgpt\b/i)) add(find("chatgpt"), "ask", text);
   if (find("gmail") && wants(text, /\b(gmail|google mail)\b/i)) add(find("gmail"), mailAction(text), text);
-  else if (find("gmail") && wants(text, /\b(inbox|e-?mails?)\b/i) && !wants(text, /\boutlook\b/i)) add(find("gmail"), mailAction(text), text);
+  else if (find("gmail") && wants(text, /\b(inbox|e-?mails?|mail)\b/i) && !wants(text, /\boutlook\b/i)) add(find("gmail"), mailAction(text), text);
   if (find("gcalendar") && wants(text, /\b(google calendar|gcal)\b/i)) add(find("gcalendar"), calendarAction(text), text);
   else if (find("gcalendar") && wants(text, /\bcalendar\b/i) && !wants(text, /\boutlook\b/i)) add(find("gcalendar"), calendarAction(text), text);
   if (wants(text, /\bgoogle drive\b/i) || (find("gdrive") && wants(text, /\b(my drive|google drive)\b/i))) add(find("gdrive"), driveAction(text), text);
@@ -200,7 +203,7 @@ export function wantsConnector(text: string, tools: readonly RegistryTool[]): bo
 }
 
 const TOOL_ALIASES = [
-  /\b(?:e-?mails?|inbox|gmail|outlook)\b/i,
+  /\b(?:e-?mails?|inbox|gmail|outlook|mail)\b/i,
   /\b(?:calendar|gcal)\b/i,
   /\b(?:onedrive|google drive|my drive)\b/i,
   /\bgithub\b/i,

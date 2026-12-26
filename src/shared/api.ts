@@ -357,6 +357,7 @@ export type DeskApi = {
   cursorMerge: (prUrl: string) => Promise<CursorResult>;
   onCursor: (listener: (watch: CursorWatch) => void) => () => void;
   onInbox: (listener: (payload: { slug: string }) => void) => () => void;
+  onChatChanged: (listener: (payload: { slug: string }) => void) => () => void;
   addCapability: (input: CapabilityDraft) => Promise<RegistryTool>;
   removeCapability: (id: string) => Promise<void>;
   tasks: () => Promise<TaskView[]>;

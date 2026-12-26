@@ -383,7 +383,9 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         val before = _state.value
         if (before.selected?.slug != slug || before.sending) return
         _state.update { it.copy(remote = next) }
-        if (before.remote.busy != next.busy) runCatching { refreshMessages(slug) }
+        // Follow-up answers can land after the chat stream ends. Reload so the phone
+        // shows the result even if the busy edge was missed between polls.
+        runCatching { refreshMessages(slug) }
     }
 
     fun startLink() {
