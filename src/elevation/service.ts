@@ -75,6 +75,16 @@ import {
 } from "./loan-suite";
 import { loanSuiteDemo } from "./loan-suite-demo";
 import {
+  fetchHaloAnalysis,
+  fetchHaloDealSpread,
+  fetchHaloFacts,
+  fetchHaloSpreads,
+  postHaloAnalysis,
+  postHaloSpread,
+} from "./halo-analysis";
+import { haloAnalysisDemo } from "./halo-analysis-demo";
+import type { HaloDeskAnalysis } from "../shared/halo-analysis";
+import {
   allowedWebOsDesktopUrl,
   allowedWebOsSigningUrl,
   formatHaloKnowledgeBlock,
@@ -912,14 +922,16 @@ export class ElevationService {
           const local = elevationLocalFilePath(filePath);
           const bytes = await this.files.readFile(local);
           const name = path.basename(local);
-          await uploadDocument(this.client, this.tableCache, workspaceId, dealId, userId, {
+          const saved = await uploadDocument(this.client, this.tableCache, workspaceId, dealId, userId, {
             name,
             folder: "Command Center import",
             mimeType: this.guessMime(name),
             bytes,
           });
+          await this.classifyUploadedDocument(saved);
           imported += 1;
         }
+        await this.landHaloImport(dealId);
         return { imported, cancelled: false as const };
       }
       for (const filePath of paths) {
@@ -1129,6 +1141,7 @@ export class ElevationService {
         });
         uploaded.push(await this.classifyUploadedDocument(saved));
       }
+      await this.landHaloImport(engagementId);
       return uploaded;
     });
   }
@@ -1196,7 +1209,9 @@ export class ElevationService {
         mimeType: downloaded.mimeType,
         bytes: downloaded.bytes,
       });
-      return this.classifyUploadedDocument(saved);
+      const filed = await this.classifyUploadedDocument(saved);
+      await this.landHaloImport(engagementId);
+      return filed;
     });
   }
 
@@ -2022,6 +2037,68 @@ export class ElevationService {
     if (!token.ok) return this.desktopFail(token);
     const result = await saveDealLoanAction({ token: token.token, dealId, action });
     return result.ok ? result : this.desktopFail(result);
+  }
+
+  async haloAnalysis(dealId: string): Promise<ElevationDataResult<HaloDeskAnalysis>> {
+    if (elevationDemoActive()) return haloAnalysisDemo.analysis(dealId);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchHaloAnalysis({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async haloAnalysisAction(dealId: string, action: string, skillId?: string): Promise<ElevationDataResult<HaloDeskAnalysis>> {
+    if (elevationDemoActive()) return haloAnalysisDemo.record();
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await postHaloAnalysis({ token: token.token, body: { action, dealId, skillId } });
+    if (!result.ok) return this.desktopFail(result);
+    if ("view" in result.data) return { ok: true, data: result.data };
+    return { ok: false, code: "error", message: "The analysis response did not match Elevate Web OS.", retryable: false };
+  }
+
+  async haloFacts(dealId?: string): Promise<ElevationDataResult<import("../shared/halo-analysis").HaloDeskFact[]>> {
+    if (elevationDemoActive()) return haloAnalysisDemo.facts(dealId);
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchHaloFacts({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async haloSpreads(): Promise<ElevationDataResult<import("../shared/halo-analysis").HaloSpreadDeal[]>> {
+    if (elevationDemoActive()) return haloAnalysisDemo.spreads();
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchHaloSpreads({ token: token.token });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async haloDealSpread(dealId: string): Promise<ElevationDataResult<import("../shared/halo-analysis").HaloDealSpread>> {
+    if (elevationDemoActive()) return haloAnalysisDemo.dealSpread();
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchHaloDealSpread({ token: token.token, dealId });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async haloSpreadAction(dealId: string, action: string, layoutId?: string): Promise<ElevationDataResult<import("../shared/halo-analysis").HaloDealSpread>> {
+    if (elevationDemoActive()) return action === "layout" ? haloAnalysisDemo.layout(layoutId ?? "") : haloAnalysisDemo.saveSpread();
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await postHaloSpread({ token: token.token, body: { action, dealId, layoutId } });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  private async webHaloMemories(dealId: string): Promise<string[]> {
+    const analysis = await this.haloAnalysis(dealId);
+    return analysis.ok ? analysis.data.memories : [];
+  }
+
+  private async landHaloImport(dealId: string): Promise<void> {
+    if (!dealId || elevationDemoActive()) return;
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return;
+    await postHaloAnalysis({ token: token.token, body: { action: "land", dealId } }).catch(() => undefined);
   }
 
   async downloadDealLoanReport(dealId: string, input: { report: string; format: string; sections?: string; scenario?: string; preset?: string }): Promise<ElevationDataResult<{ folder: string; file: string }>> {
@@ -3147,7 +3224,12 @@ export class ElevationService {
         memory: formatHaloMemoryBlock({
           dataDir: this.dataDir,
           query: customPrompt || detail.name,
-          dealMemory: [detail.summary, detail.nextStep, workbook?.workbook.advisorNote ?? ""].filter(Boolean),
+          dealMemory: [
+            detail.summary,
+            detail.nextStep,
+            workbook?.workbook.advisorNote ?? "",
+            ...await this.webHaloMemories(engagementId),
+          ].filter(Boolean),
         }),
         history: request.conversationHistory,
         snapshot: snapshotBlock,

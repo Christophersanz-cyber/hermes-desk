@@ -10,6 +10,8 @@ export type ElevationTopTab =
   | "useoffunds"
   | "reviewqueue"
   | "creditpolicy"
+  | "facts"
+  | "spreads"
   | "templates"
   | "knowledge"
   | "approvals"
@@ -25,6 +27,8 @@ export type ElevationDealTab =
   | "workbook"
   | "package"
   | "halo"
+  | "analysis"
+  | "spread"
   | "loans"
   | "approvals"
   | "audit";
@@ -41,6 +45,8 @@ export const ELEVATION_TOP_TABS: { id: ElevationTopTab; label: string; group: st
   { id: "useoffunds", label: "Use of Funds", group: "Deal work" },
   { id: "reviewqueue", label: "Review Queue", group: "Deal work" },
   { id: "creditpolicy", label: "Credit Policy", group: "Deal work" },
+  { id: "facts", label: "Cited Facts", group: "Deal work" },
+  { id: "spreads", label: "Spreads", group: "Deal work" },
   { id: "templates", label: "Forms & Templates", group: "Library" },
   { id: "knowledge", label: "Knowledge", group: "Library" },
   { id: "approvals", label: "Approvals", group: "Governance" },
@@ -58,6 +64,8 @@ export const ELEVATION_DEAL_TABS: { id: ElevationDealTab; label: string }[] = [
   { id: "loans", label: "Loans & Underwriting" },
   { id: "package", label: "Deal Package" },
   { id: "halo", label: "Halo AI" },
+  { id: "analysis", label: "Analysis" },
+  { id: "spread", label: "Spread" },
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit Log" },
 ];
@@ -73,7 +81,7 @@ export const ELEVATION_DEAL_HUBS: {
   { id: "documents", label: "Documents", tabs: [{ id: "documents", label: "Documents" }, { id: "package", label: "Deal Package" }] },
   { id: "portal", label: "Portals & NDAs", tabs: [{ id: "portal", label: "Portals & NDAs" }] },
   { id: "contacts", label: "Contacts & Q&A", tabs: [{ id: "contacts", label: "Contacts & Closing" }, { id: "questions", label: "Client Questions" }] },
-  { id: "workbook", label: "Workbook & Halo", tabs: [{ id: "workbook", label: "Workbook & CIM" }, { id: "halo", label: "Halo AI" }] },
+  { id: "workbook", label: "Workbook & Halo", tabs: [{ id: "workbook", label: "Workbook & CIM" }, { id: "halo", label: "Halo AI" }, { id: "analysis", label: "Analysis" }, { id: "spread", label: "Spread" }] },
   { id: "loans", label: "Loans & Underwriting", tabs: [{ id: "loans", label: "Loans & Underwriting" }] },
 ];
 
@@ -146,6 +154,9 @@ const HALO_TOP_TAB: Record<string, ElevationTopTab> = {
   reviewqueue: "reviewqueue",
   "credit-policy": "creditpolicy",
   creditpolicy: "creditpolicy",
+  facts: "facts",
+  "cited-facts": "facts",
+  spreads: "spreads",
   templates: "templates",
   knowledge: "knowledge",
   approvals: "approvals",
@@ -168,6 +179,9 @@ const HALO_DEAL_TAB: Record<string, ElevationDealTab> = {
   "client-questions": "questions",
   package: "package",
   loans: "loans",
+  analysis: "analysis",
+  spread: "spread",
+  spreads: "spread",
   los: "loans",
   capacity: "loans",
   scenarios: "loans",

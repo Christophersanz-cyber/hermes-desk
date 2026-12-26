@@ -22,6 +22,8 @@ describe("elevation top-tab navigation", () => {
       "Use of Funds",
       "Review Queue",
       "Credit Policy",
+      "Cited Facts",
+      "Spreads",
       "Forms & Templates",
       "Knowledge",
       "Approvals",

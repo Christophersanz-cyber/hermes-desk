@@ -9,6 +9,7 @@ import { ElevationDealBuilder } from "./ElevationDealBuilder";
 import { ElevationDeleteModal } from "./ElevationDeleteModal";
 import { ElevationDataRoom } from "./ElevationDataRoom";
 import { ElevationCreditPolicy, ElevationLoanBoard, ElevationReviewQueue, ElevationUseOfFunds } from "./ElevationLoanSuite";
+import { ElevationCitedFacts, ElevationSpreads } from "./ElevationHaloAnalysis";
 import { ElevationClientQuestions } from "./ElevationClientQuestions";
 import { ElevationClientDashboard } from "./ElevationClientDashboard";
 import { SplitPaneDivider } from "./SplitPaneDivider";
@@ -85,7 +86,7 @@ function ElevationNavIcon({ id }: { id: Tab }) {
   if (id === "inbox") return <InboxIcon />;
   if (id === "workbook") return <FileTextIcon />;
   if (id === "dataroom") return <FolderIcon />;
-  if (id === "loanboard" || id === "useoffunds" || id === "reviewqueue" || id === "creditpolicy") return <ClipboardListIcon />;
+  if (id === "loanboard" || id === "useoffunds" || id === "reviewqueue" || id === "creditpolicy" || id === "facts" || id === "spreads") return <ClipboardListIcon />;
   if (id === "templates") return <ClipboardListIcon />;
   if (id === "knowledge") return <BookOpenIcon />;
   if (id === "approvals") return <CheckCircleIcon />;
@@ -750,6 +751,12 @@ export function ElevationWorkspace({
     }
     if (tab === "creditpolicy") {
       return <ElevationCreditPolicy />;
+    }
+    if (tab === "facts") {
+      return <ElevationCitedFacts />;
+    }
+    if (tab === "spreads") {
+      return <ElevationSpreads onOpenDeal={(id) => openEngagement(id, "spread")} />;
     }
     if (tab === "dataroom") {
       if (dataRoomLoad.error) return <ErrorPanel state={dataRoomLoad.error} onRetry={dataRoomLoad.reload} />;

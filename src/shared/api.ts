@@ -203,6 +203,12 @@ export type ElevationDeskApi = {
   dealLoanSuite: (dealId: string) => Promise<ElevationDataResult<import("./loan-suite").DealLoanSuite>>;
   saveDealLoanAction: (dealId: string, action: Record<string, unknown>) => Promise<ElevationDataResult<{ suite: import("./loan-suite").DealLoanSuite; draft: string | null }>>;
   downloadDealLoanReport: (dealId: string, input: { report: string; format: string; sections?: string; scenario?: string; preset?: string }) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
+  haloAnalysis: (dealId: string) => Promise<ElevationDataResult<import("./halo-analysis").HaloDeskAnalysis>>;
+  haloAnalysisAction: (dealId: string, action: "record" | "add-skill" | "remove-skill", skillId?: string) => Promise<ElevationDataResult<import("./halo-analysis").HaloDeskAnalysis>>;
+  haloFacts: (dealId?: string) => Promise<ElevationDataResult<import("./halo-analysis").HaloDeskFact[]>>;
+  haloSpreads: () => Promise<ElevationDataResult<import("./halo-analysis").HaloSpreadDeal[]>>;
+  haloDealSpread: (dealId: string) => Promise<ElevationDataResult<import("./halo-analysis").HaloDealSpread>>;
+  haloSpreadAction: (dealId: string, action: "save" | "layout", layoutId?: string) => Promise<ElevationDataResult<import("./halo-analysis").HaloDealSpread>>;
   workbookLoad: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookSaveCell: (
     engagementId: string,
