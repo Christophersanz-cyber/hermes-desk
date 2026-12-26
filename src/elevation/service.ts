@@ -90,6 +90,8 @@ import {
   saveDealOwnershipRemote,
 } from "./clients-pipeline";
 import { fetchBuyersBoard, postBuyersAction } from "./buyers-portal";
+import { fetchWorkspaceSettings, postWorkspaceSettings } from "./workspace-settings";
+import type { DeskWorkspaceSettings } from "../shared/workspace-settings";
 import type { DeskBuyersBoard } from "../shared/buyers-portal";
 import type { HaloDeskAnalysis } from "../shared/halo-analysis";
 import {
@@ -1341,6 +1343,107 @@ export class ElevationService {
     if (!token.ok) return this.desktopFail(token);
     const result = await fetchRelationships({ token: token.token });
     return result.ok ? result : this.desktopFail(result);
+  }
+
+  private demoSettings(): DeskWorkspaceSettings {
+    return {
+      canEdit: true,
+      credit: [{ id: "for-profit", name: "Operating for-profit business", enabled: true, group: "eligibility" }],
+      catalog: {
+        types: [{ id: "business_acquisition", kind: "transaction", label: "Business Acquisition", enabled: true }],
+        items: [{ id: "doc_tax_returns", title: "Tax return — most recent year", group: "Package documents", everyDeal: true, typeIds: [], enabled: true }],
+      },
+      layouts: [{ id: "shipped-sde_bridge-v1", name: "SDE / EBITDA bridge", version: 1, lines: ["Revenue", "Net income"], base: "sde_bridge" }],
+      modules: [{ key: "workflows", label: "Workflows", enabled: true }],
+      routing: [{ task: "halo_analysis", label: "Halo Analysis", model: "claude-sonnet-5-5" }],
+      models: [{ id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }],
+      usage: [],
+      memories: [{ id: "demo-memory", scope: "workspace", body: "Acme HVAC prefers afternoon calls.", createdAt: "2026-12-20T12:00:00.000Z" }],
+      workflows: [{ id: "demo-workflow", name: "Example intake review", status: "active", description: "Invented workflow" }],
+      devices: [{ id: "demo-device", name: "Example office laptop", createdAt: "2026-12-20T12:00:00.000Z" }],
+    };
+  }
+
+  async workspaceSettings() {
+    if (elevationDemoActive()) return { ok: true as const, data: this.demoSettings() };
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await fetchWorkspaceSettings({ token: token.token });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async saveWorkspaceSettings(body: Record<string, unknown>) {
+    if (elevationDemoActive()) return { ok: true as const, data: this.demoSettings() };
+    const token = await this.advisorAccessToken();
+    if (!token.ok) return this.desktopFail(token);
+    const result = await postWorkspaceSettings({ token: token.token, body });
+    return result.ok ? result : this.desktopFail(result);
+  }
+
+  async listMfaFactors() {
+    if (elevationDemoActive()) return { ok: true as const, data: [{ id: "demo-factor", name: "Example authenticator", status: "verified" }] };
+    const client = this.client ?? this.buildClient();
+    if (!client) return { ok: false as const, code: "signed-out" as const, message: "Sign in before managing authenticators.", retryable: false };
+    const listed = await client.auth.mfa.listFactors();
+    if (listed.error || !listed.data) return { ok: false as const, code: "error" as const, message: "Authenticators could not be loaded.", retryable: true };
+    return { ok: true as const, data: (listed.data.totp ?? []).map((row) => ({ id: row.id, name: row.friendly_name || "Authenticator", status: row.status })) };
+  }
+
+  async startMfaEnrollment() {
+    if (elevationDemoActive()) return { ok: true as const, data: { factorId: "demo-factor-new", secret: "EXAMPLESECRET" } };
+    const client = this.client ?? this.buildClient();
+    if (!client) return { ok: false as const, code: "signed-out" as const, message: "Sign in before adding an authenticator.", retryable: false };
+    const enrolled = await client.auth.mfa.enroll({ factorType: "totp", friendlyName: "Elevate OS" });
+    if (enrolled.error || !enrolled.data) return { ok: false as const, code: "error" as const, message: enrolled.error?.message?.slice(0, 180) || "Authenticator setup could not be started.", retryable: false };
+    return { ok: true as const, data: { factorId: enrolled.data.id, secret: enrolled.data.totp.secret } };
+  }
+
+  async verifyMfaEnrollment(factorId: string, code: string) {
+    if (elevationDemoActive()) return { ok: true as const, data: true as const };
+    const client = this.client ?? this.buildClient();
+    if (!client) return { ok: false as const, code: "signed-out" as const, message: "Sign in before verifying an authenticator.", retryable: false };
+    const verified = await client.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
+    if (verified.error) return { ok: false as const, code: "error" as const, message: "The authenticator code did not match.", retryable: false };
+    return { ok: true as const, data: true as const };
+  }
+
+  async removeMfaFactor(factorId: string) {
+    if (elevationDemoActive()) return { ok: true as const, data: true as const };
+    const client = this.client ?? this.buildClient();
+    if (!client) return { ok: false as const, code: "signed-out" as const, message: "Sign in before removing an authenticator.", retryable: false };
+    const removed = await client.auth.mfa.unenroll({ factorId });
+    if (removed.error) return { ok: false as const, code: "error" as const, message: removed.error.message.slice(0, 180), retryable: false };
+    return { ok: true as const, data: true as const };
+  }
+
+  async changeAdvisorPassword(current: string, nextPassword: string, code: string) {
+    if (elevationDemoActive()) return { ok: true as const, data: true as const };
+    const client = this.client ?? this.buildClient();
+    if (!client) return { ok: false as const, code: "signed-out" as const, message: "Sign in before changing the password.", retryable: false };
+    const { data } = await client.auth.getUser();
+    const email = data.user?.email ?? "";
+    const check = await client.auth.signInWithPassword({ email, password: current });
+    if (check.error) return { ok: false as const, code: "error" as const, message: "The current password did not match.", retryable: false };
+    const factorId = await this.totpFactorId(client);
+    if (factorId) {
+      const verified = await client.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
+      if (verified.error) return { ok: false as const, code: "error" as const, message: "The authenticator code did not match.", retryable: false };
+    }
+    if (nextPassword.length < 8) return { ok: false as const, code: "error" as const, message: "Use a longer password.", retryable: false };
+    const updated = await client.auth.updateUser({ password: nextPassword });
+    if (updated.error) return { ok: false as const, code: "error" as const, message: updated.error.message.slice(0, 180), retryable: false };
+    return { ok: true as const, data: true as const };
+  }
+
+  async requestPasswordReset(email: string) {
+    if (elevationDemoActive()) return { ok: true as const, data: "Demo mode does not send a reset email." };
+    const client = this.client ?? this.buildClient();
+    if (!client) return { ok: false as const, code: "signed-out" as const, message: "Enter the Supabase project before requesting a reset.", retryable: false };
+    const trimmed = email.trim();
+    if (!trimmed) return { ok: false as const, code: "error" as const, message: "Enter the advisor email.", retryable: false };
+    const sent = await client.auth.resetPasswordForEmail(trimmed);
+    if (sent.error) return { ok: false as const, code: "error" as const, message: sent.error.message.slice(0, 180), retryable: false };
+    return { ok: true as const, data: "Password reset email requested." };
   }
 
   async buyersBoard(dealId: string) {
