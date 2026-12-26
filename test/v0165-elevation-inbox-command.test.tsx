@@ -122,7 +122,7 @@ describe("elevation command center v0.16.5", () => {
   });
 
   it("wires command center import and Google Drive handlers", async () => {
-    const importLocalFilesToDataRoom = vi.fn().mockResolvedValue({ ok: true, imported: 2, cancelled: false });
+    const workbookImportLocalFiles = vi.fn().mockResolvedValue({ ok: false, message: "No file was selected." });
     const gdriveStatus = vi.fn().mockResolvedValue({ connected: false, detail: "Not connected" });
     const openSettings = vi.fn().mockResolvedValue(undefined);
     window.hermesDesk = {
@@ -159,7 +159,7 @@ describe("elevation command center v0.16.5", () => {
         approvalGates: async () => ({ ok: true, data: [] }),
         library: async () => ({ ok: true, data: [] }),
         auditLog: async () => ({ ok: true, data: [] }),
-        importLocalFilesToDataRoom,
+        workbookImportLocalFiles,
         gdriveStatus,
       }),
     } as typeof window.hermesDesk;
@@ -191,6 +191,6 @@ describe("elevation command center v0.16.5", () => {
     expect(openSettings).toHaveBeenCalledWith("drives");
 
     await act(async () => { importBtn?.click(); });
-    expect(importLocalFilesToDataRoom).toHaveBeenCalledWith("d1");
+    expect(workbookImportLocalFiles).toHaveBeenCalledWith("d1");
   });
 });

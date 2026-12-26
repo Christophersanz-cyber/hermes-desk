@@ -141,16 +141,16 @@ describe("v0.16.23 Halo spread summary UI", () => {
       elevation: elevationDeskStub({
         workbookLoad: async () => ({ ok: true, data: bundle }),
         cimLoad: async () => ({ ok: true, data: [] }),
-        workbookImportFromLocal: async () => ({
+        workbookImportLocalFiles: async () => ({
           ok: true,
-          data: {
+          data: [{
             sourceName: "example.csv",
             sourceKind: "csv",
             periodLabels: ["FY2024"],
             rows: [{ rowIndex: 1, label: "Revenue", values: [500] }],
             mappings: [{ rowIndex: 1, lineKey: "revenue", enabled: true, statement: "income" }],
             rawText: "Revenue,500",
-          },
+          }],
         }),
         haloRun,
         workbookApplyHaloSpread: apply,

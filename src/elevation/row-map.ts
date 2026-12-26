@@ -89,14 +89,27 @@ export function mapUpload(row: LooseRow): {
   const fileName = pickString(row, ["file_name", "filename", "name", "title"], "File");
   const mime = pickString(row, ["mime_type", "content_type"], "");
   const docKind = pickString(row, ["doc_type", "category", "kind"], "");
-  const ext = fileName.includes(".") ? fileName.split(".").pop()?.toUpperCase() ?? "" : "";
   return {
     id: pickString(row, ["id"], ""),
     fileName,
     clientName: pickString(row, ["client_name", "clientName", "company_name"], ""),
     createdAt: pickIso(row, ["created_at", "updated_at", "uploaded_at", "createdAt"]),
-    kind: docKind || mime || ext || "FILE",
+    kind: uploadKindLabel(docKind, mime, fileName),
   };
+}
+
+export function uploadKindLabel(docKind: string, mime: string, fileName: string): string {
+  const kind = docKind.trim();
+  if (kind && !kind.includes("/")) return kind.slice(0, 18);
+  const ext = fileName.includes(".") ? fileName.split(".").pop()?.toUpperCase() ?? "" : "";
+  if (ext && ext.length <= 5) return ext;
+  const mimeText = mime.trim().toLowerCase();
+  if (mimeText.includes("pdf")) return "PDF";
+  if (mimeText.includes("sheet") || mimeText.includes("excel")) return "XLSX";
+  if (mimeText.includes("word") || mimeText.includes("document")) return "DOCX";
+  if (mimeText.includes("csv")) return "CSV";
+  if (mimeText.startsWith("image/")) return "IMG";
+  return "FILE";
 }
 
 export function mapInboxFromTable(table: string, row: LooseRow): {

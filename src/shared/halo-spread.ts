@@ -19,9 +19,25 @@ export type HaloSpreadSkipped = {
   reason?: string;
 };
 
+export type HaloDocumentFact = {
+  label: string;
+  value: string;
+};
+
+export type HaloDocumentIssue = {
+  label: string;
+  detail: string;
+};
+
 export type HaloSpreadPayload = {
   rows: HaloSpreadRow[];
   skipped: HaloSpreadSkipped[];
+  documentKind?: "financial" | "non-financial" | "unknown";
+  message?: string;
+  documentType?: string;
+  summary?: string;
+  facts: HaloDocumentFact[];
+  issues: HaloDocumentIssue[];
 };
 
 export type HaloSpreadParseResult =
@@ -130,7 +146,6 @@ export function parseHaloSpreadJson(text: string): HaloSpreadParseResult {
       const row = parseRow(item);
       return row ? [row] : [];
     });
-    if (!rows.length) return { ok: false, message: "Halo spread JSON did not include any valid rows." };
     const skippedRaw = parsed && typeof parsed === "object" && Array.isArray((parsed as { skipped?: unknown }).skipped)
       ? (parsed as { skipped: unknown[] }).skipped
       : [];
@@ -141,7 +156,47 @@ export function parseHaloSpreadJson(text: string): HaloSpreadParseResult {
       if (!label) return [];
       return [{ label, reason: typeof row.reason === "string" ? row.reason : undefined }];
     });
-    return { ok: true, payload: { rows, skipped } };
+    const documentKindRaw = parsed && typeof parsed === "object"
+      ? String((parsed as { documentKind?: unknown }).documentKind ?? "").trim().toLowerCase()
+      : "";
+    const documentKind = documentKindRaw === "financial" || documentKindRaw === "non-financial" || documentKindRaw === "unknown"
+      ? documentKindRaw
+      : undefined;
+    const message = parsed && typeof parsed === "object" && typeof (parsed as { message?: unknown }).message === "string"
+      ? (parsed as { message: string }).message.trim().slice(0, 600)
+      : undefined;
+    const documentType = parsed && typeof parsed === "object" && typeof (parsed as { documentType?: unknown }).documentType === "string"
+      ? (parsed as { documentType: string }).documentType.trim().slice(0, 120)
+      : undefined;
+    const summary = parsed && typeof parsed === "object" && typeof (parsed as { summary?: unknown }).summary === "string"
+      ? (parsed as { summary: string }).summary.trim().slice(0, 1200)
+      : undefined;
+    const factsRaw = parsed && typeof parsed === "object" && Array.isArray((parsed as { facts?: unknown }).facts)
+      ? (parsed as { facts: unknown[] }).facts
+      : [];
+    const facts = factsRaw.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as { label?: unknown; value?: unknown };
+      const label = String(row.label ?? "").trim();
+      const value = String(row.value ?? "").trim();
+      if (!label || !value) return [];
+      return [{ label: label.slice(0, 120), value: value.slice(0, 400) }];
+    });
+    const issuesRaw = parsed && typeof parsed === "object" && Array.isArray((parsed as { issues?: unknown }).issues)
+      ? (parsed as { issues: unknown[] }).issues
+      : [];
+    const issues = issuesRaw.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as { label?: unknown; detail?: unknown; reason?: unknown };
+      const label = String(row.label ?? "").trim();
+      const detail = String(row.detail ?? row.reason ?? "").trim();
+      if (!label) return [];
+      return [{ label: label.slice(0, 120), detail: detail.slice(0, 400) }];
+    });
+    if (!rows.length && !skipped.length && documentKind !== "non-financial" && !summary && !facts.length) {
+      return { ok: false, message: "Halo spread JSON did not include any valid rows." };
+    }
+    return { ok: true, payload: { rows, skipped, documentKind, message, documentType, summary, facts, issues } };
   } catch {
     return { ok: false, message: "Halo spread JSON could not be parsed." };
   }
@@ -165,6 +220,28 @@ export function summarizeHaloSpread(payload: HaloSpreadPayload, brain: string): 
   };
 }
 
+export function reviewFromHaloPayload(
+  payload: HaloSpreadPayload,
+  fallback: { sourceName: string; reason: string },
+): { documentType: string; summary: string; facts: HaloDocumentFact[]; issues: HaloDocumentIssue[] } {
+  const documentType = payload.documentType?.trim()
+    || (/appraisal/i.test(fallback.sourceName) ? "Appraisal" : "Non-financial document");
+  const summary = payload.summary?.trim()
+    || payload.message?.trim()
+    || fallback.reason;
+  const facts = payload.facts.length ? payload.facts : [];
+  const issues = payload.issues.length
+    ? payload.issues
+    : payload.skipped.map((row) => ({ label: row.label, detail: row.reason || "Review this item." }));
+  if (!facts.length) {
+    issues.unshift({
+      label: "Key facts",
+      detail: "Halo did not return labeled facts from this document. Open the filed file and confirm the summary.",
+    });
+  }
+  return { documentType, summary, facts, issues };
+}
+
 export function buildFinancialExtractionPrompt(input: {
   sourceName: string;
   periodLabels: string[];
@@ -177,12 +254,18 @@ export function buildFinancialExtractionPrompt(input: {
   };
 }): string {
   return [
-    "Spread this imported financial document into the live workbook.",
+    "Spread this imported document into the live workbook only when it is a financial statement.",
+    "If the file is an appraisal, inspection, contract, NDA, or any other non-financial document, do not invent or copy figures into the workbook.",
+    "For a non-financial document return empty rows and documentKind non-financial.",
+    "Also return documentType, a useful summary of the key facts in that document, facts as [{label,value}], and issues as [{label,detail}] for anything the advisor should review.",
+    "For an appraisal, facts must include the property, appraised value, effective date, and notable findings when those items appear in the document.",
+    "Do not write non-financial figures into the workbook. Quote values only as review facts.",
     "Return a fenced halo-spread JSON block and nothing that invents numbers.",
     "Use statement keys income, balance, cashflow, sde (add-backs), or debt.",
     "Each row needs statement, lineKey, label, period, value, confidence (high|medium|low), and optional note.",
+    "Use the real fiscal periods or years from the document. Never use Column 1, Column 2, or other generic column names.",
     "```halo-spread",
-    '{"rows":[{"statement":"income","lineKey":"revenue","label":"Revenue","period":"2023","value":0,"confidence":"high"}],"skipped":[]}',
+    '{"rows":[],"skipped":[],"documentKind":"non-financial","documentType":"Appraisal","summary":"Example appraisal summary.","facts":[{"label":"Property","value":"Example Street"},{"label":"Appraised value","value":"$1,250,000"},{"label":"Effective date","value":"15 November 2026"}],"issues":[{"label":"Missing report","detail":"Confirm the missing attachment."}]}',
     "```",
     "",
     `Source file: ${input.sourceName}`,
