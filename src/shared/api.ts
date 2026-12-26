@@ -189,6 +189,16 @@ export type ElevationDeskApi = {
   copyNdaSigningLink: (url: string) => Promise<ElevationDataResult<true>>;
   listQuestions: (dealId?: string) => Promise<ElevationDataResult<WebOsQuestionThread[]>>;
   replyQuestion: (dealId: string, reply: string) => Promise<ElevationDataResult<WebOsQuestionReplyResult>>;
+  loanBoard: (q?: string, sort?: string) => Promise<ElevationDataResult<import("./loan-suite").LoanBoard>>;
+  saveLenderSubmission: (input: { dealId: string; lender: string; status: string; submittedOn: string }) => Promise<ElevationDataResult<true>>;
+  useOfFunds: (input: { description?: string; amount?: string; product?: string; useId?: string }) => Promise<ElevationDataResult<import("./loan-suite").UseOfFundsStudio>>;
+  losMath: (input: { principal: string; ratePct: string; termMonths: string; grossSde: number | null }) => Promise<ElevationDataResult<import("./loan-suite").LosMath>>;
+  reviewQueue: () => Promise<ElevationDataResult<import("./loan-suite").ReviewQueue>>;
+  creditPolicy: () => Promise<ElevationDataResult<import("./loan-suite").CreditPolicy>>;
+  saveCreditPolicy: (enabled: string[]) => Promise<ElevationDataResult<true>>;
+  dealLoanSuite: (dealId: string) => Promise<ElevationDataResult<import("./loan-suite").DealLoanSuite>>;
+  saveDealLoanAction: (dealId: string, action: Record<string, unknown>) => Promise<ElevationDataResult<{ suite: import("./loan-suite").DealLoanSuite; draft: string | null }>>;
+  downloadDealLoanReport: (dealId: string, input: { report: string; format: string; sections?: string; scenario?: string; preset?: string }) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
   workbookLoad: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookSaveCell: (
     engagementId: string,

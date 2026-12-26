@@ -6,6 +6,10 @@ export type ElevationTopTab =
   | "pipeline"
   | "inbox"
   | "dataroom"
+  | "loanboard"
+  | "useoffunds"
+  | "reviewqueue"
+  | "creditpolicy"
   | "templates"
   | "knowledge"
   | "approvals"
@@ -21,6 +25,7 @@ export type ElevationDealTab =
   | "workbook"
   | "package"
   | "halo"
+  | "loans"
   | "approvals"
   | "audit";
 
@@ -32,6 +37,10 @@ export const ELEVATION_TOP_TABS: { id: ElevationTopTab; label: string; group: st
   { id: "inbox", label: "Inbox", group: "Workspace" },
   { id: "workbook", label: "Workbook", group: "Deal work" },
   { id: "dataroom", label: "Data Room", group: "Deal work" },
+  { id: "loanboard", label: "Loan Board", group: "Deal work" },
+  { id: "useoffunds", label: "Use of Funds", group: "Deal work" },
+  { id: "reviewqueue", label: "Review Queue", group: "Deal work" },
+  { id: "creditpolicy", label: "Credit Policy", group: "Deal work" },
   { id: "templates", label: "Forms & Templates", group: "Library" },
   { id: "knowledge", label: "Knowledge", group: "Library" },
   { id: "approvals", label: "Approvals", group: "Governance" },
@@ -46,13 +55,14 @@ export const ELEVATION_DEAL_TABS: { id: ElevationDealTab; label: string }[] = [
   { id: "questions", label: "Client Questions" },
   { id: "checklist", label: "Checklist" },
   { id: "workbook", label: "Workbook & CIM" },
+  { id: "loans", label: "Loans & Underwriting" },
   { id: "package", label: "Deal Package" },
   { id: "halo", label: "Halo AI" },
   { id: "approvals", label: "Approvals" },
   { id: "audit", label: "Audit Log" },
 ];
 
-export type ElevationDealHubId = "overview" | "documents" | "portal" | "contacts" | "workbook";
+export type ElevationDealHubId = "overview" | "documents" | "portal" | "contacts" | "workbook" | "loans";
 
 export const ELEVATION_DEAL_HUBS: {
   id: ElevationDealHubId;
@@ -64,6 +74,7 @@ export const ELEVATION_DEAL_HUBS: {
   { id: "portal", label: "Portals & NDAs", tabs: [{ id: "portal", label: "Portals & NDAs" }] },
   { id: "contacts", label: "Contacts & Q&A", tabs: [{ id: "contacts", label: "Contacts & Closing" }, { id: "questions", label: "Client Questions" }] },
   { id: "workbook", label: "Workbook & Halo", tabs: [{ id: "workbook", label: "Workbook & CIM" }, { id: "halo", label: "Halo AI" }] },
+  { id: "loans", label: "Loans & Underwriting", tabs: [{ id: "loans", label: "Loans & Underwriting" }] },
 ];
 
 export function dealHubForTab(tab: ElevationDealTab): ElevationDealHubId | null {
@@ -127,6 +138,14 @@ const HALO_TOP_TAB: Record<string, ElevationTopTab> = {
   pipeline: "pipeline",
   inbox: "inbox",
   dataroom: "dataroom",
+  "loan-board": "loanboard",
+  loanboard: "loanboard",
+  "use-of-funds": "useoffunds",
+  useoffunds: "useoffunds",
+  "review-queue": "reviewqueue",
+  reviewqueue: "reviewqueue",
+  "credit-policy": "creditpolicy",
+  creditpolicy: "creditpolicy",
   templates: "templates",
   knowledge: "knowledge",
   approvals: "approvals",
@@ -148,6 +167,15 @@ const HALO_DEAL_TAB: Record<string, ElevationDealTab> = {
   questions: "questions",
   "client-questions": "questions",
   package: "package",
+  loans: "loans",
+  los: "loans",
+  capacity: "loans",
+  scenarios: "loans",
+  underwriting: "loans",
+  preflight: "loans",
+  reports: "loans",
+  review: "loans",
+  credit: "loans",
   audit: "audit",
 };
 

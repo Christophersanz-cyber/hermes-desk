@@ -21,6 +21,7 @@ import {
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 import { ElevationDrivePicker, type ElevationDriveFile } from "./ElevationDrivePicker";
 import { ElevationDocumentReviewPanel } from "./ElevationDocumentReviewPanel";
+import { ElevationDealLoans } from "./ElevationLoanSuite";
 import {
   CLIENT_LINK_COPY,
   SEND_RESEND_HOLD_MS,
@@ -184,6 +185,9 @@ export function ElevationEngagementRoom({
           <SellerIntakeView intake={intake.data} loading={intake.loading} error={intake.error} onRetry={intake.reload} />
         </section>
       );
+    }
+    if (tab === "loans") {
+      return <ElevationDealLoans dealId={detail.id} />;
     }
     if (tab === "workbook") {
       return (
