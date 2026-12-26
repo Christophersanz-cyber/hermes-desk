@@ -51,7 +51,13 @@ import { applyHaloSpreadToWorkbook, applyImportToWorkbook, computeAllMetrics, em
 import { applyImportMapping } from "./workbook-parse";
 import { applyWorkbookCells } from "./halo-actions";
 import { parseHaloSpreadJson, summarizeHaloSpread, type HaloSpreadPayload } from "../shared/halo-spread";
-import type { ElevationHaloSpreadApplyResult, ElevationImportPreview } from "../shared/elevation";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { MemoryWorkbookPages } from "./web-workbook/memory";
+import type { WorkbookLineStatus } from "./web-workbook/types";
+import type { ElevationHaloSpreadApplyResult, ElevationImportPreview, ElevationWorkbookCoverExportKind, ElevationWorkbookSourceDocument } from "../shared/elevation";
+import { coverExportFileName, writeCoverExport } from "./web-workbook/export";
+import { demoSourceDocument } from "./web-workbook/demo-source";
 import type {
   WebOsDesktopResult,
   WebOsEnvelope,
@@ -502,6 +508,23 @@ let demoDealChecklist: ElevationChecklistItem[] = demoChecklist();
 let demoNote = "";
 let demoWorkbookCache: ElevationWorkbookBundle | null = null;
 let demoWorkbookUndo: ElevationWorkbookBundle | null = null;
+let demoWorkbookPages: MemoryWorkbookPages | null = null;
+
+function demoPages(): MemoryWorkbookPages {
+  if (!demoWorkbookPages) {
+    demoWorkbookPages = MemoryWorkbookPages.invented(DEMO_ENGAGEMENT_ID, "Acme HVAC Services", "Acme Owner LLC", DEMO_WORKSPACE_ID);
+  }
+  return demoWorkbookPages;
+}
+
+function withDemoPages(bundle: ElevationWorkbookBundle): ElevationWorkbookBundle {
+  const pages = demoPages().load();
+  return {
+    ...bundle,
+    pages,
+    workbook: { ...bundle.workbook, locked: pages.lock.locked },
+  };
+}
 
 const DEMO_CLIENT_LINK_URL = `${CLIENT_LINK_ORIGIN}/portal/demo-acme-hvac-upload`;
 
@@ -734,14 +757,66 @@ export const elevationDemo = {
   approvalGates: () => ok(demoApprovalGates()),
   workbookLoad: () => {
     if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
+    demoWorkbookCache = withDemoPages(demoWorkbookCache);
+    return ok(demoWorkbookCache);
+  },
+  workbookSetLock: (locked: boolean): ElevationDataResult<ElevationWorkbookBundle> => {
+    demoPages().setLock(locked, "Avery Lang", "demo-user");
+    if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
+    demoWorkbookCache = withDemoPages(demoWorkbookCache);
+    return ok(demoWorkbookCache);
+  },
+  workbookUpdateLine: (
+    lineId: string,
+    patch: { amountCents?: number | null; textValue?: string | null; status?: WorkbookLineStatus | null },
+  ): ElevationDataResult<ElevationWorkbookBundle> => {
+    try {
+      demoPages().updateLine(lineId, patch, "Avery Lang", "demo-user");
+    } catch (error) {
+      return { ok: false, code: "error", message: error instanceof Error ? error.message : "Could not save the workbook line.", retryable: false };
+    }
+    if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
+    demoWorkbookCache = withDemoPages(demoWorkbookCache);
+    return ok(demoWorkbookCache);
+  },
+  workbookSetCompanyIncluded: (companyId: string, included: boolean): ElevationDataResult<ElevationWorkbookBundle> => {
+    try {
+      demoPages().setIncluded(companyId, included, "Avery Lang", "demo-user");
+    } catch (error) {
+      return { ok: false, code: "error", message: error instanceof Error ? error.message : "Could not update the company.", retryable: false };
+    }
+    if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
+    demoWorkbookCache = withDemoPages(demoWorkbookCache);
+    return ok(demoWorkbookCache);
+  },
+  workbookAssignFile: (fileId: string, companyId: string): ElevationDataResult<ElevationWorkbookBundle> => {
+    try {
+      demoPages().assignFile(fileId, companyId, "Avery Lang", "demo-user");
+    } catch (error) {
+      return { ok: false, code: "error", message: error instanceof Error ? error.message : "Could not assign the file.", retryable: false };
+    }
+    if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
+    demoWorkbookCache = withDemoPages(demoWorkbookCache);
+    return ok(demoWorkbookCache);
+  },
+  workbookCreateCompany: (name: string, code: string, kind: string): ElevationDataResult<ElevationWorkbookBundle> => {
+    try {
+      demoPages().createCompany(name, code, kind, "Avery Lang", "demo-user");
+    } catch (error) {
+      return { ok: false, code: "error", message: error instanceof Error ? error.message : "Could not create the company.", retryable: false };
+    }
+    if (!demoWorkbookCache) demoWorkbookCache = buildDemoWorkbook();
+    demoWorkbookCache = withDemoPages(demoWorkbookCache);
     return ok(demoWorkbookCache);
   },
   workbookApplyImport: (preview: ElevationImportPreview): ElevationDataResult<ElevationWorkbookBundle> => {
+    if (demoPages().load().lock.locked) return { ok: false, code: "error", message: "This page is locked. Turn on editing to change amounts, statuses, file assignments, or company switches.", retryable: false };
     const bundle = demoWorkbookCache ?? buildDemoWorkbook();
     demoWorkbookUndo = bundle;
     const mapped = applyImportMapping(preview, preview.mappings);
     const workbook = applyImportToWorkbook(bundle.workbook, preview.periodLabels, mapped);
-    demoWorkbookCache = { workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) };
+    demoPages().applyImportedWorkbook(workbook, "Avery Lang", "demo-user");
+    demoWorkbookCache = withDemoPages({ workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) });
     return ok(demoWorkbookCache);
   },
   workbookApplyHaloSpread: (payload: HaloSpreadPayload, brain = "Demo advisor"): ElevationDataResult<ElevationHaloSpreadApplyResult> => {
@@ -749,22 +824,43 @@ export const elevationDemo = {
     if (!parsed.ok) return { ok: false, code: "error", message: parsed.message, retryable: false };
     const bundle = demoWorkbookCache ?? buildDemoWorkbook();
     if (!parsed.payload.rows.length || parsed.payload.documentKind === "non-financial") {
-      return ok({ bundle, summary: { ...summarizeHaloSpread(parsed.payload, brain), appliedCount: 0 } });
+      return ok({ bundle: withDemoPages(bundle), summary: { ...summarizeHaloSpread(parsed.payload, brain), appliedCount: 0 } });
     }
+    if (demoPages().load().lock.locked) return { ok: false, code: "error", message: "This page is locked. Turn on editing to change amounts, statuses, file assignments, or company switches.", retryable: false };
     demoWorkbookUndo = bundle;
     const workbook = applyHaloSpreadToWorkbook(bundle.workbook, parsed.payload.rows);
-    demoWorkbookCache = { workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) };
+    demoPages().applyImportedWorkbook(workbook, "Avery Lang", "demo-user");
+    demoWorkbookCache = withDemoPages({ workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) });
     return ok({ bundle: demoWorkbookCache, summary: summarizeHaloSpread(parsed.payload, brain) });
   },
   workbookUndoImport: (): ElevationDataResult<ElevationWorkbookBundle> => {
     if (!demoWorkbookUndo) return { ok: false, code: "error", message: "There is no workbook import to undo.", retryable: false };
-    demoWorkbookCache = demoWorkbookUndo;
+    if (demoWorkbookUndo.pages) demoPages().replace(demoWorkbookUndo.pages);
+    demoWorkbookCache = withDemoPages(demoWorkbookUndo);
     demoWorkbookUndo = null;
     return ok(demoWorkbookCache);
   },
   workbookChooseImportCompany: (): ElevationDataResult<ElevationWorkbookBundle> => {
     const bundle = demoWorkbookCache ?? buildDemoWorkbook();
     return ok(bundle);
+  },
+  workbookCoverExport: async (kind: ElevationWorkbookCoverExportKind): Promise<ElevationDataResult<{ folder: string; filePath: string }>> => {
+    const pages = demoPages().load();
+    const folder = path.join("/tmp", "elevation-demo-exports");
+    await mkdir(folder, { recursive: true });
+    const filePath = path.join(folder, coverExportFileName(kind, pages.businessName));
+    await writeCoverExport(pages, kind, filePath);
+    return ok({ folder, filePath });
+  },
+  workbookSourceDocument: (documentId: string): ElevationDataResult<ElevationWorkbookSourceDocument> => {
+    const stored = demoSourceDocument();
+    if (documentId !== stored.id) return { ok: false, code: "error", message: "The original document could not be opened.", retryable: false };
+    return ok({
+      documentId: stored.id,
+      name: stored.name,
+      mimeType: stored.mimeType,
+      bytesBase64: stored.bytes.toString("base64"),
+    });
   },
   cimLoad: () => ok(demoCimSections()),
   haloSkills: () => ok(demoHaloSkills()),

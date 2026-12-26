@@ -1360,6 +1360,125 @@
   gap: 8px;
   width: 100%;
 }
+.elevation-web-workbook {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  color: var(--text);
+}
+.elevation-web-workbook-rail,
+.elevation-web-workbook-card,
+.elevation-web-workbook-controls,
+.elevation-web-workbook-audit,
+.elevation-web-workbook-unassigned,
+.elevation-web-workbook-source-panel {
+  background: var(--elevated);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  color: var(--text);
+}
+.elevation-web-workbook-rail { align-self: start; }
+.elevation-web-workbook-rail ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.elevation-web-workbook-rail button,
+.elevation-web-workbook-pills button,
+.elevation-web-workbook-include button,
+.elevation-web-workbook-lock,
+.elevation-web-workbook-year,
+.elevation-web-workbook-source {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.elevation-web-workbook-rail button.on,
+.elevation-web-workbook-pills button.on {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  border-color: var(--accent-fill);
+}
+.elevation-web-workbook-kicker {
+  margin: 10px 0 4px;
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.elevation-web-workbook-name,
+.elevation-web-workbook-contact,
+.elevation-web-workbook-card p,
+.elevation-web-workbook-card li,
+.elevation-web-workbook-card th,
+.elevation-web-workbook-card td,
+.elevation-web-workbook-head h2,
+.elevation-web-workbook-head p {
+  color: var(--text);
+}
+.elevation-web-workbook-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.elevation-web-workbook-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.elevation-web-workbook-head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.elevation-web-workbook-sample,
+.elevation-web-workbook-banner {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-weight: 700;
+}
+.elevation-web-workbook-banner.locked { border-color: var(--link); }
+.elevation-web-workbook-banner.open { border-color: var(--ok); }
+.elevation-web-workbook-pills,
+.elevation-web-workbook-include { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--text); font-weight: 700; }
+.elevation-web-workbook-include { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.elevation-web-workbook-stack { display: flex; flex-direction: column; gap: 12px; }
+.elevation-web-workbook-card h3,
+.elevation-web-workbook-card h4 { margin: 0 0 8px; color: var(--text); }
+.elevation-web-workbook-card table { width: 100%; }
+.elevation-web-workbook-card th span { display: block; font-size: 12px; color: var(--text-soft); font-weight: 700; }
+.elevation-web-workbook-dl { display: grid; grid-template-columns: 16rem 1fr; gap: 8px 12px; margin: 0; }
+.elevation-web-workbook-dl dt { font-weight: 800; color: var(--text); }
+.elevation-web-workbook-dl dd { margin: 0; color: var(--text); }
+.elevation-web-workbook-edit { display: flex; gap: 6px; align-items: center; }
+.elevation-web-workbook-edit input,
+.elevation-web-workbook-edit textarea,
+.elevation-web-workbook-edit select,
+.elevation-web-workbook-assign select,
+.elevation-web-workbook-create input,
+.elevation-web-workbook-create select {
+  background: var(--chat);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font: inherit;
+}
+.elevation-web-workbook-source { border: 0; padding: 0; color: var(--link); text-decoration: underline; font-weight: 800; }
+.elevation-web-workbook-unassigned { border-color: var(--link); }
+.elevation-web-workbook-audit button { width: 100%; display: flex; justify-content: space-between; background: transparent; color: var(--text); border: 0; font: inherit; font-weight: 800; cursor: pointer; }
+.elevation-web-workbook-audit ol { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.elevation-web-workbook-audit li { border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.elevation-web-workbook-source-panel { position: sticky; bottom: 8px; }
+.elevation-web-workbook-source-panel pre { white-space: pre-wrap; color: var(--text); background: var(--chat); padding: 8px; border-radius: 8px; }
+.elevation-web-workbook-source-view { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.elevation-web-workbook-source-canvas { display: flex; justify-content: center; overflow: auto; background: #ffffff; border: 2px solid var(--line); border-radius: 8px; min-height: 520px; max-height: 720px; }
+.elevation-web-workbook-source-canvas canvas { display: block; background: #ffffff; }
+.elevation-web-workbook-edit-source { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.elevation-web-workbook-year { color: var(--link); text-decoration: underline; border: 0; padding: 0 0 0 12px; }
+.elevation-web-workbook .mint { color: var(--ok); }
+.elevation-web-workbook .gold { color: var(--link); }
+.elevation-web-workbook-file span { display: block; color: var(--text-soft); }
+.elevation-web-workbook .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 980px) {
+  .elevation-web-workbook { grid-template-columns: 1fr; }
+}
 .halo-thinking-text {
   margin: 8px 0 0;
   white-space: pre-wrap;

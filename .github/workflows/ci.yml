@@ -36,6 +36,18 @@ jobs:
         with:
           path: ~/.npm
           key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+      - name: Shared workbook schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql postgresql-client
+          sudo service postgresql start
+          if gh repo clone Christophersanz-cyber/Elevate-OS /tmp/elevate-os -- --depth 1; then
+            echo "ELEVATE_OS_MIGRATIONS=/tmp/elevate-os/supabase/migrations" >> "$GITHUB_ENV"
+          else
+            echo "Elevate-OS migrations were not available to this public repository, so the shared-schema tests stay skipped."
+          fi
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

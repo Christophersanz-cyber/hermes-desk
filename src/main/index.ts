@@ -1861,6 +1861,105 @@ app.on("window-all-closed", () => {
 async function captureShots(contents: WebContents): Promise<void> {
   const out = process.env.HERMES_DESK_SHOTS || path.join(process.cwd(), "shots");
   mkdirSync(out, { recursive: true });
+  if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01631") {
+    try {
+      if (mainWindow) {
+        mainWindow.setSize(1440, 1100);
+        mainWindow.center();
+      }
+      if (contents.isLoading()) {
+        await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      }
+      desk.updateSettings({ theme: "dark", themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await contents.reload();
+      await new Promise<void>((resolve) => { contents.once("did-finish-load", () => resolve()); });
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+      const save = async (name: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        writeFileSync(path.join(out, name), (await contents.capturePage()).toPNG());
+      };
+      const clickText = (selector: string, text: string) => contents.executeJavaScript(`(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const node = nodes.find((item) => (item.textContent || "").trim() === ${JSON.stringify(text)} || (item.textContent || "").includes(${JSON.stringify(text)}));
+        if (node) node.click();
+        return Boolean(node);
+      })()`);
+      await clickText(".workspace-row", "Elevation HFC");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await clickText(".elevation-tabs button, .elevation-sidebar-nav button", "Engagements");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await clickText("tbody tr, button", "Acme HVAC");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await clickText("button", "Workbook & Halo");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("workbook-default.png");
+      const showCard = () => contents.executeJavaScript(`document.querySelector(".elevation-web-workbook-card")?.scrollIntoView({ block: "start" })`);
+      await showCard();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await save("workbook-summary.png");
+      const pages = [
+        ["Cover", "workbook-cover.png"],
+        ["SDE Bridge", "workbook-sde.png"],
+        ["Balance Sheet", "workbook-balance.png"],
+        ["Cash Flow", "workbook-cashflow.png"],
+        ["Add-backs", "workbook-addbacks.png"],
+        ["Assumptions", "workbook-assumptions.png"],
+        ["Loan Request", "workbook-loan.png"],
+        ["Debt Schedule", "workbook-debt.png"],
+        ["Real Estate", "workbook-real-estate.png"],
+        ["Month-by-Month", "workbook-monthly.png"],
+      ] as const;
+      for (const [label, file] of pages) {
+        await clickText(".elevation-web-workbook-rail button", label);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (label === "Cover") {
+          await contents.executeJavaScript(`([...document.querySelectorAll("h3")].find((node) => (node.textContent || "").includes("Where these pages send")) || document.querySelector(".elevation-web-workbook-card"))?.scrollIntoView({ block: "start" })`);
+        } else {
+          await showCard();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await save(file);
+      }
+      await clickText(".elevation-web-workbook-rail button", "SDE Bridge");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await clickText("button", "1,905,000");
+      await contents.executeJavaScript(`new Promise((resolve) => {
+        const started = Date.now();
+        const tick = () => {
+          if (document.querySelector("[data-source-ready='true']") || Date.now() - started > 4000) resolve(true);
+          else setTimeout(tick, 100);
+        };
+        tick();
+      })`);
+      await contents.executeJavaScript(`document.querySelector(".elevation-web-workbook-source-canvas")?.scrollIntoView({ block: "center" })`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save("workbook-source.png");
+      await clickText("button", "Close");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await contents.executeJavaScript(`document.querySelector(".elevation-toolbar")?.scrollIntoView({ block: "center" })`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save("workbook-import-toolbar.png");
+      await clickText("button", "CIM Builder");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("workbook-cim-builder.png");
+      await clickText("button", "Financial Workbook");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      desk.updateSettings({ theme: "light", themeColors: "cortana", backdrop: "solid", elevationWorkspaceEnabled: true, accent: "#116dd2" });
+      broadcastSettings();
+      paintChrome();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await clickText(".elevation-web-workbook-rail button", "Consolidated Summary");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save("workbook-summary-light.png");
+    } catch (error) {
+      writeFileSync(path.join(out, "capture-error.txt"), error instanceof Error ? (error.stack || error.message) : String(error));
+    }
+    quitting = true;
+    app.quit();
+    return;
+  }
   if (process.env.HERMES_DESK_CAPTURE_ONLY === "v01630") {
     try {
       if (mainWindow) {
