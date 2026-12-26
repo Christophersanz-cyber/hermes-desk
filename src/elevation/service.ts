@@ -1725,13 +1725,14 @@ export class ElevationService {
     if (elevationDemoActive() || !this.client || !(await this.signedIn())) return workbook;
     try {
       const workspaceId = await this.workspace();
-      const { userId } = await this.actor();
+      const { userId, email } = await this.actor();
       if (!userId) throw new Error("signed out");
-      const saved = await saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook);
+      const saved = await saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook, email);
       this.workbookCache.write(saved);
       return saved;
-    } catch {
-      const pending = { ...workbook, syncPending: true, sharedWorkbookSynced: false };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The web workbook could not be updated.";
+      const pending = { ...workbook, syncPending: true, sharedWorkbookSynced: false, syncMessage: message };
       this.workbookCache.write(pending);
       return pending;
     }
@@ -1743,9 +1744,9 @@ export class ElevationService {
       throw new Error("Sign in to save workbook changes to Supabase.");
     }
     const workspaceId = await this.workspace();
-    const { userId } = await this.actor();
+    const { userId, email } = await this.actor();
     if (!userId) throw new Error("signed out");
-    const saved = await saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook);
+    const saved = await saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook, email);
     this.workbookCache.write(saved);
     return saved;
   }

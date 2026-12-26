@@ -31,6 +31,7 @@ type SpreadSummaryView = ElevationHaloSpreadApplyResult["summary"] & { haloFaile
 type SubView = "workbook" | "cim";
 
 function workbookSaveNotice(workbook: ElevationWorkbookBundle["workbook"], action = "Saved"): string {
+  if (workbook.syncMessage) return workbook.syncMessage;
   if (workbook.syncPending) {
     return action === "Saved"
       ? "Desk copy saved locally. Remote save is pending, and the web workbook was not updated."
@@ -429,11 +430,12 @@ export function ElevationWorkbookCim({
     setBundle(applied.data.bundle);
     setSpreadSummaries((current) => [...current, applied.data.summary]);
     setImportPreview(preview);
-    onNotice(applied.data.bundle.workbook.syncPending
-      ? "Halo spread the document into the desk workbook for review. Remote save is pending, and the web workbook was not updated."
-      : applied.data.bundle.workbook.sharedWorkbookSynced === false
-        ? "Halo spread the document into the desk workbook for review. The web workbook was not updated."
-        : "Halo spread the document into the workbook. Review the summary above the grid.");
+    onNotice(applied.data.bundle.workbook.syncPending || applied.data.bundle.workbook.sharedWorkbookSynced === false
+      ? (applied.data.bundle.workbook.syncMessage
+        ?? (applied.data.bundle.workbook.syncPending
+          ? "Halo spread the document into the desk workbook for review. Remote save is pending, and the web workbook was not updated."
+          : "Halo spread the document into the desk workbook for review. The web workbook was not updated."))
+      : "Halo spread the document into the workbook. Review the summary above the grid.");
     return {
       sourceName: preview.sourceName,
       kind: "financial",
@@ -459,9 +461,9 @@ export function ElevationWorkbookCim({
         <button type="button" className={subView === "workbook" ? "on" : ""} onClick={() => setSubView("workbook")}>Financial Workbook</button>
         <button type="button" className={subView === "cim" ? "on" : ""} onClick={() => setSubView("cim")}>CIM Builder</button>
       </nav>
-      {bundle?.workbook.syncPending && <p className="meta">Desk copy saved locally. Remote save is pending, and the web workbook was not updated. Cached under %APPDATA%\\My Bot\\elevation\\workbooks</p>}
+      {bundle?.workbook.syncPending && <p className="meta">{bundle.workbook.syncMessage ?? "Desk copy saved locally. Remote save is pending, and the web workbook was not updated."} Cached under %APPDATA%\\My Bot\\elevation\\workbooks</p>}
       {!bundle?.workbook.syncPending && bundle?.workbook.sharedWorkbookSynced === false && (
-        <p className="meta">Saved on this desk. The web workbook was not updated.</p>
+        <p className="meta">{bundle.workbook.syncMessage ?? "Saved on this desk. The web workbook was not updated."}</p>
       )}
       {periods.some((period) => isGenericPeriodLabel(period.label)) && (
         <p className="meta">These columns still use generic names from an older import. Import the financial statement again so Halo can place the real years.</p>

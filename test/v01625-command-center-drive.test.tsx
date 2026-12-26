@@ -15,7 +15,7 @@ import { parseHaloSpreadJson } from "../src/shared/halo-spread";
 import { mapUpload } from "../src/elevation/row-map";
 import { applyWorkbookLines, loadFinancialWorkbook } from "../src/elevation/data-workbook";
 import { emptyWorkbook } from "../src/elevation/workbook";
-import { WorkbookCacheStore } from "../src/elevation/workbook-cache";
+import { WorkbookCacheStore, mergeCachedWorkbook } from "../src/elevation/workbook-cache";
 import { DocumentReviewCacheStore } from "../src/elevation/document-review-cache";
 import type { ElevationEngagementDetail, ElevationWorkbookBundle } from "../src/shared/elevation";
 
@@ -286,13 +286,7 @@ describe("v0.16.25 workbook persistence and non-financial imports", () => {
     expect(next.cells.income?.gross_profit?.fy24).toBe(8_400_000);
   });
 
-  it("loads the desktop workbook JSON even when workbook_companies exists", async () => {
-    const payload = {
-      ...emptyWorkbook("deal-1"),
-      periods: [{ id: "p2024", label: "2024", kind: "historical", sortOrder: 0 }],
-      cells: { income: { revenue: { p2024: 500 }, cogs: { p2024: 200 } } },
-      updatedAt: "2026-12-26T12:00:00.000Z",
-    };
+  it("loads the shared web workbook lines for the deal", async () => {
     const client = {
       from(table: string) {
         const chain = {
@@ -301,15 +295,12 @@ describe("v0.16.25 workbook persistence and non-financial imports", () => {
           order: () => chain,
           range: () => chain.limit(),
           limit: () => {
-            if (table === "financial_workbooks") {
-              return Promise.resolve({ data: [{ id: "wb-1", payload: JSON.stringify(payload), updated_at: payload.updatedAt }], error: null });
-            }
             if (table === "workbook_companies") {
-              return Promise.resolve({ data: [{ id: "co-1", deal_id: "deal-1", updated_at: "2026-12-01T00:00:00.000Z" }], error: null });
+              return Promise.resolve({ data: [{ id: "co-1", workspace_id: "ws-1", deal_id: "deal-1", kind: "operating", included: true }], error: null });
             }
             if (table === "workbook_lines") {
               return Promise.resolve({
-                data: [{ statement_type: "income", line_key: "gross_profit", period_id: "c1", period_label: "Column 1", amount: 8400000 }],
+                data: [{ id: "line-rev", company_id: "co-1", page: "sde", line_key: "revenue", period: "FY2024", amount_cents: 50000 }],
                 error: null,
               });
             }
@@ -320,8 +311,8 @@ describe("v0.16.25 workbook persistence and non-financial imports", () => {
       },
     } as unknown as SupabaseClient;
     const loaded = await loadFinancialWorkbook(client, {}, "ws-1", "deal-1");
-    expect(loaded?.periods.map((period) => period.label)).toEqual(["2024"]);
-    expect(loaded?.cells.income?.revenue?.p2024).toBe(500);
+    expect(loaded?.periods.map((period) => period.label)).toEqual(["FY2024"]);
+    expect(loaded?.cells.income?.revenue?.FY2024).toBe(500);
   });
 
   it("rewrites the local cache after a successful save so pending sync can clear", () => {
@@ -332,6 +323,24 @@ describe("v0.16.25 workbook persistence and non-financial imports", () => {
     expect(store.read("deal-1")?.syncPending).toBe(true);
     store.write({ ...pending, syncPending: false });
     expect(store.read("deal-1")?.syncPending).toBe(false);
+  });
+
+  it("keeps a pending desk workbook even when the web copy looks newer", () => {
+    const cached = {
+      ...emptyWorkbook("deal-1"),
+      cells: { income: { revenue: { fy24: 500 } } },
+      syncPending: true,
+      updatedAt: "2026-12-26T10:00:00.000Z",
+    };
+    const remote = {
+      ...emptyWorkbook("deal-1"),
+      cells: { income: { revenue: { FY2024: 100 } } },
+      syncPending: false,
+      updatedAt: "2026-12-26T12:00:00.000Z",
+    };
+    const merged = mergeCachedWorkbook("deal-1", remote, cached);
+    expect(merged.syncPending).toBe(true);
+    expect(merged.cells.income?.revenue?.fy24).toBe(500);
   });
 
   it("persists Halo document reviews for an engagement", () => {

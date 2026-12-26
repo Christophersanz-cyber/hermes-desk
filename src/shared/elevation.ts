@@ -528,6 +528,8 @@ export type ElevationFinancialWorkbook = {
   syncPending: boolean;
   /** False when this desk save did not update the shared web workbook. */
   sharedWorkbookSynced?: boolean;
+  lineBaselines?: Record<string, number | null>;
+  syncMessage?: string;
   source: "supabase" | "cache" | "default";
 };
 

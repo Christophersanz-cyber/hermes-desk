@@ -47,9 +47,7 @@ export function mergeCachedWorkbook(engagementId: string, remote: FinancialWorkb
   if (!remote) return cached ?? emptyWorkbook(engagementId);
   if (!cached) return remote;
   if (cached.syncPending) {
-    const remoteTime = remote.updatedAt ? Date.parse(remote.updatedAt) : 0;
-    const cacheTime = cached.updatedAt ? Date.parse(cached.updatedAt) : 0;
-    if (cacheTime >= remoteTime) return { ...cached, workbookId: remote.workbookId ?? cached.workbookId };
+    return { ...cached, workbookId: remote.workbookId ?? cached.workbookId };
   }
   return remote;
 }

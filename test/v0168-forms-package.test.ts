@@ -7,7 +7,7 @@ import { loadBuyerFaq, loadListingDraft, saveBuyerFaq, saveListingDraft } from "
 import { saveFinancialWorkbook } from "../src/elevation/data-workbook";
 import { applyDealNote, applyWorkbookAdjustment, applyWorkbookNote } from "../src/elevation/halo-actions";
 import { LISTING_FIELDS, listingActivityDetail, listingPastePack, normalizeListingDraft, parseListingActivityDetail } from "../src/elevation/listing";
-import { emptyWorkbook, parseWorkbookJson } from "../src/elevation/workbook";
+import { emptyWorkbook } from "../src/elevation/workbook";
 import { ADD_TO_DEAL_COPY, REQUEST_FROM_CLIENT_COPY } from "../src/shared/elevation-portal-copy";
 import type { LooseRow } from "../src/elevation/row-map";
 
@@ -379,13 +379,20 @@ describe("v0.16.8 forms, deal package, and Halo saves", () => {
 
     const noted = applyWorkbookNote(workbook, "Need tax returns");
     const adjusted = applyWorkbookAdjustment(noted, "Owner auto", 12000, workbook.periods[0]!.id);
-    const store: Store = { tables: { financial_workbooks: [] }, files: {} };
+    const store: Store = {
+      tables: {
+        workbook_companies: [{ id: "co-1", workspace_id: "ws-1", deal_id: "deal-1", code: "MAIN", name: "Operating company", kind: "operating", included: true }],
+        workbook_lines: [],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+      files: {},
+    };
     const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", adjusted);
     expect(saved.advisorNote).toBe("Need tax returns");
     expect(saved.addBacks[0]?.label).toBe("Owner auto");
-    const payload = parseWorkbookJson(String(store.tables.financial_workbooks?.[0]?.payload ?? ""), "deal-1");
-    expect(payload.advisorNote).toBe("Need tax returns");
-    expect(payload.addBacks).toHaveLength(1);
+    expect(store.tables.workbook_lines?.some((row) => row.page === "addbacks" && row.label === "Owner auto")).toBe(true);
+    expect(store.tables.workbook_audit?.length).toBeGreaterThan(0);
   });
 
   it("states who can open a file added to a deal", async () => {

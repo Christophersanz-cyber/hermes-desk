@@ -34,6 +34,10 @@ export type FinancialWorkbook = {
   syncPending: boolean;
   /** False when this desk save did not update the shared web workbook. */
   sharedWorkbookSynced?: boolean;
+  /** Last web amount_cents by workbook_lines.id, used to detect newer web edits. */
+  lineBaselines?: Record<string, number | null>;
+  /** Honest save or conflict message for the desk UI. */
+  syncMessage?: string;
 };
 
 export type PeriodMetrics = {
