@@ -359,10 +359,6 @@ export function ElevationWorkbookCim({
     setImportPreview(preview);
     setManualOpen(false);
     const classified = classifyImportedDocument(preview);
-    if (preview.pdfStatus === "needs_ocr" && preview.rows.length === 0 && classified.kind !== "non-financial") {
-      setManualOpen(true);
-      return null;
-    }
     setSpreading(true);
     const requestId = `${Date.now().toString(36)}-spread`;
     const workbook = bundle?.workbook;
@@ -375,6 +371,10 @@ export function ElevationWorkbookCim({
         periodLabels: preview.periodLabels,
         rows: preview.rows,
         rawText: preview.rawText || preview.pdfTextSample,
+        reviewNote: preview.reviewNote,
+        heldFigures: preview.heldFigures,
+        sourcePath: preview.sourcePath,
+        handwritten: preview.handwritten,
         workbook: {
           periods: workbook?.periods ?? [],
           cells: workbook?.cells ?? {},
@@ -635,14 +635,8 @@ export function ElevationWorkbookCim({
             <button className="text-btn elevation-halo-shortcut" type="button" onClick={() => launchHalo("sde-ebitda-review", { returnToTab: "workbook", autoRun: true })}>
               Review spreads with Halo
             </button>
-            {importPreview?.pdfStatus === "needs_ocr" && (
-              <button
-                className="text-btn elevation-halo-shortcut"
-                type="button"
-                onClick={() => launchHalo("financial-extraction", { importPreview })}
-              >
-                Extract with Halo
-              </button>
+            {importPreview?.pdfStatus === "ocr" && (
+              <p className="meta">This file was read with OCR. Halo maps the figures and holds anything uncertain.</p>
             )}
           </div>
           <p className="meta">Deal folder · {winPath(config.localWorkingFolder, detail.name, "Exports")}</p>
@@ -897,8 +891,18 @@ function ImportPreviewPanel({
   return (
     <div className="elevation-import-preview" role="region" aria-label="Import preview">
       <h3>Import preview · {preview.sourceName}</h3>
+      {preview.pdfStatus === "ocr" && (
+        <p className="meta">{preview.reviewNote || "Read with OCR. Confirm any held figures against the scan."}</p>
+      )}
       {preview.pdfStatus === "needs_ocr" && (
-        <p className="elevation-error">This PDF looks scanned or image-only. Queue it for Halo AI extraction (Phase 4) or enter values manually.</p>
+        <p className="elevation-error">OCR could not read this file clearly. Halo will still review it, and uncertain figures stay on hold.</p>
+      )}
+      {preview.heldFigures && preview.heldFigures.length > 0 && (
+        <ul className="elevation-ocr-held">
+          {preview.heldFigures.slice(0, 12).map((row, index) => (
+            <li key={`${row.label}-${index}`}>{row.label}: {row.reason}</li>
+          ))}
+        </ul>
       )}
       <table className="elevation-table elevation-fin-table">
         <thead><tr><th>Source row</th><th>Extracted values</th><th>Map to statement / line</th><th>Use</th></tr></thead>

@@ -1757,7 +1757,7 @@ app.whenReady().then(async () => {
       },
       pickFinancialFiles: async (defaultPath?: string) => {
         const parent = BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined;
-        const filters = [{ name: "Financial files", extensions: ["xlsx", "xls", "csv", "pdf"] }];
+        const filters = [{ name: "Financial files", extensions: ["xlsx", "xls", "csv", "pdf", "png", "jpg", "jpeg", "webp"] }];
         const start = defaultPath?.trim() || cleanDrivesSettings(desk.getSettings().drives).elevationDriveFolder || cleanElevationWorkspaceConfig(desk.getSettings().elevation).localWorkingFolder;
         const dialogOptions = {
           properties: ["openFile", "multiSelections"] as Array<"openFile" | "multiSelections">,
