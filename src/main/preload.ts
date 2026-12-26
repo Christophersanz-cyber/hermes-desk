@@ -57,6 +57,11 @@ const api: DeskApi = {
     ipcRenderer.on("inbox:changed", wrapped);
     return () => ipcRenderer.removeListener("inbox:changed", wrapped);
   },
+  onChatChanged: (listener) => {
+    const wrapped = (_event: unknown, payload: { slug: string }) => listener(payload);
+    ipcRenderer.on("chat:changed", wrapped);
+    return () => ipcRenderer.removeListener("chat:changed", wrapped);
+  },
   addCapability: (input) => ipcRenderer.invoke("orchestrator:add", input),
   removeCapability: (id) => ipcRenderer.invoke("orchestrator:remove", id),
   tasks: () => ipcRenderer.invoke("tasks:list"),

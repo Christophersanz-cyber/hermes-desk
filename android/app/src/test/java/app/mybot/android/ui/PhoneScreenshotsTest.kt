@@ -51,6 +51,7 @@ class PhoneScreenshotsTest {
     @Test fun chatLight() = shoot("chat-light") { PreviewChatLight() }
     @Test fun chatApproval() = shoot("chat-approval") { PreviewChatApproval() }
     @Test fun chatEmpty() = shoot("chat-empty") { PreviewChatEmpty() }
+    @Test fun chatCalendar() = shoot("android-calendar-chat") { PreviewChatCalendar() }
     @Test fun drawer() = shoot("drawer") { PreviewDrawer() }
     @Test fun brainPicker() = shoot("brain-picker") { PreviewModelSheet() }
     @Test fun chatOffline() = shoot("chat-offline") { PreviewChatOffline() }

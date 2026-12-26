@@ -104,6 +104,8 @@ class ChatRowsTest {
         assertEquals("web_search", stepName(status("x", "web_search is working. query: weather")))
         assertEquals("Google Calendar", stepName(status("x", "Google Calendar is working.")))
         assertEquals("image_generate", stepName(ChatMessage("t", "tool", "image_generate")))
+        assertEquals("Google Calendar", stepName(ChatMessage("t2", "tool", "Google Calendar: Google Calendar for today: 2 events.\n- 9:00 AM Site walk")))
+        assertEquals("Used Google Calendar", toolLineLabel("Google Calendar: Site walk"))
         assertEquals(null, stepName(status("x", "Grok Build is not installed.")))
         assertEquals(null, stepName(status("x", "Working on terminal.", fallback = true)))
         assertEquals(null, stepName(ChatMessage("a", "assistant", "Working on terminal.")))

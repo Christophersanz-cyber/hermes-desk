@@ -1,4 +1,5 @@
 import type { BrainId } from "../shared/brain";
+import { looksLikeUnansweredFollowUp } from "../shared/calendar-answer";
 import { parsePlan, routeRequest, mayRun, summarizeInput, type PlanStep } from "../shared/planner";
 import type { RegistryTool } from "../shared/registry";
 import { redact } from "./redact";
@@ -22,7 +23,7 @@ export async function orchestrate(options: {
   approve: (step: PlanStep) => Promise<boolean>;
   requiresAsk?: (step: PlanStep) => boolean;
   onStep: (step: StepView) => void;
-  onBackground: (step: PlanStep) => void;
+  onBackground: (step: PlanStep) => void | Promise<string>;
 }): Promise<{ text: string; model: string }> {
   const catalog = options.tools.filter((tool) => tool.enabled && tool.runnable);
   const plannerPrompt = [
@@ -30,6 +31,7 @@ export async function orchestrate(options: {
     "Shape: {\"steps\":[{\"tool\":\"id\",\"action\":\"search|read|labels|draft|send|list|free|create|ask|edit|deploy|delete|push|library|generate|film|progress|cast|interrupt|clear\",\"input\":\"short task\"}],\"direct\":\"\"}",
     "For imagine, use library, generate, film, progress, cast, interrupt, or clear. film runs in Tasks. cast lists card names. interrupt stops one job and is not risky. clear empties the queue and is risk delete. Imagine results stay as job id, status, and the file path. Do not ask for image bytes.",
     "When gmail is in the list, use it for inbox and Gmail asks: search, read, labels, draft, or send. send waits for Approve. Same for outlook. Use gcalendar or outlook-calendar for calendar. Use gdrive or onedrive for files.",
+    "Calendar, mail, and Drive reads run now. Do not say a lookup is still running when the result is already in the steps.",
     "For coding jobs that edit a repo or files, use t3 when it is listed; otherwise use claude, codex or cursor.",
     "Use direct when you can answer with no tool. Do not invent tool results. Do not call xAI.",
     `Memory: ${options.memory || "none"}`,
@@ -80,16 +82,53 @@ export async function orchestrate(options: {
     notes.push(`${step.name}: ${result}`);
   }
   if (!notes.length && plan.direct) return { text: redact(plan.direct), model };
+  const facts = notes.join("\n") || plan.direct || "No tool returned a result.";
+  const answerFacts = userFacingFacts(notes) || plan.direct || "No tool returned a result.";
   const summaryPrompt = [
     "Write the final answer for the user.",
-    "Use only the step results below. If a step was denied or is still running, say that. Do not invent results.",
+    "Use only the step results below. If a step was denied, say that. If a step is still running, say that and that the result will appear in this chat. Do not invent results.",
+    "If the results list calendar events, mail, or files, put those facts in the answer with readable times. Never reply with only a promise to follow up when the results are already here.",
+    "Write the answer in plain language. Do not start with the tool name.",
     `User: ${options.text}`,
-    notes.join("\n") || "No steps ran.",
+    facts,
   ].join("\n");
   for (const brain of options.order) {
     const reply = await options.ask(brain, summaryPrompt, "summary");
     if (!reply.ok && reply.stop) throw new Error(reply.error);
-    if (reply.ok && reply.text.trim()) return { text: redact(reply.text), model: reply.model };
+    if (reply.ok && reply.text.trim()) {
+      const text = stripToolPrefix(redact(reply.text), notes);
+      if (looksLikeUnansweredFollowUp(text) && notes.some((note) => !/started in Tasks|denied/i.test(note))) {
+        return { text: redact(answerFacts), model: reply.model };
+      }
+      return { text, model: reply.model };
+    }
   }
-  return { text: redact(notes.join("\n") || plan.direct || "No tool returned a result."), model };
+  return { text: redact(answerFacts), model };
+}
+
+/** Step notes are stored as "Tool: result". The chat answer should be the result itself. */
+export function userFacingFacts(notes: string[]): string {
+  return notes.map((note) => {
+    const at = note.indexOf(": ");
+    if (at <= 0) return note.trim();
+    const result = note.slice(at + 2).trim();
+    if (/^(denied|started in Tasks)$/i.test(result)) return note.trim();
+    return result;
+  }).filter(Boolean).join("\n\n");
+}
+
+/** Drop a leading "Google Calendar:" when the rest of the reply is already the result. */
+export function stripToolPrefix(text: string, notes: string[]): string {
+  let clean = text.trim();
+  for (const note of notes) {
+    const at = note.indexOf(": ");
+    if (at <= 0) continue;
+    const name = note.slice(0, at).trim();
+    if (!name) continue;
+    const prefix = `${name}:`;
+    if (clean.toLowerCase().startsWith(prefix.toLowerCase())) {
+      clean = clean.slice(prefix.length).trim();
+    }
+  }
+  return clean;
 }
