@@ -55,7 +55,7 @@ describe("Settings shows the running binary version", () => {
     expect(document.body.textContent).toContain(`Elevate OS ${APP_VERSION}`);
     expect(document.body.textContent).toContain("C:\\Users\\chris\\AppData\\Local\\Programs\\My Bot\\MyBot.exe");
     expect(document.body.textContent).not.toContain("0.9.4");
-    expect(APP_VERSION).toBe("0.16.38");
+    expect(APP_VERSION).toBe("0.16.39");
 
   });
 });

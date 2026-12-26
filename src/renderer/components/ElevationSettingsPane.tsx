@@ -13,6 +13,7 @@ import type { ConnectorView } from "../../shared/connectors";
 import type { ElevationGdriveStatus } from "../../shared/elevation";
 import type { DeskRoutine, DeskSettings } from "../../shared/types";
 import { ORCHESTRATOR_ID } from "../../shared/registry";
+import { ElevationWorkspaceSettings } from "./ElevationWorkspaceSettings";
 
 function StatusPill({ on, label }: { on: boolean; label: string }) {
   return <span className={on ? "elevation-status-pill on" : "elevation-status-pill"}><i aria-hidden="true" />{label}</span>;
@@ -413,6 +414,7 @@ export function ElevationSettingsPane({
         </Group>
       )}
       {notice && auth?.signedIn && <p className="meta" role="status">{notice}</p>}
+      {auth?.signedIn ? <ElevationWorkspaceSettings /> : null}
     </>
   );
 }

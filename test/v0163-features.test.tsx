@@ -83,11 +83,8 @@ describe("settings route v0.16.3", () => {
 });
 
 describe("left rail footer v0.16.3", () => {
-  it("opens Settings on Connectors when Connected Apps is clicked", async () => {
+  it("keeps connectors in Settings and off the side rail", async () => {
     mockDesk();
-    const settings = defaultSettings();
-    settings.lastProfile = "my-bot";
-    settings.window.rightOpen = false;
     await render(
       <LeftRailFooter
         account={{ schema: 1, displayName: "Christopher", avatar: "" }}
@@ -98,10 +95,8 @@ describe("left rail footer v0.16.3", () => {
         onOpenShortcuts={() => undefined}
       />,
     );
-    const button = document.querySelector(".rail-connectors-btn") as HTMLButtonElement;
-    expect(button?.getAttribute("aria-label")).toBe("Connected Apps");
-    await act(async () => { button.click(); });
-    expect(window.location.hash).toBe(settingsConnectorsHash());
+    expect(document.querySelector(".rail-connectors-btn")).toBeNull();
+    expect(settingsPageFromHash(settingsConnectorsHash())).toBe("Connectors");
   });
 
   it("hides the update icon when idle and shows it for ready updates", async () => {
@@ -144,17 +139,15 @@ describe("left rail footer v0.16.3", () => {
     expect(checkUpdates).toHaveBeenCalled();
   });
 
-  it("wires DeskScreen Connected Apps into Settings Connectors", async () => {
+  it("does not put Connected Apps on the side rail", async () => {
     mockDesk();
     const settings = defaultSettings();
     settings.lastProfile = "my-bot";
     settings.window.rightOpen = false;
     window.location.hash = "";
     await render(<DeskScreen settings={settings} />);
-    const connectors = document.querySelector(".rail-connectors-btn") as HTMLButtonElement;
-    await act(async () => { connectors.click(); });
-    expect(window.location.hash).toBe(settingsConnectorsHash());
-    expect(settingsPageFromHash(window.location.hash)).toBe("Connectors");
+    expect(document.querySelector(".rail-connectors-btn")).toBeNull();
+    expect(settingsPageFromHash(settingsConnectorsHash())).toBe("Connectors");
   });
 });
 

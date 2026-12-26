@@ -1,13 +1,9 @@
 import { useEffect, useState } from "react";
 import type { AccountProfile } from "../../shared/profile";
-import { settingsConnectorsHash, settingsUpdatesHash } from "../../shared/settings-route";
+import { settingsUpdatesHash } from "../../shared/settings-route";
 import { updateRailTitle, updateRailVisible, type UpdateView } from "../../shared/updates";
-import { GridIcon, HaloUpdateIcon } from "../icons";
+import { HaloUpdateIcon } from "../icons";
 import { AvatarFace } from "./AvatarFace";
-
-export function openConnectedAppsSettings(): void {
-  window.location.hash = settingsConnectorsHash();
-}
 
 export function handleRailUpdateClick(view: UpdateView): void {
   window.location.hash = settingsUpdatesHash();
@@ -86,15 +82,6 @@ export function LeftRailFooter({
             <span className="rail-update-badge" aria-hidden="true" />
           </button>
         )}
-        <button
-          className="icon-btn rail-connectors-btn"
-          type="button"
-          aria-label="Connected Apps"
-          title="Connected Apps"
-          onClick={() => openConnectedAppsSettings()}
-        >
-          <GridIcon />
-        </button>
       </div>
     </div>
   );

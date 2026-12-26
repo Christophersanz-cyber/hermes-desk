@@ -50,6 +50,14 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:client-pipeline", wrap(() => service.clientPipeline()));
   ipcMain.handle("elevation:buyers", wrap((engagementId) => service.buyersBoard(String(engagementId ?? ""))));
   ipcMain.handle("elevation:buyers-action", wrap((engagementId, body) => service.buyersAction(String(engagementId ?? ""), body && typeof body === "object" ? body as Record<string, unknown> : {})));
+  ipcMain.handle("elevation:workspace-settings", wrap(() => service.workspaceSettings()));
+  ipcMain.handle("elevation:workspace-settings-save", wrap((body) => service.saveWorkspaceSettings(body && typeof body === "object" ? body as Record<string, unknown> : {})));
+  ipcMain.handle("elevation:mfa-factors", wrap(() => service.listMfaFactors()));
+  ipcMain.handle("elevation:mfa-enroll", wrap(() => service.startMfaEnrollment()));
+  ipcMain.handle("elevation:mfa-verify", wrap((factorId, code) => service.verifyMfaEnrollment(String(factorId ?? ""), String(code ?? ""))));
+  ipcMain.handle("elevation:mfa-remove", wrap((factorId) => service.removeMfaFactor(String(factorId ?? ""))));
+  ipcMain.handle("elevation:password-change", wrap((current, nextPassword, code) => service.changeAdvisorPassword(String(current ?? ""), String(nextPassword ?? ""), String(code ?? ""))));
+  ipcMain.handle("elevation:password-reset", wrap((email) => service.requestPasswordReset(String(email ?? ""))));
   ipcMain.handle("elevation:contact-save", wrap((engagementId, contact) => service.saveContact(String(engagementId ?? ""), contact as never)));
   ipcMain.handle("elevation:contact-delete", wrap((participantId) => service.deleteContact(String(participantId ?? ""))));
   ipcMain.handle("elevation:closing-update", wrap((engagementId, patch) => service.updateClosing(String(engagementId ?? ""), patch as never)));
