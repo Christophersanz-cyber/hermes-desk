@@ -32,6 +32,26 @@ export type FinancialWorkbook = {
   };
   advisorNote?: string;
   syncPending: boolean;
+  /** False when this desk save did not update the shared web workbook. */
+  sharedWorkbookSynced?: boolean;
+  /** Last web amount_cents by workbook_lines.id, used to detect newer web edits. */
+  lineBaselines?: Record<string, number | null>;
+  /** Honest save or conflict message for the desk UI. */
+  syncMessage?: string;
+  /** True when a newer web edit was kept and the desk copy is waiting for a choice. */
+  syncConflict?: boolean;
+  /** Shared workbook lock. Missing lock rows are treated as locked, matching Elevate Web OS. */
+  locked?: boolean;
+  /** Last web text_value by workbook_lines.id, used for notes and assumptions. */
+  textBaselines?: Record<string, string | null>;
+  /** Included operating companies on the shared workbook, used when an import needs a company. */
+  companies?: Array<{ id: string; code: string; name: string; kind: string; included: boolean }>;
+  /** Company that new imported lines should be written to. */
+  importCompanyId?: string | null;
+  /** True when more than one operating company could receive a new imported line. */
+  needsCompanyChoice?: boolean;
+  /** Document name or other hint used to match an import to a company. */
+  importSourceName?: string;
 };
 
 export type PeriodMetrics = {
@@ -66,7 +86,7 @@ const INCOME_LINES: FinancialLineDef[] = [
   { key: "depreciation", label: "Depreciation & Amortization", editable: true },
   { key: "interest", label: "Interest Expense", editable: true },
   { key: "taxes", label: "Income Taxes", editable: true },
-  { key: "net_income", label: "Net Income", editable: false },
+  { key: "net_income", label: "Net Income", editable: true },
   { key: "owner_compensation", label: "Owner Compensation", editable: true },
 ];
 

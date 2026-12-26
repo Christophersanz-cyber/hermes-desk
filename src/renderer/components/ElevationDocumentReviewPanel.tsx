@@ -17,9 +17,13 @@ export function ElevationDocumentReviewPanel({
       <h3>Halo document reviews</h3>
       <p className="meta">Halo identified each imported file and prepared the work for you to review. Non-financial figures stay out of the financial workbook.</p>
       {financialResults.map((result) => (
-        <article key={`financial-${result.sourceName}`} className="elevation-document-review">
+        <article key={`${result.kind}-${result.sourceName}`} className="elevation-document-review">
           <h4>{result.sourceName}</h4>
-          <p>Financial statement · Halo spread {result.appliedCount ?? 0} cell(s){result.brain ? ` · brain ${result.brain}` : ""}.</p>
+          {result.kind === "needs-review" ? (
+            <p className="elevation-error" role="alert">Needs review · Halo could not map figures from this document. Open the workbook and map the rows.</p>
+          ) : (
+            <p>Financial statement · Halo spread {result.appliedCount ?? 0} cell(s){result.brain ? ` · brain ${result.brain}` : ""}.</p>
+          )}
           {result.periods?.length ? <p className="meta">Periods: {result.periods.join(", ")}</p> : null}
           {onOpenWorkbook ? (
             <button className="text-btn" type="button" onClick={onOpenWorkbook}>Open financial workbook</button>

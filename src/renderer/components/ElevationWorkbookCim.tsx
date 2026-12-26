@@ -16,7 +16,7 @@ import {
 import type { ElevationHaloLaunch } from "./ElevationHaloPanel";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
 import { ElevationDrivePicker, type ElevationDriveFile } from "./ElevationDrivePicker";
-import { classifyImportedDocument, isGenericPeriodLabel } from "../../elevation/financial-document";
+import { classifyImportedDocument, isGenericPeriodLabel, routeHaloImport } from "../../elevation/financial-document";
 import {
   WORKBOOK_LINE_TARGETS,
   buildFinancialExtractionPrompt,
@@ -29,6 +29,21 @@ import { ElevationDocumentReviewPanel } from "./ElevationDocumentReviewPanel";
 type SpreadSummaryView = ElevationHaloSpreadApplyResult["summary"] & { haloFailed?: string; manualFallback?: boolean };
 
 type SubView = "workbook" | "cim";
+
+function workbookSaveNotice(workbook: ElevationWorkbookBundle["workbook"], action = "Saved"): string {
+  if (workbook.syncMessage) return workbook.syncMessage;
+  if (workbook.syncPending) {
+    return action === "Saved"
+      ? "Desk copy saved locally. Remote save is pending, and the web workbook was not updated."
+      : `${action} on this desk. Remote save is pending, and the web workbook was not updated.`;
+  }
+  if (workbook.sharedWorkbookSynced === false) {
+    return action === "Saved"
+      ? "Saved on this desk. The web workbook was not updated."
+      : `${action} on this desk. The web workbook was not updated.`;
+  }
+  return action === "Saved" ? "Saved to workbook." : `${action} to workbook.`;
+}
 
 function formatPct(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "—";
@@ -165,9 +180,12 @@ export function ElevationWorkbookCim({
         return;
       }
       if (action.kind === "folder") {
-        void api?.workbookImportFromGdrive(detail.id).then((result) => {
-          if (!result.ok) { onNotice(result.message); return; }
-          void processImportQueue([result.data]);
+        void api?.workbookImportGdriveFolderFiles(detail.id).then(async (result) => {
+          if (!result.ok) {
+            onNotice(result.message === "No file was selected." ? "Cancelled" : result.message);
+            return;
+          }
+          await processImportQueue(result.data);
         });
         return;
       }
@@ -191,14 +209,18 @@ export function ElevationWorkbookCim({
         { key: "gross_profit", label: "Gross profit", editable: false },
         { key: "operating_expenses", label: "Operating expenses", editable: true },
         { key: "ebitda", label: "EBITDA", editable: true },
+        { key: "depreciation", label: "Depreciation", editable: true },
+        { key: "interest", label: "Interest", editable: true },
+        { key: "taxes", label: "Taxes", editable: true },
         { key: "owner_compensation", label: "Owner compensation", editable: true },
-        { key: "net_income", label: "Net income", editable: false },
+        { key: "net_income", label: "Net income", editable: true },
       ],
       balance: [
         { key: "current_assets", label: "Current assets", editable: true },
         { key: "current_liabilities", label: "Current liabilities", editable: true },
         { key: "working_capital", label: "Working capital", editable: false },
         { key: "total_debt", label: "Total debt", editable: true },
+        { key: "cash", label: "Cash", editable: true },
       ],
       cashflow: [
         { key: "cfo", label: "Cash from operations", editable: true },
@@ -212,18 +234,22 @@ export function ElevationWorkbookCim({
       ],
       addbacks: [],
     };
-    return keys[statement];
+    const known = new Set(keys[statement].map((row) => row.key));
+    const extra = Object.keys(bundle.workbook.cells[statement] ?? {})
+      .filter((key) => !known.has(key))
+      .map((key) => ({ key, label: key.replace(/_/g, " "), editable: true }));
+    return [...keys[statement], ...extra];
   }, [bundle, statement]);
 
   function saveCell(lineKey: string, periodId: string, raw: string) {
     if (!api || !bundle) return;
     const cleaned = raw.trim().replace(/[$,]/g, "");
     const value = cleaned === "" ? null : Number(cleaned);
-  if (cleaned !== "" && !Number.isFinite(value)) return;
+    if (cleaned !== "" && !Number.isFinite(value)) return;
     void api.workbookSaveCell(detail.id, statement, lineKey, periodId, value).then((result) => {
       if (!result.ok) { onNotice(result.message); return; }
       setBundle(result.data);
-      onNotice("Saved to workbook.");
+      onNotice(workbookSaveNotice(result.data.workbook));
     });
   }
 
@@ -284,11 +310,31 @@ export function ElevationWorkbookCim({
     if (results.length) onImportResults?.(results);
     const nonFinancial = results.filter((row) => row.kind === "non-financial").length;
     const financial = results.filter((row) => row.kind === "financial").length;
-    if (nonFinancial && financial) {
+    const needsReview = results.filter((row) => row.kind === "needs-review").length;
+    if (needsReview) {
+      onNotice(`Halo could not map ${needsReview} file${needsReview === 1 ? "" : "s"}. Review ${needsReview === 1 ? "it" : "them"} in the workbook and map the rows.`);
+    } else if (nonFinancial && financial) {
       onNotice(`Halo reviewed ${results.length} files. Open Documents for each non-financial summary, and the workbook for the financial spreads.`);
     } else if (nonFinancial) {
       onNotice(`Halo reviewed ${nonFinancial} non-financial document${nonFinancial === 1 ? "" : "s"}. Open Documents to review the summaries.`);
     }
+  }
+
+  function flagUnreadDocument(preview: ElevationImportPreview, reason: string, brain: string): ElevationImportFileResult {
+    setSpreadSummaries((current) => [...current, {
+      countsByStatement: {},
+      periods: preview.periodLabels,
+      flagged: [],
+      skipped: [],
+      brain,
+      appliedCount: 0,
+      haloFailed: reason,
+      manualFallback: false,
+    }]);
+    setManualOpen(true);
+    setImportPreview(preview);
+    onNotice(reason);
+    return { sourceName: preview.sourceName, kind: "needs-review", appliedCount: 0, periods: preview.periodLabels, brain };
   }
 
   async function spreadImportedDocument(preview: ElevationImportPreview): Promise<ElevationImportFileResult | null> {
@@ -334,19 +380,7 @@ export function ElevationWorkbookCim({
         setImportPreview(null);
         return { sourceName: preview.sourceName, kind: "non-financial", review };
       }
-      setSpreadSummaries((current) => [...current, {
-        countsByStatement: {},
-        periods: preview.periodLabels,
-        flagged: [],
-        skipped: [],
-        brain: "",
-        appliedCount: 0,
-        haloFailed: result.message,
-        manualFallback: false,
-      }]);
-      setManualOpen(true);
-      onNotice(result.message);
-      return { sourceName: preview.sourceName, kind: "financial", appliedCount: 0, periods: preview.periodLabels, brain };
+      return flagUnreadDocument(preview, result.message, brain);
     }
     const parsed = parseHaloSpreadJson(result.text);
     if (!parsed.ok) {
@@ -362,21 +396,14 @@ export function ElevationWorkbookCim({
         setImportPreview(null);
         return { sourceName: preview.sourceName, kind: "non-financial", review };
       }
-      setSpreadSummaries((current) => [...current, {
-        countsByStatement: {},
-        periods: preview.periodLabels,
-        flagged: [],
-        skipped: [],
-        brain,
-        appliedCount: 0,
-        haloFailed: parsed.message,
-        manualFallback: false,
-      }]);
-      setManualOpen(true);
-      onNotice(parsed.message);
-      return { sourceName: preview.sourceName, kind: "financial", appliedCount: 0, periods: preview.periodLabels, brain };
+      return flagUnreadDocument(preview, parsed.message, brain);
     }
-    if (classified.kind === "non-financial" || parsed.payload.documentKind === "non-financial" || parsed.payload.rows.length === 0) {
+    const routed = routeHaloImport({
+      classifiedKind: classified.kind,
+      documentKind: parsed.payload.documentKind,
+      rowCount: parsed.payload.rows.length,
+    });
+    if (routed.route === "non-financial") {
       const filed = await fileNonFinancialDocument(preview);
       const review = await saveNonFinancialReview(
         preview,
@@ -390,7 +417,10 @@ export function ElevationWorkbookCim({
       onNotice(filed ? `Halo summarized ${preview.sourceName} and filed it in ${filed.folder}.` : `Halo summarized ${preview.sourceName}.`);
       return { sourceName: preview.sourceName, kind: "non-financial", review };
     }
-    const applied = await api.workbookApplyHaloSpread(detail.id, parsed.payload, brain);
+    if (routed.route === "needs-review") {
+      return flagUnreadDocument(preview, routed.reason, brain);
+    }
+    const applied = await api.workbookApplyHaloSpread(detail.id, parsed.payload, brain, preview.sourceName);
     if (!applied.ok) {
       setSpreadSummaries((current) => [...current, {
         countsByStatement: {},
@@ -408,7 +438,12 @@ export function ElevationWorkbookCim({
     setBundle(applied.data.bundle);
     setSpreadSummaries((current) => [...current, applied.data.summary]);
     setImportPreview(preview);
-    onNotice("Halo spread the document into the workbook. Review the summary above the grid.");
+    onNotice(applied.data.bundle.workbook.syncPending || applied.data.bundle.workbook.sharedWorkbookSynced === false
+      ? (applied.data.bundle.workbook.syncMessage
+        ?? (applied.data.bundle.workbook.syncPending
+          ? "Halo spread the document into the desk workbook for review. Remote save is pending, and the web workbook was not updated."
+          : "Halo spread the document into the desk workbook for review. The web workbook was not updated."))
+      : "Halo spread the document into the workbook. Review the summary above the grid.");
     return {
       sourceName: preview.sourceName,
       kind: "financial",
@@ -434,7 +469,73 @@ export function ElevationWorkbookCim({
         <button type="button" className={subView === "workbook" ? "on" : ""} onClick={() => setSubView("workbook")}>Financial Workbook</button>
         <button type="button" className={subView === "cim" ? "on" : ""} onClick={() => setSubView("cim")}>CIM Builder</button>
       </nav>
-      {bundle?.workbook.syncPending && <p className="meta">Offline / pending sync · cached under %APPDATA%\\My Bot\\elevation\\workbooks</p>}
+      {bundle?.workbook.syncPending && (
+        <p className="elevation-workbook-status" role="status">
+          {bundle.workbook.syncMessage ?? "Desk copy saved locally. Remote save is pending, and the web workbook was not updated."} Cached under %APPDATA%\My Bot\elevation\workbooks
+        </p>
+      )}
+      {!bundle?.workbook.syncPending && bundle?.workbook.sharedWorkbookSynced === false && (
+        <p className="elevation-workbook-status" role="status">{bundle.workbook.syncMessage ?? "Saved on this desk. The web workbook was not updated."}</p>
+      )}
+      {bundle && (
+        <div className="elevation-workbook-sync" role="group" aria-label="Shared workbook sync">
+          <p className="elevation-workbook-status">
+            {bundle.workbook.locked === false ? "Shared workbook is in edit mode." : "Shared workbook is locked."}
+          </p>
+          <button className="text-btn" type="button" onClick={() => {
+            void api?.workbookSetLock(detail.id, bundle.workbook.locked === false).then((result) => {
+              if (!result.ok) { onNotice(result.message); return; }
+              setBundle(result.data);
+              onNotice(result.data.workbook.locked === false ? "Shared workbook unlocked." : "Shared workbook locked.");
+            });
+          }}>{bundle.workbook.locked === false ? "Lock workbook" : "Unlock workbook"}</button>
+          {bundle.workbook.syncConflict && (
+            <>
+              {bundle.workbook.locked !== false && (
+                <p className="elevation-workbook-status">Unlock the workbook before keeping desk figures.</p>
+              )}
+              <button
+                className="text-btn primary"
+                type="button"
+                disabled={bundle.workbook.locked !== false}
+                onClick={() => {
+                  void api?.workbookKeepDeskFigures(detail.id).then((result) => {
+                    if (!result.ok) { onNotice(result.message); return; }
+                    setBundle(result.data);
+                    onNotice(workbookSaveNotice(result.data.workbook, "Desk figures kept"));
+                  });
+                }}
+              >Keep desk figures</button>
+              <button className="text-btn" type="button" onClick={() => {
+                void api?.workbookUseWebFigures(detail.id).then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  setBundle(result.data);
+                  onNotice("Loaded the newer web workbook figures.");
+                });
+              }}>Use web figures</button>
+            </>
+          )}
+          {bundle.workbook.needsCompanyChoice && (
+            <div className="elevation-workbook-companies" role="group" aria-label="Import company">
+              <p className="elevation-workbook-status">Choose the company this document belongs to. A combined total is not written onto one company.</p>
+              {(bundle.workbook.companies ?? []).filter((row) => row.included && row.kind !== "real_estate").map((row) => (
+                <button
+                  key={row.id}
+                  className="text-btn"
+                  type="button"
+                  onClick={() => {
+                    void api?.workbookChooseImportCompany(detail.id, row.id).then((result) => {
+                      if (!result.ok) { onNotice(result.message); return; }
+                      setBundle(result.data);
+                      onNotice(workbookSaveNotice(result.data.workbook, "Company figures saved"));
+                    });
+                  }}
+                >{row.name}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {periods.some((period) => isGenericPeriodLabel(period.label)) && (
         <p className="meta">These columns still use generic names from an older import. Import the financial statement again so Halo can place the real years.</p>
       )}
@@ -523,7 +624,9 @@ export function ElevationWorkbookCim({
                   setBundle(result.data);
                   setSpreadSummaries([]);
                   setImportPreview(null);
-                  onNotice("Import undone. The workbook is restored.");
+                  onNotice(result.data.workbook.sharedWorkbookSynced === false
+                    ? "Import undone on this desk. The web workbook was not updated."
+                    : "Import undone. The workbook is restored.");
                 });
               }}
             />
@@ -602,7 +705,7 @@ export function ElevationWorkbookCim({
                     if (!result.ok) { onNotice(result.message); return; }
                     setBundle(result.data);
                     setImportPreview(null);
-                    onNotice("Import applied to workbook.");
+                    onNotice(workbookSaveNotice(result.data.workbook, "Import applied"));
                   });
                 }}
               />

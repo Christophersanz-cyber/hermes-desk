@@ -27,3 +27,37 @@ export function classifyImportedDocument(preview: Pick<ImportStagingPreview, "so
 export function isGenericPeriodLabel(label: string): boolean {
   return /^(?:column|period|imported column)\s*\d+$/i.test(label.trim());
 }
+
+export type HaloImportRoute = "financial" | "non-financial" | "needs-review";
+
+export function routeHaloImport(input: {
+  classifiedKind: ImportedDocumentKind;
+  documentKind?: "financial" | "non-financial" | "unknown";
+  rowCount: number;
+}): { route: HaloImportRoute; reason: string } {
+  if (input.classifiedKind === "non-financial") {
+    return {
+      route: "non-financial",
+      reason: "The file looks like a non-financial document. Halo will review it without writing workbook figures.",
+    };
+  }
+  if (input.documentKind === "non-financial" && input.classifiedKind !== "financial") {
+    return {
+      route: "non-financial",
+      reason: "Halo identified a non-financial document and did not write workbook figures.",
+    };
+  }
+  if (input.rowCount > 0 && input.documentKind !== "non-financial") {
+    return { route: "financial", reason: "Halo mapped workbook figures from this document." };
+  }
+  if (input.classifiedKind === "financial" || input.documentKind === "financial" || input.documentKind === "non-financial") {
+    return {
+      route: "needs-review",
+      reason: "Halo could not map figures from this financial statement. Review the document and map the rows in the workbook.",
+    };
+  }
+  return {
+    route: "needs-review",
+    reason: "Halo could not tell whether this document is financial or map any figures. Review the document before filing it or writing workbook values.",
+  };
+}

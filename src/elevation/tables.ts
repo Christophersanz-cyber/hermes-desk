@@ -18,5 +18,7 @@ export const WORKSPACE_MEMBER_TABLES = ["workspace_members"] as const;
 export const WORKBOOK_COMPANY_TABLES = ["workbook_companies"] as const;
 export const WORKBOOK_LINE_TABLES = ["workbook_lines"] as const;
 export const WORKBOOK_FILE_TABLES = ["workbook_files"] as const;
+export const WORKBOOK_LOCK_TABLES = ["workbook_locks"] as const;
+export const WORKBOOK_AUDIT_TABLES = ["workbook_audit"] as const;
 export const FINANCIAL_WORKBOOK_TABLES = ["financial_workbooks", "deal_financials", "financial_statements"] as const;
 export const CIM_TABLES = ["cim_sections"] as const;

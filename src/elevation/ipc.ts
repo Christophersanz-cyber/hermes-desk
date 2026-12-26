@@ -93,8 +93,12 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:workbook-import-gdrive", wrap((engagementId, fileId) => service.workbookImportFromGdrive(String(engagementId ?? ""), String(fileId ?? ""))));
   ipcMain.handle("elevation:workbook-import-gdrive-folder-files", wrap((engagementId) => service.workbookImportGdriveFolderFiles(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-apply-import", wrap((engagementId, preview) => service.workbookApplyImport(String(engagementId ?? ""), preview as never)));
-  ipcMain.handle("elevation:workbook-apply-halo-spread", wrap((engagementId, payload, brain) => service.workbookApplyHaloSpread(String(engagementId ?? ""), payload as never, String(brain ?? ""))));
+  ipcMain.handle("elevation:workbook-apply-halo-spread", wrap((engagementId, payload, brain, sourceName) => service.workbookApplyHaloSpread(String(engagementId ?? ""), payload as never, String(brain ?? ""), String(sourceName ?? ""))));
   ipcMain.handle("elevation:workbook-undo-import", wrap((engagementId) => service.workbookUndoImport(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:workbook-choose-company", wrap((engagementId, companyId) => service.workbookChooseImportCompany(String(engagementId ?? ""), String(companyId ?? ""))));
+  ipcMain.handle("elevation:workbook-set-lock", wrap((engagementId, locked) => service.workbookSetLock(String(engagementId ?? ""), locked === true)));
+  ipcMain.handle("elevation:workbook-keep-desk", wrap((engagementId) => service.workbookKeepDeskFigures(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:workbook-use-web", wrap((engagementId) => service.workbookUseWebFigures(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-export", wrap((engagementId, options) => service.workbookExport(String(engagementId ?? ""), options as never)));
   ipcMain.handle("elevation:cim-load", wrap((engagementId) => service.cimLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:cim-save-section", wrap((engagementId, section) => service.cimSaveSection(String(engagementId ?? ""), section as never)));

@@ -195,7 +195,7 @@ export type ElevationDocumentReview = {
 
 export type ElevationImportFileResult = {
   sourceName: string;
-  kind: "financial" | "non-financial";
+  kind: "financial" | "non-financial" | "needs-review";
   review?: ElevationDocumentReview;
   appliedCount?: number;
   periods?: string[];
@@ -526,6 +526,17 @@ export type ElevationFinancialWorkbook = {
   };
   advisorNote?: string;
   syncPending: boolean;
+  /** False when this desk save did not update the shared web workbook. */
+  sharedWorkbookSynced?: boolean;
+  lineBaselines?: Record<string, number | null>;
+  syncMessage?: string;
+  syncConflict?: boolean;
+  locked?: boolean;
+  textBaselines?: Record<string, string | null>;
+  companies?: Array<{ id: string; code: string; name: string; kind: string; included: boolean }>;
+  importCompanyId?: string | null;
+  needsCompanyChoice?: boolean;
+  importSourceName?: string;
   source: "supabase" | "cache" | "default";
 };
 

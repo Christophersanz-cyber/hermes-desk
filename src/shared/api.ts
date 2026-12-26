@@ -209,8 +209,13 @@ export type ElevationDeskApi = {
     engagementId: string,
     payload: { rows: Array<{ statement: string; lineKey: string; label: string; period: string; value: number; confidence: string; note?: string }>; skipped?: Array<{ label: string; reason?: string }> },
     brain?: string,
+    sourceName?: string,
   ) => Promise<ElevationDataResult<import("./elevation").ElevationHaloSpreadApplyResult>>;
   workbookUndoImport: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookChooseImportCompany: (engagementId: string, companyId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookSetLock: (engagementId: string, locked: boolean) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookKeepDeskFigures: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
+  workbookUseWebFigures: (engagementId: string) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookExport: (engagementId: string, options: ElevationWorkbookExportOptions) => Promise<ElevationDataResult<ElevationExportFileResult>>;
   cimLoad: (engagementId: string) => Promise<ElevationDataResult<ElevationCimSection[]>>;
   cimSaveSection: (engagementId: string, section: ElevationCimSection) => Promise<ElevationDataResult<ElevationCimSection[]>>;

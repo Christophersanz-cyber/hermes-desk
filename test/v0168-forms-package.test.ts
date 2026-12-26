@@ -7,7 +7,7 @@ import { loadBuyerFaq, loadListingDraft, saveBuyerFaq, saveListingDraft } from "
 import { saveFinancialWorkbook } from "../src/elevation/data-workbook";
 import { applyDealNote, applyWorkbookAdjustment, applyWorkbookNote } from "../src/elevation/halo-actions";
 import { LISTING_FIELDS, listingActivityDetail, listingPastePack, normalizeListingDraft, parseListingActivityDetail } from "../src/elevation/listing";
-import { emptyWorkbook, parseWorkbookJson } from "../src/elevation/workbook";
+import { emptyWorkbook } from "../src/elevation/workbook";
 import { ADD_TO_DEAL_COPY, REQUEST_FROM_CLIENT_COPY } from "../src/shared/elevation-portal-copy";
 import type { LooseRow } from "../src/elevation/row-map";
 
@@ -24,10 +24,13 @@ type Store = {
 };
 
 function memoryClient(store: Store): SupabaseClient {
-  const matches = (row: LooseRow, filters: Array<[string, unknown]>) => filters.every(([key, value]) => String(row[key] ?? "") === String(value ?? ""));
+  const matches = (row: LooseRow, filters: Array<[string, unknown, "eq" | "is"]>) => filters.every(([key, value, op]) => {
+    if (op === "is") return value === null ? row[key] == null : row[key] === value;
+    return String(row[key] ?? "") === String(value ?? "");
+  });
   return {
     from(table: string) {
-      const filters: Array<[string, unknown]> = [];
+      const filters: Array<[string, unknown, "eq" | "is"]> = [];
       let inserted: LooseRow[] | null = null;
       let orderKey = "";
       let ascending = true;
@@ -46,7 +49,8 @@ function memoryClient(store: Store): SupabaseClient {
         return { data: rows, error: null };
       };
       chain.select = () => chain;
-      chain.eq = (key: string, value: unknown) => { filters.push([key, value]); return chain; };
+      chain.eq = (key: string, value: unknown) => { filters.push([key, value, "eq"]); return chain; };
+      chain.is = (key: string, value: unknown) => { filters.push([key, value, "is"]); return chain; };
       chain.or = () => chain;
       chain.order = (key: string, options?: { ascending?: boolean }) => {
         orderKey = key;
@@ -58,6 +62,11 @@ function memoryClient(store: Store): SupabaseClient {
         if (Array.isArray(result.data) && typeof count === "number") result.data = result.data.slice(0, count);
         return Promise.resolve(result);
       };
+      chain.range = (from: number, to: number) => {
+        const result = runSelect();
+        if (Array.isArray(result.data)) result.data = result.data.slice(from, to + 1);
+        return Promise.resolve(result);
+      };
       chain.maybeSingle = () => {
         const result = runSelect();
         return Promise.resolve({ data: Array.isArray(result.data) ? result.data[0] ?? null : null, error: result.error });
@@ -66,6 +75,9 @@ function memoryClient(store: Store): SupabaseClient {
         const result = runSelect();
         return Promise.resolve({ data: Array.isArray(result.data) ? result.data[0] ?? null : null, error: result.error });
       };
+      let deleting = false;
+      let inFilter: { key: string; values: unknown[] } | null = null;
+      let pendingUpdate: LooseRow | null = null;
       chain.insert = (value: LooseRow | LooseRow[]) => {
         const preview = (Array.isArray(value) ? value : [value])[0] ?? {};
         if (store.missing?.has(table) || store.failInsert?.(table, preview)) {
@@ -89,9 +101,51 @@ function memoryClient(store: Store): SupabaseClient {
         inserted = rows;
         return chain;
       };
-      chain.then = (resolve: (value: unknown) => void) => resolve(inserted ? { data: inserted, error: null } : runSelect());
-      chain.update = () => chain;
-      chain.upsert = () => chain;
+      chain.delete = () => { deleting = true; return chain; };
+      chain.in = (key: string, values: unknown[]) => { inFilter = { key, values }; return chain; };
+      chain.then = (resolve: (value: unknown) => void) => {
+        if (pendingUpdate) {
+          const updated: LooseRow[] = [];
+          store.tables[table] = (store.tables[table] ?? []).map((row) => {
+            if (!matches(row, filters)) return row;
+            const next = { ...row, ...pendingUpdate };
+            updated.push(next);
+            return next;
+          });
+          resolve({ data: updated, error: null });
+          return;
+        }
+        if (deleting) {
+          if (store.missing?.has(table)) {
+            resolve({ data: null, error: missingTable(table) });
+            return;
+          }
+          store.tables[table] = (store.tables[table] ?? []).filter((row) => {
+            if (!matches(row, filters)) return true;
+            if (inFilter && !inFilter.values.map(String).includes(String(row[inFilter.key] ?? ""))) return true;
+            return false;
+          });
+          resolve({ data: null, error: null });
+          return;
+        }
+        resolve(inserted ? { data: inserted, error: null } : runSelect());
+      };
+      chain.update = (patch: LooseRow) => {
+        pendingUpdate = patch;
+        return chain;
+      };
+      chain.upsert = (value: LooseRow) => {
+        const key = table === "workbook_locks" ? "deal_id" : "id";
+        const rows = store.tables[table] ?? [];
+        const index = rows.findIndex((row) => String(row[key] ?? "") === String(value[key] ?? ""));
+        const saved = { ...(index >= 0 ? rows[index] : {}), ...value };
+        store.tables[table] = index >= 0 ? rows.map((row, rowIndex) => (rowIndex === index ? saved : row)) : [...rows, saved];
+        const upserted = {
+          select: () => upserted,
+          then: (resolve: (result: unknown) => void) => resolve({ data: [saved], error: null }),
+        };
+        return upserted;
+      };
       return chain;
     },
     storage: {
@@ -346,13 +400,20 @@ describe("v0.16.8 forms, deal package, and Halo saves", () => {
 
     const noted = applyWorkbookNote(workbook, "Need tax returns");
     const adjusted = applyWorkbookAdjustment(noted, "Owner auto", 12000, workbook.periods[0]!.id);
-    const store: Store = { tables: { financial_workbooks: [] }, files: {} };
+    const store: Store = {
+      tables: {
+        workbook_companies: [{ id: "co-1", workspace_id: "ws-1", deal_id: "deal-1", code: "MAIN", name: "Operating company", kind: "operating", included: true }],
+        workbook_lines: [],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+      files: {},
+    };
     const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", adjusted);
     expect(saved.advisorNote).toBe("Need tax returns");
     expect(saved.addBacks[0]?.label).toBe("Owner auto");
-    const payload = parseWorkbookJson(String(store.tables.financial_workbooks?.[0]?.payload ?? ""), "deal-1");
-    expect(payload.advisorNote).toBe("Need tax returns");
-    expect(payload.addBacks).toHaveLength(1);
+    expect(store.tables.workbook_lines?.some((row) => row.page === "addbacks" && row.label === "Owner auto")).toBe(true);
+    expect(store.tables.workbook_audit?.length).toBeGreaterThan(0);
   });
 
   it("states who can open a file added to a deal", async () => {

@@ -29,6 +29,9 @@ function mockSupabase(tables: Record<string, { missing?: boolean; rows?: LooseRo
         limit: () => Promise.resolve(entry?.missing || !entry
           ? { data: null, error: missingTable(table) }
           : { data: entry.rows ?? [{ id: "probe-1" }], error: null }),
+        range: () => Promise.resolve(entry?.missing || !entry
+          ? { data: null, error: missingTable(table) }
+          : { data: entry.rows ?? [{ id: "probe-1" }], error: null }),
         maybeSingle: () => Promise.resolve({ data: null, error: null }),
         single: () => Promise.resolve({ data: null, error: null }),
         insert: () => chain,
