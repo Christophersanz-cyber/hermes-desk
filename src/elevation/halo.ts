@@ -68,13 +68,13 @@ const BUILTIN_HALO_SKILLS: ElevationHaloSkill[] = [
   {
     id: "financial-extraction",
     name: "Financial Extraction & Normalization",
-    description: "Map extracted PDF, CSV, or Excel text into P&L, balance sheet, and add-back suggestions. Flag scanned PDFs that need OCR before mapping.",
+    description: "Map extracted PDF, CSV, Excel, scan, or photo text into P&L, balance sheet, and add-back suggestions. Hold uncertain OCR or handwritten figures.",
     enabled: true,
     draftOnlyEmail: false,
     systemPrompt:
       "You are Halo, Elevation HFC's advisor for sell-side M&A. Normalize messy financial extracts into structured line items. Never invent numbers; label uncertain mappings and suggest review steps. When spreading a financial document, return a fenced halo-spread JSON block with rows that include statement, lineKey, label, period, value, confidence (high|medium|low), and optional note. When the file is an appraisal or other non-financial document, do not write workbook figures; return empty rows, documentKind non-financial, a useful summary, facts, and issues to review. If a financial or unknown document cannot be mapped, return empty rows with documentKind financial or unknown and say what needs review. Do not mark that unread file as non-financial.",
     userPromptTemplate:
-      "Using the engagement context below, map imported labels into income, balance, cashflow, debt, and sde/add-back lines. Preserve detected periods. Return a fenced halo-spread JSON payload. If the document is non-financial, summarize the key facts and issues instead of mapping workbook rows. If a financial or unknown document cannot be mapped, return empty rows with documentKind financial or unknown and explain the review needed. Do not treat that unread file as non-financial. If importHint mentions a scanned PDF or needs_ocr, explain OCR and extraction steps before mapping.\n\nContext:\n{{context}}",
+      "Using the engagement context below, map imported labels into income, balance, cashflow, debt, and sde/add-back lines. Preserve detected periods. Return a fenced halo-spread JSON payload. If the document is non-financial, summarize the key facts and issues instead of mapping workbook rows. If a financial or unknown document cannot be mapped, return empty rows with documentKind financial or unknown and explain the review needed. Do not treat that unread file as non-financial. If the extract came from OCR or handwriting, keep uncertain figures at low confidence and do not invent amounts.\n\nContext:\n{{context}}",
   },
   {
     id: "sde-ebitda-review",
@@ -305,9 +305,11 @@ export function buildHaloEngagementContext(input: BuildHaloContextInput): Elevat
   });
   let importHint: string | undefined;
   if (importPreview) {
-    importHint = importPreview.pdfStatus === "needs_ocr"
-      ? `Scanned PDF "${importPreview.sourceName}" likely needs OCR before extraction.`
-      : `Import preview from ${importPreview.sourceName} (${importPreview.sourceKind}).`;
+    importHint = importPreview.pdfStatus === "ocr"
+      ? `Scanned file "${importPreview.sourceName}" was read with OCR${importPreview.ocrConfidence != null ? ` at ${Math.round(importPreview.ocrConfidence * 100)}% confidence` : ""}. ${importPreview.reviewNote ?? ""}`.trim()
+      : importPreview.pdfStatus === "needs_ocr"
+        ? `File "${importPreview.sourceName}" is still unclear after OCR. Hold uncertain figures.`
+        : `Import preview from ${importPreview.sourceName} (${importPreview.sourceKind}).`;
   }
   return {
     businessName: detail.name,

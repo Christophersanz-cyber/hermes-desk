@@ -38,6 +38,9 @@ export function ElevationFormsTemplates({
   const [uploadCategory, setUploadCategory] = useState("form");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [dealDialog, setDealDialog] = useState<ElevationLibraryItem | null>(null);
+  const [removeId, setRemoveId] = useState("");
+  const [removeTitle, setRemoveTitle] = useState("");
+  const [removeConfirm, setRemoveConfirm] = useState("");
   const [requestDialog, setRequestDialog] = useState<ElevationLibraryItem | null>(null);
   const [dealId, setDealId] = useState(deals[0]?.id ?? "");
   const [note, setNote] = useState("");
@@ -220,12 +223,27 @@ export function ElevationFormsTemplates({
                 <button className="text-btn" type="button" onClick={() => void api?.openWebOs("/settings?tab=templates")}>Open in Elevate Web OS</button>
                 <button className="text-btn" type="button" onClick={() => { setDealDialog(row); setDealId(deals[0]?.id ?? ""); }}>Add to deal</button>
                 <button className="text-btn" type="button" onClick={() => { setRequestDialog(row); setDealId(deals[0]?.id ?? ""); setNote(""); setClientEmail(""); setEmailEdited(false); setSentTo(""); setSendError(""); setSentHold(false); }}>Request from client</button>
+                {row.source === "workspace" && !row.id.startsWith("builtin:") && !row.id.startsWith("shipped:") ? (
+                  <button className="text-btn" type="button" onClick={() => { setRemoveId(row.id); setRemoveTitle(row.title); setRemoveConfirm(""); }}>Remove</button>
+                ) : null}
               </div>
             </li>
           ))}
           {rows.length === 0 && <li className="meta">No templates yet. Upload a checklist, form, guide, or workbook.</li>}
         </ul>
       )}
+      {removeId ? (
+        <div className="elevation-template-upload">
+          <label className="elevation-field">Type {removeTitle} to remove this workspace template
+            <input aria-label="Confirm template title" value={removeConfirm} onChange={(event) => setRemoveConfirm(event.target.value)} />
+          </label>
+          <button className="text-btn" type="button" onClick={() => void api?.removeWorkspaceTemplate(removeId, removeConfirm).then((result) => {
+            onNotice(result.ok ? `Removed ${removeTitle}.` : result.message);
+            if (result.ok) { setRemoveId(""); setRemoveConfirm(""); onReload(); }
+          })}>Remove template</button>
+          <button className="text-btn" type="button" onClick={() => { setRemoveId(""); setRemoveConfirm(""); }}>Cancel</button>
+        </div>
+      ) : null}
       {uploadOpen ? (
         <div className="elevation-template-upload">
           <label className="elevation-field">Title<input aria-label="Template title" maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></label>

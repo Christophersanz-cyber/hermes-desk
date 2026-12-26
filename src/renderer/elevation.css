@@ -1277,6 +1277,8 @@
 }
 .elevation-build-summary ul { margin: 8px 0; padding-left: 18px; }
 .elevation-ocr-flag { color: var(--text); font-weight: 700; }
+.elevation-ocr-held { color: var(--text); font-weight: 600; margin: 8px 0 0; padding-left: 1.2em; }
+.elevation-ocr-held li { color: var(--text); }
 .elevation-missing-list li { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
 .elevation-missing-list li .meta { color: var(--text-soft); }
 .elevation-view-toggle { display: flex; gap: 8px; margin-bottom: 12px; }

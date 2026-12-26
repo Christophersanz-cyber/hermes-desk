@@ -625,6 +625,44 @@ export function ElevationEngagementRoom({
   );
 }
 
+function DocumentManageButtons({ documentId, name, folder, onDone }: { documentId: string; name: string; folder: string; onDone: () => void }) {
+  const api = window.hermesDesk.elevation;
+  const [mode, setMode] = useState<"rename" | "move" | "delete" | "">("");
+  const [value, setValue] = useState(name);
+  const [nextFolder, setNextFolder] = useState(folder);
+  if (!mode) {
+    return (
+      <>
+        <button className="text-btn" type="button" onClick={() => { setMode("rename"); setValue(name); }}>Rename</button>
+        <button className="text-btn" type="button" onClick={() => { setMode("move"); setNextFolder(folder); }}>Move</button>
+        <button className="text-btn" type="button" onClick={() => { setMode("delete"); setValue(""); }}>Delete</button>
+      </>
+    );
+  }
+  return (
+    <span className="elevation-row-actions">
+      {mode === "rename" ? <input aria-label="New document name" value={value} onChange={(event) => setValue(event.target.value)} /> : null}
+      {mode === "move" ? (
+        <select aria-label="Move document folder" value={nextFolder} onChange={(event) => setNextFolder(event.target.value)}>
+          {["Financials", "Legal", "Tax", "Outreach"].map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+      ) : null}
+      {mode === "delete" ? <input aria-label="Confirm document name" placeholder={`Type ${name}`} value={value} onChange={(event) => setValue(event.target.value)} /> : null}
+      <button className="text-btn primary" type="button" onClick={() => {
+        const task = mode === "rename"
+          ? api?.renameDocument(documentId, value)
+          : mode === "move"
+            ? api?.moveDocument(documentId, nextFolder)
+            : api?.deleteDocument(documentId, value);
+        void task?.then((result) => {
+          if (result.ok) { setMode(""); onDone(); }
+        });
+      }}>{mode === "delete" ? "Delete document" : mode === "move" ? "Move document" : "Save name"}</button>
+      <button className="text-btn" type="button" onClick={() => setMode("")}>Cancel</button>
+    </span>
+  );
+}
+
 function DocumentsTab({
   rows, loading, error, reviews, financialResults, focusDocumentId, onOpenDocument, onOpenWorkbook, onRefresh, folder, onFolder, savedFolder, onUploadLocal, onSaveLocal, onGdrive,
 }: {
@@ -668,7 +706,10 @@ function DocumentsTab({
                 <td>{row.name}</td>
                 <td>{row.folder}</td>
                 <td>{row.byteSize ? `${Math.round(row.byteSize / 1024)} KB` : "—"}</td>
-                <td><button className="text-btn" type="button" onClick={() => onSaveLocal(row.id)}>Save to C:\</button></td>
+                <td>
+                  <button className="text-btn" type="button" onClick={() => onSaveLocal(row.id)}>Save to C:\</button>
+                  {row.id.startsWith("nda-envelope-") ? null : <DocumentManageButtons documentId={row.id} name={row.name} folder={row.folder} onDone={onRefresh} />}
+                </td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={4}>No documents yet.</td></tr>}

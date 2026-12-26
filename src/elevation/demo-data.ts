@@ -853,7 +853,7 @@ export const elevationDemo = {
     }
     if (demoPages().load().lock.locked) return { ok: false, code: "error", message: "This page is locked. Turn on editing to change amounts, statuses, file assignments, or company switches.", retryable: false };
     demoWorkbookUndo = bundle;
-    const workbook = applyHaloSpreadToWorkbook(bundle.workbook, parsed.payload.rows);
+    const workbook = applyHaloSpreadToWorkbook(bundle.workbook, parsed.payload.rows.filter((row) => row.confidence !== "low"));
     demoPages().applyImportedWorkbook(workbook, "Avery Lang", "demo-user");
     demoWorkbookCache = withDemoPages({ workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) });
     return ok({ bundle: demoWorkbookCache, summary: summarizeHaloSpread(parsed.payload, brain) });
@@ -989,6 +989,19 @@ export const elevationDemo = {
   downloadNdaFile: (fileName: string): ElevationDataResult<{ folder: string; file: string }> => {
     void WEB_OS_DESKTOP_COPY;
     return ok({ folder: "C:\\Elevation HFC\\Deals\\NDA", file: `C:\\Elevation HFC\\Deals\\NDA\\${fileName}` });
+  },
+  removeTemplate: (itemId: string, confirmTitle: string) => {
+    if (elevationDemoMissingLibrary()) return missingLibrary<true>();
+    if (itemId.startsWith("builtin:") || itemId.startsWith("shipped:")) {
+      return { ok: false as const, code: "error" as const, message: "Built-in templates stay in the library.", retryable: false };
+    }
+    const item = demoTemplates.find((row) => row.id === itemId);
+    if (!item) return { ok: false as const, code: "error" as const, message: "Template not found.", retryable: false };
+    if (confirmTitle.trim() !== item.title.trim()) {
+      return { ok: false as const, code: "error" as const, message: "Type the exact template title to confirm removal.", retryable: false };
+    }
+    demoTemplates = demoTemplates.filter((row) => row.id !== itemId);
+    return ok(true as const);
   },
   uploadTemplates: (input: ElevationTemplateUpload) => {
     if (elevationDemoMissingLibrary()) return missingLibrary<ElevationLibraryItem[]>();

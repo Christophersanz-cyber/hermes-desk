@@ -67,6 +67,9 @@ jobs:
       # The log is the proof. Installers ship as a GitHub Release (not counted
       # against the 500 MB Actions artifact quota). The 1-day artifact below is
       # only a hop from this job to publish. Check now reads latest.yml there.
+      - name: Prove packaged OCR
+        shell: pwsh
+        run: node scripts/prove-packaged-ocr.mjs release/win-unpacked
       - name: Prove the Windows package
         shell: pwsh
         run: |

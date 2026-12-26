@@ -144,10 +144,10 @@ async function describeFile(file: { name: string; path: string }): Promise<strin
   const kind = IMAGE_EXTENSIONS.has(ext) ? "photo" : "file";
   const body = text
     ? `Extracted text:\n${ext === "pdf" ? text : clip(text)}`
-    : ext === "pdf"
-      ? `No readable text could be extracted from this PDF (it may be scanned images). The file is saved at ${file.path}.`
+      : ext === "pdf"
+      ? `No readable text could be extracted from this PDF after OCR. The file is saved at ${file.path}.`
       : kind === "photo"
-        ? "This is a photo. The picture is saved with this chat."
+        ? "This photo was read with OCR, and no reliable text was found. The picture is saved with this chat. Uncertain handwriting is flagged instead of guessed."
         : "No text could be read from this file.";
   return `- ${name} (${formatBytes(size)}, ${kind})\n${where}\n${body}`;
 }
@@ -164,6 +164,15 @@ export async function extractText(name: string, bytes: Buffer): Promise<string> 
   if (ext === "pdf") return extractPdf(bytes);
   if (ext === "docx") return extractDocx(bytes);
   if (ext === "xlsx") return extractXlsx(bytes);
+  if (IMAGE_EXTENSIONS.has(ext)) {
+    try {
+      const { readImageDocument } = await import("../elevation/ocr/read-document");
+      const read = await readImageDocument(bytes, { fileName: name });
+      return read.text;
+    } catch {
+      return "";
+    }
+  }
   return "";
 }
 
@@ -309,6 +318,21 @@ async function extractPdfPages(bytes: Buffer): Promise<string[] | null> {
 
 async function extractPdf(bytes: Buffer): Promise<string> {
   const modern = await extractPdfPages(bytes);
+  if (modern?.some((page) => page.trim())) {
+    const joined = joinPdfPages(modern);
+    if (isReadableExtract(joined) && modern.every((page) => page.replace(/[^A-Za-z0-9]/g, "").length >= 40 || !page.trim())) {
+      const thin = modern.some((page) => page.replace(/[^A-Za-z0-9]/g, "").length < 40);
+      if (!thin) return joined;
+    }
+  }
+  try {
+    const { readPdfDocument, joinedDocumentText } = await import("../elevation/ocr/read-document");
+    const read = await readPdfDocument(bytes);
+    const text = joinedDocumentText(read);
+    if (isReadableExtract(text) || text.replace(/[^A-Za-z0-9]/g, "").length >= 40) return text;
+  } catch {
+    /* Fall through to the literal reader. */
+  }
   if (modern?.some((page) => page.trim())) {
     const joined = joinPdfPages(modern);
     if (isReadableExtract(joined)) return joined;

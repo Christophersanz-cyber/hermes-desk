@@ -129,7 +129,7 @@ describe("v0.16.23 Halo spread JSON", () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const summary = summarizeHaloSpread(parsed.payload, "Codex");
-    expect(summary.appliedCount).toBe(2);
+    expect(summary.appliedCount).toBe(1);
     expect(summary.countsByStatement.income).toBe(2);
     expect(summary.flagged).toHaveLength(1);
     expect(summary.skipped[0]?.label).toBe("Misc");
