@@ -31,10 +31,11 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:pick-local-files", wrap((defaultPath) => service.pickLocalFiles(defaultPath ? String(defaultPath) : undefined)));
   ipcMain.handle("elevation:import-local-files", wrap((engagementId) => service.importLocalFilesToDataRoom(String(engagementId ?? ""))));
   ipcMain.handle("elevation:gdrive-status", wrap(() => service.gdriveStatus()));
+  ipcMain.handle("elevation:gdrive-list", wrap((query) => service.listGdriveFiles(String(query ?? ""))));
   ipcMain.handle("elevation:documents", wrap((engagementId) => service.listDocuments(String(engagementId ?? ""))));
   ipcMain.handle("elevation:documents-upload-local", wrap((engagementId, folder) => service.uploadFromLocal(String(engagementId ?? ""), String(folder ?? ""))));
   ipcMain.handle("elevation:documents-save-local", wrap((engagementId, documentId) => service.saveDocumentToLocal(String(engagementId ?? ""), String(documentId ?? ""))));
-  ipcMain.handle("elevation:documents-import-gdrive", wrap((engagementId, folder) => service.importFromGdrive(String(engagementId ?? ""), String(folder ?? ""))));
+  ipcMain.handle("elevation:documents-import-gdrive", wrap((engagementId, folder, fileId) => service.importFromGdrive(String(engagementId ?? ""), String(folder ?? ""), String(fileId ?? ""))));
   ipcMain.handle("elevation:contacts", wrap((engagementId) => service.listContacts(String(engagementId ?? ""))));
   ipcMain.handle("elevation:contact-save", wrap((engagementId, contact) => service.saveContact(String(engagementId ?? ""), contact as never)));
   ipcMain.handle("elevation:contact-delete", wrap((participantId) => service.deleteContact(String(participantId ?? ""))));
@@ -85,7 +86,10 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
     service.workbookSaveCell(String(engagementId ?? ""), String(statement ?? "income") as never, String(lineKey ?? ""), String(periodId ?? ""), value === null || value === undefined ? null : Number(value))));
   ipcMain.handle("elevation:workbook-save-assumptions", wrap((engagementId, assumptions) => service.workbookSaveAssumptions(String(engagementId ?? ""), assumptions as never)));
   ipcMain.handle("elevation:workbook-import-local", wrap((engagementId) => service.workbookImportFromLocal(String(engagementId ?? ""))));
-  ipcMain.handle("elevation:workbook-import-gdrive", wrap((engagementId) => service.workbookImportFromGdrive(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:workbook-import-local-files", wrap((engagementId) => service.workbookImportLocalFiles(String(engagementId ?? ""))));
+  ipcMain.handle("elevation:workbook-file-imported", wrap((engagementId, preview, folder) => service.fileImportedDocument(String(engagementId ?? ""), preview as never, String(folder ?? "Halo filed documents"))));
+  ipcMain.handle("elevation:workbook-import-gdrive", wrap((engagementId, fileId) => service.workbookImportFromGdrive(String(engagementId ?? ""), String(fileId ?? ""))));
+  ipcMain.handle("elevation:workbook-import-gdrive-folder-files", wrap((engagementId) => service.workbookImportGdriveFolderFiles(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-apply-import", wrap((engagementId, preview) => service.workbookApplyImport(String(engagementId ?? ""), preview as never)));
   ipcMain.handle("elevation:workbook-apply-halo-spread", wrap((engagementId, payload, brain) => service.workbookApplyHaloSpread(String(engagementId ?? ""), payload as never, String(brain ?? ""))));
   ipcMain.handle("elevation:workbook-undo-import", wrap((engagementId) => service.workbookUndoImport(String(engagementId ?? ""))));

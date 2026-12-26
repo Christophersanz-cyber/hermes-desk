@@ -36,13 +36,19 @@ export async function verifyElevationGdriveToken(
   }
 }
 
-export async function gdriveSearchFiles(token: string, query = ""): Promise<{ id: string; name: string }[]> {
-  const q = query.trim() ? `name contains '${query.replace(/'/g, "")}'` : "trashed = false";
-  const url = `${DRIVE}/files?pageSize=20&fields=files(id,name)&q=${encodeURIComponent(q)}`;
+export async function gdriveSearchFiles(token: string, query = ""): Promise<{ id: string; name: string; mimeType?: string }[]> {
+  const q = query.trim()
+    ? `trashed = false and name contains '${query.replace(/'/g, "")}'`
+    : "trashed = false";
+  const url = `${DRIVE}/files?pageSize=50&orderBy=modifiedTime desc&fields=files(id,name,mimeType)&q=${encodeURIComponent(q)}`;
   const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error(`Google Drive returned ${response.status}.`);
-  const body = (await response.json()) as { files?: { id?: string; name?: string }[] };
-  return (body.files ?? []).flatMap((file) => (file.id && file.name ? [{ id: file.id, name: file.name }] : []));
+  const body = (await response.json()) as { files?: { id?: string; name?: string; mimeType?: string }[] };
+  return (body.files ?? []).flatMap((file) => (
+    file.id && file.name
+      ? [{ id: file.id, name: file.name, mimeType: file.mimeType }]
+      : []
+  ));
 }
 
 export async function gdriveDownloadFile(token: string, id: string): Promise<{ name: string; bytes: Buffer; mimeType: string }> {

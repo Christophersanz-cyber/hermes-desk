@@ -59,6 +59,7 @@ import {
   type ElevationDataResult,
   type ElevationEngagement,
   type ElevationEngagementDetail,
+  type ElevationImportPreview,
   type ElevationInboxItem,
   type ElevationInboxSource,
   type ElevationLibraryItem,
@@ -66,6 +67,7 @@ import {
   type ElevationWorkspaceConfig,
 } from "../../shared/elevation";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
+import { ElevationDrivePicker, type ElevationDriveFile } from "./ElevationDrivePicker";
 
 type Tab = ElevationTopTab;
 
@@ -154,6 +156,16 @@ export function ElevationWorkspace({
   const [auth, setAuth] = useState<ElevationAuthStatus | null>(null);
   const [search, setSearch] = useState("");
   const [openEngagementId, setOpenEngagementId] = useState<string | null>(null);
+  const [lastEngagementId, setLastEngagementId] = useState<string | null>(null);
+  const [pendingWorkbookPreviews, setPendingWorkbookPreviews] = useState<ElevationImportPreview[]>([]);
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const [driveFiles, setDriveFiles] = useState<ElevationDriveFile[]>([]);
+  const [driveQuery, setDriveQuery] = useState("");
+  const [driveLoading, setDriveLoading] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [engagementChooser, setEngagementChooser] = useState<null | { reason: "workbook" | "import"; previews?: ElevationImportPreview[]; driveFiles?: ElevationDriveFile[] }>(null);
+  const [destinationConfirm, setDestinationConfirm] = useState<null | { previews: ElevationImportPreview[]; driveFiles: ElevationDriveFile[] }>(null);
+  const [destinationId, setDestinationId] = useState("");
   const [detail, setDetail] = useState<ElevationEngagementDetail | null>(null);
   const [librarySearch, setLibrarySearch] = useState("");
   const [libraryCategory, setLibraryCategory] = useState("all");
@@ -345,6 +357,7 @@ export function ElevationWorkspace({
 
   const openEngagement = useCallback((id: string, initialTab: ElevationDealTab = "overview", invitationId: string | null = null) => {
     setOpenEngagementId(id);
+    setLastEngagementId(id);
     setDealInitialTab(initialTab);
     setOpenClientId(null);
     setClientDashboard(null);
@@ -437,39 +450,86 @@ export function ElevationWorkspace({
     return (engagementsLoad.data ?? command.data?.engagements ?? []).filter((row) => !/closed|won|lost|archived/i.test(row.stage));
   }, [command.data?.engagements, engagementsLoad.data]);
 
-  const openWorkbookFromCommand = useCallback(() => {
+  const currentEngagementId = useCallback(() => {
+    if (openEngagementId) return openEngagementId;
+    if (lastEngagementId) return lastEngagementId;
     const active = activeEngagements();
-    if (active.length === 1) {
-      openEngagement(active[0]!.id, "workbook");
+    return active.length === 1 ? active[0]!.id : null;
+  }, [activeEngagements, lastEngagementId, openEngagementId]);
+
+  const openWorkbookForEngagement = useCallback((engagementId: string, previews?: ElevationImportPreview[]) => {
+    if (previews?.length) setPendingWorkbookPreviews(previews);
+    setEngagementChooser(null);
+    setDestinationConfirm(null);
+    openEngagement(engagementId, "workbook");
+  }, [openEngagement]);
+
+  const importDriveFiles = useCallback(async (engagementId: string, files: ElevationDriveFile[]) => {
+    if (!api) return [] as ElevationImportPreview[];
+    const previews: ElevationImportPreview[] = [];
+    for (const file of files) {
+      const result = await api.workbookImportFromGdrive(engagementId, file.id);
+      if (!result.ok) {
+        setNotice(result.message);
+        continue;
+      }
+      previews.push(result.data);
+    }
+    return previews;
+  }, [api]);
+
+  const finishHaloImport = useCallback(async (engagementId: string, previews: ElevationImportPreview[], driveFiles: ElevationDriveFile[] = []) => {
+    const ready = driveFiles.length ? await importDriveFiles(engagementId, driveFiles) : previews;
+    if (!ready.length) return;
+    openWorkbookForEngagement(engagementId, ready);
+    const names = ready.map((preview) => preview.sourceName).join(", ");
+    setNotice(`Halo will identify ${names} and prepare the work for you to review and edit.`);
+  }, [importDriveFiles, openWorkbookForEngagement]);
+
+  const beginImportHandoff = useCallback((previews: ElevationImportPreview[], driveFiles: ElevationDriveFile[] = []) => {
+    const active = activeEngagements();
+    const preferred = currentEngagementId() ?? active[0]?.id ?? "";
+    if (active.length > 1) {
+      setDestinationId(preferred);
+      setDestinationConfirm({ previews, driveFiles });
+      setNotice("Choose or confirm the engagement that should receive these files.");
       return;
     }
+    if (preferred) {
+      void finishHaloImport(preferred, previews, driveFiles);
+      return;
+    }
+    setEngagementChooser({ reason: "import", previews, driveFiles });
     setTab("workbook");
     setWorkbookFlash(true);
-    window.setTimeout(() => {
-      bodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-      window.setTimeout(() => setWorkbookFlash(false), 900);
-    }, 0);
-  }, [activeEngagements, openEngagement]);
+  }, [activeEngagements, currentEngagementId, finishHaloImport]);
 
   const importFromLocalDrive = useCallback(() => {
     if (!api) return;
-    const active = activeEngagements();
-    const engagementId = active.length === 1 ? active[0]!.id : undefined;
-    void api.importLocalFilesToDataRoom(engagementId).then((result) => {
+    const engagementId = currentEngagementId() ?? "";
+    void api.workbookImportLocalFiles(engagementId).then((result) => {
       if (!result.ok) {
-        setNotice(result.message);
+        setNotice(result.message === "No file was selected." ? "Cancelled" : result.message);
         return;
       }
-      if (result.cancelled) {
-        setNotice("Cancelled");
-        return;
-      }
-      setNotice(`Imported ${result.imported} file(s) into the Data Room.`);
-      inboxLoad.reload();
-      libraryLoad.reload();
-      command.reload();
+      beginImportHandoff(result.data);
     });
-  }, [activeEngagements, api, command, inboxLoad, libraryLoad]);
+  }, [api, beginImportHandoff, currentEngagementId]);
+
+  const loadCommandDriveFiles = useCallback((query: string) => {
+    if (!api) return;
+    setDriveLoading(true);
+    setDriveError(null);
+    void api.listGdriveFiles(query).then((listed) => {
+      setDriveLoading(false);
+      if (!listed.ok) {
+        setDriveError(listed.message);
+        setDriveFiles([]);
+        return;
+      }
+      setDriveFiles(listed.data);
+    });
+  }, [api]);
 
   const openElevationGoogleDrive = useCallback(() => {
     if (!api) return;
@@ -481,25 +541,21 @@ export function ElevationWorkspace({
         return;
       }
       if (action.kind === "folder") {
-        await window.hermesDesk.drivesOpen(action.path);
-        setNotice(`Opened Elevation Google Drive folder ${action.path}.`);
-        return;
-      }
-      const active = activeEngagements();
-      if (active.length === 1) {
-        const result = await api.importDocumentFromGdrive(active[0]!.id, "Elevation Google Drive");
+        const engagementId = currentEngagementId() ?? "";
+        const result = await api.workbookImportGdriveFolderFiles(engagementId);
         if (!result.ok) {
-          setNotice(result.message);
+          setNotice(result.message === "No file was selected." ? "Cancelled" : result.message);
           return;
         }
-        setNotice(`Imported ${result.data.name} from Elevation Google Drive.`);
-        command.reload();
+        beginImportHandoff(result.data);
         return;
       }
-      setNotice(`Elevation Google Drive is connected${status.account ? ` as ${status.account}` : ""}. Open an engagement or use Data Room to import files.`);
-      setTab("dataroom");
+      setDrivePickerOpen(true);
+      setDriveQuery("");
+      loadCommandDriveFiles("");
+      setNotice("Choose one or more files from Elevation Google Drive. Nothing is imported until you confirm the selection.");
     });
-  }, [activeEngagements, api, command]);
+  }, [api, beginImportHandoff, currentEngagementId, loadCommandDriveFiles]);
 
   function renderBody(): ReactNode {
     if (auth?.signedIn && auth.workspaceError) {
@@ -575,6 +631,8 @@ export function ElevationWorkspace({
             });
           }}
           onDelete={() => { setDeleteError(""); setDeleteTarget(detail); }}
+          pendingWorkbookPreviews={pendingWorkbookPreviews}
+          onPendingWorkbookPreviewConsumed={() => setPendingWorkbookPreviews([])}
         />
       );
     }
@@ -587,7 +645,6 @@ export function ElevationWorkspace({
           onNew={() => setTab("engagements")}
           onNewDealWithHalo={() => { setBuilderFiles([]); setBuilderInstructions(""); setBuilderOpen(true); }}
           onOpenEngagement={openEngagement}
-          onOpenWorkbook={openWorkbookFromCommand}
           onImportFromLocal={importFromLocalDrive}
           onElevationGoogleDrive={openElevationGoogleDrive}
         />
@@ -751,7 +808,7 @@ export function ElevationWorkspace({
       return (
         <section className={`elevation-panel${workbookFlash ? " elevation-panel-flash" : ""}`}>
           <h2>Financial Workbook & CIM</h2>
-          <p className="meta">Open an engagement to edit spreads, import financials from C:\ or Elevation Google Drive, and build the CIM.</p>
+          <p className="meta">{engagementChooser?.reason === "import" ? "Choose the engagement that should receive this import. Halo will identify each document after you confirm the destination." : "Open an engagement to edit spreads, import financials from C:\\ or Elevation Google Drive, and build the CIM."}</p>
           <table className="elevation-table">
             <thead><tr><th>Engagement</th><th>Stage</th><th></th></tr></thead>
             <tbody>
@@ -759,7 +816,13 @@ export function ElevationWorkspace({
                 <tr key={row.id}>
                   <td>{row.name}</td>
                   <td>{row.stage}</td>
-                  <td><button className="text-btn primary" type="button" onClick={() => openEngagement(row.id, "workbook")}>Open Workbook & CIM</button></td>
+                  <td><button className="text-btn primary" type="button" onClick={() => {
+                    if (engagementChooser?.reason === "import") {
+                      void finishHaloImport(row.id, engagementChooser.previews ?? [], engagementChooser.driveFiles ?? []);
+                      return;
+                    }
+                    openWorkbookForEngagement(row.id, engagementChooser?.previews);
+                  }}>Open Workbook & CIM</button></td>
                 </tr>
               ))}
               {(engagementsLoad.data ?? []).length === 0 && <tr><td colSpan={3}>No engagements yet.</td></tr>}
@@ -883,6 +946,61 @@ export function ElevationWorkspace({
       />
       <div className="elevation-main">
       {notice && <p className="elevation-notice" role="status">{notice}</p>}
+      {drivePickerOpen && (
+        <ElevationDrivePicker
+          files={driveFiles}
+          loading={driveLoading}
+          error={driveError}
+          query={driveQuery}
+          onQuery={(value) => {
+            setDriveQuery(value);
+            loadCommandDriveFiles(value);
+          }}
+          onCancel={() => {
+            setDrivePickerOpen(false);
+            setNotice("Cancelled");
+          }}
+          onPick={(files) => {
+            setDrivePickerOpen(false);
+            beginImportHandoff([], files);
+          }}
+        />
+      )}
+      {destinationConfirm && (
+        <div className="elevation-dialog elevation-destination-confirm" role="dialog" aria-label="Confirm import destination">
+          <h3>Confirm destination engagement</h3>
+          <p>Halo will identify each selected document. Financial statements spread into this engagement's workbook. Other documents are filed and summarized for review without writing financial figures.</p>
+          <ul className="elevation-pick-list">
+            {activeEngagements().map((row) => (
+              <li key={row.id}>
+                <button
+                  className={`text-btn${destinationId === row.id ? " primary" : ""}`}
+                  type="button"
+                  aria-pressed={destinationId === row.id}
+                  onClick={() => setDestinationId(row.id)}
+                >
+                  {row.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="row-actions">
+            <button
+              className="text-btn primary"
+              type="button"
+              disabled={!destinationId}
+              onClick={() => {
+                const pending = destinationConfirm;
+                setDestinationConfirm(null);
+                void finishHaloImport(destinationId, pending.previews, pending.driveFiles);
+              }}
+            >
+              Confirm destination
+            </button>
+            <button className="text-btn" type="button" onClick={() => { setDestinationConfirm(null); setNotice("Cancelled"); }}>Cancel</button>
+          </div>
+        </div>
+      )}
       <div className="elevation-body" ref={bodyRef}>{renderBody()}</div>
       <footer className="elevation-footer meta">Live advisor data from this laptop · files from {config.localWorkingFolder} or Elevation Google Drive</footer>
       </div>
@@ -937,12 +1055,11 @@ export function ElevationWorkspace({
   );
 }
 
-function CommandCenterView({ data, onNew, onNewDealWithHalo, onOpenEngagement, onOpenWorkbook, onImportFromLocal, onElevationGoogleDrive }: {
+function CommandCenterView({ data, onNew, onNewDealWithHalo, onOpenEngagement, onImportFromLocal, onElevationGoogleDrive }: {
   data: ElevationCommandCenter;
   onNew: () => void;
   onNewDealWithHalo: () => void;
   onOpenEngagement: (id: string) => void;
-  onOpenWorkbook: () => void;
   onImportFromLocal: () => void;
   onElevationGoogleDrive: () => void;
 }) {
@@ -956,7 +1073,6 @@ function CommandCenterView({ data, onNew, onNewDealWithHalo, onOpenEngagement, o
         </div>
         <div className="row-actions">
           <button className="text-btn" type="button" onClick={onImportFromLocal}>Import from C:\</button>
-          <button className="text-btn" type="button" onClick={onOpenWorkbook}>Workbook & CIM</button>
           <button className="text-btn" type="button" onClick={onElevationGoogleDrive}>Elevation Google Drive</button>
           <button className="text-btn" type="button" onClick={onNew}>+ New Engagement</button>
           <button className="text-btn primary" type="button" onClick={onNewDealWithHalo}>New Deal with Halo</button>

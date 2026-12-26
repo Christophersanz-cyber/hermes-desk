@@ -236,7 +236,7 @@ export type ElevationFileHost = {
   pickFinancialFiles: (defaultPath?: string) => Promise<string[]>;
   readFile: (filePath: string) => Promise<Buffer>;
   gdriveToken: () => Promise<string | null>;
-  gdriveSearch: (query: string) => Promise<{ id: string; name: string }[]>;
+  gdriveSearch: (query: string) => Promise<{ id: string; name: string; mimeType?: string }[]>;
   gdriveDownload: (id: string) => Promise<{ name: string; bytes: Buffer; mimeType: string } | null>;
   printHtmlToPdf: (html: string, filePath: string) => Promise<void>;
   elevationDriveFolder?: () => string;
@@ -903,6 +903,16 @@ export class ElevationService {
   }
 
   async gdriveStatus(): Promise<ElevationGdriveStatus> {
+    if (elevationDemoActive()) {
+      return {
+        connected: true,
+        oauthConnected: true,
+        account: "advisor@elevationhfc.example",
+        detail: "Connected — advisor@elevationhfc.example",
+        reason: "Connected",
+        driveFolder: { path: "", connected: false, reason: "Not set" },
+      };
+    }
     const driveFolder = inspectElevationDriveFolder(this.files.elevationDriveFolder?.() ?? "");
     const folderStatus = {
       path: driveFolder.path,
@@ -1018,19 +1028,38 @@ export class ElevationService {
     });
   }
 
-  importFromGdrive(engagementId: string, folder: string) {
+  listGdriveFiles(query = "") {
+    if (elevationDemoActive()) {
+      const files = [
+        { id: "demo-appraisal", name: "Example Appraisal Review.pdf", mimeType: "application/pdf" },
+        { id: "demo-pl", name: "Example_PL_2024.pdf", mimeType: "application/pdf" },
+        { id: "demo-tax", name: "Example_2024_Tax_Return.pdf", mimeType: "application/pdf" },
+      ];
+      const q = query.trim().toLowerCase();
+      return Promise.resolve({ ok: true as const, data: files.filter((file) => !q || file.name.toLowerCase().includes(q)) });
+    }
+    return wrapElevation(async () => {
+      const live = await this.gdriveStatus();
+      if (!live.oauthConnected) throw new Error(live.reason || "Choose your Elevation Google Drive folder in Settings → Drives");
+      const token = await this.files.gdriveToken();
+      if (!token) throw new Error("Not connected — sign in again");
+      const hits = await this.files.gdriveSearch(query);
+      return hits.filter((file) => file.mimeType !== "application/vnd.google-apps.folder");
+    });
+  }
+
+  importFromGdrive(engagementId: string, folder: string, fileId = "") {
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const live = await this.gdriveStatus();
       if (!live.oauthConnected) throw new Error(live.reason || "Choose your Elevation Google Drive folder in Settings → Drives");
       const token = await this.files.gdriveToken();
       if (!token) throw new Error("Not connected — sign in again");
+      const chosenId = fileId.trim();
+      if (!chosenId) throw new Error("Choose a file from Elevation Google Drive.");
       const workspaceId = await this.workspace();
       const { userId } = await this.actor();
-      const hits = await this.files.gdriveSearch("");
-      if (!hits.length) throw new Error("No files were found on Elevation Google Drive.");
-      const first = hits[0]!;
-      const downloaded = await this.files.gdriveDownload(first.id);
+      const downloaded = await this.files.gdriveDownload(chosenId);
       if (!downloaded) throw new Error("Could not download the Drive file.");
       return uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
         name: downloaded.name,
@@ -1694,9 +1723,13 @@ export class ElevationService {
       const workspaceId = await this.workspace();
       const { userId } = await this.actor();
       if (!userId) throw new Error("signed out");
-      return await saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook);
+      const saved = await saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook);
+      this.workbookCache.write(saved);
+      return saved;
     } catch {
-      return { ...workbook, syncPending: true };
+      const pending = { ...workbook, syncPending: true };
+      this.workbookCache.write(pending);
+      return pending;
     }
   }
 
@@ -1708,7 +1741,9 @@ export class ElevationService {
     const workspaceId = await this.workspace();
     const { userId } = await this.actor();
     if (!userId) throw new Error("signed out");
-    return saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook);
+    const saved = await saveFinancialWorkbook(this.client, this.tableCache, workspaceId, workbook.engagementId, userId, workbook);
+    this.workbookCache.write(saved);
+    return saved;
   }
 
   private async loadWorkbookMerged(engagementId: string): Promise<{ workbook: FinancialWorkbook; source: ElevationWorkbookBundle["workbook"]["source"] }> {
@@ -1724,7 +1759,10 @@ export class ElevationService {
     } catch {
       /* use cache when Supabase is unavailable */
     }
-    const merged = mergeCachedWorkbook(engagementId, remote, cached);
+    let merged = mergeCachedWorkbook(engagementId, remote, cached);
+    if (merged.syncPending) {
+      merged = await this.persistWorkbook(merged);
+    }
     const source = remote && !merged.syncPending ? "supabase" : cached ? "cache" : remote ? "supabase" : "default";
     return { workbook: merged, source };
   }
@@ -1765,45 +1803,167 @@ export class ElevationService {
     const bytes = await this.files.readFile(local);
     const name = path.basename(local);
     const lower = name.toLowerCase();
-    if (lower.endsWith(".pdf")) {
-      return this.previewFromStaging(await extractPdfFinancialPreview(name, bytes));
-    }
-    return this.previewFromStaging(readFinancialFileBytes(name, bytes));
+    const preview = lower.endsWith(".pdf")
+      ? this.previewFromStaging(await extractPdfFinancialPreview(name, bytes))
+      : this.previewFromStaging(readFinancialFileBytes(name, bytes));
+    return { ...preview, sourcePath: local };
   }
 
-  workbookImportFromLocal(engagementId: string) {
-    return wrapElevation(async (): Promise<ElevationImportPreview> => {
+  workbookImportLocalFiles(engagementId: string) {
+    if (elevationDemoActive()) {
+      return Promise.resolve({
+        ok: true as const,
+        data: [{
+          sourceName: "Example_PL_2024.pdf",
+          sourceKind: "pdf" as const,
+          periodLabels: ["2023", "2024"],
+          rows: [
+            { rowIndex: 1, label: "Revenue", values: [5_260_000, 5_740_000] },
+            { rowIndex: 2, label: "COGS", values: [2_630_000, 2_870_000] },
+          ],
+          mappings: [],
+          rawText: "Income statement 2023 2024 Revenue 5260000 5740000",
+          pdfStatus: "text" as const,
+          sourcePath: "C:\\Elevation HFC\\Deals\\Example_PL_2024.pdf",
+        }],
+      });
+    }
+    return wrapElevation(async (): Promise<ElevationImportPreview[]> => {
       void engagementId;
       const driveFolder = inspectElevationDriveFolder(this.files.elevationDriveFolder?.() ?? "");
       const paths = await this.files.pickFinancialFiles(driveFolder.connected ? driveFolder.path : undefined);
-      const filePath = paths[0];
-      if (!filePath) throw new Error("No file was selected.");
-      return this.parseFinancialPath(filePath);
+      if (!paths.length) throw new Error("No file was selected.");
+      const previews: ElevationImportPreview[] = [];
+      for (const filePath of paths) previews.push(await this.parseFinancialPath(filePath));
+      return previews;
     });
   }
 
-  workbookImportFromGdrive(engagementId: string) {
+  workbookImportFromLocal(engagementId: string) {
+    return this.workbookImportLocalFiles(engagementId).then((result) => {
+      if (!result.ok) return result;
+      const first = result.data[0];
+      if (!first) return { ok: false as const, code: "error" as const, message: "No file was selected.", retryable: false };
+      return { ok: true as const, data: first };
+    });
+  }
+
+  fileImportedDocument(engagementId: string, preview: ElevationImportPreview, folder = "Halo filed documents") {
+    if (elevationDemoActive()) {
+      return Promise.resolve({
+        ok: true as const,
+        data: {
+          id: `demo-filed-${Date.now()}`,
+          name: preview.sourceName,
+          folder,
+          mimeType: preview.sourceName.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/octet-stream",
+          byteSize: 0,
+          version: 1,
+          createdAt: new Date().toISOString(),
+          storagePath: "",
+        },
+      });
+    }
+    return wrapElevation(async () => {
+      if (!this.client) throw new Error("signed out");
+      const workspaceId = await this.workspace();
+      const { userId } = await this.actor();
+      if (preview.driveFileId) {
+        const downloaded = await this.files.gdriveDownload(preview.driveFileId);
+        if (!downloaded) throw new Error("Could not download the Drive file.");
+        return uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
+          name: downloaded.name,
+          folder: folder.trim().slice(0, 200) || "Halo filed documents",
+          mimeType: downloaded.mimeType,
+          bytes: downloaded.bytes,
+        });
+      }
+      if (!preview.sourcePath) throw new Error("The imported file is no longer available to file.");
+      const local = elevationLocalFilePath(preview.sourcePath);
+      const bytes = await this.files.readFile(local);
+      return uploadDocument(this.client, this.tableCache, workspaceId, engagementId, userId, {
+        name: preview.sourceName || path.basename(local),
+        folder: folder.trim().slice(0, 200) || "Halo filed documents",
+        mimeType: this.guessMime(preview.sourceName || local),
+        bytes,
+      });
+    });
+  }
+
+  workbookImportGdriveFolderFiles(engagementId: string) {
+    if (elevationDemoActive()) {
+      return this.workbookImportLocalFiles(engagementId);
+    }
+    return wrapElevation(async (): Promise<ElevationImportPreview[]> => {
+      void engagementId;
+      const live = await this.gdriveStatus();
+      if (!live.driveFolder?.connected) throw new Error(live.reason || "Choose your Elevation Google Drive folder in Settings → Drives");
+      const paths = await this.files.pickFinancialFiles(live.driveFolder.path);
+      if (!paths.length) throw new Error("No file was selected.");
+      const previews: ElevationImportPreview[] = [];
+      for (const filePath of paths) previews.push(await this.parseFinancialPath(filePath));
+      return previews;
+    });
+  }
+
+  workbookImportFromGdrive(engagementId: string, fileId = "") {
+    if (elevationDemoActive()) {
+      const chosen = fileId.trim();
+      if (!chosen) {
+        return Promise.resolve({ ok: false as const, code: "error" as const, message: "Choose a file from Elevation Google Drive.", retryable: false });
+      }
+      if (chosen === "demo-appraisal") {
+        return Promise.resolve({
+          ok: true as const,
+          data: {
+            sourceName: "Example Appraisal Review.pdf",
+            sourceKind: "pdf" as const,
+            periodLabels: [],
+            rows: [{ rowIndex: 1, label: "Market value", values: [8_400_000] }],
+            mappings: [],
+            rawText: "Appraisal Review. Market value 8400000.",
+            pdfStatus: "text" as const,
+            driveFileId: chosen,
+          },
+        });
+      }
+      return Promise.resolve({
+        ok: true as const,
+        data: {
+          sourceName: "Example_PL_2024.pdf",
+          sourceKind: "pdf" as const,
+          periodLabels: ["2023", "2024"],
+          rows: [
+            { rowIndex: 1, label: "Revenue", values: [5_260_000, 5_740_000] },
+            { rowIndex: 2, label: "COGS", values: [2_630_000, 2_870_000] },
+          ],
+          mappings: [],
+          rawText: "Income statement 2023 2024 Revenue 5260000 5740000",
+          pdfStatus: "text" as const,
+          driveFileId: chosen,
+        },
+      });
+    }
     return wrapElevation(async (): Promise<ElevationImportPreview> => {
       void engagementId;
       const live = await this.gdriveStatus();
-      if (live.driveFolder?.connected) {
+      if (live.driveFolder?.connected && !fileId.trim()) {
         const paths = await this.files.pickFinancialFiles(live.driveFolder?.path);
-        const filePath = paths[0];
-        if (!filePath) throw new Error("No file was selected.");
-        return this.parseFinancialPath(filePath);
+        if (!paths.length) throw new Error("No file was selected.");
+        return this.parseFinancialPath(paths[0]!);
       }
       if (!live.oauthConnected) throw new Error(live.reason || "Choose your Elevation Google Drive folder in Settings → Drives");
       const token = await this.files.gdriveToken();
       if (!token) throw new Error("Not connected — sign in again");
-      const hits = await this.files.gdriveSearch("");
-      if (!hits.length) throw new Error("No files were found on Elevation Google Drive.");
-      const downloaded = await this.files.gdriveDownload(hits[0]!.id);
+      const chosenId = fileId.trim();
+      if (!chosenId) throw new Error("Choose a file from Elevation Google Drive.");
+      const downloaded = await this.files.gdriveDownload(chosenId);
       if (!downloaded) throw new Error("Could not download the Drive file.");
       const lower = downloaded.name.toLowerCase();
-      if (lower.endsWith(".pdf")) {
-        return this.previewFromStaging(await extractPdfFinancialPreview(downloaded.name, downloaded.bytes));
-      }
-      return this.previewFromStaging(readFinancialFileBytes(downloaded.name, downloaded.bytes));
+      const preview = lower.endsWith(".pdf")
+        ? this.previewFromStaging(await extractPdfFinancialPreview(downloaded.name, downloaded.bytes))
+        : this.previewFromStaging(readFinancialFileBytes(downloaded.name, downloaded.bytes));
+      return { ...preview, driveFileId: chosenId };
     });
   }
 
@@ -1825,6 +1985,15 @@ export class ElevationService {
       const parsed = parseHaloSpreadJson(JSON.stringify(payload));
       if (!parsed.ok) throw new Error(parsed.message);
       const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
+      if (!parsed.payload.rows.length || parsed.payload.documentKind === "non-financial") {
+        return {
+          bundle: this.bundle(current, source),
+          summary: {
+            ...summarizeHaloSpread(parsed.payload, brain),
+            appliedCount: 0,
+          },
+        };
+      }
       this.importUndo.set(engagementId, current);
       const updated = applyHaloSpreadToWorkbook(current, parsed.payload.rows);
       const saved = await this.persistWorkbook({ ...updated, engagementId, syncPending: true, updatedAt: new Date().toISOString() });

@@ -47,16 +47,29 @@ export function applyWorkbookLines(workbook: FinancialWorkbook, lines: LooseRow[
   const periodMap = new Map<string, string>();
   for (const line of lines) {
     const periodId = pickString(line, ["period_id", "period_label", "fiscal_period", "period"], "");
-    const periodLabel = pickString(line, ["period_label", "label", "period", "fiscal_year"], periodId || "Period");
+    const periodLabel = pickString(line, ["period_label", "period", "fiscal_year", "fiscal_period"], periodId || "Period");
     if (periodId) periodMap.set(periodId, periodLabel);
   }
   if (periodMap.size) {
-    next.periods = [...periodMap.entries()].map(([id, label], index) => ({
+    const incoming = [...periodMap.entries()].map(([id, label], index) => ({
       id,
       label,
-      kind: "historical",
+      kind: "historical" as const,
       sortOrder: index,
     }));
+    const existingHasValues = Object.values(workbook.cells).some((statement) => (
+      Object.values(statement ?? {}).some((line) => Object.values(line ?? {}).some((value) => value !== null && value !== undefined))
+    ));
+    if (!existingHasValues) {
+      next.periods = incoming;
+    } else {
+      const merged = [...workbook.periods];
+      for (const period of incoming) {
+        if (merged.some((row) => row.id === period.id || row.label === period.label)) continue;
+        merged.push({ ...period, sortOrder: merged.length });
+      }
+      next.periods = merged;
+    }
   }
   for (const line of lines) {
     const statement = mapLineStatementType(pickString(line, ["statement_type", "statement", "section"], "income"));
@@ -125,16 +138,29 @@ function rowPayload(row: LooseRow): string | null {
   return null;
 }
 
-export async function loadFinancialWorkbook(
+function workbookHasCells(workbook: FinancialWorkbook | null): boolean {
+  if (!workbook) return false;
+  return Object.values(workbook.cells).some((statement) => (
+    Object.values(statement ?? {}).some((line) => Object.values(line ?? {}).some((value) => typeof value === "number"))
+  ));
+}
+
+function newerWorkbook(left: FinancialWorkbook | null, right: FinancialWorkbook | null): FinancialWorkbook | null {
+  if (!left) return right;
+  if (!right) return left;
+  const leftTime = left.updatedAt ? Date.parse(left.updatedAt) : 0;
+  const rightTime = right.updatedAt ? Date.parse(right.updatedAt) : 0;
+  if (workbookHasCells(left) && !workbookHasCells(right)) return left;
+  if (workbookHasCells(right) && !workbookHasCells(left)) return right;
+  return rightTime > leftTime ? right : left;
+}
+
+async function loadWorkbookFromJsonTable(
   client: SupabaseClient,
   cache: TableCache,
   workspaceId: string,
   engagementId: string,
 ): Promise<FinancialWorkbook | null> {
-  const companyTable = await selectTable(client, cache, "workbook_company", WORKBOOK_COMPANY_TABLES);
-  if (companyTable) {
-    return loadWorkbookFromCompanies(client, cache, workspaceId, engagementId, companyTable);
-  }
   const table = await selectTable(client, cache, "financial_workbook", FINANCIAL_WORKBOOK_TABLES);
   if (!table) return null;
   const filters = [
@@ -166,6 +192,80 @@ export async function loadFinancialWorkbook(
   return null;
 }
 
+export async function loadFinancialWorkbook(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  engagementId: string,
+): Promise<FinancialWorkbook | null> {
+  const jsonWorkbook = await loadWorkbookFromJsonTable(client, cache, workspaceId, engagementId);
+  const companyTable = await selectTable(client, cache, "workbook_company", WORKBOOK_COMPANY_TABLES);
+  const companyWorkbook = companyTable
+    ? await loadWorkbookFromCompanies(client, cache, workspaceId, engagementId, companyTable)
+    : null;
+  return newerWorkbook(jsonWorkbook, companyWorkbook);
+}
+
+async function saveWorkbookLines(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  engagementId: string,
+  workbook: FinancialWorkbook,
+): Promise<boolean> {
+  const companyTable = await selectTable(client, cache, "workbook_company", WORKBOOK_COMPANY_TABLES);
+  const lineTable = await selectTable(client, cache, "workbook_line", WORKBOOK_LINE_TABLES);
+  if (!companyTable && !lineTable) return false;
+  const updatedAt = workbook.updatedAt ?? new Date().toISOString();
+  if (companyTable) {
+    const companyPayload = {
+      workspace_id: workspaceId,
+      deal_id: engagementId,
+      updated_at: updatedAt,
+    };
+    if (workbook.workbookId) {
+      const { error } = await client.from(companyTable).update(companyPayload).eq("id", workbook.workbookId);
+      if (error && !isMissingTableError(error)) {
+        const insert = await client.from(companyTable).insert(companyPayload);
+        if (insert.error && !isMissingTableError(insert.error)) throw insert.error;
+      }
+    } else {
+      const existing = await client.from(companyTable).select("id").eq("workspace_id", workspaceId).eq("deal_id", engagementId).limit(1);
+      if (!existing.error && Array.isArray(existing.data) && existing.data[0]) {
+        const id = pickString(existing.data[0] as LooseRow, ["id"], "");
+        if (id) await client.from(companyTable).update(companyPayload).eq("id", id);
+      } else if (!existing.error) {
+        await client.from(companyTable).insert(companyPayload);
+      }
+    }
+  }
+  if (!lineTable) return Boolean(companyTable);
+  await client.from(lineTable).delete().eq("workspace_id", workspaceId).eq("deal_id", engagementId);
+  const rows: LooseRow[] = [];
+  for (const [statement, lines] of Object.entries(workbook.cells)) {
+    for (const [lineKey, periods] of Object.entries(lines ?? {})) {
+      for (const [periodId, amount] of Object.entries(periods ?? {})) {
+        if (amount === null || amount === undefined) continue;
+        const period = workbook.periods.find((row) => row.id === periodId);
+        rows.push({
+          workspace_id: workspaceId,
+          deal_id: engagementId,
+          statement_type: statement,
+          line_key: lineKey,
+          period_id: periodId,
+          period_label: period?.label ?? periodId,
+          amount,
+        });
+      }
+    }
+  }
+  if (rows.length) {
+    const { error } = await client.from(lineTable).insert(rows);
+    if (error && !isMissingTableError(error)) throw error;
+  }
+  return true;
+}
+
 export async function saveFinancialWorkbook(
   client: SupabaseClient,
   cache: TableCache,
@@ -174,32 +274,44 @@ export async function saveFinancialWorkbook(
   userId: string,
   workbook: FinancialWorkbook,
 ): Promise<FinancialWorkbook> {
+  const updatedAt = new Date().toISOString();
+  const next = { ...workbook, syncPending: false, updatedAt };
+  let savedJson: FinancialWorkbook | null = null;
   const table = await selectTable(client, cache, "financial_workbook", FINANCIAL_WORKBOOK_TABLES);
-  if (!table) throw new Error("missing-table");
-  const payload = serializeWorkbook({ ...workbook, syncPending: false, updatedAt: new Date().toISOString() });
-  const base = {
-    workspace_id: workspaceId,
-    engagement_id: engagementId,
-    deal_id: engagementId,
-    payload,
-    data: payload,
-    updated_at: new Date().toISOString(),
-    updated_by: userId,
-  };
-  if (workbook.workbookId) {
-    const { error } = await client.from(table).update(base).eq("id", workbook.workbookId);
-    if (error) throw error;
-    return { ...workbook, syncPending: false, updatedAt: base.updated_at };
+  if (table) {
+    const payload = serializeWorkbook({ ...next, syncPending: false });
+    const base = {
+      workspace_id: workspaceId,
+      engagement_id: engagementId,
+      deal_id: engagementId,
+      payload,
+      data: payload,
+      updated_at: updatedAt,
+      updated_by: userId,
+    };
+    if (workbook.workbookId) {
+      const { error } = await client.from(table).update(base).eq("id", workbook.workbookId);
+      if (error) throw error;
+      savedJson = { ...next, workbookId: workbook.workbookId };
+    } else {
+      const { data, error } = await client.from(table).insert({ ...base, created_by: userId }).select("id,updated_at").limit(1);
+      if (error) throw error;
+      const row = Array.isArray(data) && data[0] ? (data[0] as LooseRow) : null;
+      savedJson = {
+        ...next,
+        workbookId: row ? pickString(row, ["id"], "") : workbook.workbookId,
+        updatedAt: row ? pickIso(row, ["updated_at"]) ?? updatedAt : updatedAt,
+      };
+    }
   }
-  const { data, error } = await client.from(table).insert({ ...base, created_by: userId }).select("id,updated_at").limit(1);
-  if (error) throw error;
-  const row = Array.isArray(data) && data[0] ? (data[0] as LooseRow) : null;
-  return {
-    ...workbook,
-    workbookId: row ? pickString(row, ["id"], "") : workbook.workbookId,
-    updatedAt: row ? pickIso(row, ["updated_at"]) ?? base.updated_at : base.updated_at,
-    syncPending: false,
-  };
+  let savedLines = false;
+  try {
+    savedLines = await saveWorkbookLines(client, cache, workspaceId, engagementId, savedJson ?? next);
+  } catch (error) {
+    if (!savedJson) throw error;
+  }
+  if (!savedJson && !savedLines) throw new Error("missing-table");
+  return savedJson ?? next;
 }
 
 export async function loadCimSections(

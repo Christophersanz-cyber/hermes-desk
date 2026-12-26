@@ -131,10 +131,11 @@ export type ElevationDeskApi = {
   pickLocalFiles: () => Promise<ElevationFilePickResult>;
   importLocalFilesToDataRoom: (engagementId?: string) => Promise<ElevationLocalImportResult>;
   gdriveStatus: () => Promise<ElevationGdriveStatus>;
+  listGdriveFiles: (query?: string) => Promise<ElevationDataResult<Array<{ id: string; name: string; mimeType?: string }>>>;
   documents: (engagementId: string) => Promise<ElevationDataResult<ElevationDocument[]>>;
   uploadDocumentsFromLocal: (engagementId: string, folder: string) => Promise<ElevationDataResult<ElevationDocument[]>>;
   saveDocumentToLocal: (engagementId: string, documentId: string) => Promise<ElevationDataResult<{ folder: string; file: string }>>;
-  importDocumentFromGdrive: (engagementId: string, folder: string) => Promise<ElevationDataResult<ElevationDocument>>;
+  importDocumentFromGdrive: (engagementId: string, folder: string, fileId?: string) => Promise<ElevationDataResult<ElevationDocument>>;
   contacts: (engagementId: string) => Promise<ElevationDataResult<ElevationContact[]>>;
   saveContact: (engagementId: string, contact: ElevationContact) => Promise<ElevationDataResult<ElevationContact>>;
   deleteContact: (participantId: string) => Promise<ElevationDataResult<true>>;
@@ -193,7 +194,10 @@ export type ElevationDeskApi = {
     assumptions: ElevationFinancialWorkbook["assumptions"],
   ) => Promise<ElevationDataResult<ElevationWorkbookBundle>>;
   workbookImportFromLocal: (engagementId: string) => Promise<ElevationDataResult<ElevationImportPreview>>;
-  workbookImportFromGdrive: (engagementId: string) => Promise<ElevationDataResult<ElevationImportPreview>>;
+  workbookImportLocalFiles: (engagementId: string) => Promise<ElevationDataResult<ElevationImportPreview[]>>;
+  workbookImportFromGdrive: (engagementId: string, fileId?: string) => Promise<ElevationDataResult<ElevationImportPreview>>;
+  workbookImportGdriveFolderFiles: (engagementId: string) => Promise<ElevationDataResult<ElevationImportPreview[]>>;
+  fileImportedDocument: (engagementId: string, preview: ElevationImportPreview, folder?: string) => Promise<ElevationDataResult<ElevationDocument>>;
   workbookApplyImport: (
     engagementId: string,
     preview: ElevationImportPreview,

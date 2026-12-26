@@ -335,6 +335,20 @@ export function applyImportToWorkbook(
   return next;
 }
 
+export function pruneGenericPeriods(workbook: FinancialWorkbook): FinancialWorkbook {
+  const generic = workbook.periods.filter((period) => /^(?:column|period|imported column)\s*\d+$/i.test(period.label.trim()));
+  if (!generic.length) return workbook;
+  const keep = workbook.periods.filter((period) => {
+    if (!generic.includes(period)) return true;
+    const used = Object.values(workbook.cells).some((statement) => (
+      Object.values(statement ?? {}).some((line) => line?.[period.id] !== null && line?.[period.id] !== undefined)
+    )) || workbook.addBacks.some((item) => item.values[period.id] !== null && item.values[period.id] !== undefined);
+    return used;
+  });
+  if (keep.length === workbook.periods.length) return workbook;
+  return { ...workbook, periods: keep.map((period, index) => ({ ...period, sortOrder: index })) };
+}
+
 export function applyHaloSpreadToWorkbook(
   workbook: FinancialWorkbook,
   rows: Array<{ statement: string; lineKey: string; label: string; period: string; value: number }>,
@@ -367,7 +381,7 @@ export function applyHaloSpreadToWorkbook(
       next = setCellValue(next, statement, row.lineKey, periodId, row.value);
     }
   }
-  return next;
+  return pruneGenericPeriods(next);
 }
 
 export function parseWorkbookJson(raw: string, engagementId: string): FinancialWorkbook {

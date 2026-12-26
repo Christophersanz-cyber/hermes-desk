@@ -12,6 +12,8 @@ import {
 } from "../../shared/elevation";
 import type { ElevationHaloLaunch } from "./ElevationHaloPanel";
 import { CHOOSE_DRIVE_FOLDER, elevationDriveAction } from "../elevation-drive-action";
+import { ElevationDrivePicker, type ElevationDriveFile } from "./ElevationDrivePicker";
+import { classifyImportedDocument, isGenericPeriodLabel } from "../../elevation/financial-document";
 import {
   WORKBOOK_LINE_TARGETS,
   buildFinancialExtractionPrompt,
@@ -19,7 +21,7 @@ import {
 } from "../../shared/halo-spread";
 import type { ElevationHaloSpreadApplyResult } from "../../shared/elevation";
 
-type SpreadSummaryView = ElevationHaloSpreadApplyResult["summary"] & { haloFailed?: string };
+type SpreadSummaryView = ElevationHaloSpreadApplyResult["summary"] & { haloFailed?: string; manualFallback?: boolean };
 
 type SubView = "workbook" | "cim";
 
@@ -71,12 +73,18 @@ export function ElevationWorkbookCim({
   config,
   onNotice,
   onAskHalo,
+  pendingPreviews,
+  pendingPreview,
+  onPendingPreviewConsumed,
 }: {
   detail: ElevationEngagementDetail;
   config: ElevationWorkspaceConfig;
   onNotice: (message: string) => void;
   onOpenSettings: () => void;
   onAskHalo?: (launch: ElevationHaloLaunch) => void;
+  pendingPreviews?: ElevationImportPreview[] | null;
+  pendingPreview?: ElevationImportPreview | null;
+  onPendingPreviewConsumed?: () => void;
 }) {
   const api = window.hermesDesk.elevation;
   const [subView, setSubView] = useState<SubView>("workbook");
@@ -91,6 +99,11 @@ export function ElevationWorkbookCim({
   const [spreading, setSpreading] = useState(false);
   const [spreadSummary, setSpreadSummary] = useState<SpreadSummaryView | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const [driveFiles, setDriveFiles] = useState<ElevationDriveFile[]>([]);
+  const [driveQuery, setDriveQuery] = useState("");
+  const [driveLoading, setDriveLoading] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     if (!api) return;
@@ -112,6 +125,51 @@ export function ElevationWorkbookCim({
   }, [api, detail.id]);
 
   useEffect(() => { reload(); }, [reload]);
+
+  useEffect(() => {
+    const queue = pendingPreviews?.length ? pendingPreviews : pendingPreview ? [pendingPreview] : [];
+    if (!queue.length || loading) return;
+    void (async () => {
+      for (const preview of queue) await spreadImportedDocument(preview);
+    })().finally(() => onPendingPreviewConsumed?.());
+    // Spread once when Command Center hands off chosen files.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPreviews, pendingPreview, loading]);
+
+  async function loadDriveFiles(query: string) {
+    if (!api) return;
+    setDriveLoading(true);
+    setDriveError(null);
+    const listed = await api.listGdriveFiles(query);
+    setDriveLoading(false);
+    if (!listed.ok) {
+      setDriveError(listed.message);
+      setDriveFiles([]);
+      return;
+    }
+    setDriveFiles(listed.data);
+  }
+
+  function startDriveImport() {
+    void api?.gdriveStatus().then((status) => {
+      const action = elevationDriveAction(status);
+      if (action.kind === "setup") {
+        void window.hermesDesk.openSettings("drives");
+        onNotice(CHOOSE_DRIVE_FOLDER);
+        return;
+      }
+      if (action.kind === "folder") {
+        void api?.workbookImportFromGdrive(detail.id).then((result) => {
+          if (!result.ok) { onNotice(result.message); return; }
+          void spreadImportedDocument(result.data);
+        });
+        return;
+      }
+      setDrivePickerOpen(true);
+      setDriveQuery("");
+      void loadDriveFiles("");
+    });
+  }
 
   const periods = useMemo(
     () => (bundle ? [...bundle.workbook.periods].sort((a, b) => a.sortOrder - b.sortOrder) : []),
@@ -169,12 +227,27 @@ export function ElevationWorkbookCim({
     onAskHalo?.({ skillId, returnToTab: "workbook", autoRun: true, ...extra });
   }
 
+  function filingFolder(preview: ElevationImportPreview): string {
+    return /appraisal/i.test(preview.sourceName) ? "Appraisals" : "Halo filed documents";
+  }
+
+  async function fileNonFinancialDocument(preview: ElevationImportPreview): Promise<string | null> {
+    if (!api?.fileImportedDocument) return null;
+    const filed = await api.fileImportedDocument(detail.id, preview, filingFolder(preview));
+    if (!filed.ok) {
+      onNotice(filed.message);
+      return null;
+    }
+    return filed.data.folder;
+  }
+
   async function spreadImportedDocument(preview: ElevationImportPreview) {
     if (!api) return;
     setImportPreview(preview);
     setSpreadSummary(null);
     setManualOpen(false);
-    if (preview.pdfStatus === "needs_ocr" && preview.rows.length === 0) {
+    const classified = classifyImportedDocument(preview);
+    if (preview.pdfStatus === "needs_ocr" && preview.rows.length === 0 && classified.kind !== "non-financial") {
       setManualOpen(true);
       return;
     }
@@ -199,32 +272,59 @@ export function ElevationWorkbookCim({
     });
     setSpreading(false);
     if (!result.ok) {
+      const filedFolder = classified.kind === "non-financial" ? await fileNonFinancialDocument(preview) : null;
       setSpreadSummary({
         countsByStatement: {},
         periods: preview.periodLabels,
         flagged: [],
-        skipped: [],
+        skipped: filedFolder ? [{ label: preview.sourceName, reason: `Filed in ${filedFolder} for review.` }] : [],
         brain: "",
         appliedCount: 0,
-        haloFailed: result.message,
+        haloFailed: classified.kind === "non-financial" ? classified.reason : result.message,
+        manualFallback: false,
       });
-      setManualOpen(true);
-      onNotice(result.message);
+      setManualOpen(classified.kind !== "non-financial");
+      onNotice(classified.kind === "non-financial" ? classified.reason : result.message);
       return;
     }
     const parsed = parseHaloSpreadJson(result.text);
     if (!parsed.ok) {
+      const filedFolder = classified.kind === "non-financial" ? await fileNonFinancialDocument(preview) : null;
       setSpreadSummary({
         countsByStatement: {},
         periods: preview.periodLabels,
         flagged: [],
-        skipped: [],
+        skipped: filedFolder ? [{ label: preview.sourceName, reason: `Filed in ${filedFolder} for review.` }] : [],
         brain: result.brainLabel || result.provider,
         appliedCount: 0,
-        haloFailed: parsed.message,
+        haloFailed: classified.kind === "non-financial" ? classified.reason : parsed.message,
+        manualFallback: false,
       });
-      setManualOpen(true);
-      onNotice(parsed.message);
+      setManualOpen(classified.kind !== "non-financial");
+      onNotice(classified.kind === "non-financial" ? classified.reason : parsed.message);
+      return;
+    }
+    if (classified.kind === "non-financial" || parsed.payload.documentKind === "non-financial" || parsed.payload.rows.length === 0) {
+      const filedFolder = await fileNonFinancialDocument(preview);
+      const reviewNote = parsed.payload.message || classified.reason;
+      setSpreadSummary({
+        countsByStatement: {},
+        periods: [],
+        flagged: [],
+        skipped: [
+          ...(parsed.payload.skipped.length
+            ? parsed.payload.skipped
+            : [{ label: preview.sourceName, reason: classified.reason }]),
+          ...(filedFolder ? [{ label: preview.sourceName, reason: `Filed in ${filedFolder} for review.` }] : []),
+        ],
+        brain: result.brainLabel || result.provider,
+        appliedCount: 0,
+        haloFailed: reviewNote,
+        manualFallback: false,
+      });
+      setImportPreview(null);
+      setManualOpen(false);
+      onNotice(filedFolder ? `${reviewNote} Filed in ${filedFolder}.` : reviewNote);
       return;
     }
     const applied = await api.workbookApplyHaloSpread(detail.id, parsed.payload, result.brainLabel || result.provider);
@@ -265,36 +365,42 @@ export function ElevationWorkbookCim({
         <button type="button" className={subView === "cim" ? "on" : ""} onClick={() => setSubView("cim")}>CIM Builder</button>
       </nav>
       {bundle?.workbook.syncPending && <p className="meta">Offline / pending sync · cached under %APPDATA%\\My Bot\\elevation\\workbooks</p>}
+      {periods.some((period) => isGenericPeriodLabel(period.label)) && (
+        <p className="meta">These columns still use generic names from an older import. Import the financial statement again so Halo can place the real years.</p>
+      )}
+      {drivePickerOpen && (
+        <ElevationDrivePicker
+          files={driveFiles}
+          loading={driveLoading}
+          error={driveError}
+          query={driveQuery}
+          onQuery={(value) => {
+            setDriveQuery(value);
+            void loadDriveFiles(value);
+          }}
+          onCancel={() => setDrivePickerOpen(false)}
+          onPick={(files) => {
+            setDrivePickerOpen(false);
+            void (async () => {
+              for (const file of files) {
+                const result = await api?.workbookImportFromGdrive(detail.id, file.id);
+                if (!result?.ok) { onNotice(result?.message ?? "Could not import the Drive file."); continue; }
+                await spreadImportedDocument(result.data);
+              }
+            })();
+          }}
+        />
+      )}
       {subView === "workbook" ? (
         <section className="elevation-panel">
           <div className="elevation-toolbar">
             <button className="text-btn primary" type="button" onClick={() => {
-              void api?.workbookImportFromLocal(detail.id).then((result) => {
+              void api?.workbookImportLocalFiles(detail.id).then(async (result) => {
                 if (!result.ok) { onNotice(result.message); return; }
-                void spreadImportedDocument(result.data);
+                for (const preview of result.data) await spreadImportedDocument(preview);
               });
             }}>Import from C:\</button>
-            <button className="text-btn" type="button" onClick={() => {
-              void api?.gdriveStatus().then((status) => {
-                const action = elevationDriveAction(status);
-                if (action.kind === "setup") {
-                  void window.hermesDesk.openSettings("drives");
-                  onNotice(CHOOSE_DRIVE_FOLDER);
-                  return;
-                }
-                if (action.kind === "folder") {
-                  void api?.workbookImportFromLocal(detail.id).then((result) => {
-                    if (!result.ok) { onNotice(result.message); return; }
-                    void spreadImportedDocument(result.data);
-                  });
-                  return;
-                }
-                void api?.workbookImportFromGdrive(detail.id).then((result) => {
-                  if (!result.ok) { onNotice(result.message); return; }
-                  void spreadImportedDocument(result.data);
-                });
-              });
-            }}>Import from Elevation Google Drive</button>
+            <button className="text-btn" type="button" onClick={startDriveImport}>Import from Elevation Google Drive</button>
             <select aria-label="Statement" value={statement} onChange={(event) => setStatement(event.target.value as ElevationStatementType)}>
               <option value="income">Income statement</option>
               <option value="balance">Balance sheet</option>
@@ -346,6 +452,7 @@ export function ElevationWorkbookCim({
               }}
             />
           )}
+          <div className="elevation-fin-table-wrap">
           <table className="elevation-table elevation-fin-table">
             <thead>
               <tr>
@@ -378,6 +485,7 @@ export function ElevationWorkbookCim({
               ))}
             </tbody>
           </table>
+          </div>
           <h3>Derived metrics</h3>
           <table className="elevation-table elevation-fin-table">
             <thead>
@@ -519,7 +627,7 @@ function HaloSpreadSummaryPanel({
   return (
     <section className="elevation-halo-spread-summary" aria-label="Halo Spread Summary — Review & Edit">
       <h3>Halo Spread Summary — Review & Edit</h3>
-      {summary.haloFailed ? <p className="elevation-error" role="alert">{summary.haloFailed} Use Manual row mapping below if you want to place the rows yourself.</p> : null}
+      {summary.haloFailed ? <p className="elevation-error" role="alert">{summary.haloFailed}{summary.manualFallback === false ? "" : " Use Manual row mapping below if you want to place the rows yourself."}</p> : null}
       <p>Halo populated {summary.appliedCount} cell(s){summary.brain ? ` · brain ${summary.brain}` : ""}.</p>
       <p>Periods: {summary.periods.length ? summary.periods.join(", ") : "none detected"}</p>
       <ul>
@@ -544,13 +652,13 @@ function HaloSpreadSummaryPanel({
         <>
           <h4>Skipped or unmapped rows</h4>
           <ul>
-            {summary.skipped.map((row) => (
-              <li key={row.label}>{row.label}{row.reason ? ` · ${row.reason}` : ""}</li>
+            {summary.skipped.map((row, index) => (
+              <li key={`${row.label}-${index}`}>{row.label}{row.reason ? ` · ${row.reason}` : ""}</li>
             ))}
           </ul>
         </>
       )}
-      <button className="text-btn" type="button" onClick={onUndo}>Undo import</button>
+      {summary.appliedCount > 0 ? <button className="text-btn" type="button" onClick={onUndo}>Undo import</button> : null}
     </section>
   );
 }

@@ -310,8 +310,9 @@
   min-width: 0;
 }
 .elevation-command-head .row-actions {
-  flex: 1 1 320px;
+  flex: 1 1 420px;
   justify-content: flex-end;
+  flex-wrap: wrap;
   min-width: 0;
   margin: 0;
 }
@@ -399,17 +400,33 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  flex: 1 1 auto;
 }
-.elevation-upload-copy strong { display: block; line-height: 1.35; }
+.elevation-upload-copy strong {
+  display: block;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 .elevation-upload-copy .meta { display: block; line-height: 1.35; }
 .elevation-file-kind {
-  min-width: 36px;
+  flex: 0 0 auto;
+  min-width: 44px;
+  max-width: 72px;
   text-align: center;
   font-size: 11px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--text);
   border-radius: 8px;
   padding: 4px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: color-mix(in srgb, var(--accent) 18%, var(--elevated));
 }
+.elevation-drive-picker { margin: 0 0 12px; }
+.elevation-drive-file-list { max-height: 240px; overflow: auto; }
+.elevation-drive-file-list .text-btn { width: 100%; text-align: left; }
 
 .elevation-template-upload,
 .elevation-dialog {
@@ -493,7 +510,7 @@
 }
 .elevation-client-link .text-btn:disabled,
 .elevation-dialog .text-btn:disabled {
-  opacity: 0.72;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 .elevation-nda-send {
@@ -685,6 +702,8 @@
 
 .elevation-notice { color: var(--link); margin: 0; font-size: 13px; }
 
+.elevation-fin-table-wrap { overflow-x: auto; max-width: 100%; }
+.elevation-workbook-cim { min-width: 0; }
 .elevation-fin-table { font-variant-numeric: tabular-nums; }
 .elevation-fin-table th,
 .elevation-fin-table td { text-align: right; }

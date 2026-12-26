@@ -532,6 +532,8 @@ export type ElevationImportPreview = {
   pdfStatus?: "text" | "needs_ocr";
   pdfTextSample?: string;
   rawText?: string;
+  sourcePath?: string;
+  driveFileId?: string;
 };
 
 export type ElevationHaloSpreadApplyResult = {

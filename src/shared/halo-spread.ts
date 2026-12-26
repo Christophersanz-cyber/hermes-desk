@@ -22,6 +22,8 @@ export type HaloSpreadSkipped = {
 export type HaloSpreadPayload = {
   rows: HaloSpreadRow[];
   skipped: HaloSpreadSkipped[];
+  documentKind?: "financial" | "non-financial" | "unknown";
+  message?: string;
 };
 
 export type HaloSpreadParseResult =
@@ -130,7 +132,6 @@ export function parseHaloSpreadJson(text: string): HaloSpreadParseResult {
       const row = parseRow(item);
       return row ? [row] : [];
     });
-    if (!rows.length) return { ok: false, message: "Halo spread JSON did not include any valid rows." };
     const skippedRaw = parsed && typeof parsed === "object" && Array.isArray((parsed as { skipped?: unknown }).skipped)
       ? (parsed as { skipped: unknown[] }).skipped
       : [];
@@ -141,7 +142,19 @@ export function parseHaloSpreadJson(text: string): HaloSpreadParseResult {
       if (!label) return [];
       return [{ label, reason: typeof row.reason === "string" ? row.reason : undefined }];
     });
-    return { ok: true, payload: { rows, skipped } };
+    const documentKindRaw = parsed && typeof parsed === "object"
+      ? String((parsed as { documentKind?: unknown }).documentKind ?? "").trim().toLowerCase()
+      : "";
+    const documentKind = documentKindRaw === "financial" || documentKindRaw === "non-financial" || documentKindRaw === "unknown"
+      ? documentKindRaw
+      : undefined;
+    const message = parsed && typeof parsed === "object" && typeof (parsed as { message?: unknown }).message === "string"
+      ? (parsed as { message: string }).message.trim().slice(0, 600)
+      : undefined;
+    if (!rows.length && !skipped.length && documentKind !== "non-financial") {
+      return { ok: false, message: "Halo spread JSON did not include any valid rows." };
+    }
+    return { ok: true, payload: { rows, skipped, documentKind, message } };
   } catch {
     return { ok: false, message: "Halo spread JSON could not be parsed." };
   }
@@ -177,12 +190,15 @@ export function buildFinancialExtractionPrompt(input: {
   };
 }): string {
   return [
-    "Spread this imported financial document into the live workbook.",
+    "Spread this imported document into the live workbook only when it is a financial statement.",
+    "If the file is an appraisal, inspection, contract, NDA, or any other non-financial document, do not invent or copy figures into the workbook.",
+    "For a non-financial document return empty rows, documentKind non-financial, and a skipped reason that names the document type.",
     "Return a fenced halo-spread JSON block and nothing that invents numbers.",
     "Use statement keys income, balance, cashflow, sde (add-backs), or debt.",
     "Each row needs statement, lineKey, label, period, value, confidence (high|medium|low), and optional note.",
+    "Use the real fiscal periods or years from the document. Never use Column 1, Column 2, or other generic column names.",
     "```halo-spread",
-    '{"rows":[{"statement":"income","lineKey":"revenue","label":"Revenue","period":"2023","value":0,"confidence":"high"}],"skipped":[]}',
+    '{"rows":[{"statement":"income","lineKey":"revenue","label":"Revenue","period":"2023","value":0,"confidence":"high"}],"skipped":[],"documentKind":"financial"}',
     "```",
     "",
     `Source file: ${input.sourceName}`,

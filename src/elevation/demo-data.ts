@@ -154,6 +154,7 @@ export function demoCommandCenter(): ElevationCommandCenter {
     uploads: [
       { id: "u1", fileName: "T12_P_and_L.pdf", clientName: "Acme Owner LLC", kind: "Financial", createdAt: "2026-12-20T14:10:00.000Z" },
       { id: "u2", fileName: "Fleet_schedule.xlsx", clientName: "Summit Plumbing Group", kind: "Operations", createdAt: "2026-12-19T11:05:00.000Z" },
+      { id: "u3", fileName: "Example_Tax_Return.pdf", clientName: "Acme Owner LLC", kind: "PDF", createdAt: "2026-12-18T09:20:00.000Z" },
     ],
   };
 }
@@ -358,6 +359,29 @@ export function demoHaloSkills(): ElevationHaloSkillsSnapshot {
 
 export function demoHaloRun(request: ElevationHaloRunRequest): ElevationHaloRunResult {
   if (request.skillId === "financial-extraction") {
+    const sourceName = request.importPreview?.sourceName ?? "";
+    if (/appraisal/i.test(sourceName)) {
+      return {
+        ok: true,
+        text: [
+          "This file is an appraisal, not a financial statement. No workbook figures were written.",
+          "```halo-spread",
+          JSON.stringify({
+            rows: [],
+            skipped: [{ label: sourceName, reason: "Appraisal, not a financial statement." }],
+            documentKind: "non-financial",
+            message: "This document is an appraisal. Halo did not write workbook figures.",
+          }),
+          "```",
+        ].join("\n"),
+        provider: "Demo advisor (capture)",
+        skillId: "financial-extraction",
+        draftOnlyEmail: false,
+        brainLabel: "Demo advisor",
+        fallbackUsed: false,
+        requestedBrain: "Demo advisor",
+      };
+    }
     return {
       ok: true,
       text: [
@@ -370,6 +394,7 @@ export function demoHaloRun(request: ElevationHaloRunRequest): ElevationHaloRunR
             { statement: "balance", lineKey: "cash", label: "Cash", period: "FY2024", value: 410000, confidence: "high" },
           ],
           skipped: [{ label: "Miscellaneous other", reason: "No matching workbook line." }],
+          documentKind: "financial",
         }),
         "```",
       ].join("\n"),
@@ -690,16 +715,19 @@ export const elevationDemo = {
     demoWorkbookUndo = bundle;
     const mapped = applyImportMapping(preview, preview.mappings);
     const workbook = applyImportToWorkbook(bundle.workbook, preview.periodLabels, mapped);
-    demoWorkbookCache = { workbook: { ...workbook, source: "cache" }, metrics: computeAllMetrics(workbook) };
+    demoWorkbookCache = { workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) };
     return ok(demoWorkbookCache);
   },
   workbookApplyHaloSpread: (payload: HaloSpreadPayload, brain = "Demo advisor"): ElevationDataResult<ElevationHaloSpreadApplyResult> => {
     const parsed = parseHaloSpreadJson(JSON.stringify(payload));
     if (!parsed.ok) return { ok: false, code: "error", message: parsed.message, retryable: false };
     const bundle = demoWorkbookCache ?? buildDemoWorkbook();
+    if (!parsed.payload.rows.length || parsed.payload.documentKind === "non-financial") {
+      return ok({ bundle, summary: { ...summarizeHaloSpread(parsed.payload, brain), appliedCount: 0 } });
+    }
     demoWorkbookUndo = bundle;
     const workbook = applyHaloSpreadToWorkbook(bundle.workbook, parsed.payload.rows);
-    demoWorkbookCache = { workbook: { ...workbook, source: "cache" }, metrics: computeAllMetrics(workbook) };
+    demoWorkbookCache = { workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) };
     return ok({ bundle: demoWorkbookCache, summary: summarizeHaloSpread(parsed.payload, brain) });
   },
   workbookUndoImport: (): ElevationDataResult<ElevationWorkbookBundle> => {
