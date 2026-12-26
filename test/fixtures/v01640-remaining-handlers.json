@@ -1,0 +1,46 @@
+{
+  "dealId": "7c032048-475d-41ac-9a54-6ab97c264f41",
+  "partners": {
+    "ok": true,
+    "partners": [
+      {
+        "email": "partner@examplelp.test",
+        "access": "read-only"
+      }
+    ]
+  },
+  "collaborators": {
+    "ok": true,
+    "dealId": "7c032048-475d-41ac-9a54-6ab97c264f41",
+    "collaborators": [
+      {
+        "id": "6478e408-5ae1-492b-aea0-32740bef7c34",
+        "role": "Accountant / CPA",
+        "name": "Casey Nguyen",
+        "firm": "Example Tax LLC",
+        "email": "casey@examplecpa.test",
+        "phone": "",
+        "status": "Active",
+        "permission": "view"
+      }
+    ],
+    "roles": [
+      "Accountant / CPA",
+      "Attorney",
+      "Co-Broker",
+      "Insurance Agent",
+      "Bank BDO"
+    ],
+    "statuses": [
+      "Active",
+      "Invited",
+      "Verified"
+    ],
+    "permissions": [
+      "view",
+      "edit"
+    ]
+  },
+  "storagePath": "11111111-1111-4111-8111-111111111111/7c032048-475d-41ac-9a54-6ab97c264f41/doc-1/tax-return.pdf",
+  "legacyPath": "11111111-1111-4111-8111-111111111111/doc-1/tax-return.pdf"
+}

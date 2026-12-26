@@ -14,6 +14,7 @@ describe("elevation top-tab navigation", () => {
       "Home",
       "Clients",
       "Relationships",
+      "Limited partners",
       "Engagements",
       "Pipeline",
       "Inbox",
@@ -32,6 +33,7 @@ describe("elevation top-tab navigation", () => {
     ]);
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Portals & NDAs");
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Buyers");
+    expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Collaborators");
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Client Questions");
     expect(ELEVATION_DEAL_TABS.map((row) => row.label)).toContain("Loans & Underwriting");
   });
