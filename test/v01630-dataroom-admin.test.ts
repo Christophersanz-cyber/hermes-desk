@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatAuditWhen } from "../src/shared/audit-time";
 import { dataRoomShareLabels, groupDataRoomDocuments } from "../src/shared/data-room";
 import { engagementDeleteReady } from "../src/renderer/components/ElevationDeleteModal";
 
@@ -25,5 +26,18 @@ describe("data room grouping and sharing", () => {
   it("requires the exact engagement name before delete", () => {
     expect(engagementDeleteReady("Acme HVAC Services", "Acme HVAC Services")).toBe(true);
     expect(engagementDeleteReady("Acme", "Acme HVAC Services")).toBe(false);
+  });
+
+  it("shows audit times as readable Eastern dates instead of raw ISO", () => {
+    expect(formatAuditWhen("2026-12-22T11:00:00.000Z")).toBe("Dec 22, 2026, 06:00 ET");
+    expect(formatAuditWhen("2026-12-22T11:00:00.000Z")).not.toContain("T11:00");
+  });
+
+  it("keeps unlinked documents in their own Data Room group", () => {
+    const groups = groupDataRoomDocuments([
+      { id: "u1", engagementId: "", engagementName: "No linked deal", name: "Unlinked intake note.pdf", folder: "Legal", mimeType: "application/pdf", byteSize: 1, version: 1, createdAt: null, storagePath: "", clientShare: "Not shared", buyerShare: "Not shared" },
+    ]);
+    expect(groups[0]?.engagementName).toBe("No linked deal");
+    expect(groups[0]?.engagementId).toBe("");
   });
 });

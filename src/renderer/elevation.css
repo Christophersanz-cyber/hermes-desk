@@ -619,6 +619,13 @@
   padding: 8px 12px;
   font: inherit;
 }
+.elevation-search::placeholder,
+.elevation-toolbar input::placeholder,
+.elevation-panel input::placeholder {
+  color: var(--text);
+  -webkit-text-fill-color: var(--text);
+  opacity: 1;
+}
 
 .sidebar .workspace-row {
   width: 100%;
@@ -1253,7 +1260,13 @@
 }
 .text-btn.danger.fill:hover,
 .elevation-delete-modal .text-btn.danger.fill:hover { background: #b71c1c; color: #ffffff; }
-.text-btn.danger.fill:disabled { opacity: 0.55; }
+.text-btn.danger.fill:disabled {
+  opacity: 1;
+  background: #c62828;
+  border-color: #c62828;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+}
 .elevation-workbook-status {
   margin: 8px 0;
   color: var(--text);

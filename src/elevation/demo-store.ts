@@ -143,11 +143,26 @@ export function demoDealDocuments(id: string): ElevationDocument[] {
 }
 
 export function demoAllDealDocuments(): Array<ElevationDocument & { engagementId: string; engagementName: string }> {
-  return deals.flatMap((deal) => deal.documents.map((row) => ({
+  const linked = deals.flatMap((deal) => deal.documents.map((row) => ({
     ...row,
     engagementId: deal.detail.id,
     engagementName: deal.detail.name,
   })));
+  return [
+    ...linked,
+    {
+      id: "doc-unlinked-1",
+      name: "Unlinked intake note.pdf",
+      folder: "Legal",
+      mimeType: "application/pdf",
+      byteSize: 18_400,
+      version: 1,
+      createdAt: "2026-12-20T12:00:00.000Z",
+      storagePath: "demo/unlinked-intake.pdf",
+      engagementId: "",
+      engagementName: "No linked deal",
+    },
+  ];
 }
 
 export function demoAddDocument(id: string, doc: ElevationDocument): void {

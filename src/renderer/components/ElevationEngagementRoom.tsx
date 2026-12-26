@@ -641,7 +641,7 @@ function DocumentsTab({
   return (
     <section className="elevation-panel">
       <div className="elevation-toolbar">
-        <button className="text-btn primary" type="button" onClick={onUploadLocal}>Add from C:\</button>
+        <button className="text-btn primary" type="button" onClick={onUploadLocal}>Upload</button>
         <button className="text-btn" type="button" onClick={onGdrive}>Sync Elevation Google Drive</button>
         <button className="text-btn" type="button" onClick={onRefresh}>Refresh</button>
         <input aria-label="Upload folder" value={folder} onChange={(event) => onFolder(event.target.value)} />

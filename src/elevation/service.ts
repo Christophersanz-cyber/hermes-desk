@@ -1009,6 +1009,30 @@ export class ElevationService {
           ...share,
         });
       }
+      for (const [engagementId, engagementName] of names) {
+        const envelopes = await this.listNdaEnvelopes(engagementId);
+        if (!envelopes.ok) continue;
+        for (const envelope of envelopes.data) {
+          const signed = envelope.signers.filter((row) => row.status === "signed");
+          if (!signed.length) continue;
+          const name = `Signed NDA ${envelope.envelopeId}.pdf`;
+          if (rows.some((row) => row.engagementId === engagementId && (row.name === name || /signed nda/i.test(row.name)))) continue;
+          const share = dataRoomShareLabels({ folder: "NDA", name }, accessByDeal.get(engagementId) ?? []);
+          rows.push({
+            id: `nda-envelope-${envelope.envelopeId}`,
+            engagementId,
+            engagementName,
+            name,
+            folder: "NDA",
+            mimeType: "application/pdf",
+            byteSize: 0,
+            version: 1,
+            createdAt: envelope.updatedAt,
+            storagePath: `webos-envelope:${envelope.envelopeId}`,
+            ...share,
+          });
+        }
+      }
       return rows;
     });
   }
@@ -1087,11 +1111,12 @@ export class ElevationService {
     return wrapElevation(async () => {
       if (!this.client) throw new Error("signed out");
       const workspaceId = await this.workspace();
-      const detail = await loadEngagementDetail(this.client, this.tableCache, engagementId);
-      if (!detail) throw new Error("Engagement not found.");
+      const linkedId = engagementId.trim();
+      const detail = linkedId ? await loadEngagementDetail(this.client, this.tableCache, linkedId) : null;
+      if (linkedId && !detail) throw new Error("Engagement not found.");
       const file = await downloadDocumentBytes(this.client, this.tableCache, workspaceId, documentId);
       if (!file) throw new Error("Document could not be downloaded.");
-      const folder = engagementDealFolder(this.config().localWorkingFolder, detail.name);
+      const folder = engagementDealFolder(this.config().localWorkingFolder, detail?.name || "Data Room");
       await mkdir(folder, { recursive: true });
       const target = path.win32.join(folder, file.name);
       rejectJDrive(target);

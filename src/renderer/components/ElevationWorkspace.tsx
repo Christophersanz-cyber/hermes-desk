@@ -35,6 +35,7 @@ import {
   type ElevationNavSnapshot,
   type ElevationTopTab,
 } from "../elevation-nav";
+import { formatAuditWhen } from "../../shared/audit-time";
 import { inboxDestination } from "../../shared/inbox-nav";
 import { filterClients } from "../../shared/client-search";
 import { CLAUDE_SIGN_IN_OPENING } from "../../shared/subscription-login";
@@ -1392,7 +1393,7 @@ function AuditLogView({
           {locked ? null : (
             <>
               <input aria-label="Type CLEAR AUDIT LOG to confirm" placeholder="Type CLEAR AUDIT LOG to confirm" value={confirm} onChange={(event) => setConfirm(event.target.value)} />
-              <button className="text-btn danger" type="button" disabled={confirm.trim() !== "CLEAR AUDIT LOG"} onClick={() => void api?.clearAuditLog(confirm).then((result) => {
+              <button className="text-btn danger fill" type="button" disabled={confirm.trim() !== "CLEAR AUDIT LOG"} onClick={() => void api?.clearAuditLog(confirm).then((result) => {
                 if (!result.ok) { onNotice(result.message); return; }
                 setConfirm("");
                 onNotice("Audit log cleared.");
@@ -1407,7 +1408,7 @@ function AuditLogView({
       ) : null}
       {loading ? <p className="meta">Loading audit log…</p> : (
         <ul className="elevation-list">
-          {items.map((row) => <li key={`${row.source}-${row.id}`}><strong>{row.title}</strong><p>{row.detail}</p><span className="meta">{row.kind} · {row.createdAt ?? ""}</span></li>)}
+          {items.map((row) => <li key={`${row.source}-${row.id}`}><strong>{row.title}</strong><p>{row.detail}</p><span className="meta">{row.kind} · {formatAuditWhen(row.createdAt)}</span></li>)}
           {items.length === 0 && <li className="meta">No audit events yet.</li>}
         </ul>
       )}

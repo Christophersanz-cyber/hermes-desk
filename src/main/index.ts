@@ -1888,9 +1888,27 @@ async function captureShots(contents: WebContents): Promise<void> {
       })()`);
       await clickText(".workspace-row", "Elevation HFC");
       await new Promise((resolve) => setTimeout(resolve, 1000));
+      await clickText(".elevation-tabs button", "Forms & Templates");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await save("forms-templates.png");
+      await clickText(".elevation-tabs button", "Knowledge");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await clickText("button", "Resources Library");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await save("resources.png");
       await clickText(".elevation-tabs button", "Data Room");
       await new Promise((resolve) => setTimeout(resolve, 900));
       await save("dataroom.png");
+      await contents.executeJavaScript(`(() => {
+        const panel = document.querySelector(".elevation-panel");
+        const scroller = panel?.closest(".elevation-main, .elevation-shell, main") || panel?.parentElement;
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        const note = [...document.querySelectorAll("td")].find((item) => (item.textContent || "").includes("Unlinked intake note"));
+        note?.scrollIntoView({ block: "center" });
+        return Boolean(note);
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await save("dataroom-unlinked.png");
       await clickText(".elevation-tabs button", "Audit Log");
       await new Promise((resolve) => setTimeout(resolve, 900));
       await save("audit-log.png");
