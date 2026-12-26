@@ -566,7 +566,18 @@ export type ElevationWorkbookBundle = {
   metrics: ElevationPeriodMetrics[];
   /** Full Elevate Web OS workbook pages, loaded from the same shared tables. */
   pages?: import("../elevation/web-workbook/types").WorkbookPagesSnapshot;
+  /** Set when the shared pages could not be loaded. The old desk grid is not a substitute. */
+  pagesError?: string;
 };
+
+export type ElevationWorkbookSourceDocument = {
+  documentId: string;
+  name: string;
+  mimeType: string;
+  bytesBase64: string;
+};
+
+export type ElevationWorkbookCoverExportKind = "xlsx" | "cim" | "audit-csv" | "audit-json";
 
 export type ElevationImportStagingRow = {
   rowIndex: number;

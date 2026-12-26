@@ -51,11 +51,15 @@ describe("v0.16.31 desktop web workbook pages", () => {
     expect(document.body.textContent).toContain("SDE Bridge");
     expect(document.body.textContent).toContain("Month-by-Month");
     expect(document.body.textContent).toContain("This page is locked.");
+    expect(document.body.textContent).toContain("Contact: Example Owner");
+    expect(document.body.textContent).toContain("Combined view:");
+    expect(document.body.textContent).toContain("Unassigned: Sales export.xlsx");
+    expect(document.body.textContent).toContain("NPS · Northshore Pump Services, Inc.");
+    const debt = [...document.querySelectorAll("button")].find((button) => button.textContent === "Debt Schedule");
+    await act(async () => { debt?.click(); await Promise.resolve(); });
     expect(document.body.textContent).toContain("Harbor Bank equipment loan");
     expect(document.body.textContent).toContain("186,500");
     expect(document.body.textContent).toContain("Loan balances for included companies 228,500");
-    expect(document.body.textContent).toContain("Unassigned: Sales export.xlsx");
-    expect(document.body.textContent).toContain("NPS · Northshore Pump Services, Inc.");
 
     const unlock = [...document.querySelectorAll("button")].find((button) => button.textContent === "Locked");
     await act(async () => { unlock?.click(); await Promise.resolve(); });
@@ -75,5 +79,40 @@ describe("v0.16.31 desktop web workbook pages", () => {
       <ElevationWorkbookPages snapshot={store.load()} onNotice={() => undefined} onReload={reload} />,
     );
     expect(document.body.textContent).toContain("Unassigned files");
+  });
+
+  it("opens Cover exports and the original source document", async () => {
+    const store = MemoryWorkbookPages.invented("deal-example", "Example HVAC", "Example Owner");
+    const exported = vi.fn(async () => ({ ok: true as const, data: { folder: "C:\\Exports", filePath: "C:\\Exports\\Example-workbook.xlsx" } }));
+    const source = vi.fn(async () => ({
+      ok: true as const,
+      data: { documentId: "demo-nps-2025-1120", name: "NPS 2025 1120.pdf", mimeType: "application/pdf", bytesBase64: Buffer.from("%PDF-1.4 invented").toString("base64") },
+    }));
+    window.hermesDesk = {
+      elevation: elevationDeskStub({
+        workbookCoverExport: exported as never,
+        workbookSourceDocument: source as never,
+      }),
+    } as never;
+    await render(
+      <ElevationWorkbookPages snapshot={store.load()} onNotice={() => undefined} onReload={() => undefined} />,
+    );
+    const cover = [...document.querySelectorAll("button")].find((button) => button.textContent === "Cover");
+    await act(async () => { cover?.click(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain("Excel workbook");
+    expect(document.body.textContent).toContain("CIM and deal summary");
+    expect(document.body.textContent).toContain("Audit CSV");
+    expect(document.body.textContent).toContain("Audit JSON");
+    const excel = [...document.querySelectorAll("button")].find((button) => button.textContent === "Excel workbook");
+    await act(async () => { excel?.click(); await Promise.resolve(); });
+    expect(exported).toHaveBeenCalledWith("deal-example", "xlsx");
+
+    const sde = [...document.querySelectorAll("button")].find((button) => button.textContent === "SDE Bridge");
+    await act(async () => { sde?.click(); await Promise.resolve(); });
+    const figure = [...document.querySelectorAll("button")].find((button) => button.textContent === "1,905,000");
+    await act(async () => { figure?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(source).toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Source of 1,905,000");
+    expect(document.body.textContent).toContain("NPS 2025 1120.pdf");
   });
 });

@@ -194,6 +194,8 @@ import {
   writeWorkbookCsv,
   writeWorkbookXlsx,
 } from "./export";
+import { coverExportFileName, writeCoverExport, type CoverExportKind } from "./web-workbook/export";
+import type { ElevationWorkbookCoverExportKind, ElevationWorkbookSourceDocument } from "../shared/elevation";
 import { financialSummaryMarkdown, injectFinancialSummary, reorderCimSections, type CimSection } from "./cim";
 import type {
   ElevationCimExportOptions,
@@ -1916,10 +1918,17 @@ export class ElevationService {
       const workspaceId = await this.workspace();
       const detail = await this.requireEngagement(engagementId);
       const pages = await loadWorkbookPages(this.client, this.tableCache, workspaceId, engagementId, detail.name, detail.clientName ?? "");
-      return pages ? { ...bundle, pages } : bundle;
-    } catch {
-      return bundle;
+      return pages ? { ...bundle, pages, pagesError: undefined } : bundle;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The shared workbook pages could not be loaded.";
+      return { ...bundle, pages: undefined, pagesError: message };
     }
+  }
+
+  private async assertWorkbookEditable(engagementId: string): Promise<void> {
+    if (elevationDemoActive() || !this.client || !(await this.signedIn())) return;
+    const { workbook } = await this.loadWorkbookMerged(engagementId);
+    if (workbook.locked !== false) throw new Error("This page is locked. Turn on editing to change amounts, statuses, file assignments, or company switches.");
   }
 
   private pendingNeedsChoice(workbook: FinancialWorkbook): boolean {
@@ -2022,6 +2031,7 @@ export class ElevationService {
 
   workbookSaveCell(engagementId: string, statement: ElevationStatementType, lineKey: string, periodId: string, value: number | null) {
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      await this.assertWorkbookEditable(engagementId);
       const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
       const updated = await this.persistWorkbook(setCellValue(current, statement as StatementType, lineKey, periodId, value));
       return this.withPages(engagementId, this.bundle(updated, updated.syncPending ? "cache" : source));
@@ -2030,6 +2040,7 @@ export class ElevationService {
 
   workbookSaveAssumptions(engagementId: string, assumptions: FinancialWorkbook["assumptions"]) {
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      await this.assertWorkbookEditable(engagementId);
       const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
       const updated = await this.persistWorkbook({ ...current, assumptions, syncPending: true, updatedAt: new Date().toISOString() });
       return this.withPages(engagementId, this.bundle(updated, updated.syncPending ? "cache" : source));
@@ -2238,6 +2249,7 @@ export class ElevationService {
   workbookApplyImport(engagementId: string, preview: ElevationImportPreview) {
     if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookApplyImport(preview));
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      await this.assertWorkbookEditable(engagementId);
       const { workbook: current, source } = await this.loadWorkbookMerged(engagementId);
       const before = new Set(Object.keys(current.lineBaselines ?? {}));
       const mapped = applyImportMapping(preview, preview.mappings);
@@ -2263,6 +2275,7 @@ export class ElevationService {
           },
         };
       }
+      await this.assertWorkbookEditable(engagementId);
       const before = new Set(Object.keys(current.lineBaselines ?? {}));
       const updated = applyHaloSpreadToWorkbook(current, parsed.payload.rows);
       const saved = await this.persistWorkbook({
@@ -2283,6 +2296,7 @@ export class ElevationService {
   workbookUndoImport(engagementId: string) {
     if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookUndoImport());
     return wrapElevation(async (): Promise<ElevationWorkbookBundle> => {
+      await this.assertWorkbookEditable(engagementId);
       const undo = this.importUndo.get(engagementId);
       if (!undo) throw new Error("There is no workbook import to undo.");
       let baselines = undo.snapshot.lineBaselines;
@@ -2464,6 +2478,46 @@ export class ElevationService {
         });
       }
       return { folder, filePath };
+    });
+  }
+
+  workbookCoverExport(engagementId: string, kind: ElevationWorkbookCoverExportKind) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookCoverExport(kind));
+    return wrapElevation(async () => {
+      const load = await this.workbookLoad(engagementId);
+      if (!load.ok) throw new Error(load.message);
+      if (load.data.pagesError) throw new Error(load.data.pagesError);
+      if (!load.data.pages) throw new Error("The shared workbook pages are not available for this export.");
+      const detail = await this.requireEngagement(engagementId);
+      const folder = exportsFolder(this.config().localWorkingFolder, detail.name);
+      rejectJDrive(folder);
+      await mkdir(folder, { recursive: true });
+      const fileName = coverExportFileName(kind as CoverExportKind, load.data.pages.businessName);
+      const filePath = path.win32.join(folder, fileName);
+      rejectJDrive(filePath);
+      await writeCoverExport(load.data.pages, kind as CoverExportKind, filePath);
+      return { folder, filePath };
+    });
+  }
+
+  workbookSourceDocument(engagementId: string, documentId: string) {
+    if (elevationDemoActive()) return Promise.resolve(elevationDemo.workbookSourceDocument(documentId));
+    return wrapElevation(async (): Promise<ElevationWorkbookSourceDocument> => {
+      if (!this.client || !(await this.signedIn())) throw new Error("Sign in to open the original document.");
+      const workspaceId = await this.workspace();
+      const detail = await this.requireEngagement(engagementId);
+      if (!detail) throw new Error("Engagement not found.");
+      const file = await downloadDocumentBytes(this.client, this.tableCache, workspaceId, documentId);
+      if (!file) throw new Error("The original document could not be opened.");
+      const table = await listEngagementDocuments(this.client, this.tableCache, workspaceId, engagementId).catch(() => []);
+      const listed = table.find((row) => row.id === documentId);
+      if (table.length > 0 && !listed) throw new Error("That document is not on this engagement.");
+      return {
+        documentId,
+        name: listed?.name ?? file.name,
+        mimeType: listed?.mimeType ?? (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/octet-stream"),
+        bytesBase64: file.bytes.toString("base64"),
+      };
     });
   }
 

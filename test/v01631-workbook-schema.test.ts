@@ -215,6 +215,7 @@ describe.skipIf(!ready)("v0.16.31 shared workbook pages against the Elevate-OS s
     const client = pgClient();
     const loaded = await loadWorkbookPages(client, {}, WS, DEAL, "Example HVAC", "Example contact");
     expect(loaded?.companies).toHaveLength(3);
+    expect(loaded?.contactName).toBe("Example contact");
     expect(loaded?.lock.locked).toBe(true);
     const totals = rollup(loaded!.companies, loaded!.lines, "FY2025");
     expect(totals.revenue).toBe(260_700_000);

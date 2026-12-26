@@ -108,6 +108,8 @@ export function registerElevationIpc(ipcMain: IpcMain, wrap: Wrap, service: Elev
   ipcMain.handle("elevation:workbook-keep-desk", wrap((engagementId) => service.workbookKeepDeskFigures(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-use-web", wrap((engagementId) => service.workbookUseWebFigures(String(engagementId ?? ""))));
   ipcMain.handle("elevation:workbook-export", wrap((engagementId, options) => service.workbookExport(String(engagementId ?? ""), options as never)));
+  ipcMain.handle("elevation:workbook-cover-export", wrap((engagementId, kind) => service.workbookCoverExport(String(engagementId ?? ""), String(kind ?? "xlsx") as never)));
+  ipcMain.handle("elevation:workbook-source-document", wrap((engagementId, documentId) => service.workbookSourceDocument(String(engagementId ?? ""), String(documentId ?? ""))));
   ipcMain.handle("elevation:cim-load", wrap((engagementId) => service.cimLoad(String(engagementId ?? ""))));
   ipcMain.handle("elevation:cim-save-section", wrap((engagementId, section) => service.cimSaveSection(String(engagementId ?? ""), section as never)));
   ipcMain.handle("elevation:cim-reorder", wrap((engagementId, orderedIds) => service.cimReorder(String(engagementId ?? ""), orderedIds as string[])));

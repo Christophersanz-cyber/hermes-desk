@@ -130,10 +130,12 @@ export function ElevationWorkbookCim({
   const [driveLoading, setDriveLoading] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
   const [pages, setPages] = useState<WorkbookPagesSnapshot | null>(null);
+  const [pagesError, setPagesError] = useState<string | null>(null);
 
   function applyBundle(next: ElevationWorkbookBundle) {
     setBundle(next);
     if (next.pages) setPages(next.pages);
+    setPagesError(next.pagesError ?? null);
   }
 
   const reload = useCallback(() => {
@@ -143,6 +145,7 @@ export function ElevationWorkbookCim({
       if (workbook.ok) {
         setBundle(workbook.data);
         setPages(workbook.data.pages ?? null);
+        setPagesError(workbook.data.pagesError ?? null);
         setError(null);
       } else {
         setBundle(null);
@@ -252,6 +255,10 @@ export function ElevationWorkbookCim({
 
   function saveCell(lineKey: string, periodId: string, raw: string) {
     if (!api || !bundle) return;
+    if (pages && bundle.workbook.locked !== false) {
+      onNotice("This page is locked. Turn on editing to change amounts, statuses, file assignments, or company switches.");
+      return;
+    }
     const cleaned = raw.trim().replace(/[$,]/g, "");
     const value = cleaned === "" ? null : Number(cleaned);
     if (cleaned !== "" && !Number.isFinite(value)) return;
@@ -574,13 +581,20 @@ export function ElevationWorkbookCim({
           }}
         />
       )}
-      {subView === "workbook" && pages ? (
+      {subView === "workbook" && pagesError ? (
+        <div className="elevation-error" role="alert">
+          <p>{pagesError}</p>
+          <button className="text-btn primary" type="button" onClick={reload}>Retry</button>
+        </div>
+      ) : null}
+      {subView === "workbook" && pages && !pagesError ? (
         <ElevationWorkbookPages
           snapshot={pages}
           onNotice={onNotice}
           onReload={(next) => {
             setPages(next);
-            setBundle((current) => current ? { ...current, pages: next, workbook: { ...current.workbook, locked: next.lock.locked } } : current);
+            setPagesError(null);
+            setBundle((current) => current ? { ...current, pages: next, pagesError: undefined, workbook: { ...current.workbook, locked: next.lock.locked } } : current);
           }}
         />
       ) : null}
@@ -594,12 +608,14 @@ export function ElevationWorkbookCim({
               });
             }}>Import from C:\</button>
             <button className="text-btn" type="button" onClick={startDriveImport}>Import from Elevation Google Drive</button>
+            {!pages && !pagesError ? (
             <select aria-label="Statement" value={statement} onChange={(event) => setStatement(event.target.value as ElevationStatementType)}>
               <option value="income">Income statement</option>
               <option value="balance">Balance sheet</option>
               <option value="cashflow">Cash flow</option>
               <option value="debt">Debt schedule</option>
             </select>
+            ) : null}
             <label className="meta elevation-inline-check">
               <input type="checkbox" checked={uploadAfterExport} onChange={(event) => setUploadAfterExport(event.target.checked)} />
               Also upload to Deal Room
@@ -651,6 +667,8 @@ export function ElevationWorkbookCim({
               }}
             />
           ))}
+          {!pages && !pagesError ? (
+            <>
           <div className="elevation-fin-table-wrap">
           <table className="elevation-table elevation-fin-table">
             <thead>
@@ -665,9 +683,10 @@ export function ElevationWorkbookCim({
                   <td>{line.label}</td>
                   {periods.map((period) => {
                     const value = bundle ? resolvedStatementValue(bundle, statement, line.key, period.id) : null;
+                    const canEdit = line.editable && bundle?.workbook.locked !== true;
                     return (
                       <td key={period.id}>
-                        {line.editable ? (
+                        {canEdit ? (
                           <input
                             key={`${line.key}-${period.id}-${value ?? "empty"}`}
                             className="elevation-fin-input"
@@ -675,7 +694,7 @@ export function ElevationWorkbookCim({
                             onBlur={(event) => saveCell(line.key, period.id, event.target.value)}
                           />
                         ) : (
-                          <span className="elevation-fin-figure">{formatMoney(value)}</span>
+                          <span className="elevation-fin-figure">{line.editable ? (value === null ? "" : String(value)) : formatMoney(value)}</span>
                         )}
                       </td>
                     );
@@ -713,6 +732,8 @@ export function ElevationWorkbookCim({
               })}
             </tbody>
           </table>
+            </>
+          ) : null}
           {importPreview && (
             <details className="elevation-manual-mapping" open={manualOpen} onToggle={(event) => setManualOpen((event.target as HTMLDetailsElement).open)}>
               <summary>Manual row mapping</summary>

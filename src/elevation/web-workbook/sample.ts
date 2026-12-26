@@ -1,3 +1,4 @@
+import { DEMO_SOURCE_DOCUMENT_ID } from "./demo-source";
 import { MONTH_KEYS } from "./pages";
 import type { WorkbookAuditEntry, WorkbookCompany, WorkbookFile, WorkbookLine, WorkbookLineStatus, WorkbookPagesSnapshot } from "./types";
 
@@ -217,7 +218,7 @@ function addback(
     sourceLine,
     highlight,
     sourceText,
-    documentId: null,
+    documentId: source === "NPS 2025 1120.pdf" ? DEMO_SOURCE_DOCUMENT_ID : null,
     bucket: "addback",
     sign: 1,
     editable: true,
@@ -378,7 +379,7 @@ function amountLine(
     sourceLine,
     highlight: formatHighlight(highlightCents),
     sourceText: sourceText || `${label} ${formatHighlight(highlightCents)}`,
-    documentId: null,
+    documentId: source === "NPS 2025 1120.pdf" ? DEMO_SOURCE_DOCUMENT_ID : null,
     bucket,
     sign,
     editable,

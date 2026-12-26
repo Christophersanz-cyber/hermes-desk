@@ -28,6 +28,12 @@ type TableCache = Partial<Record<string, string>>;
 const BUCKETS = new Set<WorkbookBucket>(["revenue", "ebitda", "addback", "elimination", "debt", "assumption", "monthly", "loan", "display"]);
 const PAGE_SIZE = 1000;
 
+async function loadDealContact(client: SupabaseClient, workspaceId: string, dealId: string, fallback: string): Promise<string> {
+  const { data, error } = await client.from("deals").select("contact_name").eq("workspace_id", workspaceId).eq("id", dealId).limit(1);
+  if (error || !Array.isArray(data) || !data[0]) return fallback;
+  return pickString(data[0] as LooseRow, ["contact_name", "contactName"], fallback);
+}
+
 async function selectTable(client: SupabaseClient, cache: TableCache, key: string, names: readonly string[]): Promise<string | null> {
   const hit = cache[key];
   if (hit) return hit;
@@ -79,11 +85,12 @@ export async function loadWorkbookPages(
   const fileTable = await selectTable(client, cache, "workbook_file", WORKBOOK_FILE_TABLES);
   const lockTable = await selectTable(client, cache, "workbook_lock", WORKBOOK_LOCK_TABLES);
   const auditTable = await selectTable(client, cache, "workbook_audit", WORKBOOK_AUDIT_TABLES);
-  const [companies, lines, files, audit] = await Promise.all([
+  const [companies, lines, files, audit, dealContact] = await Promise.all([
     loadAllRows(client, companyTable, [["workspace_id", workspaceId], ["deal_id", dealId]]),
     loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", dealId]]),
     fileTable ? loadAllRows(client, fileTable, [["workspace_id", workspaceId], ["deal_id", dealId]]) : Promise.resolve([]),
     auditTable ? loadAllRows(client, auditTable, [["workspace_id", workspaceId], ["deal_id", dealId]]) : Promise.resolve([]),
+    loadDealContact(client, workspaceId, dealId, contactName),
   ]);
   let lock: WorkbookLock = { workspaceId, dealId, locked: true, updatedBy: null, updatedAt: "" };
   if (lockTable) {
@@ -95,7 +102,7 @@ export async function loadWorkbookPages(
   return {
     dealId,
     businessName,
-    contactName,
+    contactName: dealContact,
     companies: companies.map(mapCompany).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)),
     lines: lines.map(mapLine),
     files: files.map(mapFile).sort((a, b) => a.name.localeCompare(b.name)),

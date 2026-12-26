@@ -51,9 +51,13 @@ import { applyHaloSpreadToWorkbook, applyImportToWorkbook, computeAllMetrics, em
 import { applyImportMapping } from "./workbook-parse";
 import { applyWorkbookCells } from "./halo-actions";
 import { parseHaloSpreadJson, summarizeHaloSpread, type HaloSpreadPayload } from "../shared/halo-spread";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import { MemoryWorkbookPages } from "./web-workbook/memory";
 import type { WorkbookLineStatus } from "./web-workbook/types";
-import type { ElevationHaloSpreadApplyResult, ElevationImportPreview } from "../shared/elevation";
+import type { ElevationHaloSpreadApplyResult, ElevationImportPreview, ElevationWorkbookCoverExportKind, ElevationWorkbookSourceDocument } from "../shared/elevation";
+import { coverExportFileName, writeCoverExport } from "./web-workbook/export";
+import { demoSourceDocument } from "./web-workbook/demo-source";
 import type {
   WebOsDesktopResult,
   WebOsEnvelope,
@@ -806,10 +810,12 @@ export const elevationDemo = {
     return ok(demoWorkbookCache);
   },
   workbookApplyImport: (preview: ElevationImportPreview): ElevationDataResult<ElevationWorkbookBundle> => {
+    if (demoPages().load().lock.locked) return { ok: false, code: "error", message: "This page is locked. Turn on editing to change amounts, statuses, file assignments, or company switches.", retryable: false };
     const bundle = demoWorkbookCache ?? buildDemoWorkbook();
     demoWorkbookUndo = bundle;
     const mapped = applyImportMapping(preview, preview.mappings);
     const workbook = applyImportToWorkbook(bundle.workbook, preview.periodLabels, mapped);
+    demoPages().applyImportedWorkbook(workbook, "Avery Lang", "demo-user");
     demoWorkbookCache = withDemoPages({ workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) });
     return ok(demoWorkbookCache);
   },
@@ -820,13 +826,16 @@ export const elevationDemo = {
     if (!parsed.payload.rows.length || parsed.payload.documentKind === "non-financial") {
       return ok({ bundle: withDemoPages(bundle), summary: { ...summarizeHaloSpread(parsed.payload, brain), appliedCount: 0 } });
     }
+    if (demoPages().load().lock.locked) return { ok: false, code: "error", message: "This page is locked. Turn on editing to change amounts, statuses, file assignments, or company switches.", retryable: false };
     demoWorkbookUndo = bundle;
     const workbook = applyHaloSpreadToWorkbook(bundle.workbook, parsed.payload.rows);
+    demoPages().applyImportedWorkbook(workbook, "Avery Lang", "demo-user");
     demoWorkbookCache = withDemoPages({ workbook: { ...workbook, source: "cache", syncPending: false }, metrics: computeAllMetrics(workbook) });
     return ok({ bundle: demoWorkbookCache, summary: summarizeHaloSpread(parsed.payload, brain) });
   },
   workbookUndoImport: (): ElevationDataResult<ElevationWorkbookBundle> => {
     if (!demoWorkbookUndo) return { ok: false, code: "error", message: "There is no workbook import to undo.", retryable: false };
+    if (demoWorkbookUndo.pages) demoPages().replace(demoWorkbookUndo.pages);
     demoWorkbookCache = withDemoPages(demoWorkbookUndo);
     demoWorkbookUndo = null;
     return ok(demoWorkbookCache);
@@ -834,6 +843,24 @@ export const elevationDemo = {
   workbookChooseImportCompany: (): ElevationDataResult<ElevationWorkbookBundle> => {
     const bundle = demoWorkbookCache ?? buildDemoWorkbook();
     return ok(bundle);
+  },
+  workbookCoverExport: async (kind: ElevationWorkbookCoverExportKind): Promise<ElevationDataResult<{ folder: string; filePath: string }>> => {
+    const pages = demoPages().load();
+    const folder = path.join("/tmp", "elevation-demo-exports");
+    await mkdir(folder, { recursive: true });
+    const filePath = path.join(folder, coverExportFileName(kind, pages.businessName));
+    await writeCoverExport(pages, kind, filePath);
+    return ok({ folder, filePath });
+  },
+  workbookSourceDocument: (documentId: string): ElevationDataResult<ElevationWorkbookSourceDocument> => {
+    const stored = demoSourceDocument();
+    if (documentId !== stored.id) return { ok: false, code: "error", message: "The original document could not be opened.", retryable: false };
+    return ok({
+      documentId: stored.id,
+      name: stored.name,
+      mimeType: stored.mimeType,
+      bytesBase64: stored.bytes.toString("base64"),
+    });
   },
   cimLoad: () => ok(demoCimSections()),
   haloSkills: () => ok(demoHaloSkills()),

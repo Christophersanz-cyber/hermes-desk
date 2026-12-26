@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { WorkbookInputError } from "./errors";
 import { applyLinePatch, assertUnlocked, assignAudit, inclusionAudit, lockAudit, normalizeCode, normalizeKind } from "./rules";
 import { buildInventedWorkbook } from "./sample";
-import type { WorkbookLineStatus, WorkbookPagesSnapshot } from "./types";
+import type { FinancialWorkbook, StatementType } from "../workbook";
+import type { WorkbookLine, WorkbookLineStatus, WorkbookPagesSnapshot } from "./types";
 
 export class MemoryWorkbookPages {
   private snapshot: WorkbookPagesSnapshot;
@@ -17,6 +18,55 @@ export class MemoryWorkbookPages {
 
   load(): WorkbookPagesSnapshot {
     return structuredClone(this.snapshot);
+  }
+
+  replace(snapshot: WorkbookPagesSnapshot): WorkbookPagesSnapshot {
+    this.snapshot = structuredClone(snapshot);
+    return this.load();
+  }
+
+  applyImportedWorkbook(workbook: FinancialWorkbook, actorName: string, actorId: string | null): WorkbookPagesSnapshot {
+    assertUnlocked(this.snapshot.lock);
+    const operating = this.snapshot.companies.filter((company) => company.included && company.kind !== "real_estate");
+    const targetId = workbook.importCompanyId && operating.some((company) => company.id === workbook.importCompanyId)
+      ? workbook.importCompanyId
+      : operating.length === 1
+        ? operating[0]!.id
+        : "";
+    const periodLabel = (periodId: string) => workbook.periods.find((period) => period.id === periodId)?.label ?? periodId;
+    const nextLines = this.snapshot.lines.map((line) => ({ ...line }));
+    const audits = [...this.snapshot.audit];
+    const touch = (line: WorkbookLine, amountCents: number | null) => {
+      if (line.amountCents === amountCents) return;
+      const patched = applyLinePatch(line, { amountCents }, actorName, actorId, new Date().toISOString());
+      const index = nextLines.findIndex((row) => row.id === line.id);
+      if (index >= 0) nextLines[index] = patched.line;
+      audits.unshift(entry(patched.audit, audits.reduce((max, row) => Math.max(max, row.seq), 0) + 1));
+    };
+    const statements: StatementType[] = ["income", "balance", "cashflow", "debt"];
+    for (const statement of statements) {
+      for (const [lineKey, byPeriod] of Object.entries(workbook.cells[statement] ?? {})) {
+        for (const [periodId, amount] of Object.entries(byPeriod ?? {})) {
+          if (typeof amount !== "number" || !Number.isFinite(amount)) continue;
+          const page = statement === "income" ? "sde" : statement;
+          const period = periodLabel(periodId);
+          const matches = nextLines.filter((line) => line.page === page && line.lineKey === lineKey && line.period === period);
+          const writable = targetId ? matches.filter((line) => line.companyId === targetId) : matches;
+          if (writable.length === 1) touch(writable[0]!, Math.round(amount * 100));
+        }
+      }
+    }
+    for (const addBack of workbook.addBacks) {
+      for (const [periodId, amount] of Object.entries(addBack.values ?? {})) {
+        if (typeof amount !== "number" || !Number.isFinite(amount)) continue;
+        const period = periodLabel(periodId);
+        const matches = nextLines.filter((line) => line.page === "addbacks" && line.period === period && (line.lineKey === addBack.id || line.label.trim().toLowerCase() === addBack.label.trim().toLowerCase()));
+        const writable = targetId ? matches.filter((line) => line.companyId === targetId) : matches;
+        if (writable.length === 1) touch(writable[0]!, Math.round(amount * 100));
+      }
+    }
+    this.snapshot = { ...this.snapshot, lines: nextLines, audit: audits };
+    return this.load();
   }
 
   setLock(locked: boolean, actorName: string, actorId: string | null): WorkbookPagesSnapshot {

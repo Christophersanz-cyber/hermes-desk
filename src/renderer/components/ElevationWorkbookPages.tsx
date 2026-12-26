@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { headlinePeriod, monthlyTotals, multipleRange, periodsOf, rollup, rollupCompany } from "../../elevation/web-workbook/compute";
 import { formatAuditTime, formatPlain, parseDollarsToCents } from "../../elevation/web-workbook/format";
 import { MONTH_KEYS, WORKBOOK_PAGES, workbookPageLabel, type WorkbookPageId } from "../../elevation/web-workbook/pages";
@@ -20,6 +20,9 @@ import {
   type StatementLineDef,
 } from "../../elevation/web-workbook/statements";
 import type { WorkbookCompany, WorkbookFile, WorkbookLine, WorkbookPagesSnapshot } from "../../elevation/web-workbook/types";
+import { citedLineName } from "../../elevation/web-workbook/source-crop";
+import { WorkbookSourcePdfView, WorkbookSourceScanView } from "./WorkbookSourceView";
+import type { ElevationWorkbookCoverExportKind } from "../../shared/elevation";
 
 type Query = { view: string; year: string; status: string };
 
@@ -34,7 +37,7 @@ export function ElevationWorkbookPages({
 }) {
   const api = window.hermesDesk.elevation;
   const periods = periodsOf(snapshot.lines);
-  const [page, setPage] = useState<WorkbookPageId>("debt");
+  const [page, setPage] = useState<WorkbookPageId>("summary");
   const [view, setView] = useState("combined");
   const [year, setYear] = useState(() => headlinePeriod(snapshot.lines));
   const [status, setStatus] = useState("all");
@@ -159,9 +162,14 @@ export function ElevationWorkbookPages({
               onStatus={setStatus}
               onInclude={(companyId, included) => mutate(() => api!.workbookSetCompanyIncluded(snapshot.dealId, companyId, included), included ? "Company included in combined totals." : "Company excluded from combined totals.")}
             />
-            {page === "cover" ? <CoverPage snapshot={snapshot} totals={totals} locked={locked} onSaveText={(lineId, textValue) => mutate(() => api!.workbookUpdateLine(snapshot.dealId, lineId, { textValue }), "Saved to workbook.")} /> : null}
+            {page === "cover" ? <CoverPage snapshot={snapshot} totals={totals} locked={locked} onSaveText={(lineId, textValue) => mutate(() => api!.workbookUpdateLine(snapshot.dealId, lineId, { textValue }), "Saved to workbook.")} onExport={(kind) => {
+              void api?.workbookCoverExport(snapshot.dealId, kind).then((result) => {
+                if (!result.ok) { onNotice(result.message); return; }
+                onNotice(`Exported to ${result.data.filePath}`);
+              });
+            }} /> : null}
             {page === "summary" ? <SummaryPage totals={totals} year={rollPeriod} onSource={setSourceId} /> : null}
-            {page === "sde" ? <SdePage companies={visible} lines={snapshot.lines} year={year} periods={periods} onSource={setSourceId} /> : null}
+            {page === "sde" ? <SdePage companies={visible} lines={snapshot.lines} year={year} periods={periods} locked={locked} onSource={setSourceId} onSaveAmount={(lineId, amount) => mutate(() => api!.workbookUpdateLine(snapshot.dealId, lineId, { amountCents: amount }), "Saved to workbook.")} /> : null}
             {page === "balance" ? <StatementPage title="Balance sheet" pageId="balance" defs={BALANCE_LINES} companies={visible} lines={snapshot.lines} year={year} periods={statementPeriods(snapshot.lines, ["balance"]).length ? statementPeriods(snapshot.lines, ["balance"]) : periods} locked={locked} onSource={setSourceId} onSaveAmount={(lineId, amount) => mutate(() => api!.workbookUpdateLine(snapshot.dealId, lineId, { amountCents: amount }), "Saved to workbook.")} /> : null}
             {page === "cashflow" ? <StatementPage title="Cash flow" pageId="cashflow" defs={CASHFLOW_LINES} companies={visible} lines={snapshot.lines} year={year} periods={statementPeriods(snapshot.lines, ["cashflow"]).length ? statementPeriods(snapshot.lines, ["cashflow"]) : periods} locked={locked} onSource={setSourceId} onSaveAmount={(lineId, amount) => mutate(() => api!.workbookUpdateLine(snapshot.dealId, lineId, { amountCents: amount }), "Saved to workbook.")} /> : null}
             {page === "addbacks" ? <AddbacksPage companies={visible} lines={snapshot.lines} year={rollPeriod} status={status} locked={locked} onSource={setSourceId} onSaveAmount={(lineId, amount) => mutate(() => api!.workbookUpdateLine(snapshot.dealId, lineId, { amountCents: amount }), "Saved to workbook.")} onSaveStatus={(lineId, next) => mutate(() => api!.workbookUpdateLine(snapshot.dealId, lineId, { status: next }), "Saved to workbook.")} /> : null}
@@ -196,7 +204,7 @@ export function ElevationWorkbookPages({
                 </ol>
               ) : null}
             </section>
-            {sourceLine ? <SourcePanel line={sourceLine} onClose={() => setSourceId(null)} /> : null}
+            {sourceLine ? <SourcePanel dealId={snapshot.dealId} line={sourceLine} onClose={() => setSourceId(null)} onNotice={onNotice} /> : null}
             {sourceId?.startsWith("total:") ? <TotalSource metric={sourceId.slice(6)} totals={totals} onClose={() => setSourceId(null)} /> : null}
           </>
         )}
@@ -271,8 +279,14 @@ function companyViewLabel(company: WorkbookCompany): string {
   return `${company.code} · ${short || company.name}`;
 }
 
-function CoverPage({ snapshot, totals, locked, onSaveText }: { snapshot: WorkbookPagesSnapshot; totals: ReturnType<typeof rollup>; locked: boolean; onSaveText: (lineId: string, text: string) => void }) {
+function CoverPage({ snapshot, totals, locked, onSaveText, onExport }: { snapshot: WorkbookPagesSnapshot; totals: ReturnType<typeof rollup>; locked: boolean; onSaveText: (lineId: string, text: string) => void; onExport: (kind: ElevationWorkbookCoverExportKind) => void }) {
   const note = advisorNoteLine(snapshot.lines);
+  const destinations: Array<[string, ElevationWorkbookCoverExportKind, string]> = [
+    ["Excel workbook", "xlsx", "Same tabs as these pages."],
+    ["CIM and deal summary", "cim", "Uses the SDE and revenue shown here."],
+    ["Audit CSV", "audit-csv", "Every workbook edit."],
+    ["Audit JSON", "audit-json", "The same audit file as JSON."],
+  ];
   return (
     <div className="elevation-web-workbook-stack">
       <section className="elevation-web-workbook-card">
@@ -292,9 +306,12 @@ function CoverPage({ snapshot, totals, locked, onSaveText }: { snapshot: Workboo
       <section className="elevation-web-workbook-card">
         <h3>Where these pages send their numbers</h3>
         <ul>
-          <li>Excel workbook — same tabs as these pages.</li>
-          <li>CIM and deal summary — uses the SDE and revenue shown here.</li>
-          <li>Audit trail — every workbook edit.</li>
+          {destinations.map(([label, kind, detail]) => (
+            <li key={kind}>
+              <button type="button" className="elevation-web-workbook-source" onClick={() => onExport(kind)}>{label}</button>
+              <p>{detail}</p>
+            </li>
+          ))}
         </ul>
         {snapshot.files.some((file) => !file.companyId) ? <p>Unassigned files are excluded from every export total.</p> : null}
       </section>
@@ -346,37 +363,79 @@ function SummaryPage({ totals, year, onSource }: { totals: ReturnType<typeof rol
   );
 }
 
-function SdePage({ companies, lines, year, periods, onSource }: { companies: WorkbookCompany[]; lines: WorkbookLine[]; year: string; periods: string[]; onSource: (id: string) => void }) {
+const SDE_BRIDGE_KEYS = new Set(["revenue", "net_income", "taxes", "interest", "depreciation", "amortization", "other_income", "ebitda"]);
+const INCOME_STATEMENT_KEYS = ["revenue", "cogs", "gross_profit", "operating_expenses", "ebitda", "depreciation", "interest", "taxes", "owner_compensation", "net_income"];
+
+function SdePage({ companies, lines, year, periods, locked, onSource, onSaveAmount }: { companies: WorkbookCompany[]; lines: WorkbookLine[]; year: string; periods: string[]; locked: boolean; onSource: (id: string) => void; onSaveAmount: (lineId: string, amount: number) => void }) {
   const columns = year === "all" ? periods : [year];
   const focus = companies[0];
   const companyColumns = year !== "all";
   const labels = ["Revenue", "Net income (book)", "Income taxes", "Interest expense", "Depreciation", "Amortization", "Other income (excluded)", "EBITDA", "Accepted add-backs", "SDE"];
+  const incomePeriod = year === "all" ? headlinePeriod(lines) : year;
+  const extraIncome = [...new Set(lines.filter((line) => line.page === "sde" && !SDE_BRIDGE_KEYS.has(line.lineKey)).map((line) => line.lineKey))];
+  const incomeKeys = [...INCOME_STATEMENT_KEYS, ...extraIncome.filter((key) => !INCOME_STATEMENT_KEYS.includes(key))];
   return (
-    <section className="elevation-web-workbook-card">
-      <h3>SDE and EBITDA bridge</h3>
-      <table className="elevation-table elevation-fin-table">
-        <thead>
-          <tr>
-            <th>Line</th>
-            {companyColumns ? companies.map((company) => <th key={company.id}>{company.code}</th>) : columns.map((period) => <th key={period}>{period}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {labels.map((label) => (
-            <tr key={label}>
-              <th>{label}</th>
-              {companyColumns
-                ? companies.map((company) => <td key={company.id}>{sdeCell(lines, company, year === "all" ? headlinePeriod(lines) : year, label, onSource)}</td>)
-                : columns.map((period) => <td key={period}>{focus ? sdeCell(lines, focus, period, label, onSource) : "—"}</td>)}
+    <div className="elevation-web-workbook-stack">
+      <section className="elevation-web-workbook-card">
+        <h3>SDE and EBITDA bridge</h3>
+        <table className="elevation-table elevation-fin-table">
+          <thead>
+            <tr>
+              <th>Line</th>
+              {companyColumns ? companies.map((company) => <th key={company.id}>{company.code}</th>) : columns.map((period) => <th key={period}>{period}</th>)}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+          </thead>
+          <tbody>
+            {labels.map((label) => (
+              <tr key={label}>
+                <th>{label}</th>
+                {companyColumns
+                  ? companies.map((company) => <td key={company.id}>{sdeCell(lines, company, year === "all" ? headlinePeriod(lines) : year, label, locked, onSource, onSaveAmount)}</td>)
+                  : columns.map((period) => <td key={period}>{focus ? sdeCell(lines, focus, period, label, locked, onSource, onSaveAmount) : "—"}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section className="elevation-web-workbook-card">
+        <h3>Income statement · {incomePeriod}</h3>
+        <p>These income figures use the same shared workbook lines. Unlock editing to change an amount. Click a figure to open the original document.</p>
+        <table className="elevation-table elevation-fin-table">
+          <thead>
+            <tr>
+              <th>Line</th>
+              {companies.map((company) => <th key={company.id}>{company.code}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {incomeKeys.map((key) => {
+              const label = lines.find((line) => line.page === "sde" && line.lineKey === key)?.label ?? key.replace(/_/g, " ");
+              const present = companies.some((company) => lines.some((line) => line.companyId === company.id && line.page === "sde" && line.lineKey === key && line.period === incomePeriod));
+              if (!present) return null;
+              return (
+                <tr key={key}>
+                  <th>{label}</th>
+                  {companies.map((company) => {
+                    const line = lines.find((item) => item.companyId === company.id && item.page === "sde" && item.lineKey === key && item.period === incomePeriod);
+                    if (!line) return <td key={company.id}>—</td>;
+                    return (
+                      <td key={company.id}>
+                        {!locked && line.editable ? <AmountSave line={line} onSave={onSaveAmount} /> : <Figure cents={line.amountCents} onClick={() => onSource(line.id)} />}
+                        <button type="button" className="elevation-web-workbook-source" onClick={() => onSource(line.id)}>Source</button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+    </div>
   );
 }
 
-function sdeCell(lines: WorkbookLine[], company: WorkbookCompany, period: string, label: string, onSource: (id: string) => void) {
+function sdeCell(lines: WorkbookLine[], company: WorkbookCompany, period: string, label: string, locked: boolean, onSource: (id: string) => void, onSaveAmount: (lineId: string, amount: number) => void) {
   const row = rollupCompany(company, lines, period);
   const keyByLabel: Record<string, string> = {
     Revenue: "revenue",
@@ -393,6 +452,14 @@ function sdeCell(lines: WorkbookLine[], company: WorkbookCompany, period: string
   const key = keyByLabel[label];
   const line = lines.find((item) => item.companyId === company.id && item.period === period && item.lineKey === key);
   if (!line) return formatPlain(label === "Revenue" ? row.revenue : null);
+  if (!locked && line.editable) {
+    return (
+      <span className="elevation-web-workbook-edit-source">
+        <AmountSave line={line} onSave={onSaveAmount} />
+        <button type="button" className="elevation-web-workbook-source" onClick={() => onSource(line.id)}>Source</button>
+      </span>
+    );
+  }
   return <Figure cents={line.amountCents} onClick={() => onSource(line.id)} />;
 }
 
@@ -779,7 +846,38 @@ function Figure({ cents, onClick }: { cents: number | null; onClick: () => void 
   return <button type="button" className="elevation-web-workbook-source" onClick={onClick}>{formatPlain(cents)}</button>;
 }
 
-function SourcePanel({ line, onClose }: { line: WorkbookLine; onClose: () => void }) {
+function SourcePanel({ dealId, line, onClose, onNotice }: { dealId: string; line: WorkbookLine; onClose: () => void; onNotice: (message: string) => void }) {
+  const api = window.hermesDesk.elevation;
+  const [doc, setDoc] = useState<{ name: string; mimeType: string; bytes: Uint8Array } | null>(null);
+  const [missing, setMissing] = useState(!line.documentId);
+  useEffect(() => {
+    if (!line.documentId || !api?.workbookSourceDocument) {
+      setMissing(!line.documentId);
+      setDoc(null);
+      return;
+    }
+    let cancelled = false;
+    void api.workbookSourceDocument(dealId, line.documentId).then((result) => {
+      if (cancelled) return;
+      if (!result.ok) {
+        setMissing(true);
+        onNotice(result.message);
+        return;
+      }
+      const binary = Uint8Array.from(atob(result.data.bytesBase64), (char) => char.charCodeAt(0));
+      setDoc({ name: result.data.name, mimeType: result.data.mimeType, bytes: binary });
+      setMissing(false);
+    });
+    return () => { cancelled = true; };
+  }, [api, dealId, line.documentId, onNotice]);
+  const isPdf = Boolean(doc && (doc.mimeType === "application/pdf" || doc.name.toLowerCase().endsWith(".pdf")));
+  const isImage = Boolean(doc && doc.mimeType.startsWith("image/"));
+  function openFull() {
+    if (!doc) return;
+    const blob = new Blob([doc.bytes.slice()], { type: doc.mimeType });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener");
+  }
   return (
     <section role="dialog" aria-label="Source page" className="elevation-web-workbook-source-panel">
       <div>
@@ -788,13 +886,16 @@ function SourcePanel({ line, onClose }: { line: WorkbookLine; onClose: () => voi
       </div>
       <dl className="elevation-web-workbook-dl">
         <dt>Document</dt>
-        <dd>{line.documentId ? line.sourceLabel : line.sourceLabel || "No original document"}</dd>
+        <dd>{line.documentId ? doc?.name || line.sourceLabel : "No original document"}</dd>
         <dt>Page</dt>
         <dd>{line.sourcePage ? `PDF page ${line.sourcePage}` : "—"}</dd>
         <dt>Line</dt>
-        <dd>{line.sourceLine || line.label}</dd>
+        <dd>{citedLineName(line)}</dd>
       </dl>
-      {line.sourceText ? <pre>{line.sourceText}</pre> : <p>No original document is stored for this figure.</p>}
+      {isPdf && doc ? <WorkbookSourcePdfView bytes={doc.bytes} pageNumber={line.sourcePage ?? 1} highlight={line.highlight} onOpenFull={openFull} /> : null}
+      {isImage && doc ? <WorkbookSourceScanView bytes={doc.bytes} mimeType={doc.mimeType} onOpenFull={openFull} /> : null}
+      {missing ? <p>No original document is stored for this figure.</p> : null}
+      {doc && !isPdf && !isImage ? <p>The original file is stored, and it is not a PDF or scanned page that can be shown here.</p> : null}
     </section>
   );
 }
