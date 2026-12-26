@@ -530,6 +530,9 @@ export type ElevationFinancialWorkbook = {
   sharedWorkbookSynced?: boolean;
   lineBaselines?: Record<string, number | null>;
   syncMessage?: string;
+  syncConflict?: boolean;
+  locked?: boolean;
+  textBaselines?: Record<string, string | null>;
   source: "supabase" | "cache" | "default";
 };
 

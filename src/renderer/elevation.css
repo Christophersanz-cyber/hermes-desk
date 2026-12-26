@@ -1254,6 +1254,29 @@
 .text-btn.danger.fill:hover,
 .elevation-delete-modal .text-btn.danger.fill:hover { background: #b71c1c; color: #ffffff; }
 .text-btn.danger.fill:disabled { opacity: 0.55; }
+.elevation-workbook-status {
+  margin: 8px 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.elevation-workbook-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.elevation-workbook-sync .text-btn {
+  color: var(--text);
+  border-color: var(--text);
+  font-weight: 650;
+}
+.elevation-workbook-sync .text-btn.primary {
+  color: var(--accent-ink);
+  border-color: transparent;
+}
 .halo-thinking-text {
   margin: 8px 0 0;
   white-space: pre-wrap;

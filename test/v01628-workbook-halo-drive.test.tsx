@@ -105,12 +105,16 @@ function schemaError(table: string, row: LooseRow): { message: string } | null {
 }
 
 function memoryClient(store: Store): SupabaseClient {
-  const matches = (row: LooseRow, filters: Array<[string, unknown]>) => filters.every(([key, value]) => String(row[key] ?? "") === String(value ?? ""));
+  const matches = (row: LooseRow, filters: Array<[string, unknown, "eq" | "is"]>) => filters.every(([key, value, op]) => {
+    if (op === "is") return value === null ? row[key] == null : row[key] === value;
+    return String(row[key] ?? "") === String(value ?? "");
+  });
   return {
     from(table: string) {
-      const filters: Array<[string, unknown]> = [];
+      const filters: Array<[string, unknown, "eq" | "is"]> = [];
       let inserted: LooseRow[] | null = null;
       let pendingUpdate: LooseRow | null = null;
+      let pendingUpsert: LooseRow | null = null;
       let orderKey = "";
       const chain: Record<string, unknown> = {};
       const runSelect = () => {
@@ -123,7 +127,8 @@ function memoryClient(store: Store): SupabaseClient {
       };
       const cap = (rows: LooseRow[], from = 0, to = rows.length - 1) => rows.slice(from, to + 1).slice(0, MAX_ROWS);
       chain.select = () => chain;
-      chain.eq = (key: string, value: unknown) => { filters.push([key, value]); return chain; };
+      chain.eq = (key: string, value: unknown) => { filters.push([key, value, "eq"]); return chain; };
+      chain.is = (key: string, value: unknown) => { filters.push([key, value, "is"]); return chain; };
       chain.order = (key: string) => { orderKey = key; return chain; };
       chain.limit = (count?: number) => {
         const result = runSelect();
@@ -169,7 +174,20 @@ function memoryClient(store: Store): SupabaseClient {
         pendingUpdate = patch;
         return chain;
       };
+      chain.upsert = (value: LooseRow) => {
+        pendingUpsert = value;
+        return chain;
+      };
       chain.then = (resolve: (value: unknown) => void) => {
+        if (pendingUpsert) {
+          const key = table === "workbook_locks" ? "deal_id" : "id";
+          const rows = store.tables[table] ?? [];
+          const index = rows.findIndex((row) => String(row[key] ?? "") === String(pendingUpsert?.[key] ?? ""));
+          const saved = { ...(index >= 0 ? rows[index] : {}), ...pendingUpsert };
+          store.tables[table] = index >= 0 ? rows.map((row, rowIndex) => (rowIndex === index ? saved : row)) : [...rows, saved];
+          resolve({ data: [saved], error: null });
+          return;
+        }
         if (pendingUpdate) {
           if (store.failUpdate?.(table, pendingUpdate)) {
             resolve({ data: null, error: { message: "update failed" } });
@@ -181,8 +199,14 @@ function memoryClient(store: Store): SupabaseClient {
             resolve({ data: null, error: { message: `column "${unknown}" of relation "${table}" does not exist` } });
             return;
           }
-          store.tables[table] = (store.tables[table] ?? []).map((row) => (matches(row, filters) ? { ...row, ...pendingUpdate } : row));
-          resolve({ data: null, error: null });
+          const updated: LooseRow[] = [];
+          store.tables[table] = (store.tables[table] ?? []).map((row) => {
+            if (!matches(row, filters)) return row;
+            const next = { ...row, ...pendingUpdate };
+            updated.push(next);
+            return next;
+          });
+          resolve({ data: updated, error: null });
           return;
         }
         resolve(inserted ? { data: inserted, error: null } : runSelect());
@@ -326,19 +350,38 @@ describe("v0.16.29 shared workbook save", () => {
     expect(store.tables.workbook_audit).toHaveLength(0);
   });
 
-  it("does not create web companies when the deal has none", async () => {
+  it("creates the shared workbook on the first import of a new engagement", async () => {
     const store: Store = {
       tables: {
         workbook_companies: [],
         workbook_lines: [],
-        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_locks: [],
+        workbook_audit: [],
+      },
+    };
+    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook(), "Example Advisor", {
+      companyName: "Example operating company",
+    });
+    expect(saved.sharedWorkbookSynced).toBe(true);
+    expect(store.tables.workbook_companies).toHaveLength(1);
+    expect(store.tables.workbook_companies?.[0]?.code).toBe("MAIN");
+    expect(store.tables.workbook_locks?.[0]?.locked).toBe(false);
+    expect(store.tables.workbook_lines?.some((row) => row.line_key === "revenue" && row.amount_cents === 50000)).toBe(true);
+  });
+
+  it("does not unlock a workbook that was deliberately locked", async () => {
+    const store: Store = {
+      tables: {
+        workbook_companies: [],
+        workbook_lines: [],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: true }],
         workbook_audit: [],
       },
     };
     await expect(saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", savedWorkbook()))
-      .rejects.toThrow(/single operating company/);
+      .rejects.toThrow(/locked/);
     expect(store.tables.workbook_companies).toHaveLength(0);
-    expect(store.tables.workbook_lines).toHaveLength(0);
+    expect(store.tables.workbook_locks?.[0]?.locked).toBe(true);
   });
 
   it("keeps per-company web figures when more than one operating company exists", async () => {
@@ -362,7 +405,40 @@ describe("v0.16.29 shared workbook save", () => {
       ...savedWorkbook(),
       lineBaselines: loaded?.lineBaselines,
     }))
-      .rejects.toThrow(/more than one company line/);
+      .rejects.toThrow(/combined figure across companies/);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-a")?.amount_cents).toBe(10000);
+    expect(store.tables.workbook_lines?.find((row) => row.id === "line-b")?.amount_cents).toBe(20000);
+  });
+
+  it("saves a note on a multi-company workbook without rewriting company totals", async () => {
+    const store: Store = {
+      tables: {
+        workbook_companies: [
+          { id: "co-a", workspace_id: "ws-1", deal_id: "deal-1", code: "AAA", name: "Example operating A", kind: "operating", included: true },
+          { id: "co-b", workspace_id: "ws-1", deal_id: "deal-1", code: "BBB", name: "Example operating B", kind: "operating", included: true },
+        ],
+        workbook_lines: [
+          webLine({ id: "line-a", company_id: "co-a", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 10000 }),
+          webLine({ id: "line-b", company_id: "co-b", page: "sde", line_key: "revenue", label: "Revenue", bucket: "revenue", amount_cents: 20000 }),
+        ],
+        workbook_locks: [{ deal_id: "deal-1", workspace_id: "ws-1", locked: false }],
+        workbook_audit: [],
+      },
+    };
+    const loaded = await loadFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1");
+    const saved = await saveFinancialWorkbook(memoryClient(store), {}, "ws-1", "deal-1", "user-1", {
+      ...emptyWorkbook("deal-1"),
+      periods: loaded?.periods ?? [],
+      cells: loaded?.cells ?? {},
+      addBacks: loaded?.addBacks ?? [],
+      assumptions: loaded?.assumptions ?? emptyWorkbook("deal-1").assumptions,
+      advisorNote: "Need the consolidating schedule",
+      lineBaselines: loaded?.lineBaselines,
+      textBaselines: loaded?.textBaselines,
+      syncPending: false,
+    });
+    expect(saved.sharedWorkbookSynced).toBe(true);
+    expect(saved.advisorNote).toBe("Need the consolidating schedule");
     expect(store.tables.workbook_lines?.find((row) => row.id === "line-a")?.amount_cents).toBe(10000);
     expect(store.tables.workbook_lines?.find((row) => row.id === "line-b")?.amount_cents).toBe(20000);
   });
@@ -631,5 +707,61 @@ describe("v0.16.28 workbook Drive folder import", () => {
     expect(document.body.textContent).toContain("Example Appraisal Review.pdf");
     expect(document.body.textContent).toContain("100 Example Street");
     expect(document.body.textContent).toContain("Halo populated 1 cell");
+  });
+
+  it("shows unlock and conflict controls with the shared workbook status", async () => {
+    const conflictBundle = {
+      ...emptyBundle(),
+      workbook: {
+        ...emptyBundle().workbook,
+        locked: true,
+        syncPending: true,
+        syncConflict: true,
+        sharedWorkbookSynced: false,
+        syncMessage: "Saved on this desk. Revenue for FY2024 changed on the web workbook, so the newer web edit was kept.",
+        cells: { income: { revenue: { p1: 500 }, net_income: { p1: 80 } } },
+      },
+    };
+    const unlock = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        ...conflictBundle,
+        workbook: { ...conflictBundle.workbook, locked: false },
+      },
+    }));
+    const keep = vi.fn(async () => ({ ok: true as const, data: conflictBundle }));
+    const useWeb = vi.fn(async () => ({ ok: true as const, data: conflictBundle }));
+    window.hermesDesk = {
+      elevation: elevationDeskStub({
+        workbookLoad: async () => ({ ok: true, data: conflictBundle }),
+        cimLoad: async () => ({ ok: true, data: [] }),
+        workbookSetLock: unlock,
+        workbookKeepDeskFigures: keep,
+        workbookUseWebFigures: useWeb,
+      }),
+      openSettings: async () => undefined,
+    } as never;
+    await mount(
+      <ElevationWorkbookCim
+        detail={detail}
+        config={{ supabaseUrl: "https://example.supabase.co", supabaseAnonKey: "anon", localWorkingFolder: "C:\\Elevation HFC\\Deals", haloEngine: "default" }}
+        onNotice={() => undefined}
+        onOpenSettings={() => undefined}
+      />,
+    );
+    await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).toContain("Shared workbook is locked.");
+    expect(document.body.textContent).toContain("newer web edit was kept");
+    expect(document.body.textContent).toContain("Net income");
+    const button = (label: string) => [...document.querySelectorAll("button")].find((row) => row.textContent === label);
+    expect(button("Unlock workbook")).toBeTruthy();
+    expect(button("Keep desk figures")).toBeTruthy();
+    expect(button("Use web figures")).toBeTruthy();
+    await act(async () => { button("Unlock workbook")?.click(); await Promise.resolve(); });
+    expect(unlock).toHaveBeenCalledWith("deal-1", false);
+    await act(async () => { button("Keep desk figures")?.click(); await Promise.resolve(); });
+    expect(keep).toHaveBeenCalledWith("deal-1");
+    await act(async () => { button("Use web figures")?.click(); await Promise.resolve(); });
+    expect(useWeb).toHaveBeenCalledWith("deal-1");
   });
 });

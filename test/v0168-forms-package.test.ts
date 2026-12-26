@@ -24,10 +24,13 @@ type Store = {
 };
 
 function memoryClient(store: Store): SupabaseClient {
-  const matches = (row: LooseRow, filters: Array<[string, unknown]>) => filters.every(([key, value]) => String(row[key] ?? "") === String(value ?? ""));
+  const matches = (row: LooseRow, filters: Array<[string, unknown, "eq" | "is"]>) => filters.every(([key, value, op]) => {
+    if (op === "is") return value === null ? row[key] == null : row[key] === value;
+    return String(row[key] ?? "") === String(value ?? "");
+  });
   return {
     from(table: string) {
-      const filters: Array<[string, unknown]> = [];
+      const filters: Array<[string, unknown, "eq" | "is"]> = [];
       let inserted: LooseRow[] | null = null;
       let orderKey = "";
       let ascending = true;
@@ -46,7 +49,8 @@ function memoryClient(store: Store): SupabaseClient {
         return { data: rows, error: null };
       };
       chain.select = () => chain;
-      chain.eq = (key: string, value: unknown) => { filters.push([key, value]); return chain; };
+      chain.eq = (key: string, value: unknown) => { filters.push([key, value, "eq"]); return chain; };
+      chain.is = (key: string, value: unknown) => { filters.push([key, value, "is"]); return chain; };
       chain.or = () => chain;
       chain.order = (key: string, options?: { ascending?: boolean }) => {
         orderKey = key;
@@ -101,8 +105,14 @@ function memoryClient(store: Store): SupabaseClient {
       chain.in = (key: string, values: unknown[]) => { inFilter = { key, values }; return chain; };
       chain.then = (resolve: (value: unknown) => void) => {
         if (pendingUpdate) {
-          store.tables[table] = (store.tables[table] ?? []).map((row) => (matches(row, filters) ? { ...row, ...pendingUpdate } : row));
-          resolve({ data: null, error: null });
+          const updated: LooseRow[] = [];
+          store.tables[table] = (store.tables[table] ?? []).map((row) => {
+            if (!matches(row, filters)) return row;
+            const next = { ...row, ...pendingUpdate };
+            updated.push(next);
+            return next;
+          });
+          resolve({ data: updated, error: null });
           return;
         }
         if (deleting) {
@@ -124,7 +134,18 @@ function memoryClient(store: Store): SupabaseClient {
         pendingUpdate = patch;
         return chain;
       };
-      chain.upsert = () => chain;
+      chain.upsert = (value: LooseRow) => {
+        const key = table === "workbook_locks" ? "deal_id" : "id";
+        const rows = store.tables[table] ?? [];
+        const index = rows.findIndex((row) => String(row[key] ?? "") === String(value[key] ?? ""));
+        const saved = { ...(index >= 0 ? rows[index] : {}), ...value };
+        store.tables[table] = index >= 0 ? rows.map((row, rowIndex) => (rowIndex === index ? saved : row)) : [...rows, saved];
+        const upserted = {
+          select: () => upserted,
+          then: (resolve: (result: unknown) => void) => resolve({ data: [saved], error: null }),
+        };
+        return upserted;
+      };
       return chain;
     },
     storage: {

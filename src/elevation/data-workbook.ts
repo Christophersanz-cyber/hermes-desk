@@ -3,6 +3,7 @@ import { isMissingTableError } from "./errors";
 import { type LooseRow, pickIso, pickNumber, pickString } from "./row-map";
 import {
   emptyWorkbook,
+  normalizePeriodLabel,
   statementLineDefs,
   type FinancialWorkbook,
   type StatementType,
@@ -34,7 +35,14 @@ async function selectTable(client: SupabaseClient, cache: TableCache, key: strin
 }
 
 const PAGE_SIZE = 1000;
-const SKIP_LOAD_PAGES = new Set(["monthly", "assumptions", "loan", "cover", "real-estate"]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const BRIDGE_KEYS = new Set(["net_income", "taxes", "interest", "depreciation", "amortization", "other_income"]);
+
+export type WorkbookSaveOptions = {
+  overwriteConflicts?: boolean;
+  clearLineIds?: string[];
+  companyName?: string;
+};
 
 function mapLineStatementType(raw: string): StatementType {
   const text = raw.toLowerCase();
@@ -47,13 +55,35 @@ function mapLineStatementType(raw: string): StatementType {
 
 function desktopStatementForLine(line: LooseRow): StatementType | null {
   const page = pickString(line, ["page"], "").toLowerCase();
-  if (page && SKIP_LOAD_PAGES.has(page)) return null;
+  if (page === "monthly" || page === "loan" || page === "real-estate") return null;
+  if (page === "assumptions" || page === "cover") return null;
   if (page === "addbacks") return "addbacks";
   if (page === "debt") return "debt";
+  if (page === "balance") return "balance";
+  if (page === "cashflow") return "cashflow";
   if (page === "sde" || page === "summary" || !page) {
     return mapLineStatementType(pickString(line, ["statement_type", "statement", "section", "page"], "income"));
   }
   return mapLineStatementType(page);
+}
+
+function canonicalPeriod(label: string): string {
+  const trimmed = label.trim();
+  if (/^\d{4}$/.test(trimmed)) return `FY${trimmed}`;
+  if (/^fy\s*\d{4}$/i.test(trimmed)) return `FY${trimmed.replace(/\D/g, "")}`;
+  return trimmed;
+}
+
+function periodsMatch(left: string, right: string): boolean {
+  if (!left || !right) return left === right;
+  return canonicalPeriod(left) === canonicalPeriod(right)
+    || normalizePeriodLabel(left) === normalizePeriodLabel(right);
+}
+
+function stableAddBackKey(id: string, label: string): string {
+  if (id && !UUID_RE.test(id)) return id;
+  const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48);
+  return slug || id;
 }
 
 async function loadAllRows(
@@ -90,8 +120,9 @@ export function applyWorkbookLines(workbook: FinancialWorkbook, lines: LooseRow[
   const periodMap = new Map<string, string>();
   for (const line of lines) {
     if (desktopStatementForLine(line) == null) continue;
-    const periodId = pickString(line, ["period_id", "period_label", "fiscal_period", "period"], "");
-    const periodLabel = pickString(line, ["period_label", "period", "fiscal_year", "fiscal_period"], periodId || "Period");
+    const rawPeriod = pickString(line, ["period_id", "period_label", "fiscal_period", "period"], "");
+    const periodId = canonicalPeriod(rawPeriod);
+    const periodLabel = canonicalPeriod(pickString(line, ["period_label", "period", "fiscal_year", "fiscal_period"], periodId || "Period"));
     if (periodId) periodMap.set(periodId, periodLabel);
   }
   if (periodMap.size) {
@@ -119,7 +150,7 @@ export function applyWorkbookLines(workbook: FinancialWorkbook, lines: LooseRow[
     const statement = desktopStatementForLine(line);
     if (!statement) continue;
     const lineKey = pickString(line, ["line_key", "key", "account_key"], "");
-    const periodId = pickString(line, ["period_id", "period_label", "period"], next.periods[0]?.id ?? "");
+    const periodId = canonicalPeriod(pickString(line, ["period_id", "period_label", "period"], next.periods[0]?.id ?? ""));
     const cents = pickNumber(line, ["amount_cents"]);
     const amount = cents != null ? cents / 100 : pickNumber(line, ["amount", "value"]);
     if (!lineKey || !periodId) continue;
@@ -147,11 +178,11 @@ function aggregateLoadedLines(lines: LooseRow[], companies: LooseRow[]): LooseRo
   for (const line of lines) {
     if (desktopStatementForLine(line) == null) continue;
     const companyId = pickString(line, ["company_id"], "");
-    if (included.size >= 1 && companyId && !included.has(companyId)) continue;
+    if (companyId && !included.has(companyId)) continue;
     const key = [
       pickString(line, ["page", "statement_type"], ""),
       pickString(line, ["line_key", "key"], ""),
-      pickString(line, ["period", "period_id", "period_label"], ""),
+      canonicalPeriod(pickString(line, ["period", "period_id", "period_label"], "")),
     ].join("|");
     const current = summed.get(key);
     if (!current) {
@@ -185,9 +216,10 @@ async function loadWorkbookFromCompanies(
     if (isMissingTableError(error)) return null;
     throw error;
   }
+  const lock = await readWorkbookLock(client, cache, workspaceId, engagementId);
   const base = emptyWorkbook(engagementId);
   if (!companyRows.length) {
-    return { ...base, workbookId: null, updatedAt: null, syncPending: false };
+    return { ...base, workbookId: null, updatedAt: null, syncPending: false, locked: lock.locked };
   }
   const lead = companyRows[0]!;
   let workbook: FinancialWorkbook = {
@@ -195,6 +227,7 @@ async function loadWorkbookFromCompanies(
     workbookId: pickString(lead, ["id"], "") || null,
     updatedAt: pickIso(lead, ["updated_at", "created_at"]),
     syncPending: false,
+    locked: lock.locked,
   };
   const lineTable = await selectTable(client, cache, "workbook_line", WORKBOOK_LINE_TABLES);
   if (!lineTable) return workbook;
@@ -209,8 +242,38 @@ async function loadWorkbookFromCompanies(
     const aggregated = aggregateLoadedLines(lineRows, companyRows);
     workbook = applyWorkbookLines(workbook, aggregated);
     workbook = { ...workbook, addBacks: addBacksFromLines(aggregated, workbook.periods) };
+    workbook = applySharedMeta(workbook, lineRows);
   }
-  return { ...workbook, lineBaselines: baselinesFromLines(lineRows), sharedWorkbookSynced: true };
+  return {
+    ...workbook,
+    lineBaselines: baselinesFromLines(lineRows),
+    textBaselines: textBaselinesFromLines(lineRows),
+    sharedWorkbookSynced: true,
+    locked: lock.locked,
+  };
+}
+
+function applySharedMeta(workbook: FinancialWorkbook, lines: LooseRow[]): FinancialWorkbook {
+  let next = { ...workbook, assumptions: { ...workbook.assumptions } };
+  const note = lines.find((line) => pickString(line, ["page"], "") === "cover" && pickString(line, ["line_key"], "") === "advisor_note");
+  if (note) next = { ...next, advisorNote: pickString(note, ["text_value"], "") };
+  const assumption = (key: string) => lines.find((line) => pickString(line, ["page"], "") === "assumptions" && pickString(line, ["line_key"], "") === key);
+  const debtService = assumption("annual_debt_service");
+  if (debtService) next.assumptions.annualDebtService = lineAmountDollars(debtService);
+  const low = assumption("valuation_multiple_low");
+  const high = assumption("valuation_multiple_high");
+  if (low) next.assumptions.valuationMultipleLow = Number(pickString(low, ["text_value"], "")) || lineAmountDollars(low);
+  if (high) next.assumptions.valuationMultipleHigh = Number(pickString(high, ["text_value"], "")) || lineAmountDollars(high);
+  if (!low || !high) {
+    const multiple = assumption("sde_multiple");
+    const text = multiple ? pickString(multiple, ["text_value"], "") : "";
+    const match = text.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)/i);
+    if (match) {
+      if (!low) next.assumptions.valuationMultipleLow = Number(match[1]);
+      if (!high) next.assumptions.valuationMultipleHigh = Number(match[2]);
+    }
+  }
+  return next;
 }
 
 function addBacksFromLines(lines: LooseRow[], periods: FinancialWorkbook["periods"]): FinancialWorkbook["addBacks"] {
@@ -220,8 +283,8 @@ function addBacksFromLines(lines: LooseRow[], periods: FinancialWorkbook["period
     const key = pickString(line, ["line_key", "key"], "") || pickString(line, ["label"], "");
     if (!key) continue;
     const label = pickString(line, ["label"], key);
-    const period = pickString(line, ["period", "period_id", "period_label"], "");
-    const periodId = periods.find((row) => row.id === period || row.label === period)?.id ?? period;
+    const period = canonicalPeriod(pickString(line, ["period", "period_id", "period_label"], ""));
+    const periodId = periods.find((row) => periodsMatch(row.id, period) || periodsMatch(row.label, period))?.id ?? period;
     const current = byKey.get(key) ?? { id: key, label, values: {} };
     current.values[periodId] = lineAmountDollars(line);
     byKey.set(key, current);
@@ -239,6 +302,17 @@ function baselinesFromLines(lines: LooseRow[]): Record<string, number | null> {
   return baselines;
 }
 
+function textBaselinesFromLines(lines: LooseRow[]): Record<string, string | null> {
+  const baselines: Record<string, string | null> = {};
+  for (const line of lines) {
+    const id = pickString(line, ["id"], "");
+    if (!id) continue;
+    const text = line.text_value;
+    baselines[id] = typeof text === "string" ? text : text == null ? null : String(text);
+  }
+  return baselines;
+}
+
 function formatPlainCents(cents: number | null): string {
   if (cents == null) return "—";
   const dollars = Math.trunc(Math.abs(cents) / 100);
@@ -252,28 +326,36 @@ function dollarsToCents(amount: number | null): number | null {
 }
 
 function periodLabelFor(workbook: FinancialWorkbook, periodId: string): string {
-  return workbook.periods.find((row) => row.id === periodId)?.label ?? periodId;
+  const label = workbook.periods.find((row) => row.id === periodId)?.label ?? periodId;
+  return canonicalPeriod(label);
 }
 
 function lineLabel(statement: StatementType, lineKey: string): string {
   return statementLineDefs(statement).find((row) => row.key === lineKey)?.label ?? lineKey;
 }
 
-function webLineShape(statement: StatementType, lineKey: string): { page: string; bucket: string; label: string } | null {
+function webLineShape(statement: StatementType, lineKey: string, bridgePresent: boolean): { page: string; bucket: string; label: string } | null {
   if (statement === "addbacks") return { page: "addbacks", bucket: "addback", label: lineLabel(statement, lineKey) };
-  if (statement === "debt") return { page: "debt", bucket: "debt", label: lineLabel(statement, lineKey) };
+  if (statement === "debt" && lineKey === "principal") return { page: "debt", bucket: "debt", label: lineLabel(statement, lineKey) };
+  if (statement === "debt") return { page: "debt", bucket: "display", label: lineLabel(statement, lineKey) };
+  if (statement === "balance") return { page: "balance", bucket: "display", label: lineLabel(statement, lineKey) };
+  if (statement === "cashflow") return { page: "cashflow", bucket: "display", label: lineLabel(statement, lineKey) };
   if (statement === "income" && lineKey === "revenue") return { page: "sde", bucket: "revenue", label: "Revenue" };
-  if (statement === "income" && ["ebitda", "net_income", "taxes", "interest", "depreciation", "amortization", "other_income"].includes(lineKey)) {
+  if (statement === "income" && lineKey === "ebitda") {
+    return { page: "sde", bucket: bridgePresent ? "display" : "ebitda", label: lineLabel(statement, lineKey) };
+  }
+  if (statement === "income" && BRIDGE_KEYS.has(lineKey)) {
     return { page: "sde", bucket: "ebitda", label: lineLabel(statement, lineKey) };
   }
   if (statement === "income") return { page: "sde", bucket: "display", label: lineLabel(statement, lineKey) };
   return null;
 }
 
-function exactLineMatch(line: LooseRow, page: string, lineKey: string, period: string): boolean {
-  return pickString(line, ["page"], "") === page
-    && pickString(line, ["line_key"], "") === lineKey
-    && pickString(line, ["period"], "") === period;
+function lineMatchesCell(line: LooseRow, page: string, lineKey: string, period: string, label: string): boolean {
+  if (pickString(line, ["page"], "") !== page) return false;
+  if (!periodsMatch(pickString(line, ["period"], ""), period)) return false;
+  if (pickString(line, ["line_key"], "") === lineKey) return true;
+  return page === "addbacks" && pickString(line, ["label"], "").trim().toLowerCase() === label.trim().toLowerCase();
 }
 
 function includedOperatingIds(companies: LooseRow[]): Set<string> {
@@ -291,11 +373,6 @@ function lineOnIncludedCompany(line: LooseRow, included: Set<string>): boolean {
   return included.has(companyId);
 }
 
-function desktopLineEditable(statement: StatementType, lineKey: string): boolean {
-  const def = statementLineDefs(statement).find((row) => row.key === lineKey);
-  return def ? def.editable : true;
-}
-
 async function tablePresent(client: SupabaseClient, cache: TableCache, key: string, names: readonly string[], column: string): Promise<string | null> {
   const hit = cache[key];
   if (hit) return hit;
@@ -310,9 +387,14 @@ async function tablePresent(client: SupabaseClient, cache: TableCache, key: stri
   return null;
 }
 
-async function workbookLocked(client: SupabaseClient, cache: TableCache, workspaceId: string, engagementId: string): Promise<boolean> {
+async function readWorkbookLock(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  engagementId: string,
+): Promise<{ table: string; locked: boolean; missing: boolean }> {
   const table = await tablePresent(client, cache, "workbook_lock", WORKBOOK_LOCK_TABLES, "deal_id");
-  if (!table) throw new Error("The web workbook lock table is missing, so the shared workbook was left unchanged.");
+  if (!table) return { table: "", locked: true, missing: true };
   const { data, error } = await client
     .from(table)
     .select("deal_id,locked")
@@ -321,8 +403,21 @@ async function workbookLocked(client: SupabaseClient, cache: TableCache, workspa
     .limit(1);
   if (error) throw error;
   const row = Array.isArray(data) && data[0] ? (data[0] as LooseRow) : null;
-  if (!row) return true;
-  return row.locked !== false;
+  if (!row) return { table, locked: true, missing: true };
+  return { table, locked: row.locked !== false, missing: false };
+}
+
+async function writeAudit(
+  client: SupabaseClient,
+  auditTable: string,
+  row: LooseRow,
+): Promise<void> {
+  const { error } = await client.from(auditTable).insert(row);
+  if (error) throw error;
+}
+
+function queryFailed(data: unknown): boolean {
+  return !Array.isArray(data) || data.length === 0;
 }
 
 async function actorNameFor(client: SupabaseClient, workspaceId: string, userId: string, fallback: string): Promise<string> {
@@ -365,12 +460,13 @@ function cellsToSync(workbook: FinancialWorkbook): SyncCell[] {
     }
   }
   for (const addBack of workbook.addBacks) {
+    const lineKey = stableAddBackKey(addBack.id, addBack.label);
     for (const [periodId, amount] of Object.entries(addBack.values ?? {})) {
-      const already = cells.some((cell) => cell.statement === "addbacks" && cell.lineKey === addBack.id && cell.periodId === periodId);
+      const already = cells.some((cell) => cell.statement === "addbacks" && (cell.lineKey === lineKey || cell.label === addBack.label) && cell.periodId === periodId);
       if (already) continue;
       cells.push({
         statement: "addbacks",
-        lineKey: addBack.id,
+        lineKey,
         periodId,
         amount: amount === undefined ? null : amount,
         label: addBack.label,
@@ -388,6 +484,7 @@ export async function saveFinancialWorkbook(
   userId: string,
   workbook: FinancialWorkbook,
   actorName = "Advisor",
+  options: WorkbookSaveOptions = {},
 ): Promise<FinancialWorkbook> {
   const updatedAt = new Date().toISOString();
   const companyTable = await selectTable(client, cache, "workbook_company", WORKBOOK_COMPANY_TABLES);
@@ -396,36 +493,101 @@ export async function saveFinancialWorkbook(
   if (!companyTable || !lineTable || !auditTable) {
     throw new Error("The shared web workbook tables are missing, so the desk copy was kept and the web workbook was left unchanged.");
   }
-  if (await workbookLocked(client, cache, workspaceId, engagementId)) {
-    throw new Error("The web workbook is locked. Unlock it in Elevate Web OS before desktop edits can sync. The desk copy was kept.");
+
+  const displayName = await actorNameFor(client, workspaceId, userId, actorName);
+  let companies = await loadAllRows(client, companyTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
+  let lock = await readWorkbookLock(client, cache, workspaceId, engagementId);
+  if (!lock.table) {
+    throw new Error("The web workbook lock table is missing, so the shared workbook was left unchanged.");
+  }
+  const brandNew = companies.length === 0 && lock.missing;
+  if (lock.locked && !brandNew) {
+    throw new Error("The web workbook is locked. Unlock it before desktop edits can sync. The desk copy was kept.");
+  }
+  if (companies.length === 0) {
+    const name = (options.companyName ?? "Operating company").trim() || "Operating company";
+    const { data: created, error: companyError } = await client.from(companyTable).insert({
+      workspace_id: workspaceId,
+      deal_id: engagementId,
+      code: "MAIN",
+      name: name.length >= 2 ? name : "Operating company",
+      kind: "operating",
+      included: true,
+      sample: false,
+      position: 0,
+    }).select("id").limit(1);
+    if (companyError) throw companyError;
+    if (queryFailed(created)) throw new Error("The shared workbook company was not created, so nothing was saved to the web workbook.");
+    await writeAudit(client, auditTable, {
+      workspace_id: workspaceId,
+      deal_id: engagementId,
+      actor_id: userId,
+      actor_name: displayName,
+      page: "cover",
+      field_label: `MAIN · ${name}`,
+      action: "created",
+      old_value: "",
+      new_value: "Operating",
+      detail: `Created ${name} as an operating company.`,
+      created_at: updatedAt,
+    });
+    if (lock.missing) {
+      const { error: lockError } = await client.from(lock.table).insert({
+        deal_id: engagementId,
+        workspace_id: workspaceId,
+        locked: false,
+        updated_by: userId,
+        updated_at: updatedAt,
+      });
+      if (lockError) throw lockError;
+      await writeAudit(client, auditTable, {
+        workspace_id: workspaceId,
+        deal_id: engagementId,
+        actor_id: userId,
+        actor_name: displayName,
+        page: "cover",
+        field_label: "Editing",
+        action: "unlocked",
+        old_value: "Locked",
+        new_value: "Edit mode",
+        detail: "Workbook editing unlocked.",
+        created_at: updatedAt,
+      });
+    }
+    companies = await loadAllRows(client, companyTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
+    lock = await readWorkbookLock(client, cache, workspaceId, engagementId);
+    if (lock.locked) {
+      throw new Error("The web workbook is locked. Unlock it before desktop edits can sync. The desk copy was kept.");
+    }
   }
 
-  const companies = await loadAllRows(client, companyTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
-  const existing = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
+  let existing = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
   const included = includedOperatingIds(companies);
   const operating = companies.filter((row) => included.has(pickString(row, ["id"], "")));
   const baselines = workbook.lineBaselines ?? {};
-  const displayName = await actorNameFor(client, workspaceId, userId, actorName);
+  const textBaselines = workbook.textBaselines ?? {};
   const problems: string[] = [];
-  const notes: string[] = [];
   const updates: Array<{ line: LooseRow; nextCents: number | null; page: string; label: string }> = [];
   const inserts: Array<LooseRow> = [];
+  const bridgePresent = cellsToSync(workbook).some((cell) => cell.statement === "income" && BRIDGE_KEYS.has(cell.lineKey) && cell.amount !== null)
+    || existing.some((line) => pickString(line, ["bucket"], "") === "ebitda" && pickString(line, ["line_key"], "") !== "ebitda");
 
   for (const cell of cellsToSync(workbook)) {
-    if (!desktopLineEditable(cell.statement, cell.lineKey)) continue;
-    const shape = webLineShape(cell.statement, cell.lineKey);
+    const shape = webLineShape(cell.statement, cell.lineKey, bridgePresent);
     if (!shape) {
-      if (cell.amount !== null) notes.push(`${cell.label} stays on this desk because the web workbook has no matching page.`);
+      if (cell.amount !== null) problems.push(`${cell.label} was not saved to the shared workbook.`);
       continue;
     }
     const period = periodLabelFor(workbook, cell.periodId);
-    const sameKey = existing.filter((line) => exactLineMatch(line, shape.page, cell.lineKey, period));
+    const sameKey = existing.filter((line) => lineMatchesCell(line, shape.page, cell.lineKey, period, cell.label));
     const matches = sameKey.filter((line) => lineOnIncludedCompany(line, included));
+    const nextCents = dollarsToCents(cell.amount);
     if (matches.length > 1) {
-      problems.push(`${cell.label} for ${period} matches more than one company line, so the web workbook was left unchanged for that figure.`);
+      const combined = matches.reduce((sum, line) => sum + (pickNumber(line, ["amount_cents"]) ?? 0), 0);
+      if (nextCents !== null && combined === nextCents) continue;
+      problems.push(`${cell.label} for ${period} is a combined figure across companies, so those company lines were left unchanged.`);
       continue;
     }
-    const nextCents = dollarsToCents(cell.amount);
     if (matches.length === 1) {
       const line = matches[0]!;
       const id = pickString(line, ["id"], "");
@@ -448,7 +610,7 @@ export async function saveFinancialWorkbook(
       if (current === nextCents) continue;
       const hasBaseline = Object.prototype.hasOwnProperty.call(baselines, id);
       const baseline = hasBaseline ? baselines[id] ?? null : null;
-      if (!hasBaseline || (current !== baseline && current !== nextCents)) {
+      if (!options.overwriteConflicts && (!hasBaseline || (current !== baseline && current !== nextCents))) {
         problems.push(`${cell.label} for ${period} changed on the web workbook, so the newer web edit was kept.`);
         continue;
       }
@@ -463,19 +625,6 @@ export async function saveFinancialWorkbook(
     if (operating.length !== 1) {
       problems.push(`${cell.label} for ${period} has no exact web line, and this workbook does not have a single operating company to attach it to.`);
       continue;
-    }
-    if (shape.bucket === "ebitda" && cell.lineKey === "ebitda") {
-      const companyId = pickString(operating[0]!, ["id"], "");
-      const bridge = existing.some((line) => (
-        pickString(line, ["company_id"], "") === companyId
-        && pickString(line, ["period"], "") === period
-        && pickString(line, ["bucket"], "") === "ebitda"
-        && pickString(line, ["line_key"], "") !== "ebitda"
-      ));
-      if (bridge) {
-        problems.push(`EBITDA for ${period} is calculated from the web SDE bridge, so that figure was not written.`);
-        continue;
-      }
     }
     const companyId = pickString(operating[0]!, ["id"], "") || null;
     inserts.push({
@@ -502,80 +651,297 @@ export async function saveFinancialWorkbook(
     });
   }
 
-  if (problems.length) {
-    throw new Error(`Saved on this desk. ${problems[0]}`);
+  for (const lineId of options.clearLineIds ?? []) {
+    const line = existing.find((row) => pickString(row, ["id"], "") === lineId);
+    if (!line) continue;
+    if (pickNumber(line, ["amount_cents"]) == null && !pickString(line, ["text_value"], "")) continue;
+    updates.push({
+      line,
+      nextCents: null,
+      page: pickString(line, ["page"], ""),
+      label: pickString(line, ["label"], pickString(line, ["line_key"], "Line")),
+    });
   }
+
+  const textWrites: Array<{ page: string; lineKey: string; label: string; text: string; amountCents: number | null; bucket: string }> = [];
+  if (workbook.advisorNote !== undefined) {
+    textWrites.push({
+      page: "cover",
+      lineKey: "advisor_note",
+      label: "Advisor note",
+      text: workbook.advisorNote,
+      amountCents: null,
+      bucket: "display",
+    });
+  }
+  const storedAssumption = (key: string) => existing.some((line) => pickString(line, ["page"], "") === "assumptions" && pickString(line, ["line_key"], "") === key);
+  if (workbook.assumptions.annualDebtService != null) {
+    textWrites.push({
+      page: "assumptions",
+      lineKey: "annual_debt_service",
+      label: "Annual debt service",
+      text: "",
+      amountCents: dollarsToCents(workbook.assumptions.annualDebtService),
+      bucket: "assumption",
+    });
+  }
+  if (workbook.assumptions.valuationMultipleLow != null && (storedAssumption("valuation_multiple_low") || workbook.assumptions.valuationMultipleLow !== 4)) {
+    textWrites.push({
+      page: "assumptions",
+      lineKey: "valuation_multiple_low",
+      label: "Valuation multiple low",
+      text: String(workbook.assumptions.valuationMultipleLow),
+      amountCents: null,
+      bucket: "assumption",
+    });
+  }
+  if (workbook.assumptions.valuationMultipleHigh != null && (storedAssumption("valuation_multiple_high") || workbook.assumptions.valuationMultipleHigh !== 6)) {
+    textWrites.push({
+      page: "assumptions",
+      lineKey: "valuation_multiple_high",
+      label: "Valuation multiple high",
+      text: String(workbook.assumptions.valuationMultipleHigh),
+      amountCents: null,
+      bucket: "assumption",
+    });
+  }
+
+  let wrote = 0;
+  const writeFailures: string[] = [];
 
   for (const update of updates) {
     const id = pickString(update.line, ["id"], "");
     const current = pickNumber(update.line, ["amount_cents"]);
-    const { error } = await client.from(lineTable).update({
+    const query = client.from(lineTable).update({
       amount_cents: update.nextCents,
       highlight: formatPlainCents(update.nextCents),
     })
       .eq("id", id)
       .eq("workspace_id", workspaceId)
-      .eq("deal_id", engagementId)
-      .eq("page", pickString(update.line, ["page"], ""))
-      .eq("line_key", pickString(update.line, ["line_key"], ""))
-      .eq("period", pickString(update.line, ["period"], ""));
-    if (error) throw error;
-    const { error: auditError } = await client.from(auditTable).insert({
-      workspace_id: workspaceId,
-      deal_id: engagementId,
-      actor_id: userId,
-      actor_name: displayName,
-      page: update.page,
-      field_label: update.label,
-      action: "edited",
-      old_value: formatPlainCents(current),
-      new_value: formatPlainCents(update.nextCents),
-      detail: `${update.label} changed from ${formatPlainCents(current)} to ${formatPlainCents(update.nextCents)}.`,
-      created_at: updatedAt,
-    });
-    if (auditError) throw auditError;
+      .eq("deal_id", engagementId);
+    const filtered = current == null
+      ? (query as typeof query & { is?: (column: string, value: null) => typeof query }).is?.("amount_cents", null) ?? query.eq("amount_cents", current as never)
+      : query.eq("amount_cents", current);
+    const { data, error } = await filtered.select("id");
+    if (error) {
+      writeFailures.push(`${update.label} was not updated.`);
+      continue;
+    }
+    if (queryFailed(data)) {
+      writeFailures.push(`${update.label} changed before this save finished, so the newer web edit was kept.`);
+      continue;
+    }
+    try {
+      await writeAudit(client, auditTable, {
+        workspace_id: workspaceId,
+        deal_id: engagementId,
+        actor_id: userId,
+        actor_name: displayName,
+        page: update.page,
+        field_label: update.label,
+        action: "edited",
+        old_value: formatPlainCents(current),
+        new_value: formatPlainCents(update.nextCents),
+        detail: `${update.label} changed from ${formatPlainCents(current)} to ${formatPlainCents(update.nextCents)}.`,
+        created_at: updatedAt,
+      });
+      wrote += 1;
+    } catch {
+      writeFailures.push(`${update.label} was saved, but the audit row was not written.`);
+    }
   }
 
   for (const insert of inserts) {
-    const { error } = await client.from(lineTable).insert(insert).select("id").limit(1);
-    if (error) throw error;
+    const { data, error } = await client.from(lineTable).insert(insert).select("id").limit(1);
+    if (error || queryFailed(data)) {
+      writeFailures.push(`${pickString(insert, ["label"], "A workbook line")} was not saved.`);
+      continue;
+    }
     const label = pickString(insert, ["label"], "");
     const nextCents = pickNumber(insert, ["amount_cents"]);
-    const { error: auditError } = await client.from(auditTable).insert({
+    try {
+      await writeAudit(client, auditTable, {
+        workspace_id: workspaceId,
+        deal_id: engagementId,
+        actor_id: userId,
+        actor_name: displayName,
+        page: pickString(insert, ["page"], ""),
+        field_label: label,
+        action: "edited",
+        old_value: "—",
+        new_value: formatPlainCents(nextCents),
+        detail: `${label} changed from — to ${formatPlainCents(nextCents)}.`,
+        created_at: updatedAt,
+      });
+      wrote += 1;
+    } catch {
+      writeFailures.push(`${label} was saved, but the audit row was not written.`);
+    }
+  }
+
+  existing = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
+  for (const item of textWrites) {
+    const match = existing.find((line) => pickString(line, ["page"], "") === item.page && pickString(line, ["line_key"], "") === item.lineKey);
+    if (match) {
+      const id = pickString(match, ["id"], "");
+      const currentText = pickString(match, ["text_value"], "");
+      const currentCents = pickNumber(match, ["amount_cents"]);
+      if (currentText === item.text && currentCents === item.amountCents) continue;
+      const hasTextBaseline = Object.prototype.hasOwnProperty.call(textBaselines, id);
+      const baselineText = hasTextBaseline ? textBaselines[id] ?? "" : "";
+      if (!options.overwriteConflicts && item.text && currentText && currentText !== item.text && (!hasTextBaseline || currentText !== baselineText)) {
+        problems.push(`${item.label} changed on the web workbook, so the newer web edit was kept.`);
+        continue;
+      }
+      const { data, error } = await client.from(lineTable).update({
+        text_value: item.text || null,
+        amount_cents: item.amountCents,
+        highlight: item.text || formatPlainCents(item.amountCents),
+      }).eq("id", id).eq("workspace_id", workspaceId).eq("deal_id", engagementId).select("id");
+      if (error || queryFailed(data)) {
+        writeFailures.push(`${item.label} was not updated.`);
+        continue;
+      }
+      try {
+        await writeAudit(client, auditTable, {
+          workspace_id: workspaceId,
+          deal_id: engagementId,
+          actor_id: userId,
+          actor_name: displayName,
+          page: item.page,
+          field_label: item.label,
+          action: "edited",
+          old_value: currentText || formatPlainCents(currentCents),
+          new_value: item.text || formatPlainCents(item.amountCents),
+          detail: `${item.label} changed from ${currentText || formatPlainCents(currentCents)} to ${item.text || formatPlainCents(item.amountCents)}.`,
+          created_at: updatedAt,
+        });
+        wrote += 1;
+      } catch {
+        writeFailures.push(`${item.label} was saved, but the audit row was not written.`);
+      }
+      continue;
+    }
+    if (!item.text && item.amountCents == null) continue;
+    const { data, error } = await client.from(lineTable).insert({
       workspace_id: workspaceId,
       deal_id: engagementId,
-      actor_id: userId,
-      actor_name: displayName,
-      page: pickString(insert, ["page"], ""),
-      field_label: label,
-      action: "edited",
-      old_value: "—",
-      new_value: formatPlainCents(nextCents),
-      detail: `${label} changed from — to ${formatPlainCents(nextCents)}.`,
-      created_at: updatedAt,
-    });
-    if (auditError) throw auditError;
+      company_id: null,
+      page: item.page,
+      line_key: item.lineKey,
+      period: "",
+      label: item.label,
+      amount_cents: item.amountCents,
+      text_value: item.text || null,
+      status: null,
+      source_label: "Elevate OS",
+      source_page: null,
+      source_line: "",
+      highlight: item.text || formatPlainCents(item.amountCents),
+      source_text: "",
+      document_id: null,
+      bucket: item.bucket,
+      sign: 1,
+      editable: true,
+      position: existing.length,
+    }).select("id").limit(1);
+    if (error || queryFailed(data)) {
+      writeFailures.push(`${item.label} was not saved.`);
+      continue;
+    }
+    try {
+      await writeAudit(client, auditTable, {
+        workspace_id: workspaceId,
+        deal_id: engagementId,
+        actor_id: userId,
+        actor_name: displayName,
+        page: item.page,
+        field_label: item.label,
+        action: "edited",
+        old_value: "—",
+        new_value: item.text || formatPlainCents(item.amountCents),
+        detail: `${item.label} changed from — to ${item.text || formatPlainCents(item.amountCents)}.`,
+        created_at: updatedAt,
+      });
+      wrote += 1;
+    } catch {
+      writeFailures.push(`${item.label} was saved, but the audit row was not written.`);
+    }
   }
 
   const refreshed = await loadAllRows(client, lineTable, [["workspace_id", workspaceId], ["deal_id", engagementId]]);
   const loaded = await loadWorkbookFromCompanies(client, cache, workspaceId, engagementId, companyTable);
+  const incomplete = [...problems, ...writeFailures];
+  if (workbook.advisorNote && loaded?.advisorNote !== workbook.advisorNote) {
+    incomplete.push("The advisor note was not saved to the shared workbook.");
+  }
+  if (workbook.assumptions.annualDebtService != null && loaded?.assumptions.annualDebtService !== workbook.assumptions.annualDebtService) {
+    incomplete.push("Annual debt service was not saved to the shared workbook.");
+  }
   const next: FinancialWorkbook = {
-    ...(loaded ?? workbook),
+    ...(incomplete.length ? workbook : (loaded ?? workbook)),
     engagementId,
-    advisorNote: workbook.advisorNote,
-    assumptions: workbook.assumptions,
+    advisorNote: incomplete.length ? workbook.advisorNote : loaded?.advisorNote,
+    assumptions: incomplete.length ? workbook.assumptions : (loaded?.assumptions ?? workbook.assumptions),
     updatedAt,
     lineBaselines: baselinesFromLines(refreshed),
-    syncPending: problems.length > 0,
-    sharedWorkbookSynced: problems.length === 0,
-    syncMessage: problems.length
-      ? `Saved on this desk. ${problems[0]}`
-      : notes[0]
-        ? `Saved to the shared workbook. ${notes[0]}`
-        : "Saved to the shared workbook.",
+    textBaselines: textBaselinesFromLines(refreshed),
+    locked: false,
+    syncPending: incomplete.length > 0,
+    sharedWorkbookSynced: incomplete.length === 0,
+    syncConflict: incomplete.some((row) => /newer web edit was kept/.test(row)),
+    syncMessage: incomplete.length
+      ? `Saved on this desk. ${incomplete[0]}${wrote ? " Some figures were written to the shared workbook." : ""}`
+      : "Saved to the shared workbook.",
   };
-  if (problems.length) throw new Error(next.syncMessage);
+  if (incomplete.length) throw new Error(next.syncMessage);
   return next;
+}
+
+export async function setWorkbookLock(
+  client: SupabaseClient,
+  cache: TableCache,
+  workspaceId: string,
+  engagementId: string,
+  userId: string,
+  locked: boolean,
+  actorName = "Advisor",
+): Promise<{ locked: boolean }> {
+  const auditTable = await tablePresent(client, cache, "workbook_audit", WORKBOOK_AUDIT_TABLES, "id");
+  const lock = await readWorkbookLock(client, cache, workspaceId, engagementId);
+  if (!lock.table) throw new Error("The web workbook lock table is missing, so the lock was left unchanged.");
+  if (!auditTable) throw new Error("The web workbook audit table is missing, so the lock was left unchanged.");
+  const displayName = await actorNameFor(client, workspaceId, userId, actorName);
+  const now = new Date().toISOString();
+  const { data, error } = await client.from(lock.table).upsert({
+    deal_id: engagementId,
+    workspace_id: workspaceId,
+    locked,
+    updated_by: userId,
+    updated_at: now,
+  }, { onConflict: "deal_id" }).select("deal_id");
+  if (error) throw error;
+  if (queryFailed(data) && !lock.missing) {
+    throw new Error("The workbook lock was not updated.");
+  }
+  const verified = await readWorkbookLock(client, cache, workspaceId, engagementId);
+  if (verified.missing || verified.locked !== locked) {
+    throw new Error("The workbook lock was not updated.");
+  }
+  await writeAudit(client, auditTable, {
+    workspace_id: workspaceId,
+    deal_id: engagementId,
+    actor_id: userId,
+    actor_name: displayName,
+    page: "cover",
+    field_label: "Editing",
+    action: locked ? "locked" : "unlocked",
+    old_value: lock.locked ? "Locked" : "Edit mode",
+    new_value: locked ? "Locked" : "Edit mode",
+    detail: locked ? "Workbook pages locked." : "Workbook editing unlocked.",
+    created_at: now,
+  });
+  return { locked };
 }
 
 export async function loadCimSections(

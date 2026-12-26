@@ -38,6 +38,12 @@ export type FinancialWorkbook = {
   lineBaselines?: Record<string, number | null>;
   /** Honest save or conflict message for the desk UI. */
   syncMessage?: string;
+  /** True when a newer web edit was kept and the desk copy is waiting for a choice. */
+  syncConflict?: boolean;
+  /** Shared workbook lock. Missing lock rows are treated as locked, matching Elevate Web OS. */
+  locked?: boolean;
+  /** Last web text_value by workbook_lines.id, used for notes and assumptions. */
+  textBaselines?: Record<string, string | null>;
 };
 
 export type PeriodMetrics = {
@@ -72,7 +78,7 @@ const INCOME_LINES: FinancialLineDef[] = [
   { key: "depreciation", label: "Depreciation & Amortization", editable: true },
   { key: "interest", label: "Interest Expense", editable: true },
   { key: "taxes", label: "Income Taxes", editable: true },
-  { key: "net_income", label: "Net Income", editable: false },
+  { key: "net_income", label: "Net Income", editable: true },
   { key: "owner_compensation", label: "Owner Compensation", editable: true },
 ];
 

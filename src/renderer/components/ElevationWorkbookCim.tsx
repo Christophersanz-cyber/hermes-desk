@@ -209,14 +209,18 @@ export function ElevationWorkbookCim({
         { key: "gross_profit", label: "Gross profit", editable: false },
         { key: "operating_expenses", label: "Operating expenses", editable: true },
         { key: "ebitda", label: "EBITDA", editable: true },
+        { key: "depreciation", label: "Depreciation", editable: true },
+        { key: "interest", label: "Interest", editable: true },
+        { key: "taxes", label: "Taxes", editable: true },
         { key: "owner_compensation", label: "Owner compensation", editable: true },
-        { key: "net_income", label: "Net income", editable: false },
+        { key: "net_income", label: "Net income", editable: true },
       ],
       balance: [
         { key: "current_assets", label: "Current assets", editable: true },
         { key: "current_liabilities", label: "Current liabilities", editable: true },
         { key: "working_capital", label: "Working capital", editable: false },
         { key: "total_debt", label: "Total debt", editable: true },
+        { key: "cash", label: "Cash", editable: true },
       ],
       cashflow: [
         { key: "cfo", label: "Cash from operations", editable: true },
@@ -230,7 +234,11 @@ export function ElevationWorkbookCim({
       ],
       addbacks: [],
     };
-    return keys[statement];
+    const known = new Set(keys[statement].map((row) => row.key));
+    const extra = Object.keys(bundle.workbook.cells[statement] ?? {})
+      .filter((key) => !known.has(key))
+      .map((key) => ({ key, label: key.replace(/_/g, " "), editable: true }));
+    return [...keys[statement], ...extra];
   }, [bundle, statement]);
 
   function saveCell(lineKey: string, periodId: string, raw: string) {
@@ -461,9 +469,45 @@ export function ElevationWorkbookCim({
         <button type="button" className={subView === "workbook" ? "on" : ""} onClick={() => setSubView("workbook")}>Financial Workbook</button>
         <button type="button" className={subView === "cim" ? "on" : ""} onClick={() => setSubView("cim")}>CIM Builder</button>
       </nav>
-      {bundle?.workbook.syncPending && <p className="meta">{bundle.workbook.syncMessage ?? "Desk copy saved locally. Remote save is pending, and the web workbook was not updated."} Cached under %APPDATA%\\My Bot\\elevation\\workbooks</p>}
+      {bundle?.workbook.syncPending && (
+        <p className="elevation-workbook-status" role="status">
+          {bundle.workbook.syncMessage ?? "Desk copy saved locally. Remote save is pending, and the web workbook was not updated."} Cached under %APPDATA%\My Bot\elevation\workbooks
+        </p>
+      )}
       {!bundle?.workbook.syncPending && bundle?.workbook.sharedWorkbookSynced === false && (
-        <p className="meta">{bundle.workbook.syncMessage ?? "Saved on this desk. The web workbook was not updated."}</p>
+        <p className="elevation-workbook-status" role="status">{bundle.workbook.syncMessage ?? "Saved on this desk. The web workbook was not updated."}</p>
+      )}
+      {bundle && (
+        <div className="elevation-workbook-sync" role="group" aria-label="Shared workbook sync">
+          <p className="elevation-workbook-status">
+            {bundle.workbook.locked === false ? "Shared workbook is in edit mode." : "Shared workbook is locked."}
+          </p>
+          <button className="text-btn" type="button" onClick={() => {
+            void api?.workbookSetLock(detail.id, bundle.workbook.locked === false).then((result) => {
+              if (!result.ok) { onNotice(result.message); return; }
+              setBundle(result.data);
+              onNotice(result.data.workbook.locked === false ? "Shared workbook unlocked." : "Shared workbook locked.");
+            });
+          }}>{bundle.workbook.locked === false ? "Lock workbook" : "Unlock workbook"}</button>
+          {bundle.workbook.syncConflict && (
+            <>
+              <button className="text-btn primary" type="button" onClick={() => {
+                void api?.workbookKeepDeskFigures(detail.id).then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  setBundle(result.data);
+                  onNotice(workbookSaveNotice(result.data.workbook, "Desk figures kept"));
+                });
+              }}>Keep desk figures</button>
+              <button className="text-btn" type="button" onClick={() => {
+                void api?.workbookUseWebFigures(detail.id).then((result) => {
+                  if (!result.ok) { onNotice(result.message); return; }
+                  setBundle(result.data);
+                  onNotice("Loaded the newer web workbook figures.");
+                });
+              }}>Use web figures</button>
+            </>
+          )}
+        </div>
       )}
       {periods.some((period) => isGenericPeriodLabel(period.label)) && (
         <p className="meta">These columns still use generic names from an older import. Import the financial statement again so Halo can place the real years.</p>

@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadFinancialWorkbook, saveFinancialWorkbook } from "../src/elevation/data-workbook";
+import { loadFinancialWorkbook, saveFinancialWorkbook, setWorkbookLock } from "../src/elevation/data-workbook";
 import { emptyWorkbook } from "../src/elevation/workbook";
 import type { LooseRow } from "../src/elevation/row-map";
 
@@ -70,6 +70,18 @@ function ensureSchema(): void {
   }
 }
 
+function seedEmpty(): void {
+  psql(`
+    truncate workbook_audit, workbook_lines, workbook_locks, workbook_companies, deals, entities, workspace_members, workspaces restart identity cascade;
+    insert into workspaces (id, name, slug) values ('${WS}', 'Example workspace', 'example');
+    insert into workspace_members (workspace_id, user_id, email, display_name, role)
+      values ('${WS}', '${USER}', 'advisor@example.test', 'Example Advisor', 'advisor');
+    insert into entities (id, workspace_id, kind, name) values ('${ENTITY}', '${WS}', 'business', 'Example operating company');
+    insert into deals (id, workspace_id, business_entity_id, contact_name, stage)
+      values ('${DEAL}', '${WS}', '${ENTITY}', 'Example contact', 'Diligence');
+  `);
+}
+
 function seed(locked: boolean): void {
   psql(`
     truncate workbook_audit, workbook_lines, workbook_locks, workbook_companies, deals, entities, workspace_members, workspaces restart identity cascade;
@@ -94,12 +106,15 @@ function seed(locked: boolean): void {
 function pgClient(): SupabaseClient {
   return {
     from(table: string) {
-      const filters: Array<[string, unknown]> = [];
+      const filters: Array<[string, unknown, "eq" | "is"]> = [];
       let columns = "*";
       let orderKey = "";
       let pendingInsert: LooseRow[] | null = null;
       let pendingUpdate: LooseRow | null = null;
-      const where = () => filters.map(([key, value]) => `${key} = ${quote(value)}`).join(" and ") || "true";
+      let pendingUpsert: LooseRow | null = null;
+      const where = () => filters.map(([key, value, op]) => (
+        op === "is" ? `${key} is ${value === null ? "null" : quote(value)}` : `${key} = ${quote(value)}`
+      )).join(" and ") || "true";
       const runSelect = (limit?: number, from?: number, to?: number) => {
         try {
           const order = orderKey ? ` order by ${orderKey} asc` : "";
@@ -121,7 +136,11 @@ function pgClient(): SupabaseClient {
         return chain;
       };
       chain.eq = (key: string, value: unknown) => {
-        filters.push([key, value]);
+        filters.push([key, value, "eq"]);
+        return chain;
+      };
+      chain.is = (key: string, value: unknown) => {
+        filters.push([key, value, "is"]);
         return chain;
       };
       chain.order = (key: string) => {
@@ -139,11 +158,19 @@ function pgClient(): SupabaseClient {
           pendingInsert = null;
           return { data: rows, error: null };
         }
+        if (pendingUpsert) {
+          const keys = Object.keys(pendingUpsert);
+          const values = keys.map((key) => quote(pendingUpsert?.[key])).join(", ");
+          const updates = keys.filter((key) => key !== "deal_id").map((key) => `${key} = excluded.${key}`).join(", ");
+          const raw = psql(`insert into ${table} (${keys.join(", ")}) values (${values}) on conflict (deal_id) do update set ${updates} returning row_to_json(${table}.*)`);
+          pendingUpsert = null;
+          return { data: [JSON.parse(raw) as LooseRow], error: null };
+        }
         if (pendingUpdate) {
           const sets = Object.entries(pendingUpdate).map(([key, value]) => `${key} = ${quote(value)}`).join(", ");
-          psql(`update ${table} set ${sets} where ${where()}`);
+          const raw = psql(`with updated as (update ${table} set ${sets} where ${where()} returning *) select coalesce(json_agg(row_to_json(updated)), '[]'::json) from updated`);
           pendingUpdate = null;
-          return { data: null, error: null };
+          return { data: JSON.parse(raw || "[]") as LooseRow[], error: null };
         }
         return runSelect(limit, from, to);
       };
@@ -169,6 +196,10 @@ function pgClient(): SupabaseClient {
       };
       chain.update = (patch: LooseRow) => {
         pendingUpdate = patch;
+        return chain;
+      };
+      chain.upsert = (value: LooseRow) => {
+        pendingUpsert = value;
         return chain;
       };
       chain.then = (resolve: (value: unknown) => void) => {
@@ -241,5 +272,149 @@ describe.skipIf(!ready)("v0.16.29 workbook save against the Elevate-OS schema", 
     })).rejects.toThrow(/newer web edit was kept/);
     expect(psql(`select amount_cents from workbook_lines where id = '${LINE}'`)).toBe("25000");
     expect(psql(`select count(*) from workbook_audit`)).toBe("0");
+  });
+
+  it("imports a new engagement, reloads every statement, and undoes without deleting rows", async () => {
+    ensureSchema();
+    seedEmpty();
+    const client = pgClient();
+    const imported = {
+      ...emptyWorkbook(DEAL),
+      periods: [{ id: "p2022", label: "2022", kind: "historical" as const, sortOrder: 0 }],
+      cells: {
+        income: {
+          revenue: { p2022: 800 },
+          net_income: { p2022: 120 },
+          taxes: { p2022: 30 },
+          interest: { p2022: 10 },
+          depreciation: { p2022: 20 },
+        },
+        balance: { current_assets: { p2022: 400 }, cash: { p2022: 90 }, total_debt: { p2022: 150 } },
+        cashflow: { cfo: { p2022: 110 }, capex: { p2022: 25 } },
+        debt: { principal: { p2022: 40 }, interest: { p2022: 8 } },
+      },
+      addBacks: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", label: "Owner auto", values: { p2022: 12 } }],
+      assumptions: { annualDebtService: 48, valuationMultipleLow: 3.5, valuationMultipleHigh: 5.5 },
+      advisorNote: "Confirm the 2022 add-back.",
+      syncPending: false,
+    };
+    const saved = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, imported, "Example Advisor", {
+      companyName: "Example operating company",
+    });
+    expect(saved.sharedWorkbookSynced).toBe(true);
+    expect(saved.syncPending).toBe(false);
+    expect(psql("select count(*) from workbook_companies")).toBe("1");
+    expect(psql("select locked from workbook_locks")).toBe("f");
+    expect(psql("select amount_cents from workbook_lines where line_key = 'revenue' and period = 'FY2022'")).toBe("80000");
+    expect(psql("select amount_cents from workbook_lines where line_key = 'net_income'")).toBe("12000");
+    expect(psql("select amount_cents from workbook_lines where page = 'balance' and line_key = 'cash'")).toBe("9000");
+    expect(psql("select amount_cents from workbook_lines where page = 'cashflow' and line_key = 'cfo'")).toBe("11000");
+    expect(psql("select text_value from workbook_lines where line_key = 'advisor_note'")).toBe("Confirm the 2022 add-back.");
+    expect(psql("select amount_cents from workbook_lines where line_key = 'annual_debt_service'")).toBe("4800");
+    expect(psql("select text_value from workbook_lines where line_key = 'valuation_multiple_low'")).toBe("3.5");
+    expect(psql("select count(*) from workbook_lines where page = 'addbacks' and label = 'Owner auto'")).toBe("1");
+
+    const fresh = await loadFinancialWorkbook(pgClient(), {}, WS, DEAL);
+    expect(fresh?.cells.income?.revenue?.FY2022).toBe(800);
+    expect(fresh?.cells.income?.net_income?.FY2022).toBe(120);
+    expect(fresh?.cells.balance?.cash?.FY2022).toBe(90);
+    expect(fresh?.cells.cashflow?.cfo?.FY2022).toBe(110);
+    expect(fresh?.cells.debt?.principal?.FY2022).toBe(40);
+    expect(fresh?.advisorNote).toBe("Confirm the 2022 add-back.");
+    expect(fresh?.assumptions.annualDebtService).toBe(48);
+    expect(fresh?.assumptions.valuationMultipleLow).toBe(3.5);
+    expect(fresh?.assumptions.valuationMultipleHigh).toBe(5.5);
+    expect(fresh?.addBacks[0]?.label).toBe("Owner auto");
+
+    const edited = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...fresh!,
+      cells: {
+        ...fresh!.cells,
+        income: { ...fresh!.cells.income, revenue: { ...fresh!.cells.income?.revenue, FY2022: 850 } },
+      },
+      syncPending: false,
+    }, "Example Advisor");
+    expect(edited.cells.income?.revenue?.FY2022).toBe(850);
+    expect(psql("select amount_cents from workbook_lines where line_key = 'revenue'")).toBe("85000");
+
+    const createdIds = Object.keys(edited.lineBaselines ?? {});
+    const undone = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...emptyWorkbook(DEAL),
+      lineBaselines: edited.lineBaselines,
+      textBaselines: edited.textBaselines,
+      advisorNote: "",
+      assumptions: { annualDebtService: null, valuationMultipleLow: 4, valuationMultipleHigh: 6 },
+      syncPending: false,
+    }, "Example Advisor", { clearLineIds: createdIds });
+    expect(undone.sharedWorkbookSynced).toBe(true);
+    expect(psql("select count(*) from workbook_lines where line_key = 'revenue'")).toBe("1");
+    expect(psql("select amount_cents from workbook_lines where line_key = 'revenue'")).toBe("");
+    expect(psql("select coalesce(text_value, '') from workbook_lines where line_key = 'advisor_note'")).toBe("");
+    const afterUndo = await loadFinancialWorkbook(pgClient(), {}, WS, DEAL);
+    expect(afterUndo?.cells.income?.revenue?.FY2022 ?? null).toBe(null);
+  });
+
+  it("saves a note on a multi-company workbook and leaves company totals unchanged", async () => {
+    ensureSchema();
+    seed(false);
+    psql(`
+      insert into workbook_companies (id, workspace_id, deal_id, code, name, kind, included, sample, position)
+        values ('99999999-9999-4999-8999-999999999999', '${WS}', '${DEAL}', 'EAST', 'Example operating east', 'operating', true, false, 1);
+      insert into workbook_lines (
+        id, workspace_id, deal_id, company_id, page, line_key, period, label, amount_cents, bucket, sign, editable, position, highlight
+      ) values (
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab', '${WS}', '${DEAL}', '99999999-9999-4999-8999-999999999999',
+        'sde', 'revenue', 'FY2024', 'Revenue', 20000, 'revenue', 1, true, 2, '200'
+      );
+    `);
+    const client = pgClient();
+    const loaded = await loadFinancialWorkbook(client, {}, WS, DEAL);
+    expect(loaded?.cells.income?.revenue?.FY2024).toBe(300);
+    const saved = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...loaded!,
+      advisorNote: "Need the consolidating schedule",
+      syncPending: false,
+    }, "Example Advisor");
+    expect(saved.sharedWorkbookSynced).toBe(true);
+    expect(saved.advisorNote).toBe("Need the consolidating schedule");
+    expect(psql(`select amount_cents from workbook_lines where id = '${LINE}'`)).toBe("10000");
+    expect(psql("select amount_cents from workbook_lines where company_id = '99999999-9999-4999-8999-999999999999' and line_key = 'revenue'")).toBe("20000");
+  });
+
+  it("unlocks a locked workbook and then saves", async () => {
+    ensureSchema();
+    seed(true);
+    const client = pgClient();
+    await setWorkbookLock(client, {}, WS, DEAL, USER, false, "Example Advisor");
+    expect(psql("select locked from workbook_locks")).toBe("f");
+    const loaded = await loadFinancialWorkbook(client, {}, WS, DEAL);
+    const saved = await saveFinancialWorkbook(client, {}, WS, DEAL, USER, {
+      ...emptyWorkbook(DEAL),
+      periods: [{ id: "FY2024", label: "FY2024", kind: "historical", sortOrder: 0 }],
+      cells: { income: { revenue: { FY2024: 500 } } },
+      lineBaselines: loaded?.lineBaselines,
+      textBaselines: loaded?.textBaselines,
+      syncPending: false,
+    }, "Example Advisor");
+    expect(saved.sharedWorkbookSynced).toBe(true);
+    expect(psql(`select amount_cents from workbook_lines where id = '${LINE}'`)).toBe("50000");
+  });
+
+  it("does not load excluded or real-estate lines when no operating company is included", async () => {
+    ensureSchema();
+    seed(false);
+    psql(`
+      update workbook_companies set included = false where id = '${COMPANY}';
+      insert into workbook_companies (id, workspace_id, deal_id, code, name, kind, included, sample, position)
+        values ('99999999-9999-4999-8999-999999999999', '${WS}', '${DEAL}', 'PROP', 'Example property company', 'real_estate', true, false, 1);
+      insert into workbook_lines (
+        id, workspace_id, deal_id, company_id, page, line_key, period, label, amount_cents, bucket, sign, editable, position, highlight
+      ) values (
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac', '${WS}', '${DEAL}', '99999999-9999-4999-8999-999999999999',
+        'sde', 'revenue', 'FY2024', 'Revenue', 77000, 'revenue', 1, true, 3, '770'
+      );
+    `);
+    const loaded = await loadFinancialWorkbook(pgClient(), {}, WS, DEAL);
+    expect(loaded?.cells.income?.revenue?.FY2024 ?? null).toBe(null);
   });
 });
